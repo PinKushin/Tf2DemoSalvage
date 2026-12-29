@@ -5073,9 +5073,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // **Which colour this material fogs toward** (B139), the shader's SHADOW_STATE fog mode:
             // 0 the scene's fog colour (`DefaultFog`, vertexlitgeneric_dx9_helper.cpp:913), 1 black
             // for an additive material — fog that ADDS the fog colour would brighten the haze where
-            // the material should fade out. INTERPOLATED: `DefaultFog`'s body is in the closed
-            // shaderlib; every additive pass the SDK shows fogs to black (`FogToBlack`,
-            // BaseVSShader.cpp:1305, the envmap pass added over a lightmapped surface) — and 3 or 4, the stored grey, for a
+            // the material should fade out (`DefaultFog`, `stdshader_dx9.dll` 0x180062b70: none for `$nofog`,
+            // black for `$additive`, else the fog colour) — and 3 or 4, the stored grey, for a
             // modulating material (B637, `FogModeOf`). Changing this mode does NOT change the tone map: that is
             // `toneMapScaleNone` below, its own constant (B635).
             //
@@ -8388,14 +8387,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// </summary>
     /// <param name="surface">The material's base texture and flags, or null.</param>
     /// <param name="shader">The material's shader name, which tells `DecalModulate` from `Modulate`.</param>
-    /// <returns><see cref="FogModeDecalGrey"/> for DecalModulate, <see cref="FogModeGrey"/> for any other modulating
-    /// material whatever it declares, <see cref="FogModeNone"/> for the <c>Wireframe</c> shader, 1 for an additive one, else 0.</returns>
+    /// <returns><see cref="FogModeNone"/> for one with <c>$nofog</c>, <see cref="FogModeDecalGrey"/> for DecalModulate,
+    /// <see cref="FogModeGrey"/> for any other modulating material, <see cref="FogModeNone"/> for the <c>Wireframe</c> shader, 1 for an additive one, else 0.</returns>
     /// <remarks>
     /// **Both fog branches take a modulating material now**, the water's height fog included, and each scales by
     /// <see cref="ToneMapScaleNoneOf"/>, not by the mode: <c>ModulateFogConformanceTests</c> holds the height branch unscaled.
     /// </remarks>
     internal static float FogModeOf(MapTexture? surface, string? shader) => surface switch
     {
+        // `DefaultFog` and every `FogTo…` ask `MATERIAL_VAR_NOFOG` first (`stdshader_dx9.dll` 0x180062b70, 0x180062d90 to 0x180062e90, B1233).
+        { IsNoFog: true } => FogModeNone,
         _ when Modulates(surface) => VmtMaterial.IsDecalModulateShader(shader) ? FogModeDecalGrey : FogModeGrey,
 
         // The `Wireframe` shader sets `MATERIAL_VAR_NOFOG` (`wireframe_dx9.cpp:36`, B788).

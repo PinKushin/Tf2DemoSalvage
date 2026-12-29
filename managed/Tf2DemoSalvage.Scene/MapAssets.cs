@@ -202,6 +202,9 @@ public readonly record struct MapTexture(
     /// <summary><c>$distancealpha</c> of a surface of the world or a model (B1099); null without it. The HUD's is <c>Vgui</c>'s.</summary>
     public VguiDistanceAlpha? DistanceAlpha { get; init; }
 
+    /// <summary><c>$nofog</c>: no fog reaches it, whatever its blend (B1233).</summary>
+    public bool IsNoFog { get; init; }
+
     /// <summary>Whether <c>IsTranslucent</c>, where it is so, comes of the material's own <c>$alpha</c> alone, which a model's draw writes over (B974).</summary>
     public bool IsOpaqueAtFullAlpha { get; init; }
 
@@ -4897,6 +4900,7 @@ public sealed class MapAssets
                     IsNoCull: material.IsNoCull, Modulation: material.IsModulated ? material.Modulation : null,
                     IsCameraTarget: true)
                 {
+                    IsNoFog = material.NoFog,
                     SecondColourFactor = material.SecondColourFactor,
                     IsOpaqueAtFullAlpha = !material.IsTranslucentWhateverItsAlpha(textureHasAlpha: false),
                 };
@@ -5029,6 +5033,7 @@ public sealed class MapAssets
                 IsSkinShader: material.UsesSkinShader)
             {
                 Flags = decoded.Flags,
+                IsNoFog = material.NoFog,
                 SecondColourFactor = material.SecondColourFactor,
                 SelfIllumFresnel = VertexLitGeneric() && material.HasSelfIllumFresnel ? material.SelfIllumFresnelMinMaxExp : null,
 

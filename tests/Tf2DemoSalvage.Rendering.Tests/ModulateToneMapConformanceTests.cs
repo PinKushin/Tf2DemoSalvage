@@ -233,6 +233,8 @@ public sealed class ModulateToneMapConformanceTests
         WorldRenderer.ToneMapScaleNoneOf(Assets.Textures[Lit]).ShouldBe(0f);
         WorldRenderer.FogModeOf(Grey(100, additive: true), "UnlitGeneric").ShouldBe(1f, "an additive material fogs to black");
         WorldRenderer.ToneMapScaleNoneOf(Grey(100, additive: true)).ShouldBe(0f);
+        WorldRenderer.FogModeOf(Grey(100, additive: true) with { IsNoFog = true }, "UnlitGeneric").ShouldBe(WorldRenderer.FogModeNone, "$nofog is asked first, B1233");
+        WorldRenderer.FogModeOf(Assets.Textures[PlainModulate]!.Value with { IsNoFog = true }, "Modulate").ShouldBe(WorldRenderer.FogModeNone, "`FogToGrey` asks it too");
         WorldRenderer.FogModeOf(null, null).ShouldBe(0f);
         WorldRenderer.ToneMapScaleNoneOf(null).ShouldBe(0f);
     }

@@ -11761,7 +11761,7 @@ exactly this and it had never been run on the overlay lump.
 > handle-change transition (`FogControllerChanged`, `UpdateFogBlend`), the `lerptime` lerp at draw, and `blend`'s
 > two-colour view-angle mix, world and sky, on `DemoHost`. Not done: `PreThink`'s prediction-time `UpdateFogController`,
 > `farz` on the far plane, `fog_override` and its cvars, fog on
-> detail sprites (particles have it since B1109) and the 2D sky (`$nofog`, already off there), and `$nofog` on world/model materials.
+> detail sprites (particles have it since B1109) and the 2D sky (`$nofog`, already off there). `$nofog` on world and model materials: B1233, fixed.
 > Captures: `fog-before-long.png` / `fog-after-long.png` (f12, tick 20000, camera `-3000 -1280 900 8 0`): the far
 > building at (450,150) goes (102,104,117) → (102,105,119); process's fog is 100–11000, so it is faint, as in TF2.
 
@@ -48296,6 +48296,12 @@ Two parts of the engine, neither built nor filed until now (finding 38 named the
   What the list is asked of is the HUD's state, a frame old. *Interpolated*, with the reasons in `GlowObjects`: when a flag gets its first outline, when a player's color changes, and whose color wins where two are on one thing.
   **Left**: a brush model's; a dropped weapon's (it asks `CanPickupDroppedWeapon` and a line of sight), Mannpower's, the coach's; and what an ÜberCharged player does to it: his own draw sets and clears the forced material (`c_tf_player.cpp:8446-8463`), so he and all drawn after him have their own textures in the outline's picture. Not seen in TF2, not kept.
   Mann vs. Machine's money makes none, whatever the line above says: nothing sets `m_bShouldGlowForLocalPlayer`. A frame between a seek's batches has none, so outlines blink off while a jump runs.
+
+## B1233 — a surface or model whose material says `$nofog` took the map's fog (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1233-nofog`)
+
+**Fixed**: `WorldRenderer.FogModeOf` asks `MapTexture.IsNoFog` first. *Seen* beside TF2's film of `serveme-627619-stv-2026-08-07` (`cp_sunshine`): the woods behind the town are `7676a4` in TF2 and ran from `b0b1bf` to `a1a2b8` in ours, with HDR off or on. Their material, `skycards_forest1b`, has `$nofog 1` and
+`$color2 [.46 .46 .64]`, which is that color. *Disassembly*, `stdshader_dx9.dll`: `DefaultFog` (`0x180062b70`) gives `SHADER_FOGMODE_DISABLED` for `MATERIAL_VAR_NOFOG`, else black for `$additive`, else the fog's color, and each of the five `FogTo…` (`0x180062d90` to `0x180062e90`) asks the flag first too, so it holds for a modulating material as well.
+That also settles B139's *interpolated* black for `$additive`. *Measured*: 656 of 31,350 shipped materials have the flag, 324 of them skies, 210 `UnlitGeneric`, 10 `VertexLitGeneric`, one `LightmappedGeneric`. B139 had named the gap and left it.
 
 ## B1230 — the pieces of the dead leave no blood where they land (2026-12-29) — OPEN
 
