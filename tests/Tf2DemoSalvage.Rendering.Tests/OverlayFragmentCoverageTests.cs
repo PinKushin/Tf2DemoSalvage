@@ -99,6 +99,38 @@ public sealed class OverlayFragmentCoverageTests
         }
     }
 
+    /// <summary>
+    /// On a displacement an overlay is cut on the flat face and lifted onto the ground, 0.1 up its normals (engine.dll of 2026-12-29, `0x18010f950`,
+    /// B1250). One triangle, whose far top corner stands 40 out: at the band's lower edge the slanted side is 96 of its 256 up, so 15 out there, and has
+    /// that much of the corner's light. The texture goes by the flat face, so it does not stretch.
+    /// </summary>
+    [Test]
+    public void ClipTerrainToOverlay_ARaisedCorner_LiftsTheFragmentOntoTheGround()
+    {
+        DisplacementPatch patch = new(
+            [
+                new SurfaceVertex(0f, 0f, -128f, 0f, 0f, 0f, 0f),
+                new SurfaceVertex(400f, 0f, -128f, 0f, 0f, 0f, 0f),
+                new SurfaceVertex(400f, -40f, 128f, 0f, 0f, 1f, 0.5f),
+            ],
+            [new(0f, 0f, -128f), new(400f, 0f, -128f), new(400f, 0f, 128f)],
+            [new(0f, -1f, 0f), new(0f, -1f, 0f), new(0f, -1f, 0f)],
+            [0, 1, 2]);
+        BspOverlay overlay = Band();
+
+        List<MapWorldBuilder.OverlayCorner> fragment =
+            MapWorldBuilder.ClipTerrainToOverlay(patch, overlay, overlay.WorldCorners).ShouldHaveSingleItem();
+
+        MapWorldBuilder.OverlayCorner low = fragment.MinBy(static corner => (corner.OnFace.X, corner.OnFace.Z));
+        (low.OnFace.X, low.OnFace.Y, low.OnFace.Z).ShouldBe((150f, 0f, -32f));
+        low.At.X.ShouldBe(150f, 0.001f);
+        low.At.Y.ShouldBe(-15.1f, 0.001f);
+        low.At.Z.ShouldBe(-32f, 0.001f);
+        low.Light.U.ShouldBe(0.375f, 0.0001f);
+        low.Light.V.ShouldBe(0.1875f, 0.0001f);
+        fragment.ShouldAllBe(corner => MathF.Abs(corner.At.Y + 0.1f + (40f * (corner.OnFace.Z + 128f) / 256f)) < 0.001f);
+    }
+
     /// <summary>A 400-long, 64-tall band on the y = 0 wall, facing -Y.</summary>
     private static BspOverlay Band() =>
         new(

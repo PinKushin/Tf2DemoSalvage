@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -553,7 +554,7 @@ public static class MapWorldBuilder
 
         List<OverlayFragment> decals = AppendDecals(
             factory.CreateLogger("map"),
-            all, overlays, materials, surfaces, atlas, area);
+            all, overlays, materials, surfaces, terrain, atlas, area);
 
         // **Spans cover the world's own surfaces only** — not decals. A fragment names the face it lies
         // on, and the per-view queue reaches it through that face (B457).
@@ -583,6 +584,7 @@ public static class MapWorldBuilder
         IReadOnlyList<BspOverlay>? overlays,
         IReadOnlyList<BspMaterial> materials,
         IReadOnlyList<BspSurface> surfaces,
+        BspTerrain? terrain,
         LightmapAtlas atlas,
         MapBounds? area)
     {
@@ -713,9 +715,13 @@ public static class MapWorldBuilder
                     continue;
                 }
 
-                List<(float X, float Y, float Z)> fragment = ClipFaceToOverlay(piece, overlay, quad);
+                List<List<OverlayCorner>> pieces = Patch(terrain, piece) is { } patch
+                    ? ClipTerrainToOverlay(patch, overlay, quad)
+                    : [[.. ClipFaceToOverlay(piece, overlay, quad).Select(at => new OverlayCorner(at, at, piece.Lighting.Project(at.X, at.Y, at.Z)))]];
 
-                if (fragment.Count < 3)
+                pieces.RemoveAll(static fragment => fragment.Count < 3);
+
+                if (pieces.Count == 0)
                 {
                     continue;
                 }
@@ -724,48 +730,48 @@ public static class MapWorldBuilder
                     ? atlas.Rectangles[piece.FaceIndex]
                     : default;
 
-                List<WorldVertex> corners = new(fragment.Count);
-
                 // `engine.dll` `FUN_180112d30` (`Overlay.cpp`, 0x180112d30 on build 11191711, read): every fragment corner's normal is the surface's plane
                 // normal, unflipped. **And no tangent**: `FUN_180111830`, the draw, writes position, normal, colour and three texture coordinates and
                 // nothing else, so a frame is not the engine's to give. Left with no frame, `w` 0, it reflects about that normal.
                 (float X, float Y, float Z) normal = MapWorldBuilder.Frame(piece, default).Normal;
 
-                foreach ((float x, float y, float z) in fragment)
-                {
-                    (float lightU, float lightV) = piece.Lighting.Project(x, y, z);
-                    (float u, float v) = TextureAt(overlay, x, y, z);
-
-                    corners.Add(new WorldVertex(
-                        x,
-                        y,
-
-                        // **World height, not a depth.** D35: the camera projects it, so the same
-                        // geometry serves an overhead view, a free camera and a first-person one.
-                        z,
-                        u,
-                        v,
-                        onFace.U + (Math.Clamp(lightU, 0f, 1f) * onFace.Width),
-                        onFace.V + (Math.Clamp(lightV, 0f, 1f) * onFace.Height),
-                        0f,
-                        red,
-                        green,
-                        blue)
-                    {
-                        NormalX = normal.X,
-                        NormalY = normal.Y,
-                        NormalZ = normal.Z,
-                    });
-                }
-
                 int first = all.Count;
 
-                // A fan, because clipping a convex quad against convex edges stays convex.
-                for (int corner = 1; corner + 1 < corners.Count; corner++)
+                foreach (List<OverlayCorner> fragment in pieces)
                 {
-                    all.Add(corners[0]);
-                    all.Add(corners[corner]);
-                    all.Add(corners[corner + 1]);
+                    WorldVertex[] corners = [.. fragment.Select(corner =>
+                    {
+                        (float u, float v) = TextureAt(overlay, corner.OnFace.X, corner.OnFace.Y, corner.OnFace.Z);
+
+                        return new WorldVertex(
+                            corner.At.X,
+                            corner.At.Y,
+
+                            // **World height, not a depth.** D35: the camera projects it, so the same
+                            // geometry serves an overhead view, a free camera and a first-person one.
+                            corner.At.Z,
+                            u,
+                            v,
+                            onFace.U + (Math.Clamp(corner.Light.U, 0f, 1f) * onFace.Width),
+                            onFace.V + (Math.Clamp(corner.Light.V, 0f, 1f) * onFace.Height),
+                            0f,
+                            red,
+                            green,
+                            blue)
+                        {
+                            NormalX = normal.X,
+                            NormalY = normal.Y,
+                            NormalZ = normal.Z,
+                        };
+                    })];
+
+                    // A fan, because clipping a convex polygon against convex edges stays convex.
+                    for (int corner = 1; corner + 1 < corners.Length; corner++)
+                    {
+                        all.Add(corners[0]);
+                        all.Add(corners[corner]);
+                        all.Add(corners[corner + 1]);
+                    }
                 }
 
                 decals.Add(new OverlayFragment(
@@ -1037,16 +1043,91 @@ public static class MapWorldBuilder
         BspOverlay overlay,
         IReadOnlyList<(float X, float Y, float Z)> quad)
     {
-        IReadOnlyList<SurfaceVertex> outline = face.Vertices;
+        // The face itself is what gets cut down, so the result is always part of the wall.
+        return ClipToOverlay([.. face.Vertices.Select(corner => (corner.X, corner.Y, corner.Z))], overlay, quad);
+    }
 
-        if (outline.Count < 3 || quad.Count < 3)
+    /// <summary>One corner of an overlay's fragment.</summary>
+    /// <param name="At">Where it is drawn.</param>
+    /// <param name="OnFace">The same point on the flat face, which the overlay's texture is laid by; the same place but on terrain.</param>
+    /// <param name="Light">Its place in the face's own lightmap, 0 to 1.</param>
+    internal readonly record struct OverlayCorner(
+        (float X, float Y, float Z) At, (float X, float Y, float Z) OnFace, (float U, float V) Light);
+
+    /// <summary>How far above terrain an overlay is drawn, along each vertex's normal: 0.1 (engine.dll `0x18010f950`).</summary>
+    internal const float AboveTerrain = 0.1f;
+
+    /// <summary>The part of a displacement an overlay marks, a polygon a triangle (B1250).</summary>
+    /// <param name="patch">The displacement.</param>
+    /// <param name="overlay">The overlay.</param>
+    /// <param name="quad">Its four world corners.</param>
+    /// <returns>The polygons, those with fewer than three corners among them.</returns>
+    /// <remarks>
+    /// **Cut on the flat face and lifted onto the ground** (engine.dll of 2026-12-29, `0x18010f950`): the engine finds where a point of the flat face lies in
+    /// its triangle of the flat grid and puts it at the same place in the displaced one, 0.1 up each vertex's normal. *Interpolated*: the cuts are at this
+    /// displacement's own triangles, so a fragment lies on the ground as drawn everywhere; the engine's lift takes one diagonal for every cell, and its
+    /// cutting was not read.
+    /// </remarks>
+    internal static List<List<OverlayCorner>> ClipTerrainToOverlay(
+        DisplacementPatch patch, BspOverlay overlay, IReadOnlyList<(float X, float Y, float Z)> quad)
+    {
+        List<List<OverlayCorner>> pieces = [];
+
+        for (int at = 0; at + 2 < patch.Indices.Count; at += 3)
+        {
+            (int one, int two, int three) = (patch.Indices[at], patch.Indices[at + 1], patch.Indices[at + 2]);
+            (Vector3 a, Vector3 b, Vector3 c) = (patch.Flat[one], patch.Flat[two], patch.Flat[three]);
+            Vector3 across = Vector3.Cross(b - a, c - a);
+            float whole = across.LengthSquared();
+
+            if (whole <= 0f)
+            {
+                continue;
+            }
+
+            pieces.Add([.. ClipToOverlay([(a.X, a.Y, a.Z), (b.X, b.Y, b.Z), (c.X, c.Y, c.Z)], overlay, quad).Select(point =>
+            {
+                Vector3 on = new(point.X, point.Y, point.Z);
+                float ofB = Vector3.Dot(Vector3.Cross(on - a, c - a), across) / whole;
+                float ofC = Vector3.Dot(Vector3.Cross(b - a, on - a), across) / whole;
+                Vector3 lifted = (Raised(one) * (1f - ofB - ofC)) + (Raised(two) * ofB) + (Raised(three) * ofC);
+
+                return new OverlayCorner((lifted.X, lifted.Y, lifted.Z), point, (
+                    Blend(patch.Grid[one].LightU, patch.Grid[two].LightU, patch.Grid[three].LightU, ofB, ofC),
+                    Blend(patch.Grid[one].LightV, patch.Grid[two].LightV, patch.Grid[three].LightV, ofB, ofC)));
+            })]);
+        }
+
+        return pieces;
+
+        Vector3 Raised(int index) =>
+            new Vector3(patch.Grid[index].X, patch.Grid[index].Y, patch.Grid[index].Z) + (patch.Normals[index] * AboveTerrain);
+
+        static float Blend(float a, float b, float c, float ofB, float ofC) => (a * (1f - ofB - ofC)) + (b * ofB) + (c * ofC);
+    }
+
+    /// <summary>A face's displacement for its overlays, or null for a plain face and for one whose data will not read, which is drawn flat too.</summary>
+    private static DisplacementPatch? Patch(BspTerrain? terrain, BspSurface surface)
+    {
+        try
+        {
+            return surface.IsDisplacement ? terrain?.ReadPatch(surface) : null;
+        }
+        catch (System.IO.InvalidDataException)
+        {
+            // As `ReadTerrain` has it: the face falls back to its base quad, and its overlays with it.
+            return null;
+        }
+    }
+
+    /// <summary>Clips a polygon to the volume an overlay projects.</summary>
+    private static List<(float X, float Y, float Z)> ClipToOverlay(
+        List<(float X, float Y, float Z)> polygon, BspOverlay overlay, IReadOnlyList<(float X, float Y, float Z)> quad)
+    {
+        if (polygon.Count < 3 || quad.Count < 3)
         {
             return [];
         }
-
-        // The face itself is what gets cut down, so the result is always part of the wall.
-        List<(float X, float Y, float Z)> polygon =
-            [.. outline.Select(corner => (corner.X, corner.Y, corner.Z))];
 
         // **The quad's centre settles which side is inside**, exactly as the face's centroid used
         // to for the old direction of the clip. A quad's winding is not guaranteed either.

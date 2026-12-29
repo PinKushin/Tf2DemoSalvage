@@ -303,8 +303,26 @@ public sealed class BspTerrain
         return new DisplacementMesh(built.Side, positions, DisplacementMesh.NormalsOf(positions, built.Side), indices, nodes);
     }
 
-    /// <summary>A displacement's full vertex grid, <c>y · side + x</c>, and its power; null for a face that is not one.</summary>
-    private (SurfaceVertex[] Grid, int Power, int Side)? Grid(BspSurface surface)
+    /// <summary>One face's displacement as an overlay is laid on it: each vertex as drawn, beside where it stands on the flat face.</summary>
+    /// <param name="surface">A surface.</param>
+    /// <returns>The patch, or null for a face that is not a displacement.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="surface"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The displacement's data is malformed.</exception>
+    public DisplacementPatch? ReadPatch(BspSurface surface)
+    {
+        if (ReadMesh(surface) is not { } mesh || Grid(surface) is not { } built)
+        {
+            return null;
+        }
+
+        return new DisplacementPatch(built.Grid, built.Flat, mesh.Normals, mesh.Indices);
+    }
+
+    /// <summary>
+    /// A displacement's full vertex grid, <c>y · side + x</c>, its power, and the grid on the flat face before it is displaced; null for a face that is
+    /// not one.
+    /// </summary>
+    private (SurfaceVertex[] Grid, int Power, int Side, System.Numerics.Vector3[] Flat)? Grid(BspSurface surface)
     {
         if (!surface.IsDisplacement || surface.Vertices.Count != 4)
         {
@@ -355,6 +373,7 @@ public sealed class BspTerrain
         // way while staying inside its own outline.
         SurfaceVertex[] corners = Rotate(surface.Vertices, start);
         SurfaceVertex[] grid = new SurfaceVertex[needed];
+        System.Numerics.Vector3[] onFace = new System.Numerics.Vector3[needed];
 
         // The face's own lightmap, in samples. The span is one less, because the coordinates run
         // between texel centres rather than across the whole image.
@@ -375,6 +394,7 @@ public sealed class BspTerrain
                 SurfaceVertex left = Mix(corners[0], corners[1], rowFraction);
                 SurfaceVertex right = Mix(corners[3], corners[2], rowFraction);
                 SurfaceVertex flat = Mix(left, right, columnFraction);
+                onFace[(row * side) + column] = new System.Numerics.Vector3(flat.X, flat.Y, flat.Z);
 
                 ReadOnlySpan<byte> displacement = vertices.Slice(
                     (vertexStart + (row * side) + column) * DispVertStride, DispVertStride);
@@ -423,7 +443,7 @@ public sealed class BspTerrain
             }
         }
 
-        return (grid, power, side);
+        return (grid, power, side, onFace);
     }
 
     /// <summary>Reads one face's displacement as the engine's collision tree, and whether it is excluded from physics.</summary>

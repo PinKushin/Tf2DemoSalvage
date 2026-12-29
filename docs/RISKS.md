@@ -48365,6 +48365,18 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1250 — dirt, stains and painted shadows on hills lie on the flat face under the terrain, and not on the ground (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
+
+*Seen* beside TF2 while B272's hatch was compared (`mvm_decoy`, camera 200 -1700 520, 20 -146): two hard dark triangles on the ground by the hatch, where TF2 has a soft shadow all round it. They are `overlays/loot_base_shadow`, an `info_overlay` of 384 by 456 units over six faces, most of them terrain.
+An overlay was cut to its faces' flat outlines. On a displacement that is the plane the mapper drew the terrain on, so the mark lay under the ground where that rises and stood out over it where it sinks, and it was lit through the brush face's luxel mapping, which a displacement does not use.
+
+*Measured* over the 256 maps on this machine: 7,540 of 50,829 overlays name terrain, on 232 maps, 18,535 faces; 222 of 286 on `koth_harvest_final`, 125 of 332 on `cp_freight_final1`, 90 of 383 on `cp_dustbowl`.
+
+*Read in disassembly* (engine.dll of 2026-12-29, `0x18010f950`): a point of the flat face is found in its triangle of the displacement's flat grid and put at the same place in the displaced one, each vertex raised 0.1 along its normal.
+
+**Fixed:** `BspTerrain.ReadPatch` gives the grid as drawn beside the flat one, and `MapWorldBuilder.ClipTerrainToOverlay` cuts triangle by triangle on the flat face and lifts what is left. *Interpolated*: the cuts are this displacement's own triangles, so a mark lies on the ground as drawn; the engine's lift takes one diagonal for every
+cell, and its cutting was not read. Test: `ClipTerrainToOverlay_ARaisedCorner_LiftsTheFragmentOntoTheGround`.
+
 ## B1246 — terrain a map marks as no obstacle stops our traces: sunlight, lamps, bullets, the camera (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
 
 *Seen* beside TF2 in `b1235tank.dem`: in the tunnel of `mvm_decoy` TF2's tank turns from dark to sunlit as it moves on, and ours stayed dark. *Measured* with the `prop-light` probe: from the tank's lighting point our ray to the sun ends on a
