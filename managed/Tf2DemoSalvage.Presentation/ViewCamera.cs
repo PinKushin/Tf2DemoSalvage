@@ -54,6 +54,7 @@ public static class ViewCamera
     /// <param name="eye">The in-eye camera, or null when nobody's eyes are available.</param>
     /// <param name="chase">The chase camera, or null when there is no target to chase.</param>
     /// <param name="free">The free camera, which everything falls back to.</param>
+    /// <param name="held">The camera that stays where the last view was (B1108), or null when neither mode of it is on.</param>
     /// <returns>The camera to project, cull and measure with.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="free"/> is null.</exception>
     /// <remarks>
@@ -67,7 +68,7 @@ public static class ViewCamera
     /// ordinary states rather than faults.
     /// </remarks>
     public static FreeCamera Active(
-        CameraMode mode, FreeCamera? eye, FreeCamera? chase, FreeCamera free)
+        CameraMode mode, FreeCamera? eye, FreeCamera? chase, FreeCamera free, FreeCamera? held = null)
     {
         ArgumentNullException.ThrowIfNull(free);
 
@@ -75,6 +76,7 @@ public static class ViewCamera
         {
             CameraMode.FirstPerson when eye is { } through => through,
             CameraMode.ThirdPerson when chase is { } behind => behind,
+            CameraMode.Fixed or CameraMode.Kept when held is { } stays => stays,
             _ => free,
         };
     }

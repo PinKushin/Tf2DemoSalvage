@@ -136,7 +136,7 @@ public sealed partial class ViewerPresenter
         // **Its far plane is `GetZFar`** (`view.cpp:598-622`, `:633-638`): `SetUpViews` reads the local player's fog `farz` at
         // render start, before this frame's `RenderView`, which the host captured when it ran the frame.
         WindowFrame frame = Window.Frame();
-        FreeCamera viewing = _camera.ViewCameraNow(frame.DemoFrameSeconds)
+        FreeCamera viewing = _camera.FrameView(frame.DemoFrameSeconds, frame.FrameSeconds, frame.ViewerPaused)
             .WithFarZ(TickFeeds.MainViewFarZ(_client?.Host));
 
         _lastViewing = viewing;

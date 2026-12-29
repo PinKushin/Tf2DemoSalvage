@@ -46560,9 +46560,8 @@ sets the button, as TF2's does; **decided by the owner: TF2's way (D266)**. *Not
 
 **Fixed**: with exactly one argument, read by `Q_atoi` (`Tier1.Atoi`), 4 is first person, 5 third person and 7 the free camera
 (`OBS_MODE_IN_EYE`, `OBS_MODE_CHASE`, `OBS_MODE_ROAMING`, `shareddefs.h:491-501`). Asked for the mode it has, the camera does
-nothing (`hltvcamera.cpp:549-550`). Any other number does nothing and the log says so once, where TF2 stores it: B1108. That covers the
-`spec_mode 21` a bind such as `bind k "+use; spec_mode"` runs. A key bound to one of the three replaces that key's default,
-and a key bound to another number keeps it. The free camera had no action of its own, so it has one now, on `CTRL+g`.
+nothing (`hltvcamera.cpp:549-550`). Any other number is taken since B1108, the `spec_mode 21` of a bind such as `bind k "+use; spec_mode"` too,
+and a key bound to any of them is the config's. The free camera had no action of its own, so it has one now, on `CTRL+g`.
 `SetAutoDirector( false )`, which ends every `spec_mode`, is B855's. As it was filed:
 
 Found in B844 review 1 (Fable). `spec_mode` with an argument sets `mode = Q_atoi( args[1] )` rather than cycling
@@ -46575,7 +46574,17 @@ viewer does. Every `spec_mode` on SourceTV ends with `SetAutoDirector( false )` 
 viewer's own mode switch (`CameraPresenter.CycleCameraMode`) turns the director off is not read. *Read*, not measured.
 *Not fixed*.
 
-## B1108 — `spec_mode 3` is TF2's fixed camera, and a mode without a view is still kept (2026-12-28) — OPEN
+## B1108 — `spec_mode 3` is TF2's fixed camera, and a mode without a view is still kept (2026-12-28) — FIXED (branch `fix/b1108-fixed-camera`)
+
+**Fixed**: the camera keeps the last view's place and angles (`HeldCamera`), and in mode 3 turns to the living player followed, 3 times the seconds since it last turned of the way, at least a hundredth. As in TF2 the turn shows a frame late, a player just taken is looked
+at at once, and `spec_next` works. Whom the view followed is held as `m_iTraget1` is, though nobody picked him: he dies, and it waits for him; from a free camera that never followed anyone it turns to nobody until `spec_next`. `spec_next` goes on from one who died or left by his number, and no
+longer from the first player. Any other number is stored: the view stays as last shown, the HUD has that number (2 is the freeze cam's, so most of it goes; that TF2's does the same is *read*, not measured) and a bare `spec_mode` counts on from it. A key bound to any `spec_mode n` is the config's now, which `bind k "+use; spec_mode"` with its
+`spec_mode 21` is too. *Above Valve*: a pause holds the turn (D279), a seek steps it through its window (D270), a movie steps it by the frame it writes, and `spec_mode 0` is no dead end. *Not carried*: the `inertia` and the `hltv_fixed` shots of a recorded auto-director, which moves no camera here. Tests: `HeldCameraConformanceTests`, `CycleCameraMode_FromANumber_IsTheOneAfterIt`,
+`FrameView_InTheFixedCamera_*`, `ViewCameraAt_InTheFixedCamera_StepsAsPlayingDoes`. Two differences found beside it: B1236, B1237.
+
+**Beside TF2** (`demostf-cp_process_f12-2026-08-08-2207.dem`, near tick 12000, `cl_showpos 1`, playback slowed): after `spec_mode 3` from the chase camera TF2 holds -1233.63 -2169.25 545.25. `spec_next` turns it there to -0.03 56.99, a second one to -0.87 35.36.
+From that place the viewer's data at tick 12020 puts entity 4's eyes (feet + 72) at -0.87 35.39 and entity 3's at -0.05 56.61 (TF2's picture was not at that exact tick). `spec_mode 9` and `spec_next` change neither place nor angles, and the next bare `spec_mode` is first person. **Only TF2's place and
+angles were compared, with angles worked out from the viewer's data**: no picture of the viewer in this mode was taken. The easing's speed, and the wait for a dead player, are *read*. As it was filed:
 
 Found in B851's review. *Read*, not measured. `spec_mode 3` is `OBS_MODE_FIXED`: the camera stays where it last was and, with a
 living target, turns to look at him, eased (`CalcFixedView`, `hltvcamera.cpp:469-487`, `:536`; `SmoothCameraAngle`, `:817-840`).
@@ -46584,7 +46593,22 @@ next bare `spec_mode` goes on from the number stored, one up, past 7 back to 4 a
 after `spec_mode 3` it is first person and after `spec_mode 9` too. The viewer does nothing for these numbers and its next bare
 `spec_mode` goes on from the view it has. Fix shape: a fourth `CameraMode` that keeps the last view's place and steps the easing
 each frame, through the HUD's observer mode, the ears and a seek; and the number held beside the mode as the cycle's base.
-*Not fixed*.
+
+## B1236 — in a dead player's eyes the HUD is told the chase camera is on (2026-12-29) — OPEN
+
+Found on B1108. *Read*, not measured. In first person on a SourceTV demo a dead target is seen from behind, but the mode stays in-eye: `GetObserverMode` is `m_nCameraMode` (`c_baseplayer.cpp:645`, `hltvcamera.cpp:262-273`), which `CalcInEyeCamView` does not change (`:307-312`). `HudStates.At` hands the HUD the mode drawn through,
+so until he is back it has 5 for 4: his crosshair's rule, the item panel and the scope's charge go by that. Fix shape: hand it `CameraPresenter.ObserverMode` in every mode. *Not fixed*: what each reader shows of it is to be compared with TF2 first.
+
+## B1237 — the free camera starts where it was left, and TF2's where the last view was (2026-12-29) — OPEN
+
+Found on B1108. *Read*, not measured. `C_HLTVCamera` has one place for all its modes, so roaming goes on from the eyes or the chase camera it follows (`CalcRoamingView` moves `m_vCamOrigin`, `hltvcamera.cpp:452`). The viewer's free camera has a place of its own and goes back to it. Coming back to a spot the watcher chose may be wanted, and
+D246 keeps what is there, so it is the owner's to say. *Not fixed*.
+
+## B1239 — `spec_player` is missing, and the target ID is empty in a camera that follows nobody (2026-12-29) — OPEN
+
+Found in B1108's review. *Read*, not measured. Two things of TF2's spectator the viewer lacks.
+- `spec_player <steamid, #userid or part of a name>` turns the SourceTV camera to that player (`SpectatorGUI.cpp:881-911`, `C_HLTVCamera::SpecPlayerByPredicate`, `hltvcamera.cpp:661-673`), unless he is an observer who is not on the spectators' team. The viewer ignores it.
+- In a mode that is neither the chase nor the death camera, `C_TFPlayer::UpdateIDTarget` names the player in line with the view, from 10 units ahead of it and past whom it follows (`c_tf_player.cpp:7058-7079`): the fixed camera (3), the free one (7) and a number without a view (9) alike. The viewer names nobody there. *Not fixed*.
 
 ## B850 — a key bound to `+duck` opens no spectator menu while spectating (2026-11-25) — OPEN
 

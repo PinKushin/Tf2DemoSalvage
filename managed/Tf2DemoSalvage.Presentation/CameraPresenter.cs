@@ -172,11 +172,12 @@ public sealed class CameraPresenter
 
     /// <summary>
     /// What the server says of the map's areas to the player who records (B1214, <see cref="DemoHost.AreaState"/>), or null for the whole view: in a
-    /// SourceTV demo, under `r_portalsopenall`, and through a free camera, which he does not stand at (above Valve: it loses no room, D246).
+    /// SourceTV demo, under `r_portalsopenall`, and through a free camera or one left in place, which he does not stand at (above Valve: it loses no
+    /// room, D246).
     /// </summary>
     /// <returns>The state.</returns>
     public AreaState? AreasNow() =>
-        _effectiveMode == CameraMode.Free || _settings.PortalsOpenAll ? null : _client?.Host?.AreaState;
+        !_followingAPlayer || _settings.PortalsOpenAll ? null : _client?.Host?.AreaState;
 
     /// <summary>What the map's occluders are asked by (B1229, <see cref="DemoHost.Occluders"/>): every view, a free camera's too.</summary>
     /// <returns>It; none before a demo.</returns>
@@ -266,6 +267,37 @@ public sealed class CameraPresenter
     private bool _followingAPlayer =>
         _effectiveMode is CameraMode.FirstPerson or CameraMode.ThirdPerson;
 
+    /// <summary>The camera that stays where the last view was (B1108).</summary>
+    private HeldCamera _held = new();
+
+    /// <summary>`m_iTraget1`: whom a view last followed, or a camera that stays put was given.</summary>
+    private int? _heldTarget;
+
+    /// <summary>Whether that camera, and not the watcher, picked whom the spectator follows.</summary>
+    private bool _pickedByHolding;
+
+    /// <summary>Whether the next view is the free camera's flight's own, which the frame's follows with the same time.</summary>
+    private bool _flown;
+
+    /// <summary>Whether this demo has said it has no such camera: a `+` bind that ends in `spec_mode` asks at every press.</summary>
+    private bool _saidNoHolding;
+
+    /// <summary>The number of a mode without a view, while <see cref="CameraMode.Kept"/> is on.</summary>
+    private int _keptMode;
+
+    /// <summary>Whether the view stays where the last one was.</summary>
+    private bool _holding => _cameraMode is CameraMode.Fixed or CameraMode.Kept;
+
+    /// <summary>`C_HLTVCamera::GetMode`: the mode asked for, by TF2's number (`shareddefs.h:491-501`).</summary>
+    public int ObserverMode => _cameraMode switch
+    {
+        CameraMode.FirstPerson => ObserverModes.InEye,
+        CameraMode.ThirdPerson => ObserverModes.Chase,
+        CameraMode.Fixed => ObserverModes.Fixed,
+        CameraMode.Kept => _keptMode,
+        _ => ObserverModes.Roaming,
+    };
+
     /// <summary>Where the free camera is, once it has been placed.</summary>
     /// <remarks>
     /// **A position, not an orbit.** Orbiting a point was the first version and it could not do the
@@ -339,7 +371,70 @@ public sealed class CameraPresenter
             _effectiveMode,
             _effectiveMode == CameraMode.FirstPerson ? FirstPersonCamera() : null,
             _effectiveMode == CameraMode.ThirdPerson ? ChaseCamera(seconds) : null,
-            FreeLookCamera());
+            FreeLookCamera(),
+            _holding ? HeldView() : null);
+
+    /// <summary>The view of one drawn frame: <see cref="ViewCameraNow"/>, and the frame's step of the camera that stays in place (B1108).</summary>
+    /// <param name="demoSeconds">Demo time since the last frame.</param>
+    /// <param name="seconds">How long the frame was: the engine turns that camera on `realtime`.</param>
+    /// <param name="paused">Whether the viewer is paused, which holds it (above Valve, D279).</param>
+    /// <returns>The camera.</returns>
+    public FreeCamera FrameView(double demoSeconds, double seconds, bool paused)
+    {
+        // Paused, or the flight's view before the frame's: no time of its own.
+        double passed = paused || _flown ? 0d : seconds;
+        _flown = false;
+
+        if (_holding)
+        {
+            StepHeld(_window().ShownTick, passed, paused);
+            return ViewCameraNow(demoSeconds);
+        }
+
+        if (_followingAPlayer)
+        {
+            TakeTarget(FollowedEntity());
+        }
+
+        FreeCamera view = ViewCameraNow(demoSeconds);
+        Follow(view, turned: _effectiveMode == CameraMode.ThirdPerson, passed);
+        return view;
+    }
+
+    /// <summary>One frame of the camera that stays put: `CalcFixedView`, or nothing at all in a mode `CalcView` has no case for.</summary>
+    private void StepHeld(double tick, double seconds, bool paused)
+    {
+        TakeTarget(_spectator.Spectating);
+
+        if (_cameraMode == CameraMode.Kept)
+        {
+            _held.Wait(seconds);
+        }
+        else if (paused)
+        {
+            _held.Hold(_spectator.LivingTarget(tick));
+        }
+        else
+        {
+            _held.Turn(_spectator.LivingTarget(tick), seconds);
+        }
+    }
+
+    private void Follow(FreeCamera view, bool turned, double seconds) =>
+        _held.Follow(new(view.Origin.X, view.Origin.Y, view.Origin.Z), view.Angles, turned, seconds);
+
+    private void TakeTarget(int? target)
+    {
+        if (target != _heldTarget)
+        {
+            _heldTarget = target;
+            _held.Retarget();
+        }
+    }
+
+    private FreeCamera HeldView() =>
+        new FreeCamera { Origin = (_held.Origin.X, _held.Origin.Y, _held.Origin.Z), Angles = _held.Angles, Aspect = Aspect }
+            .WithFieldOfView(ViewFovNow().Rendered(Aspect, FovRestricted()));
 
     /// <summary>
     /// Where the ears are: the camera drawn through, whichever it is (B1042). Behind a player they were at the free camera, wherever that
@@ -381,16 +476,24 @@ public sealed class CameraPresenter
     /// The camera the view would be seen through at <paramref name="tick"/>, in the mode on now: a seek's pre-roll culls its
     /// window's ticks with it (D271, the lead's design), so what each of them sets up bones for and light-averages is what
     /// playing through that tick would have drawn. **The free camera is the user's camera now**, which no tick moves. Each tick
-    /// is a frame of the playthrough, one tick long, so the chase camera's wall recovery steps by it.
+    /// is a frame of the playthrough, one tick long, so the chase camera's wall recovery and the held camera's turn step by it.
     /// </summary>
     /// <param name="tick">The tick.</param>
     /// <returns>The camera.</returns>
-    public FreeCamera ViewCameraAt(double tick) =>
-        ViewCamera.Active(
+    public FreeCamera ViewCameraAt(double tick)
+    {
+        if (_holding)
+        {
+            StepHeld(tick, _spectator.SecondsPerTick, paused: false);
+            return HeldView();
+        }
+
+        return ViewCamera.Active(
             _effectiveMode,
             _effectiveMode == CameraMode.FirstPerson ? FirstPersonCameraAt(tick) : null,
             _effectiveMode == CameraMode.ThirdPerson ? ChaseCameraAt(tick, _spectator.SecondsPerTick) : null,
             FreeLookCamera());
+    }
 
     /// <summary>Whether the fov's widening stops at 1.85:1 this frame — `view.cpp:1077-1078`, `ViewFov.RestrictsAspect`.</summary>
     /// <remarks>
@@ -446,13 +549,42 @@ public sealed class CameraPresenter
             return true;
         }
 
-        // `C_HLTVCamera::SetMode` returns where the mode is the one it has (`hltvcamera.cpp:549-550`).
-        if (mode == _cameraMode)
+        // `C_HLTVCamera::SetMode` returns where the mode is the one it has (`hltvcamera.cpp:549-550`); a kept one is by its number (`SetObserverMode`).
+        if (mode == _cameraMode && mode != CameraMode.Kept)
         {
             return true;
         }
 
         CameraMode leftFrom = _cameraMode;
+
+        if (mode is CameraMode.Fixed or CameraMode.Kept)
+        {
+            // With no demo there is no local player, and `spec_mode` returns (`SpectatorGUI.cpp:832-835`).
+            if (_client is null)
+            {
+                return true;
+            }
+
+            // From the view as it is, where no frame has been drawn of it yet, and with whom it follows: picked by nobody he would be chosen anew
+            // each tick, where `m_iTraget1` stays until a command changes it (`hltvcamera.cpp:568-573`).
+            if (!_holding)
+            {
+                Follow(ViewCameraNow(0d), turned: false, 0d);
+
+                if (_spectator.Spectating is null)
+                {
+                    _spectator.Spectating = _followingAPlayer ? FollowedEntity() : _heldTarget;
+                    _pickedByHolding = true;
+                }
+            }
+
+            _cameraMode = mode;
+            _view.CameraChanged();
+            _renderLog.LogInformation(
+                "{Message}", mode == CameraMode.Fixed ? "fixed camera on: it stays here and turns to the player" : $"mode {_keptMode} has no view: the camera stays here");
+
+            return true;
+        }
 
         if (mode == CameraMode.Free)
         {
@@ -469,9 +601,13 @@ public sealed class CameraPresenter
             // chasing; the shared tail is what a reader waits on.
             _renderLog.LogInformation(
                 "{Message}",
-                leftFrom == CameraMode.ThirdPerson
-                    ? "third person off, back to the free camera"
-                    : "first person off, back to the free camera");
+                leftFrom switch
+                {
+                    CameraMode.ThirdPerson => "third person off, back to the free camera",
+                    CameraMode.FirstPerson => "first person off, back to the free camera",
+                    CameraMode.Fixed => "fixed camera off, back to the free camera",
+                    _ => $"mode {_keptMode} off, back to the free camera",
+                });
 
             return true;
         }
@@ -513,13 +649,50 @@ public sealed class CameraPresenter
     /// Free comes last so the cycle ends where a viewer with no target can always sit, which is the
     /// same reason D98 makes it the fallback.
     /// </remarks>
-    public bool CycleCameraMode() =>
-        EnterCamera(_cameraMode switch
+    /// <remarks>
+    /// **One up from the number held, as `spec_mode` counts** (`SpectatorGUI.cpp:852-861`, B1108): past roaming to in-eye, never to the point of interest.
+    /// </remarks>
+    public bool CycleCameraMode()
+    {
+        int next = ObserverMode + 1;
+
+        if (next > ObserverModes.Roaming)
         {
-            CameraMode.Free => CameraMode.FirstPerson,
-            CameraMode.FirstPerson => CameraMode.ThirdPerson,
-            _ => CameraMode.Free,
-        });
+            next = ObserverModes.InEye;
+        }
+        else if (next == ObserverModes.PointOfInterest)
+        {
+            next = ObserverModes.Roaming;
+        }
+
+        return SetObserverMode(next);
+    }
+
+    /// <summary>`spec_mode n` (`SpectatorGUI.cpp:847-864`): any number is taken, one without a view too (B1108).</summary>
+    /// <param name="mode">The number.</param>
+    /// <returns>Always true: the key was the camera's.</returns>
+    public bool SetObserverMode(int mode)
+    {
+        switch (mode)
+        {
+            case ObserverModes.InEye:
+                return EnterCamera(CameraMode.FirstPerson);
+            case ObserverModes.Chase:
+                return EnterCamera(CameraMode.ThirdPerson);
+            case ObserverModes.Roaming:
+                return EnterCamera(CameraMode.Free);
+            case ObserverModes.Fixed:
+                return EnterCamera(CameraMode.Fixed);
+            default:
+                if (mode == ObserverMode)
+                {
+                    return true;
+                }
+
+                _keptMode = mode;
+                return EnterCamera(CameraMode.Kept);
+        }
+    }
 
     /// <summary>Refuses a camera this demo cannot answer, saying why — the D128 lock.</summary>
     /// <param name="wanted">The mode about to be entered.</param>
@@ -548,6 +721,16 @@ public sealed class CameraPresenter
         if (_spectator.Refuses(wanted) is not { } refusal)
         {
             return false;
+        }
+
+        if (wanted is CameraMode.Fixed or CameraMode.Kept)
+        {
+            if (_saidNoHolding)
+            {
+                return true;
+            }
+
+            _saidNoHolding = true;
         }
 
         _renderLog.LogWarning("{Message}", refusal.Message);
@@ -602,7 +785,7 @@ public sealed class CameraPresenter
     /// disagree. On a point-of-view demo it is the recorder; on a SourceTV demo it is whoever is
     /// being spectated.
     /// </remarks>
-    public int? FollowedEntity() => _spectator.Followed(_window().Tick);
+    public int? FollowedEntity() => Followed(_window().Tick);
 
     /// <summary>The viewport's width over its height, which is all a camera needs from a window.</summary>
     /// <remarks>16:9 before the control has a size, so a camera built during construction is sane.</remarks>
@@ -665,12 +848,13 @@ public sealed class CameraPresenter
         // **Following somebody is the window's condition, not the spectator's.** Which player comes
         // next is a fact about the roster whether or not anyone is watching; that this key does
         // nothing in the free camera is a decision about this UI, recorded on `_followingAPlayer`.
-        if (!_followingAPlayer)
+        // On SourceTV `spec_next` asks no mode at all (`SpectatorGUI.cpp:793-799`), so a camera that stays in place turns to the next one (B1108).
+        if (_freeLook)
         {
             return;
         }
 
-        SpectatorSwitch switched = _spectator.Cycle(_window().Tick, reverse);
+        SpectatorSwitch switched = _spectator.Cycle(_window().Tick, reverse, fromPicked: _holding);
 
         _spectateLog.LogDebug("{Message}", switched.Message);
 
@@ -700,7 +884,8 @@ public sealed class CameraPresenter
 
     /// <summary>Whose eyes the camera is in at a tick other than the transport's: the HUD's, during a seek.</summary>
     /// <param name="tick">The tick asked about.</param>
-    public int? Followed(int tick) => _spectator.Followed(tick);
+    /// <returns>The entity; from a camera that stays put, only one picked (B1108).</returns>
+    public int? Followed(int tick) => _holding ? _spectator.Picked(tick)?.EntityIndex : _spectator.Followed(tick);
 
     /// <summary>A demo is becoming the open one: the camera for its kind, `--spectate`, the server's flight speeds.</summary>
     /// <param name="spectateWho">`--spectate`'s text — a name, a user id or an entity index — or null.</param>
@@ -711,6 +896,23 @@ public sealed class CameraPresenter
         if (_beforeOpening is { } before)
         {
             _cameraMode = before;
+        }
+
+        // A camera that stays in place stays in the last demo's map: `game_newmap` ends in roaming (`hltvcamera.cpp:661-677`, B1108).
+        if (_holding)
+        {
+            _cameraMode = CameraMode.Free;
+        }
+
+        // `Reset` (`:90-108`): no place, no target, no time of the last turn.
+        _held = new HeldCamera();
+        _heldTarget = null;
+        _saidNoHolding = false;
+
+        if (_pickedByHolding)
+        {
+            _pickedByHolding = false;
+            _spectator.Spectating = null;
         }
 
         // **A point-of-view demo HAS one camera, so it opens on it** (D153). The recorder's own
@@ -970,7 +1172,10 @@ public sealed class CameraPresenter
         // new speed from its tick on, not over the whole demo.
         _freeCamera.SetServer(_serverNow() ?? FreeFlightPath.Shipped);
 
-        return _freeCamera.Fly(intent(), seconds, FreeLookCamera().Origin);
+        // One that moved is shown at once, and again by the frame it is in (`ViewerSession.FlyCamera`, `PlaceCamera`), which counts the time.
+        _flown = _freeCamera.Fly(intent(), seconds, FreeLookCamera().Origin);
+
+        return _flown;
     }
 
     /// <summary>This frame's <c>cl_showpos</c> subject, gathered from the camera and the demo.</summary>
