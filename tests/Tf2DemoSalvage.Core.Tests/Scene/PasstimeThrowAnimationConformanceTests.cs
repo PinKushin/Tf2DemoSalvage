@@ -64,6 +64,25 @@ public sealed class PasstimeThrowAnimationConformanceTests
         (ending, player.Entity.ThrowAnim.State).ShouldBe((ThrowAnimState.End, ThrowAnimState.None));
     }
 
+    /// <summary>
+    /// `GetEntityForLoadoutSlot` finds the gun he carries, in his hands or not (`tf_player_shared.cpp:11944-11959`); with none the state stays as it is
+    /// (`tf_playeranimstate.cpp:531-534`).
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Update_AThrowWithAnotherWeaponInHand_AsksTheGunHeCarries(bool carried)
+    {
+        const int Nothing = (1 << 21) - 1, GunHandle = 9 | (4 << 11);
+        AnimatedPlayer player = Player();
+        Gun(player, Charging);
+        FrameAt(player, 2.1f).ShouldBe(Begin);
+
+        player.Receive(Property("m_hMyWeapons", "000", carried ? GunHandle : Nothing), Property("DT_BaseCombatCharacter", "m_hActiveWeapon", Nothing));
+
+        FrameAt(player, 2.7f).ShouldBe(carried ? Middle : Begin);
+        player.Entity.ThrowAnim.State.ShouldBe(ThrowAnimState.Loop);
+    }
+
     /// <summary>The end is left only by one who does not wind up (`:564-570`), so a second throw begun in it waits until he lets go.</summary>
     [Test]
     public void Update_AThrowBegunInTheEndOfTheLast_WaitsUntilHeLetsGo()

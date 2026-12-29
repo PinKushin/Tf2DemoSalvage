@@ -320,9 +320,9 @@ public sealed class PlayerAnimState
     /// `CalcMainActivity` is `PlayerActivityState.For` with the feed's `HandleJumping`, `HandleSwimming` and
     /// `HandleMoving`'s cancel, stepped here once a frame as the engine steps it. Its `RestartMainSequence` calls
     /// (`:787-795`) set the cycle at once (<see cref="ClientEntityList.ApplyMainRestarts"/>).
-    /// **`CheckCYOAPDAAnimtion` before the base (`tf_playeranimstate.cpp:726`) plays for nobody in a demo** (B1079): it asks the player's
-    /// Steam inventory for the ConTracker (`:600-622`), a client has its own user's alone, and anybody else's answers an item that is not it
-    /// (`tf_item_inventory.cpp:355-357`, `:705-706`). **Not ported:** `m_nSpecificMainSequence`, and `ResetGroundSpeed` (`:1206`), whose interpolators are not ported.
+    /// **`CheckCYOAPDAAnimtion` before the base (`tf_playeranimstate.cpp:726`) is left out** (B1079): it asks the player's Steam inventory for the
+    /// ConTracker (`:600-622`), and one Steam has not filled answers an item that is not it (`tf_item_inventory.cpp:705-706`). That Steam fills the
+    /// watcher's own alone is not read. **Not ported:** `m_nSpecificMainSequence`, and `ResetGroundSpeed` (`:1206`), whose interpolators are not ported.
     /// **Above Valve (D233):** the engine's `RandomInt` is keyed on (entity, activity, tick) so a seek shows what playing
     /// through showed; it decides which variant comes up, never how often.
     /// </remarks>
@@ -468,16 +468,21 @@ public sealed class PlayerAnimState
     /// </summary>
     private void CheckPasstimeThrowAnimation(ClientEntity player, ModelFacts model, AnimStateFrame frame)
     {
+        if (frame.ChargesThrow is not { } charges)
+        {
+            return;
+        }
+
         float now = frame.CurTime;
         (ThrowAnimState state, float until) = player.ThrowAnim;
 
         switch (state)
         {
-            case ThrowAnimState.None when frame.ChargesThrow:
+            case ThrowAnimState.None when charges:
                 Play(PlayerAnimEvent.PasstimeThrowBegin, "ACT_MP_PASSTIME_THROW_BEGIN", ThrowAnimState.Loop);
                 break;
 
-            case ThrowAnimState.Loop when !frame.ChargesThrow:
+            case ThrowAnimState.Loop when !charges:
                 Play(PlayerAnimEvent.PasstimeThrowEnd, "ACT_MP_PASSTIME_THROW_END", ThrowAnimState.End);
                 break;
 
@@ -486,7 +491,7 @@ public sealed class PlayerAnimState
                 break;
 
             // One who winds up again in the end waits: `PASSTIME_THROW_ANIM_END` is left only by one who does not.
-            case ThrowAnimState.End when !frame.ChargesThrow && now > until:
+            case ThrowAnimState.End when !charges && now > until:
                 player.ThrowAnim = default;
                 break;
 
@@ -798,7 +803,7 @@ public sealed class PlayerAnimState
 /// </param>
 /// <param name="WeaponPoseParameters">The active weapon's `GetPlayerPoseParamList`, answered by the install; null for none.</param>
 /// <param name="KartGround">The ground's normal under a player in a kart (<see cref="ClientEntityList.KartGround"/>); null for none met, or no kart.</param>
-/// <param name="ChargesThrow">Whether his Pass Time gun's `GetCurrentCharge()` is above 0 (<see cref="ClientReads.ChargesPasstimeThrow"/>).</param>
+/// <param name="ChargesThrow">Whether his Pass Time gun's `GetCurrentCharge()` is above 0 (<see cref="ClientReads.ChargesPasstimeThrow"/>); null for no gun.</param>
 public readonly record struct AnimStateFrame(
     PlayerBody Body,
     PlayerGestureFeed Gestures,
@@ -807,7 +812,7 @@ public readonly record struct AnimStateFrame(
     Func<GestureHolder, string, Func<string, bool>?, string>? Translate,
     Func<GestureHolder, IReadOnlyList<(string Name, float Value)>>? WeaponPoseParameters = null,
     Vector3? KartGround = null,
-    bool ChargesThrow = false);
+    bool? ChargesThrow = false);
 
 /// <summary>`TFPassTimeThrowAnimState_t` (`tf_player_shared.h:212-217`).</summary>
 internal enum ThrowAnimState

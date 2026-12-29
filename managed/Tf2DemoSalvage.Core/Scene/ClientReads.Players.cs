@@ -41,22 +41,41 @@ internal static partial class ClientReads
     /// <summary>Whether a player winds up to throw Pass Time's ball: `CPasstimeGun::GetCurrentCharge() > 0` (`tf_weapon_passtime_gun.cpp:226-231`; B1079).</summary>
     /// <remarks>
     /// Above 0 as soon as the clock is past `m_fChargeBeginTime`, whatever `GetChargeMaxTime` divides by, which is 0 in TF2 as shipped (`:218-223`).
-    /// Of the weapon in his hands, where the engine asks his utility slot: the gun leaves the two states as it is holstered (`:149-151`).
+    /// The engine asks the gun of his utility slot, in his hands or not (`tf_playeranimstate.cpp:530`). The server has it idle before he takes another weapon
+    /// (`:698-702`), so one in no throw is asked of what is in his hands alone, and `m_hMyWeapons` is walked for the rest.
     /// </remarks>
     /// <param name="index">His entity.</param>
     /// <param name="entities">The entities.</param>
     /// <param name="curTime">`gpGlobals->curtime`.</param>
-    /// <returns>Whether he does.</returns>
-    internal static bool ChargesPasstimeThrow(int index, EntityStateTable entities, float curTime)
+    /// <param name="throwing">Whether his throw's animation is in any state but none.</param>
+    /// <returns>Whether he does; null for one in a throw who has no gun, whose state stays as it is (`tf_playeranimstate.cpp:531-534`).</returns>
+    internal static bool? ChargesPasstimeThrow(int index, EntityStateTable entities, float curTime, bool throwing)
     {
         // `THROWSTATE_CHARGING` and `THROWSTATE_CHARGED` (`tf_weapon_passtime_gun.h:94-102`).
         const int Charging = 1, Charged = 2;
 
-        return entities.TryGet(index, out EntityState? player) &&
-            entities.Resolve(player.ActiveWeaponHandle()) is { } slot &&
-            entities.TryGet(slot, out EntityState? gun) &&
-            gun.Integer("DT_PasstimeGun.m_eThrowState") is Charging or Charged &&
-            curTime > (gun.Number("DT_PasstimeGun.m_fChargeBeginTime") ?? 0f);
+        if (!entities.TryGet(index, out EntityState? player))
+        {
+            return null;
+        }
+
+        bool? charges = entities.Resolve(player.ActiveWeaponHandle()) is { } held ? Charges(held) : null;
+        if (!throwing)
+        {
+            return charges ?? false;
+        }
+
+        foreach (int carried in charges is null ? player.MyWeapons() : [])
+        {
+            charges ??= Charges(carried);
+        }
+
+        return charges;
+
+        bool? Charges(int slot) =>
+            entities.TryGet(slot, out EntityState? gun) && gun.Integer("DT_PasstimeGun.m_eThrowState") is { } state
+                ? state is Charging or Charged && curTime > (gun.Number("DT_PasstimeGun.m_fChargeBeginTime") ?? 0f)
+                : null;
     }
 
     /// <summary>The items a player carries and wears — the attribute providers `ProvideTo` registers — or null for none.</summary>
