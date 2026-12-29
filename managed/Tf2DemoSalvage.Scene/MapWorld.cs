@@ -683,8 +683,8 @@ public static class MapWorldBuilder
                 // across 38 overlays, and **every one of them on `overlays/stripe_red` or
                 // `concrete/stripe_blue`** — the red and blue wall stripes, which is precisely what
                 // the owner reported as missing from walls it belongs on. 90 of the 108 sit at
-                // roughly 45 degrees: chamfered corners, where the projection below works perfectly
-                // well. See OverlayFaceFilterProbe, which measures this on demand.
+                // roughly 45 degrees: chamfered corners, which `OverlayFragments` marks as well as
+                // any. See OverlayFaceFilterProbe, which measures this on demand.
                 //
                 // A face at 90 degrees to the overlay is a line seen along the overlay's normal, so it
                 // is marked with nothing, in the engine too. Two of cp_process's faces are.

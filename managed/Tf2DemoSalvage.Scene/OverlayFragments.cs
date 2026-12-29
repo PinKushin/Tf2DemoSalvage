@@ -20,11 +20,14 @@ internal readonly record struct OverlayCorner(Vector3 At, Vector2 Texture, Vecto
 /// **The mark is cut by the face, and each of its four corners holds a corner of its picture** (`0x180115390`): U0 V0, U0 V1, U1 V1, U1 V0, whatever shape the
 /// mapper pulled the quad into. A mark is not a rectangle: a road is many laid end to end, each cut slantwise to meet the next. Laying the picture over the
 /// quad's bounding rectangle, as this once did, gives each its own scale and place.
+///
+/// **And no piece is turned to go round as its face does.** Every cut keeps the quad's own order, so a mark a map has wound against its normal is a back
+/// and the cull drops it: TF2 shows no arrow and no "no trespassing" sign where <c>pd_watergate</c> has them, and a piece turned round shows them mirrored.
 /// </remarks>
 internal static class OverlayFragments
 {
-    /// <summary>How far above terrain an overlay is drawn, along each vertex's normal (`0x180111540`, `0x180112360`).</summary>
-    internal const float AboveTerrain = 0.1f;
+    /// <summary>How far off what it marks an overlay is drawn: along the face's normal (`0x180114a60`) or each terrain vertex's (`0x180111540`).</summary>
+    internal const float AboveGround = 0.1f;
 
     /// <summary>Half of <c>ON_VIS_EPSILON</c>'s band: a point nearer a plane than this lies on it (`0x18010f7d0`).</summary>
     private const float OnPlane = 0.0001f;
@@ -32,7 +35,7 @@ internal static class OverlayFragments
     /// <summary>The part of a plain face an overlay marks: a polygon for each triangle of the face's fan (`0x1801146f0`, `0x180114a60`).</summary>
     /// <param name="face">The face the overlay names.</param>
     /// <param name="overlay">The overlay.</param>
-    /// <returns>The polygons, each lying on the face.</returns>
+    /// <returns>The polygons, each lying <see cref="AboveGround"/> off the face.</returns>
     internal static List<List<OverlayCorner>> OnFace(BspSurface face, BspOverlay overlay)
     {
         List<List<OverlayCorner>> fragments = [];
@@ -60,7 +63,7 @@ internal static class OverlayFragments
 
             float slant = Vector3.Dot(basis, normal);
 
-            fragments.Add(TurnedAs(triangle, [.. kept.Select(point =>
+            fragments.Add([.. kept.Select(point =>
             {
                 // `0x180114a60`: the picture is read where the point stands in the quad, and the point is put on the face along the overlay's normal.
                 Vector2 inQuad = QuadBarycentric.Find(quad[0].At, quad[3].At, quad[2].At, quad[1].At, point.At);
@@ -68,11 +71,12 @@ internal static class OverlayFragments
                 Vector3 at = point.At - (basis * (slant == 0f ? off : off / slant));
                 (float lightU, float lightV) = face.Lighting.Project(at.X, at.Y, at.Z);
 
+                // Lit where it stands on the face, then drawn a tenth of a unit off it.
                 return new OverlayCorner(
-                    at,
+                    at + (normal * AboveGround),
                     QuadBarycentric.At(quad[0].Texture, quad[3].Texture, quad[2].Texture, quad[1].Texture, inQuad),
                     new Vector2(lightU, lightV));
-            })]));
+            })]);
         }
 
         return fragments;
@@ -81,7 +85,7 @@ internal static class OverlayFragments
     /// <summary>The part of a displacement an overlay marks: a polygon for each triangle of the grid (`0x18010e490`).</summary>
     /// <param name="patch">The displacement.</param>
     /// <param name="overlay">The overlay.</param>
-    /// <returns>The polygons, each lying on one triangle of the ground, raised by <see cref="AboveTerrain"/>.</returns>
+    /// <returns>The polygons, each lying on one triangle of the ground, raised by <see cref="AboveGround"/>.</returns>
     /// <remarks>
     /// **Cut on the flat face, then along the grid's own lines.** The quad is cut by the flat face's four edges, each point is found in that face
     /// (<see cref="QuadBarycentric.Find"/>), and the pieces are split there along every column, every row and every diagonal of the grid (`0x18010e6e0`). The
@@ -112,22 +116,9 @@ internal static class OverlayFragments
             return [];
         }
 
-        // A drawn face goes round from its start down the rows first, so its marks do too, or the cull drops them (B1208).
-        float area = 0f;
-
-        for (int corner = 0; corner < inGrid.Count; corner++)
-        {
-            area += Vector3.Cross(inGrid[corner].At, inGrid[(corner + 1) % inGrid.Count].At).Z;
-        }
-
-        if (area > 0f)
-        {
-            inGrid.Reverse(1, inGrid.Count - 1);
-        }
-
         List<List<Point>> pieces = [inGrid];
 
-        float diagonal = MathF.Sqrt(0.5f);
+        const float diagonal = 0.707f;
 
         // A cell's diagonal runs between the corners whose row and column add up to an even number, so every second one is a line of the grid.
         SplitAll(pieces, Vector3.UnitX, 1f, cells, 1, cells, 1);
@@ -141,8 +132,12 @@ internal static class OverlayFragments
             {
                 Vector2 on = Vector2.Clamp(new Vector2(point.At.X, point.At.Y), Vector2.Zero, Vector2.One);
 
+                // `PointInQuadFromBarycentric` (`0x1801773f0`), in the face as it is and not as it was moved onto the overlay's plane.
+                Vector3 flat = Vector3.Lerp(
+                    Vector3.Lerp(patch.Flat[start], patch.Flat[up], on.Y), Vector3.Lerp(patch.Flat[along], patch.Flat[far], on.Y), on.X);
+
                 return new OverlayCorner(
-                    Raised(patch.Mesh, on),
+                    Raised(patch, flat, on),
                     point.Texture,
                     QuadBarycentric.At(Light(patch, start), Light(patch, along), Light(patch, far), Light(patch, up), on));
             })]),
@@ -181,10 +176,11 @@ internal static class OverlayFragments
         {
             Vector3 along = flat[(edge + 1) % flat.Length] - flat[edge];
 
-            // An edge that is a point seen along the normal: the outline is a line there, and marks nothing.
+            // An edge that is a point seen along the normal cuts nothing: its plane comes out as nought there, and everything lies on it. The outline's
+            // other edges then run there and back along one line, and leave no more than two corners.
             if (along.LengthSquared() <= 0f)
             {
-                return [];
+                continue;
             }
 
             Vector3 normal = Vector3.Cross(basis, Vector3.Normalize(along));
@@ -279,9 +275,13 @@ internal static class OverlayFragments
 
     private static int Side(float off) => MathF.Abs(off) <= OnPlane ? 0 : MathF.Sign(off);
 
-    /// <summary>A place on the flat face lifted onto the ground: the same place in the grid's triangle there, up its normals (`0x18010e9f0`).</summary>
-    private static Vector3 Raised(DisplacementMesh ground, Vector2 on)
+    /// <summary>
+    /// A place on the flat face lifted onto the ground (`0x18010e9f0`): the flat point's weights in its triangle of the flat grid, given to the same three
+    /// corners as they stand, each up its normal (`0x180111540` for an even cell, `0x180112360` for an odd one).
+    /// </summary>
+    private static Vector3 Raised(DisplacementPatch patch, Vector3 flat, Vector2 on)
     {
+        DisplacementMesh ground = patch.Mesh;
         int cells = ground.Side - 1;
 
         // `0x18010e9f0`: the grid is a hair short, so its far edge lies in its last cell.
@@ -291,29 +291,44 @@ internal static class OverlayFragments
         float across = grid.X - column;
         float down = grid.Y - row;
 
-        Vector3 near = Up(row, column);
-        Vector3 right = Up(row, column + 1);
-        Vector3 below = Up(row + 1, column);
-        Vector3 opposite = Up(row + 1, column + 1);
+        int near = (row * ground.Side) + column;
+        int below = near + ground.Side;
+        (int right, int opposite) = (near + 1, below + 1);
 
         // An odd cell is cut from its right corner to the one below, an even one from the near corner to the opposite.
-        if (((row + column) & 1) == 1)
+        bool odd = ((row + column) & 1) == 1;
+        (int, int, int) one = odd ? (near, below, right) : (near, opposite, right);
+        (int, int, int) other = odd ? (below, opposite, right) : (near, below, opposite);
+        bool inOne = odd ? across + down < 1.000001f : down <= across;
+
+        if (!inOne)
         {
-            return across + down <= 1f
-                ? near + ((right - near) * across) + ((below - near) * down)
-                : opposite + ((below - opposite) * (1f - across)) + ((right - opposite) * (1f - down));
+            (one, other) = (other, one);
         }
 
-        return across >= down
-            ? near + ((right - near) * across) + ((opposite - right) * down)
-            : near + ((below - near) * down) + ((opposite - below) * across);
+        // Weights that do not add up to one put the point in the cell's other triangle, whose own are taken as they are.
+        Vector3 weights = Weights(one);
 
-        Vector3 Up(int atRow, int atColumn)
+        if (MathF.Abs(1f - (weights.X + weights.Y + weights.Z)) >= 0.001f)
         {
-            int index = (atRow * ground.Side) + atColumn;
-
-            return ground.Positions[index] + (ground.Normals[index] * AboveTerrain);
+            one = other;
+            weights = Weights(one);
         }
+
+        return (Up(one.Item1) * weights.X) + (Up(one.Item2) * weights.Y) + (Up(one.Item3) * weights.Z);
+
+        Vector3 Up(int index) => ground.Positions[index] + (ground.Normals[index] * AboveGround);
+
+        // `0x18015d6d0`: each corner's weight is the area the point makes with the other two, over the triangle's.
+        Vector3 Weights((int A, int B, int C) corners)
+        {
+            (Vector3 a, Vector3 b, Vector3 c) = (patch.Flat[corners.A], patch.Flat[corners.B], patch.Flat[corners.C]);
+            float whole = Area(a, b, c);
+
+            return whole == 0f ? Vector3.Zero : new Vector3(Area(b, c, flat), Area(a, c, flat), Area(a, b, flat)) / whole;
+        }
+
+        static float Area(Vector3 from, Vector3 to, Vector3 over) => Vector3.Cross(to - from, over - from).Length();
     }
 
     /// <summary>A fragment on terrain has the normal of its own first triangle (`0x18010e9f0`).</summary>
@@ -334,25 +349,6 @@ internal static class OverlayFragments
         Vector3 beside = new(-second.Y, second.X, 0f);
 
         return beside.Length() >= 0.001f ? Vector3.Normalize(beside) : Vector3.UnitZ;
-    }
-
-    /// <summary>The polygon going round as its face does, which is what the cull keeps.</summary>
-    private static List<OverlayCorner> TurnedAs(Vector3[] triangle, List<OverlayCorner> polygon)
-    {
-        Vector3 area = Vector3.Zero;
-
-        for (int corner = 1; corner + 1 < polygon.Count; corner++)
-        {
-            area += Vector3.Cross(polygon[corner].At - polygon[0].At, polygon[corner + 1].At - polygon[0].At);
-        }
-
-        if (Vector3.Dot(area, Vector3.Cross(triangle[1] - triangle[0], triangle[2] - triangle[0])) < 0f)
-        {
-            // The first corner stays the fan's.
-            polygon.Reverse(1, polygon.Count - 1);
-        }
-
-        return polygon;
     }
 
     private static Vector2 Light(DisplacementPatch patch, int index) => new(patch.Grid[index].LightU, patch.Grid[index].LightV);

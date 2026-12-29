@@ -80,14 +80,36 @@ public sealed class OverlayFragmentCoverageTests
         {
             foreach (OverlayCorner corner in piece)
             {
-                corner.At.Y.ShouldBe(corner.At.X, 0.001f);
-                corner.Texture.X.ShouldBe(corner.At.X / 400f, 0.0001f);
-                corner.Texture.Y.ShouldBe((corner.At.Z + HalfHeight) / 64f, 0.0001f);
+                // It is drawn a tenth of a unit off the wall, along the wall's normal.
+                Vector3 on = corner.At - (new Vector3(MathF.Sqrt(0.5f), -MathF.Sqrt(0.5f), 0f) * 0.1f);
+
+                on.Y.ShouldBe(on.X, 0.001f);
+                corner.Texture.X.ShouldBe(on.X / 400f, 0.0001f);
+                corner.Texture.Y.ShouldBe((on.Z + HalfHeight) / 64f, 0.0001f);
             }
 
-            // This wall's own corners go round anticlockwise as seen from the front.
-            Vector3.Dot(Vector3.Cross(piece[1].At - piece[0].At, piece[2].At - piece[0].At), new Vector3(1f, -1f, 0f)).ShouldBeGreaterThan(0f);
+            // Clockwise as seen from the front, as the mark goes, though this wall's own corners go round the other way.
+            Vector3.Dot(Vector3.Cross(piece[1].At - piece[0].At, piece[2].At - piece[0].At), new Vector3(1f, -1f, 0f)).ShouldBeLessThan(0f);
         }
+    }
+
+    /// <summary>
+    /// A mark whose corners go round against its normal keeps its turn, so the cull drops it. 72 of 49,245 marks are such, and TF2 shows none of three
+    /// looked at on <c>pd_watergate</c>. The control: the same mark the right way round turns the other way.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Fragments_OfAMarkWoundAgainstItsNormal_KeepItsTurn(bool wrong)
+    {
+        BspOverlay mark = OnGround(200f, 200f, wrong
+            ? [(100f, -100f), (100f, 100f), (-100f, 100f), (-100f, -100f)]
+            : [(-100f, -100f), (-100f, 100f), (100f, 100f), (100f, -100f)]);
+        List<List<OverlayCorner>> pieces = [.. OverlayFragments.OnFace(Square(400f), mark), .. OverlayFragments.OnTerrain(FlatGround(), mark)];
+
+        pieces.Count.ShouldBe(10, "two triangles of the face and eight of the ground");
+
+        // Clockwise as seen from above is what a drawn face is.
+        pieces.ShouldAllBe(piece => Vector3.Cross(piece[1].At - piece[0].At, piece[2].At - piece[0].At).Z > 0f == wrong);
     }
 
     /// <summary>
@@ -188,8 +210,32 @@ public sealed class OverlayFragmentCoverageTests
     }
 
     /// <summary>
-    /// The control on a real map: every piece on Harvest's hills lies on a triangle of the ground as it is drawn, so the grid's diagonals are cut the way
-    /// they are drawn. Cut the other way a piece spans two triangles and its middle stands off both.
+    /// The ground stands over the flat point it is asked for (`0x1801773f0`, `0x18015d6d0`), on a face whose cells are no parallelograms too: 400 wide at
+    /// the bottom and 200 at the top, rising to the right by as much as it goes right. The mark's own corners keep their places seen from above.
+    /// </summary>
+    [Test]
+    public void OnTerrain_AFaceThatIsNoParallelogram_LiftsAPointStraightUp()
+    {
+        Vector3[] flat = [.. Enumerable.Range(0, 9).Select(static index => new Vector3(index % 3 * (400f - (index / 3 * 100f)) / 2f, index / 3 * 200f, 0f))];
+        Vector3[] raised = [.. flat.Select(static at => at with { Z = at.X })];
+        DisplacementPatch patch = new(
+            [.. raised.Select(static at => new SurfaceVertex(at.X, at.Y, at.Z, 0f, 0f, 0f, 0f))],
+            flat,
+            new DisplacementMesh(3, raised, [.. Enumerable.Repeat(Vector3.UnitZ, 9)], [], []));
+
+        List<OverlayCorner> corners =
+            [.. OverlayFragments.OnTerrain(patch, OnGround(0f, 0f, [(50f, 50f), (50f, 300f), (150f, 300f), (150f, 50f)])).SelectMany(static piece => piece)];
+
+        foreach (Vector3 corner in new Vector3[] { new(50f, 50f, 50.1f), new(50f, 300f, 50.1f), new(150f, 300f, 150.1f), new(150f, 50f, 150.1f) })
+        {
+            corners.Min(at => Vector3.Distance(at.At, corner)).ShouldBeLessThan(0.01f, $"{corner}");
+        }
+    }
+
+    /// <summary>
+    /// The control on a real map: every piece on Harvest's hills lies, with each of its corners, on one triangle of the ground as it is drawn, so the grid's
+    /// diagonals are cut the way they are drawn. That says nothing where the two ways are one plane, so the cells whose diagonals pass each other by more
+    /// than a unit are counted.
     /// </summary>
     [Test]
     public void OnTerrain_EveryMarkOfARealMap_LiesOnTheGroundAsDrawn()
@@ -199,25 +245,39 @@ public sealed class OverlayFragmentCoverageTests
         Dictionary<int, BspSurface> faces = BspSurfaces.Read(map).ToDictionary(static surface => surface.FaceIndex);
         int pieces = 0;
         int off = 0;
+        int telling = 0;
 
         foreach (BspOverlay overlay in BspOverlays.Read(map))
         {
             foreach (BspSurface face in overlay.Faces.Where(faces.ContainsKey).Select(at => faces[at]).Where(static face => face.IsDisplacement))
             {
                 DisplacementPatch patch = terrain.ReadPatch(face).ShouldNotBeNull();
+                int across = patch.Mesh.Side - 1;
+
+                // On another face a line of the grid's numbers is not quite the edge of its flat triangles, so a corner may fall a little past one. And
+                // where the ground is drawn with some of its grid left out, the marks still go by all of it. And the engine never scales a point's three
+                // weights to add up to one, so in the sky's room, over 12,000 units from the origin, a rounding of 0.0001 moves a corner by a unit.
+                if (Vector3.Distance(patch.Flat[0] + patch.Flat[^1], patch.Flat[across] + patch.Flat[across * patch.Mesh.Side]) > 0.01f ||
+                    patch.Mesh.Indices.Count != across * across * 6 ||
+                    patch.Flat[0].Length() > 8192f)
+                {
+                    continue;
+                }
 
                 foreach (List<OverlayCorner> piece in OverlayFragments.OnTerrain(patch, overlay))
                 {
-                    Vector3 middle = piece.Aggregate(Vector3.Zero, static (sum, corner) => sum + corner.At) / piece.Count;
+                    (float far, float twist) = Under(patch.Mesh, piece);
 
                     pieces++;
-                    off += LiesOn(patch.Mesh, middle) ? 0 : 1;
+                    off += far > 0.11f ? 1 : 0;
+                    telling += twist > 1f ? 1 : 0;
                 }
             }
         }
 
-        pieces.ShouldBeGreaterThan(5000, "the control: the map has marks on terrain");
-        off.ShouldBe(0, $"of {pieces} pieces");
+        off.ShouldBe(0, $"of {pieces} pieces, {telling} on cells whose diagonals are not one plane");
+        pieces.ShouldBeGreaterThan(2000,"the control: the map has marks on terrain");
+        telling.ShouldBeGreaterThan(200, "the control: on many cells the two diagonals are not one plane");
     }
 
     /// <summary>
@@ -256,31 +316,48 @@ public sealed class OverlayFragmentCoverageTests
             new(surface.Vertices[corner].X, surface.Vertices[corner].Y, surface.Vertices[corner].Z);
     }
 
-    /// <summary>Whether a point stands over a triangle of the ground, no more than 0.11 off it: the lift is 0.1.</summary>
-    private static bool LiesOn(DisplacementMesh ground, Vector3 point)
+    /// <summary>
+    /// How far the farthest corner of a piece is from the triangle of the ground it lies on best, and how far that triangle's cell's two diagonals pass each
+    /// other.
+    /// </summary>
+    private static (float Off, float Twist) Under(DisplacementMesh ground, List<OverlayCorner> piece)
     {
+        (float off, float twist) = (float.PositiveInfinity, 0f);
+
         for (int at = 0; at + 2 < ground.Indices.Count; at += 3)
         {
-            (Vector3 a, Vector3 b, Vector3 c) = (
-                ground.Positions[ground.Indices[at]], ground.Positions[ground.Indices[at + 1]], ground.Positions[ground.Indices[at + 2]]);
-            Vector3 across = Vector3.Cross(b - a, c - a);
-            float whole = across.LengthSquared();
+            int[] corners = [ground.Indices[at], ground.Indices[at + 1], ground.Indices[at + 2]];
+            float farthest = piece.Max(corner => From(ground.Positions[corners[0]], ground.Positions[corners[1]], ground.Positions[corners[2]], corner.At));
 
-            if (whole <= 0f || MathF.Abs(Vector3.Dot(point - a, across)) > 0.11f * MathF.Sqrt(whole))
+            if (farthest >= off)
             {
                 continue;
             }
 
-            float ofB = Vector3.Dot(Vector3.Cross(point - a, c - a), across) / whole;
-            float ofC = Vector3.Dot(Vector3.Cross(b - a, point - a), across) / whole;
+            int near = (corners.Min(corner => corner / ground.Side) * ground.Side) + corners.Min(corner => corner % ground.Side);
 
-            if (ofB > -0.01f && ofC > -0.01f && ofB + ofC < 1.01f)
-            {
-                return true;
-            }
+            (off, twist) = (farthest, Vector3.Distance(
+                (ground.Positions[near] + ground.Positions[near + ground.Side + 1]) / 2f,
+                (ground.Positions[near + 1] + ground.Positions[near + ground.Side]) / 2f));
         }
 
-        return false;
+        return (off, twist);
+    }
+
+    /// <summary>How far a point is from a triangle: from its inside, or from the nearest of its edges.</summary>
+    private static float From(Vector3 a, Vector3 b, Vector3 c, Vector3 point)
+    {
+        Vector3 across = Vector3.Cross(b - a, c - a);
+        float whole = across.LengthSquared();
+        float ofB = Vector3.Dot(Vector3.Cross(point - a, c - a), across) / whole;
+        float ofC = Vector3.Dot(Vector3.Cross(b - a, point - a), across) / whole;
+
+        return ofB >= 0f && ofC >= 0f && ofB + ofC <= 1f
+            ? MathF.Abs(Vector3.Dot(point - a, across)) / MathF.Sqrt(whole)
+            : MathF.Min(FromEdge(a, b), MathF.Min(FromEdge(b, c), FromEdge(c, a)));
+
+        float FromEdge(Vector3 from, Vector3 to) =>
+            Vector3.Distance(point, from + ((to - from) * Math.Clamp(Vector3.Dot(point - from, to - from) / (to - from).LengthSquared(), 0f, 1f)));
     }
 
     /// <summary>The picture at the piece's corner that stands at a place, seen from above.</summary>

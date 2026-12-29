@@ -48423,7 +48423,42 @@ Such a road is many `info_overlay`s laid end to end, each pulled out of its rect
 *Measured* over 246 maps on this machine: 4,869 of 49,245 marks, on 217 maps, have a corner more than 2% of the picture off under the old rule, 3,210 of them by a quarter or more; 82 of 286 on `koth_harvest_final`, 47 of 383 on `cp_dustbowl`.
 
 **Fixed:** `OverlayFragments` is the engine's cutting, `QuadBarycentric` the published lookup. Tests: `OnFace_TwoMarksLaidEndToEnd_MeetAtTheEdgesOfTheirPictures` on two pieces of Harvest's road, `OnFace_ACornerInsideASlantedMark_ReadsThePictureThere`, `OnTerrain_ACornerInsideASlantedMark_HasThePictureOfItsCuts`, `OnTerrain_EveryMarkOfARealMap_LiesOnTheGroundAsDrawn`.
-*Two differences kept*: a piece is turned the way its face goes round, so 72 marks of the 49,245 whose corners go round the other way are drawn, and whether TF2 culls those was *not looked at*; and on a plain face a piece is not raised 0.1 off it as there, the depth bias standing for that (docs/findings/18-decals.md).
+**Signs drawn that TF2 does not show.** 72 of the 49,245 marks, on 18 maps, go round against their normal. The engine turns no piece, so the cull drops them; ours turned each as its face goes and drew them mirrored. *Seen* on `pd_watergate`: a red arrow (-2240 -60 368, 0 90), a "no trespassing" sign in mirror writing (-2230 -354 330, 0 180) and
+a drain (-1984 -304 420, 60 0) in ours, and none of them in TF2. A piece now keeps the quad's own turn. Test: `Fragments_OfAMarkWoundAgainstItsNormal_KeepItsTurn`.
+*Not seen*: the two pictures again with the fixed build. *Not measured*: what the added corners cost a frame or a load.
+
+## B1253 — a map's color correction is not applied (2026-12-29) — OPEN
+
+*Seen* beside TF2 on a tour of ten match maps: `cp_badlands` is darker and paler than TF2's (camera 365 -641 494, 7 120, and 336 3480 285, 10 37), by 1.2 in linear light at both spots, and `cp_snakewater_final1` is bluer (-2192 2448 256, 16 338), by about a tenth.
+*Measured*: with `mat_colorcorrection 0` and the map loaded again TF2 over ours is 1.000 in each channel on both maps. (Turned off without a reload it changes nothing.) No code here reads `color_correction`.
+69 of 246 maps on this machine have one that is on at the start and that no `OnMapSpawn` kills or disables; `cp_gullywash_final1` kills its own and matches.
+*Read*: `C_ColorCorrection::ClientThink` (`c_colorcorrection.cpp:107`) weighs each table by the player's distance; `engine_post_ps2x.fxc` applies up to four 32 by 32 by 32 tables after the bloom, on gamma values; `materialsystem.dll` of 2026-12-16 (`0x180003cb0`, `0x180003a00`, `0x180004ae0`) reads a table of 98,304 bytes, red fastest,
+keeps the larger of two weights and scales weights that add up to 0.999 or more to one.
+*Not known*: what `mat_colorcorrection` is on a TF2 nobody has set up: its built-in default is 0 and `dxsupport.cfg` sets it by graphics level.
+
+## B1254 — the grates of spawn doors are missing (2026-12-29) — OPEN
+
+*Seen* beside TF2: on `cp_dustbowl` (camera -1528 376 226, 11 254) the doorway at the end of the yard is empty where TF2 has a wire grate in an orange frame, and on `pl_badwater` (217 -2564 521, 18 85) the one at the left edge.
+They are `props_gameplay/door_grate002_top.mdl` and `_bottom.mdl`, `prop_dynamic`s parented to a `func_door` of `rendermode` 10, which is never drawn.
+*Measured* with `moment-dump` on the demo's tick: the two props are there, their parent is named (entity 500), and they stand at their offset from it, (0.125, -0.281, 5), so at the map's origin.
+*Seen*: 0.1.0-beta.76 misses them too, at the same spot and tick. *Not known*: whether the viewer places them there too or that is the probe's view alone, and why.
+
+## B1255 — a tree of Dustbowl's sky room is lit in stripes (2026-12-29) — OPEN
+
+*Seen* beside TF2 on `cp_dustbowl` (camera 1544 2184 114, 15 14, at the right edge over the fence): a cypress of the 3D sky is orange and violet in stripes where TF2 has one flat green. *Not known*: which model it is, how it is lit, and whether other models of sky rooms are lit so.
+
+## B1256 — the wire of a far wooden fence is not drawn (2026-12-29) — OPEN
+
+*Seen* beside TF2 on `pl_upward` (camera -64 -2784 512, 6 43, right of the middle): the frames are there and the wire in them is gone, where TF2 (Direct3D 9) has it as dots. The same fence near by is equal. It is no level of detail: both draw the first. *Not known*: the model, and what its texture's alpha comes to at that distance on either side.
+
+## B1257 — a tower TF2 hides behind closed areaportals is drawn (2026-12-29) — OPEN
+
+*Seen* beside TF2 on `cp_process_f12` (camera -560 -513 1024, 12 42): `props_spytech/radio_tower001`, a static prop at 864 2920 904, stands over the building in ours and not in TF2.
+*Measured* in TF2: `r_portalsopenall 1` shows it; `r_occlusion 0` and `r_novis 1` do not. So an areaportal closed to that view hides it. *Not known*: which, why it is open in ours, and on how many maps this shows; it may be a rule and not one tower (B1214, B1229).
+
+## B1258 — hazard stripes are a shade blurrier than TF2's (2026-12-29) — OPEN
+
+*Seen* beside TF2 on Direct3D 9: the black of the yellow stripes round `cp_gullywash_final1`'s middle point (camera 157 -448 982, 30 16) and `cp_process_f12`'s (-560 -513 1024, 12 42) is paler in ours. They are marks; the floor beside them is equal. *Not known*: whether another mip level is taken, and why for marks alone.
 
 ## B1290 — a mark drawn with `Modulate` darkens where its picture is see-through (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
 

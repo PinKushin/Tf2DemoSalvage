@@ -220,7 +220,11 @@ slantwise to meet the next, and every joint showed.
 | … a piece's point is put on the face along the overlay's normal, 0.1 off it, and reads the picture by where it stands in the quad | `0x180114a60` |
 | terrain: cut by the flat face's four edges, each point found in that face | `0x18010f3c0` |
 | … split along every column, every row and every second diagonal of the grid, each way | `0x18010e490`, `0x18010e6e0` |
-| … each point lifted by its cell's own triangle, the texture copied from the cuts, the normal that of the piece's first triangle | `0x18010e9f0` |
+| … each point's texture copied from the cuts, the normal that of the piece's first triangle | `0x18010e9f0` |
+| … and lifted: its flat place (`PointInQuadFromBarycentric`), that place's three area weights in the flat grid's triangle there, the same weights over the three corners as displaced, each 0.1 up its normal. An even cell is cut from its near corner to the opposite, an odd one across; weights that miss one by 0.001 mean the cell's other triangle | `0x1801773f0`, `0x180111540`, `0x180112360`, `0x18015d6d0` |
+
+No step turns a piece round, so it goes round as the quad does, and a mark wound against its normal is a back
+that the cull drops: `pd_watergate`'s mirrored "no trespassing" sign is in the map and TF2 never shows it.
 
 So the engine does clip the quad to the face, the way B134 threw out. What was wrong with that code
 was not the direction but the drop: it went along the FACE's normal, and the engine's goes along the
@@ -241,7 +245,7 @@ wrong together.
 | pass order | `DrawWorld` (surfaces **and** overlays), then `DrawOpaqueRenderables` (static props, brush models) — `viewrender.cpp:5487` | props were batched **with** the world, so they preceded the overlay pass | **fixed**, B135 |
 | overlay cull mode | the material's, and `MATERIAL_CULLMODE_CCW` is the default — `imaterialsystem.h:180` | `CullMode.None`, copied from the world's both-sided state | **fixed**, B135 |
 | depth writes on a marking | `EnableDepthWrites( false )` — `DecalModulate_dx9.cpp:66` | wrote depth, so an overlay occluded what was drawn afterwards | **fixed**, B135 |
-| depth bias | `SHADER_POLYOFFSET_DECAL` → `m_DepthBias_Decal = -262144` — `materialsystem_config.h:223` | none. Valve's number is a **D3D9** value and the APIs disagree on what a bias is (D46, D48); our fragments are coplanar by construction since B134, so the intent needs no offset | differs **deliberately** |
+| depth bias | `SHADER_POLYOFFSET_DECAL` → `m_DepthBias_Decal = -262144` — `materialsystem_config.h:223` | the reciprocals the engine applies, by B456's row; and a piece stands 0.1 off what it marks, as there (B1251) | **fixed**, B456 and B1251 |
 | render order | four layers, `OVERLAY_RENDER_ORDER_NUM_BITS`, packed into `m_nFaceCountAndRenderOrder` and set by `SetRenderOrder` | batches keyed by order and material, emitted order-major — read from `COverlayMgr::RenderOverlays` in engine.dll (below) | **fixed**, B138 |
 | fade distance | `doverlayfade_t` in `LUMP_OVERLAY_FADES` (60), per overlay while `r_overlayfadeenable` is 0 (engine.dll 0x18010a580) | read; faded per batch from the view origin | **fixed**, B455 |
 | decal polygon offset | `ApplyZBias` (shaderapidx9 0x180014600) applies the **reciprocals**: 1/−262144 of the range, slope 1/−0.5 | DecalModulate takes −64 steps and −2 | **fixed**, B456 |
