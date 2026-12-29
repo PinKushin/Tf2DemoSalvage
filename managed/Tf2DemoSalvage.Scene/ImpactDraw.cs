@@ -249,6 +249,95 @@ public static class ImpactDraw
         }
     }
 
+    /// <summary>`STEAMJET_NUMRAMPS` (`c_steamjet.cpp:25`).</summary>
+    private const int SteamRamps = 5;
+
+    /// <summary>`UpdateLightingRamp`'s five colors (`c_steamjet.cpp:488-527`; B990).</summary>
+    /// <param name="ramp">Where and with what the jet sampled.</param>
+    /// <param name="light">`WorldGetLightForPoint( at, false )`.</param>
+    /// <returns>The colors, from the jet on, each scaled down to 1 at its most.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="light"/> is null.</exception>
+    public static Vector3[] SteamColors(SteamRamp ramp, Func<Vector3, Vector3> light)
+    {
+        ArgumentNullException.ThrowIfNull(light);
+
+        Vector3[] colors = new Vector3[SteamRamps];
+
+        for (int at = 0; at < SteamRamps; at++)
+        {
+            Vector3 color = light(ramp.From + ((ramp.To - ramp.From) * ((float)at / (SteamRamps - 1))));
+
+            color = ramp.Emissive ? Vector3.Clamp(color + ramp.Color, Vector3.Zero, Vector3.One) : color * ramp.Color;
+            colors[at] = color / MathF.Max(1f, MathF.Max(color.X, MathF.Max(color.Y, color.Z)));
+        }
+
+        return colors;
+    }
+
+    /// <summary>A steam jet's puffs, `C_SteamJet::RenderParticles` (`c_steamjet.cpp:357-416`; B990).</summary>
+    /// <param name="jet">The jet.</param>
+    /// <param name="colors">Its light (<see cref="SteamColors"/>).</param>
+    /// <param name="eye">The camera's position.</param>
+    /// <param name="forward">Its forward.</param>
+    /// <param name="right">Its right.</param>
+    /// <param name="up">Its up.</param>
+    /// <param name="into">The material's corners, added to.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>
+    /// <code>
+    /// color = the five by lifetime / ( die + 0.001 );   alpha = sin( π · lifetime / die ) · m_clrRender.a;   turned by m_flRoll, a heat wave not
+    /// size  = lerp( start, end, lifetime ): by the SECONDS it has lived and not by their share (`:397`, `:407`), so past one it goes beyond the end
+    /// </code>
+    /// Farthest first, as <see cref="Dust"/>. *Not carried*: a heat wave's random normal, which its `Refract` reads only for a reflection.
+    /// </remarks>
+    internal static void Steam(
+        ClientSteamJet jet, IReadOnlyList<Vector3> colors, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, List<DetailSpriteVertex> into)
+    {
+        ArgumentNullException.ThrowIfNull(jet);
+        ArgumentNullException.ThrowIfNull(colors);
+        ArgumentNullException.ThrowIfNull(into);
+
+        List<(float Depth, int Mote)> depths = _depths ??= [];
+        depths.Clear();
+
+        for (int each = 0; each < jet.Puffs.Count; each++)
+        {
+            float depth = Vector3.Dot(jet.Puffs[each].Position - eye, forward);
+
+            if (depth > 0f)
+            {
+                depths.Add((depth, each));
+            }
+        }
+
+        FarthestFirst(depths);
+
+        foreach ((float _, int each) in depths)
+        {
+            SteamPuff puff = jet.Puffs[each];
+            float alpha = MathF.Sin(puff.Lifetime * 3.14159f / puff.DieTime) * (jet.Color.Alpha / 255f);
+
+            if (!(alpha >= 0.001f))
+            {
+                continue;
+            }
+
+            float along = puff.Lifetime / (puff.DieTime + 0.001f) * (SteamRamps - 1);
+            int from = Math.Clamp((int)along, 0, SteamRamps - 2);
+            Vector3 color = Vector3.Min(Vector3.Lerp(colors[from], colors[from + 1], along - from), Vector3.One);
+            (float start, float end) = jet.HeatWave ? jet.Size : (puff.StartSize, puff.EndSize);
+            float size = start + ((end - start) * puff.Lifetime);
+            (float sa, float ca) = MathF.SinCos(jet.HeatWave ? 0f : puff.Roll);
+
+            Square(
+                puff.Position,
+                ((right * ca) + (up * sa)) * size,
+                ((up * ca) - (right * sa)) * size,
+                (Byte(color.X), Byte(color.Y), Byte(color.Z), Byte(alpha)),
+                into);
+        }
+    }
+
     /// <summary>
     /// `particlesphere_vs20.fxc:92-131` for one corner: the way to the light in the normal map's space, halved and raised by a half, in
     /// <see cref="DetailSpriteVertex.NextU"/> to <see cref="DetailSpriteVertex.Blend"/>, and the light there in the second image's first three.

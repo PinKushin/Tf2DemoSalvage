@@ -77,6 +77,7 @@ public sealed class ClientSmokeStackEntity(int index)
     private float _twist;
     private float _rollSpeed;
     private Vector3 _wind;
+    private Vector3 _place;
 
     /// <summary>The puffs there now, oldest first.</summary>
     public IReadOnlyList<SmokePuff> Puffs => _puffs;
@@ -99,7 +100,7 @@ public sealed class ClientSmokeStackEntity(int index)
     /// <summary>The material `m_iMaterialModel` named as it was made, without its `.vmt`; null for none.</summary>
     public string? Material { get; private set; }
 
-    /// <summary>`GetSortOrigin`: where the stack is.</summary>
+    /// <summary>`GetSortOrigin`: where its topmost parent is (`baseparticleentity.cpp:96-101`).</summary>
     public Vector3 SortOrigin { get; private set; }
 
     /// <summary>A material as `Start` names it to the material system (`c_smokestack.cpp:237-245`).</summary>
@@ -162,9 +163,9 @@ public sealed class ClientSmokeStackEntity(int index)
     internal void Update(ClientEntityList list, ClientEntity entity, float frameTime)
     {
         float step = MathF.Min(frameTime, ClientFuncDust.LongestStep);
-        (float x, float y, float z) = entity.AbsOrigin;
 
-        SortOrigin = new Vector3(x, y, z);
+        _place = entity.AbsPlace;
+        SortOrigin = entity.RootMoveParent.AbsPlace;
 
         if (_emits)
         {
@@ -202,7 +203,7 @@ public sealed class ClientSmokeStackEntity(int index)
 
             // `FRand` is `rand()` (`particle_util.h:30-33`).
             (float sine, float cosine) = MathF.SinCos(list.Rand(0f, 2f * MathF.PI));
-            Vector3 at = SortOrigin + (right * (cosine * _baseSpread)) + (forward * (sine * _baseSpread));
+            Vector3 at = _place + (right * (cosine * _baseSpread)) + (forward * (sine * _baseSpread));
             Vector3 aside = list.Rand(-_spreadSpeed, _spreadSpeed) * right;
             Vector3 velocity = aside + (list.Rand(-_spreadSpeed, _spreadSpeed) * forward) + (_speed * up);
 
@@ -244,11 +245,11 @@ public sealed class ClientSmokeStackEntity(int index)
 
             if (twist != 0f)
             {
-                float x = at.X - SortOrigin.X;
-                float y = at.Y - SortOrigin.Y;
+                float x = at.X - _place.X;
+                float y = at.Y - _place.Y;
 
-                at.X = (x * cosine) + (y * sine) + SortOrigin.X;
-                at.Y = (y * cosine) - (x * sine) + SortOrigin.Y;
+                at.X = (x * cosine) + (y * sine) + _place.X;
+                at.Y = (y * cosine) - (x * sine) + _place.Y;
             }
 
             _puffs[kept++] = puff with

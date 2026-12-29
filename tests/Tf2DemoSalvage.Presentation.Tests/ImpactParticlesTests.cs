@@ -161,6 +161,45 @@ public sealed class ImpactParticlesTests
             played, null, tick, default, Camera, width, static _ => 1f,
             static _ => DecalWorld.Empty, drawMonitors, Hosted.Host(played), Hosted.Fired(played));
 
+    /// <summary>A map's steam jet through a frame's own path (B990): its puffs along it, in the map's light where it stands, and gone where it is gone.</summary>
+    [Test]
+    public void WithOver_AMapWithASteamJet_DrawsItsPuffsAlongIt()
+    {
+        DemoMoments played = Timeline(
+            [
+                new(
+                    50,
+                    ClientSteamJet.ClassName,
+                    new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                    {
+                        ["DT_SteamJet.m_vecOrigin"] = PropertyValue.FromVector(500f, 0f, 64f),
+                        ["DT_SteamJet.m_Speed"] = PropertyValue.FromFloat(120f),
+                        ["DT_SteamJet.m_Rate"] = PropertyValue.FromFloat(26f),
+                        ["DT_SteamJet.m_JetLength"] = PropertyValue.FromFloat(80f),
+                    }),
+            ],
+            [],
+
+            // Only so the demo is this long.
+            Effect(600, "CTETFBlood"));
+        (ImpactParticles impacts, _) = Presenter();
+        ImpactMap map = new Map().Data();
+        DemoHost host = new Hosted.Walk(Hosted.DemoOf(played)!).To(400);
+        ClientSteamJet jet = host.Entities!.Get(50)!.SteamJet!;
+        ImpactFrame frame = Frame(played, 400) with { Host = host };
+
+        impacts.StepOver(frame, map);
+        List<DetailSpriteVertex> drawn = Quads(impacts.WithOver([], frame, map));
+
+        jet.Puffs.Count.ShouldBeGreaterThan(5, "the control");
+        (drawn.Count / 6).ShouldBe(jet.Puffs.Count(static puff => puff.Lifetime > 0.001f));
+        drawn.Min(static corner => corner.X).ShouldBeGreaterThan(450f);
+        drawn.Max(static corner => corner.X).ShouldBeInRange(550f, 620f);
+        Vector3 light = EffectEntities.UnclampedLightAt(map.Lighting, new Vector3(500f, 0f, 64f));
+
+        drawn[0].Red.ShouldBe(MathF.Min(light.X, 1f), 0.01f);
+    }
+
     /// <summary>
     /// The falling snow through a frame's own path (B990): full as a map is met and after a seek (D270), moved by the frames between, still where
     /// the host's time stands (D279), round a free camera wherever it is, and gone with the map.
