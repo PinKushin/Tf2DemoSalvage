@@ -342,6 +342,10 @@ public static class EngineConVars
         new("r_ambientmin", "0.3", Replicated: false, Cheat: false),                         // engine.dll FUN_180006950, flags 0x80, B672
         new("r_ambientfraction", "0.1", Replicated: false, Cheat: true),                     // engine.dll FUN_180006910, flags 0x4000, B672
         new("r_portalsopenall", "0", Replicated: false, Cheat: true),                        // clientleafsystem.cpp:34, B1214
+        new("r_occlusion", "1", Replicated: false, Cheat: false),                            // engine.dll OcclusionSystem.cpp, flags 0, B1229
+        new("r_occludeemaxarea", "0", Replicated: false, Cheat: false),                      // the same
+        new("r_occluderminarea", "0", Replicated: false, Cheat: false),                      // the same
+        new("r_occludermincount", "0", Replicated: false, Cheat: false),                     // the same
         new("mat_phong", "1", Replicated: false, Cheat: false),                              // engine; help
 
         // materialsystem.dll's registration, the default string at 0x1800b69b4 (finding 99; D229): threaded on 2+
@@ -461,6 +465,7 @@ public static class EngineConVars
         new("hud_saytext_time", "12", Replicated: false, Cheat: false),                        // hud_basechat.cpp:37
         new("cl_chatfilters", "63", Replicated: false, Cheat: false),                          // hud_basechat.cpp:39
         new("cl_hud_minmode", "0", Replicated: false, Cheat: false),                           // tf/clientmode_tf.cpp:288
+        new("cl_mvm_wave_status_visible_during_wave", "0", Replicated: false, Cheat: false),   // tf/tf_hud_mann_vs_machine_status.cpp:48
         new("cl_use_tournament_specgui", "0", Replicated: false, Cheat: false),                // tf/vgui/tf_spectatorgui.cpp:77
         new("cl_spec_carrieditems", "1", Replicated: false, Cheat: false),                     // tf/vgui/tf_spectatorgui.cpp:69
         new("tf_hide_custom_decals", "0", Replicated: false, Cheat: false),                    // econ/econ_item_view.cpp:40

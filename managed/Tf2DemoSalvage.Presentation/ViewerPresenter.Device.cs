@@ -156,6 +156,7 @@ public sealed partial class ViewerPresenter
         device.ObserverTarget = _camera.FollowedEntity();
 
         device.AreaState = _camera.AreasNow();
+        device.Occlusion = _camera.OcclusionNow();
         device.SetCamera(viewing, surfaceColours);
 
         // **The host renders through what that view decided** (D283 group B): `CViewRender::RenderView` follows `SetUpViews`,

@@ -70,6 +70,7 @@ public static class HudStates
             RoundTimers = frame?.RoundTimers ?? [],
             Teams = frame?.Teams ?? [],
             Objectives = frame?.Objectives,
+            Wave = frame?.Wave,
             TouchedPoint = host.TouchedPoint,
             EscortBlue = host.EscortFor(TeamBlue),
             EscortRed = host.EscortFor(TeamRed),

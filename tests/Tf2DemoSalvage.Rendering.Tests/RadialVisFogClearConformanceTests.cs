@@ -31,6 +31,18 @@ public sealed class RadialVisFogClearConformanceTests
     }
 
     /// <summary>
+    /// `if ( enginetrace->GetPointContents( viewRender.origin ) == CONTENTS_SOLID ) nClearFlags |= VIEW_CLEAR_COLOR;` after the 3D sky (`:2108-2115`, B1210):
+    /// solid and nothing besides; not where the main view then draws the 2D sky, which would cover it.
+    /// </summary>
+    [TestCase(1, true, SkyboxVisibility.ThreeDimensional, true)]
+    [TestCase(1, false, SkyboxVisibility.None, true)]
+    [TestCase(1, false, SkyboxVisibility.TwoDimensional, false)]
+    [TestCase(0, true, SkyboxVisibility.ThreeDimensional, false)]
+    [TestCase(1 | 2, true, SkyboxVisibility.ThreeDimensional, false)]
+    public void ClearsMainViewInSolid_TheEyesContents_AreSolidAlone(int contents, bool drew3dSkybox, SkyboxVisibility visible, bool expected) =>
+        WorldRenderer.ClearsMainViewInSolid(contents, drew3dSkybox, visible).ShouldBe(expected);
+
+    /// <summary>
     /// Amber, 200 100 0: stored as the bytes unscaled; under integer HDR at scale 4 (factor 1.8779) red 375.6 wraps to 119 and
     /// green 187.8 truncates to 187. A colour of null (no fog drawn yet) clears nothing.
     /// </summary>

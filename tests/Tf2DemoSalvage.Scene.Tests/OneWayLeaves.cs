@@ -18,13 +18,14 @@ internal static class OneWayLeaves
     public const int Below = 2;
 
     /// <summary>The map's tree.</summary>
-    public static BspLeafTree Tree()
+    /// <param name="below">The cluster below the split; -1 for none, as inside a wall.</param>
+    public static BspLeafTree Tree(int below = 1)
     {
         // Leaf 0 is the solid leaf every tree carries; the two real ones follow it.
         byte[] leaves = new byte[32 * 3];
 
         Leaf(leaves, Above, cluster: 0);
-        Leaf(leaves, Below, cluster: 1);
+        Leaf(leaves, Below, below);
 
         // One node splitting on z (the plane's normal at 0, its distance 0), its front child leaf 1 and its back leaf 2, each
         // written `-leaf - 1`.

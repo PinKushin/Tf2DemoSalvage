@@ -88,7 +88,7 @@ public sealed class WorldCulling
     /// `VisibleWorld` says why), so a cull for frame N+1 run while frame N draws would rewrite N's runs under the draw.
     /// Rebuilt from the map's own inputs rather than copied: once per map, and nothing mutable can be shared by mistake.
     /// </remarks>
-    public WorldCulling Twin() => new(_tree, _made.Pvs, _made.LeafFaces, _made.Spans) { SkyArea = SkyArea, Portals = Portals };
+    public WorldCulling Twin() => new(_tree, _made.Pvs, _made.LeafFaces, _made.Spans) { SkyArea = SkyArea, Portals = Portals, Occluders = Occluders };
 
     /// <summary>The map's tree, for the fog volume walk (B62).</summary>
     public BspLeafTree Tree => _tree;
@@ -145,6 +145,9 @@ public sealed class WorldCulling
 
     /// <summary>The map's area portals (B1214), or null for none. It holds no state of a view, so twins share it.</summary>
     public AreaPortals? Portals { get; init; }
+
+    /// <summary>The map's occluders (B1229), or null for none; shared as <see cref="Portals"/> are.</summary>
+    public MapOccluders? Occluders { get; init; }
 
     /// <summary>The runs making up the 3D skybox room, seen from the sky view's own eye.</summary>
     /// <param name="x">The SKY view's position — not the player's.</param>

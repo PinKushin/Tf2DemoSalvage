@@ -539,9 +539,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// also the interpolation list the presenter handed back to the sampler, and `ShouldInterpolate`
     /// asks nothing a renderer knows — see <see cref="EntityModelSet.InView"/> for the whole account.
     /// Passed straight through rather than recomputed, so the answer the fade reads is the one the
-    /// cull produced.
+    /// cull produced. One behind an occluder is in it (<see cref="EntityModelSet.InCluster"/>).
     /// </remarks>
-    public IReadOnlySet<int> InView => _models.InView;
+    public IReadOnlySet<int> InView => _models.InCluster;
 
     /// <summary>One matrix per drawn entity.</summary>
     public IReadOnlyList<ModelInstance> Instances => _instancesByHalf[_drawnHalf];
