@@ -436,7 +436,7 @@ public sealed class ClientCorpses
     /// A ragdoll, and the killing blow applied at creation as `RagdollCreate` does (B58), staged so it lands on the first step — and before the inherited
     /// velocity, `CRagdoll::Init`'s order (`ragdoll.cpp:115`, `:121`): each push ends in a limit.
     /// </summary>
-    private static IvpRagdoll Fallen(IvpRagdollWorld world, CorpseSeed seed, CorpseBody body)
+    internal static IvpRagdoll Fallen(IvpRagdollWorld world, CorpseSeed seed, CorpseBody body)
     {
         IvpRagdoll made = IvpRagdoll.Create(world, seed.Shape, seed.Start);
         body.Blow = seed.Force;

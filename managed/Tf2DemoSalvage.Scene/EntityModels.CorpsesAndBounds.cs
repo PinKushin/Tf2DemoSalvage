@@ -72,11 +72,12 @@ public sealed partial class EntityModelSet
         }
 
         // The pose of 0.05 seconds before first, as `GetRagdollInitBoneArrays` takes them, so the set is left at the one he starts in (B1227).
-        (Vector3 Position, Quaternion Orientation)[]? before = corpse.Pose.HostBones?.Swing is { } swing
-            ? Posed(corpse with { Pose = corpse.Pose with { PoseParameters = swing.PoseParameters, Cycle = swing.Cycle } })
-            : null;
+        bool lay = DeathOf(corpse) is not null;
+        LimbSwing? swing = lay ? null : corpse.Pose.HostBones?.Swing;
+        (Vector3 Position, Quaternion Orientation)[]? before =
+            swing is null ? null : Posed(corpse with { Pose = corpse.Pose with { PoseParameters = swing.Before, Cycle = swing.Cycle } });
 
-        if (Posed(corpse) is not { } start)
+        if (Posed(swing is null ? corpse : corpse with { Pose = corpse.Pose with { PoseParameters = swing.Now } }) is not { } start)
         {
             return null;
         }
@@ -86,7 +87,7 @@ public sealed partial class EntityModelSet
         // either: `GetRagdollInitBoneArrays` poses the corpse twice at one `m_flCycle`, which a client-animated entity leaves out of interpolation
         // (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:892-896`). Its origin and angles are interpolated, and stand still by then. Not checked:
         // IK, which takes the time too (`:2981-2997`).
-        if (DeathOf(corpse) is not null)
+        if (lay)
         {
             return new CorpseSeed(shape, start, null, null, null, Gib: false, null, 1f);
         }

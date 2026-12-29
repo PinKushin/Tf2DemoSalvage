@@ -1,5 +1,10 @@
 using System;
+using System.Linq;
 using System.Numerics;
+
+using Tf2DemoSalvage.Animation.Animating;
+
+using static Tf2DemoSalvage.Scene.Tests.LoosePropFixture;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -31,6 +36,28 @@ public sealed class LimbSwingConformanceTests
 
         velocity.ShouldBe(Vector3.Zero);
         Vector3.Distance(spin, new Vector3(0f, 180f, 0f)).ShouldBeLessThan(0.05f);
+    }
+
+    /// <summary>`CRagdoll::Init` hands it to the bodies (`ragdoll.cpp:121`), also for a man with no motion of his own.</summary>
+    [Test]
+    public void Fallen_WithASwing_GivesItToItsBody()
+    {
+        RagdollBody shape = JointedBodies().Geometry(string.Empty)!.Ragdoll!;
+        CorpseSeed still = new(
+            shape, [.. Enumerable.Range(0, shape.Elements.Count).Select(static at => (new Vector3(0f, 0f, 40f * at), Quaternion.Identity))],
+            null, null, null, Gib: false, null, 1f);
+
+        Pushed(still).ShouldBe(0f, 0.001f, "the control");
+        Pushed(still with { Limbs = [.. shape.Elements.Select(static (_, at) => (at == 1 ? new Vector3(50f, 0f, 0f) : Vector3.Zero, Vector3.Zero))] })
+            .ShouldBeGreaterThan(0.5f);
+
+        static float Pushed(CorpseSeed seed)
+        {
+            IvpRagdollWorld world = new(1f / 66f, default, new VphysicsSurfaceProps([]));
+            IvpRagdoll made = ClientCorpses.Fallen(world, seed, new CorpseBody { Entity = 1, Died = 0, Corpse = 0, FadeTime = 0f });
+            world.Simulation.Advance(2d / 66d);
+            return MathF.Abs(made.State()[1].Position.X);
+        }
     }
 
     [Test]

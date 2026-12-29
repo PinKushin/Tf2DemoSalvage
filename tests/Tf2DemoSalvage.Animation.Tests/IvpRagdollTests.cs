@@ -258,6 +258,24 @@ public sealed class IvpRagdollTests
         ragdoll.Bodies[1].AngularVelocity.Y.ShouldBe(-MathF.PI / 2f, 0.05f);
     }
 
+    /// <summary>A turn about each of Source's axes, on vphysics' (`ConvertRotationToIVP`: X, −Z, Y).</summary>
+    [TestCase(90f, 0f, 0f, 1f, 0f, 0f)]
+    [TestCase(0f, 90f, 0f, 0f, 0f, 1f)]
+    [TestCase(0f, 0f, 90f, 0f, -1f, 0f)]
+    public void Inherit_WithATurnAboutOneAxis_TurnsAboutThatAxis(float x, float y, float z, float ivpX, float ivpY, float ivpZ)
+    {
+        const float Quarter = MathF.PI / 2f;
+        IvpRagdoll ragdoll = KillRagdoll(out _, out IvpSimulation simulation);
+
+        ragdoll.Inherit(Vector3.Zero, [(Vector3.Zero, Vector3.Zero), (Vector3.Zero, new Vector3(x, y, z))]);
+        simulation.Advance(Step * 0.5d);
+
+        (float X, float Y, float Z) spin = ragdoll.Bodies[1].AngularVelocity;
+        spin.X.ShouldBe(ivpX * Quarter, 0.05f);
+        spin.Y.ShouldBe(ivpY * Quarter, 0.05f);
+        spin.Z.ShouldBe(ivpZ * Quarter, 0.05f);
+    }
+
     /// <summary>A two-body ragdoll, ten kilos and two, with no joint and no world to land on — the Kill/Inherit fixture.</summary>
     private static IvpRagdoll KillRagdoll(out IvpRagdollWorld world, out IvpSimulation simulation)
     {

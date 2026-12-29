@@ -239,11 +239,12 @@ public sealed partial class ClientEntityList
         int count = pose.PoseParameters.Count;
         float cycle = index == LocalPlayer ? (10f + pose.Cycle - (player.PlaybackRate * LimbSwing.Seconds)) % 1f : pose.Cycle;
 
-        return pose with
-        {
-            PoseParameters = player.PoseParametersAt(clock.CurTime, clock.Interpolation)[..count],
-            Bones = pose.Bones with { Swing = new LimbSwing(player.PoseParametersAt(clock.CurTime - LimbSwing.Seconds, clock.Interpolation)[..count], cycle) },
-        };
+        // The pose before is taken first (`c_baseanimating.cpp:4780-4781`).
+        LimbSwing swing = new(
+            player.PoseParametersAt(clock.CurTime - LimbSwing.Seconds, clock.Interpolation)[..count],
+            player.PoseParametersAt(clock.CurTime, clock.Interpolation)[..count],
+            cycle);
+        return pose with { Bones = pose.Bones with { Swing = swing } };
     }
 
     /// <summary>
