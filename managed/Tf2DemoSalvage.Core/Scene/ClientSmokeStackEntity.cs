@@ -46,7 +46,7 @@ public readonly record struct ParticleLight(Vector3 Position, Vector3 Color, flo
 /// </code>
 /// `HL2_EPISODIC` is not defined for TF2 (`client_tf.vpc:26`), so it has one material, no first angle, and the wind's half step.
 ///
-/// **Interpolated: it goes on out of view.** The engine stops one that was not drawn the frame before, from five seconds after it was made (`:288-296`,
+/// **Above Valve: it goes on out of view** (`docs/ABOVE-VALVE.md`). The engine stops one that was not drawn the frame before, from five seconds after it was made (`:288-296`,
 /// `:325`, `:449`), and it goes on from there when seen again. What a view drew is not the demo's, and a stack that stood still looks like
 /// one that did not.
 /// </remarks>

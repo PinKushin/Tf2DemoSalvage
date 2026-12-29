@@ -6,7 +6,7 @@ using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
-/// <summary>One puff, `SteamJetParticle` (`c_steamjet.cpp:37-48`). Its sort depth is the drawing view's.</summary>
+/// <summary>One puff, `SteamJetParticle` (`c_steamjet.cpp:38-48`). Its sort depth is the drawing view's.</summary>
 /// <param name="Position">`m_Pos`.</param>
 /// <param name="Velocity">`m_Velocity`.</param>
 /// <param name="Lifetime">`m_Lifetime`, seconds.</param>
@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 public readonly record struct SteamPuff(
     Vector3 Position, Vector3 Velocity, float Lifetime, float DieTime, byte StartSize, byte EndSize, float Roll, float RollDelta);
 
-/// <summary>What `UpdateLightingRamp` last sampled the map's light with (`c_steamjet.cpp:457-528`): five places from one end to the other.</summary>
+/// <summary>What `UpdateLightingRamp` last sampled the map's light with (`c_steamjet.cpp:465-523`): five places from one end to the other.</summary>
 /// <param name="From">The jet.</param>
 /// <param name="To">Where its puffs end.</param>
 /// <param name="Color">`m_clrRender`, 0 to 1.</param>
@@ -32,7 +32,7 @@ public readonly record struct SteamRamp(Vector3 From, Vector3 To, Vector3 Color,
 /// Update:             m_bEmit and an event due: a puff each, m_Speed along the jet, ±m_SpreadSpeed right and up;   then the light, if the jet moved
 /// SimulateParticles:  lifetime += dt, gone past its life;  else rolled and moved
 /// </code>
-/// **Interpolated: it goes on out of view.** The engine makes and moves none while it was not drawn the frame before (`:276`, `:426`), and goes on
+/// **Above Valve: it goes on out of view** (`docs/ABOVE-VALVE.md`). The engine makes and moves none while it was not drawn the frame before (`:302`, `:441`), and goes on
 /// from there. What a view drew is not the demo's, as with <see cref="ClientSmokeStackEntity"/>.
 /// </remarks>
 /// <param name="index">The entity's index, which seeds its rolls.</param>
@@ -44,7 +44,7 @@ public sealed class ClientSteamJet(int index)
     /// <summary>`env_steam`, as a map names it.</summary>
     public const string MapClassName = "env_steam";
 
-    /// <summary>`env_steamjet`, its older name (`steamjet.cpp:31`).</summary>
+    /// <summary>`env_steamjet`, its older name (`steamjet.cpp:30`).</summary>
     public const string OldMapClassName = "env_steamjet";
 
     /// <summary>`g_Mat_DustPuff[0]`, what steam draws with.</summary>
@@ -53,7 +53,7 @@ public sealed class ClientSteamJet(int index)
     /// <summary>What a heat wave draws with (`c_steamjet.cpp:201`).</summary>
     public const string Heat = "sprites/heatwave";
 
-    /// <summary>`STEAM_HEATWAVE` (`steamjet.h`).</summary>
+    /// <summary>`STEAM_HEATWAVE` (`c_steamjet.cpp:19`).</summary>
     public const int HeatWaveType = 1;
 
     internal const string Table = "DT_SteamJet";
@@ -77,6 +77,7 @@ public sealed class ClientSteamJet(int index)
     private float _rollSpeed;
     private float _lifetime;
     private (Vector3 At, Vector3 Angles)? _rampFrom;
+    private (Vector3 Min, Vector3 Max)? _segment;
 
     /// <summary>The puffs there now, oldest first.</summary>
     public IReadOnlyList<SteamPuff> Puffs => _puffs;
@@ -103,12 +104,22 @@ public sealed class ClientSteamJet(int index)
     public Vector3 SortOrigin { get; private set; }
 
     /// <summary>
-    /// `GetRenderBounds` (`particlemgr.cpp:202-212`): while it steams, from the jet to a second's way along it (`c_steamjet.cpp:271-274`), and after
-    /// that its puffs, either one wider by its larger size.
+    /// `GetRenderBounds` (`particlemgr.cpp:203-212`): from the jet to a second's way along it, as `SetBBox` took it when a puff was last due, steaming
+    /// still or not: that call ends the box's own updates for good (`c_steamjet.cpp:296-300`, `particlemgr.h:376`). Wider by its larger size
+    /// (`:180`). Before the first is due, the place it is sorted by.
     /// </summary>
-    public (Vector3 Min, Vector3 Max) Box { get; private set; }
+    public (Vector3 Min, Vector3 Max) Box
+    {
+        get
+        {
+            (Vector3 min, Vector3 max) = _segment ?? (SortOrigin, SortOrigin);
+            Vector3 radius = new(MathF.Max(Size.Start, Size.End));
 
-    /// <summary>The receive. What never came is as the constructor left it (`c_steamjet.cpp:131-151`).</summary>
+            return (min - radius, max + radius);
+        }
+    }
+
+    /// <summary>The receive. What never came is as the constructor left it (`c_steamjet.cpp:138-155`).</summary>
     /// <param name="state">The entity as the packet left it.</param>
     internal void Receive(EntityState state)
     {
@@ -139,7 +150,7 @@ public sealed class ClientSteamJet(int index)
 
         if (created)
         {
-            // Not again when the type or the rate changes (`:193-206`).
+            // Not again when the type or the rate changes (`:193-205`).
             Material = HeatWave ? Heat : Steam;
             _spawner = new TimedEvent(_rate);
             UpdateRamp(entity, entity.AbsPlace, AxesOf(entity).Forward);
@@ -173,8 +184,6 @@ public sealed class ClientSteamJet(int index)
             Simulate(step);
             list.ParticlesMade(_puffs.Count - before);
         }
-
-        Bound(entity, at);
     }
 
     private void Emit(ClientEntityList list, ClientEntity entity, Vector3 at, float step)
@@ -205,6 +214,9 @@ public sealed class ClientSteamJet(int index)
 
         if (any)
         {
+            Vector3 end = at + (forward * _speed);
+
+            _segment = (Vector3.Min(at, end), Vector3.Max(at, end));
             UpdateRamp(entity, at, forward);
         }
     }
@@ -234,33 +246,6 @@ public sealed class ClientSteamJet(int index)
         _puffs.RemoveRange(kept, _puffs.Count - kept);
     }
 
-    private void Bound(ClientEntity entity, Vector3 at)
-    {
-        Vector3 min = at;
-        Vector3 max = at;
-
-        if (Emits)
-        {
-            Vector3 end = at + (AxesOf(entity).Forward * _speed);
-
-            (min, max) = (Vector3.Min(at, end), Vector3.Max(at, end));
-        }
-        else if (_puffs.Count > 0)
-        {
-            (min, max) = (_puffs[0].Position, _puffs[0].Position);
-
-            foreach (SteamPuff puff in _puffs)
-            {
-                min = Vector3.Min(min, puff.Position);
-                max = Vector3.Max(max, puff.Position);
-            }
-        }
-
-        Vector3 radius = new(MathF.Max(Size.Start, Size.End));
-
-        Box = (min - radius, max + radius);
-    }
-
     private void UpdateRamp(ClientEntity entity, Vector3 at, Vector3 forward)
     {
         (float pitch, float yaw, float roll) = entity.AbsAngles;
@@ -283,7 +268,7 @@ public sealed class ClientSteamJet(int index)
         }
     }
 
-    /// <summary>`AngleVectors( GetAbsAngles(), … )`, the matrix's second column its left; an old `env_steamjet` faces its left (`:263-268`).</summary>
+    /// <summary>`AngleVectors( GetAbsAngles(), … )`, the matrix's second column its left; an old `env_steamjet` faces its left (`:284-292`).</summary>
     private (Vector3 Forward, Vector3 Right, Vector3 Up) AxesOf(ClientEntity entity)
     {
         Span<float> frame = stackalloc float[ValveMatrix.Length];

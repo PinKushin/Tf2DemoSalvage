@@ -249,10 +249,10 @@ public static class ImpactDraw
         }
     }
 
-    /// <summary>`STEAMJET_NUMRAMPS` (`c_steamjet.cpp:25`).</summary>
+    /// <summary>`STEAMJET_NUMRAMPS` (`c_steamjet.cpp:21`).</summary>
     private const int SteamRamps = 5;
 
-    /// <summary>`UpdateLightingRamp`'s five colors (`c_steamjet.cpp:488-527`; B990).</summary>
+    /// <summary>`UpdateLightingRamp`'s five colors (`c_steamjet.cpp:488-522`; B990).</summary>
     /// <param name="ramp">Where and with what the jet sampled.</param>
     /// <param name="light">`WorldGetLightForPoint( at, false )`.</param>
     /// <returns>The colors, from the jet on, each scaled down to 1 at its most.</returns>
@@ -274,7 +274,7 @@ public static class ImpactDraw
         return colors;
     }
 
-    /// <summary>A steam jet's puffs, `C_SteamJet::RenderParticles` (`c_steamjet.cpp:357-416`; B990).</summary>
+    /// <summary>A steam jet's puffs, `C_SteamJet::RenderParticles` (`c_steamjet.cpp:389-434`; B990).</summary>
     /// <param name="jet">The jet.</param>
     /// <param name="colors">Its light (<see cref="SteamColors"/>).</param>
     /// <param name="eye">The camera's position.</param>
@@ -286,9 +286,9 @@ public static class ImpactDraw
     /// <remarks>
     /// <code>
     /// color = the five by lifetime / ( die + 0.001 );   alpha = sin( π · lifetime / die ) · m_clrRender.a;   turned by m_flRoll, a heat wave not
-    /// size  = lerp( start, end, lifetime ): by the SECONDS it has lived and not by their share (`:397`, `:407`), so past one it goes beyond the end
+    /// size  = lerp( start, end, lifetime ): by the SECONDS it has lived and not by their share (`:419`, `:428`), so past one it goes beyond the end
     /// </code>
-    /// Farthest first, as <see cref="Dust"/>. *Not carried*: a heat wave's random normal, which its `Refract` reads only for a reflection.
+    /// Farthest first, as <see cref="Dust"/>. *Not carried*: a heat wave's random normal (`:358-360`), which its `Refract` reads only for a reflection.
     /// </remarks>
     internal static void Steam(
         ClientSteamJet jet, IReadOnlyList<Vector3> colors, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, List<DetailSpriteVertex> into)

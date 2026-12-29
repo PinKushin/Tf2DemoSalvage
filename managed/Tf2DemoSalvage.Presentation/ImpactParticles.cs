@@ -605,7 +605,10 @@ public sealed class ImpactParticles
     /// <summary>Each steam jet's light and what it was sampled with: the map's, so asked again only when the jet does (B990).</summary>
     private readonly Dictionary<int, (SteamRamp Ramp, Vector3[] Colors)> _steamLight = [];
 
-    private Vector3[] LightOf(int index, SteamRamp ramp)
+    /// <summary>A jet's five colors; `internal` for a test of what is asked again.</summary>
+    /// <param name="index">The jet's entity.</param>
+    /// <param name="ramp">What it last sampled with.</param>
+    internal Vector3[] LightOf(int index, SteamRamp ramp)
     {
         if (_steamLight.TryGetValue(index, out (SteamRamp Ramp, Vector3[] Colors) held) && held.Ramp == ramp)
         {

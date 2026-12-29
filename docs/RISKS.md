@@ -53428,7 +53428,7 @@ client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `I
 `rand()` is the host's own (`ClientEntityList.Rand`). Drawn by `ImpactDraw.Dust` and `Smoke` through `ImpactRenderables`, in every view.
 
 **What differs from TF2 as written:**
-- A smoke stack goes on out of view (*interpolated*: what a view drew is not the demo's; one that stood still looks like one that did not).
+- A smoke stack goes on out of view (`docs/ABOVE-VALVE.md`; what a view drew is not the demo's, and one that stood still looks like one that did not).
   **It may show on `cp_egypt_final`**: once all 247 torches have been met they ask for 2,964 puffs of the 2,048. In TF2 those out of view keep theirs
   and take no more, so what dies in view goes back to what is in view; here all of them take turns, and a torch in view may be a third thinner.
   To look at first there. If it shows, the stacks' puffs belong with the view, as TF2 has them, and out of the checkpoint.
@@ -53508,10 +53508,12 @@ So it follows the one who watches and is not the demo's: no state on the host, n
 **Steam, `env_steam`: `ClientSteamJet`, built 2026-12-29** (*read*, `c_steamjet.cpp`, `game/server/steamjet.cpp`). *Measured*: 9 maps, 22 jets. 17 are steam, 5 hot air (`koth_rotunda` 2, `pd_nutcracker` 3); 4 stand on a train or a cart.
 - *Makes*: a puff each time its rate says, at the jet, along its forward and up to its spread aside, by `rand()`. The rate and the material are the ones it was made with. An old `env_steamjet` faces its left. What the wire never says is as the
   client's constructor has it, which steams.
-- *Sizes*: a puff keeps its two sizes as bytes, so the 700 and 600 of `pd_watergate`'s tower are 188 and 88. And it grows by the seconds it has lived, not by their share of its life (`:397`, `:407`): one that lives 7 seconds goes far past its end size.
-- *Light* (`:457-528`): the map's at five places along the jet, taken again only once it has moved a tenth of a unit, with its color multiplied in or, by spawnflag 1, added.
+- *Sizes*: a puff keeps its two sizes as bytes, so the 700 and 600 of `pd_watergate`'s tower are 188 and 88. And it grows by the seconds it has lived, not by their share of its life (`:419`, `:428`): one that lives 7 seconds goes far past its end size. Hot air is drawn by the jet's own two numbers, uncut.
+- *Its box* (`:296-300`): from the jet to a second's way along it, taken as a puff is due and for good (`particlemgr.h:376`), wider by its larger size. So a view that has only the far end of a long jet in it draws none of it, in TF2 and here.
+- *Light* (`:465-523`): the map's at five places along the jet, taken again only once it has moved a tenth of a unit, with its color multiplied in or, by spawnflag 1, added.
 - *Hot air* draws `sprites/heatwave`, a `Refract` that smears the picture behind it. The random normal the engine gives it is read only for a reflection, which that material has none of (`refract_ps2x.fxc`), so it is left out.
-- *Differs*: it goes on out of view, as the smoke stacks do and for the same reason, and its rolls come from a stream of its own. One of no speed and no length ends its puffs at once, where the engine keeps them for good.
+- *Differs*: its rolls come from a stream of its own. That random normal is three draws of `rand()` for each puff at each drawing (`:360`, `vector.h:556-562`), so beside hot air in view TF2's shared stream moves on by the frame rate, and here it does not: whatever else asks `rand()` there gets
+  other numbers than in TF2. *Above Valve* (`docs/ABOVE-VALVE.md`): it goes on out of view, and one of no speed and no length ends its puffs at once.
 - `CBaseParticleEntity::GetSortOrigin` is the topmost parent's place; the two smoke stacks with a parent (`cp_premuda`, `pl_cashworks`) were sorted by their own, and go by it now too.
 
 | recording made for it | beside TF2, from the recorder's eye, `mat_hdr_level 0` |
@@ -53519,7 +53521,7 @@ So it follows the one who watches and is not the demo's: no state on the host, n
 | `cp_cargo`, steam at a pipe's bend, tick 330 | *measured*, one picture each: the steam's middle is (115.9, 113.7, 106.6) of 255 here and (115.4, 113.4, 106.7) in TF2. Four patches beside it without steam differ by 0.8 at most. Which puffs there are is `rand()`'s |
 | `pd_nutcracker`, hot air over a fan, tick 330 | by eye: the pillar and the bricks behind it are smeared alike and are sharp beside it |
 
-Not compared: `pd_watergate`'s tower, which the map turns on; a jet on a train; `koth_rotunda`.
+**Not compared with TF2**: `pd_watergate`'s tower, which the map turns on; a jet on a train; `koth_rotunda`. **No frame time was measured.**
 
 `env_shake` sends the `Shake` message (`UTIL_ScreenShake`), which the recorder's view takes since B1106.
 

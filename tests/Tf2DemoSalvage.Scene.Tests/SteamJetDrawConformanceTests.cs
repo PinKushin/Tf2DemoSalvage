@@ -9,7 +9,7 @@ using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
-/// <summary>`C_SteamJet::RenderParticles` and `UpdateLightingRamp` (`c_steamjet.cpp:357-416`, `:457-528`), to a view's quads (B990).</summary>
+/// <summary>`C_SteamJet::RenderParticles` and `UpdateLightingRamp` (`c_steamjet.cpp:389-434`, `:465-523`), to a view's quads (B990).</summary>
 public sealed class SteamJetDrawConformanceTests
 {
     private static readonly Vector3[] White = [.. Enumerable.Repeat(Vector3.One, 5)];
@@ -46,6 +46,16 @@ public sealed class SteamJetDrawConformanceTests
         jet.Material.ShouldBe(type == 1 ? "sprites/heatwave" : "particle/particle_smokegrenade");
     }
 
+    /// <summary>Hot air is as wide as the jet says and steam as the byte its puff kept: 700 to 600 after a second is 600, and 188 to 88 is 88 (`:419`, `:428`).</summary>
+    [TestCase(0, 88f)]
+    [TestCase(1, 600f)]
+    public void Steam_OfMoreThanAByte_IsCutForSteamAlone(int type, float half)
+    {
+        List<DetailSpriteVertex> corners = Drawn(Jet(1f, type, (700f, 600f)), White);
+
+        Vector3.Distance(Place(corners[0]), Place(corners[2])).ShouldBe(2f * half * MathF.Sqrt(2f), 0.5f);
+    }
+
     /// <summary>A quarter of its life on it is the second of the five colors, and between two it is between.</summary>
     [TestCase(1f, 0.25f)]
     [TestCase(1.5f, 0.375f)]
@@ -57,7 +67,7 @@ public sealed class SteamJetDrawConformanceTests
         Drawn(Jet(age), ramp)[0].Red.ShouldBe(red, 0.005f);
     }
 
-    /// <summary>Five places from the jet to its end; times the color, or plus it and no more than 1; then down to 1 at its most (`:488-527`).</summary>
+    /// <summary>Five places from the jet to its end; times the color, or plus it and no more than 1; then down to 1 at its most (`:488-522`).</summary>
     [Test]
     public void SteamColors_OfAPlainAndAnEmissiveJet_AreMultipliedOrAdded()
     {
@@ -121,8 +131,9 @@ public sealed class SteamJetDrawConformanceTests
     }
 
     /// <summary>A jet 100 units off, half transparent, whose one puff, of a speed near none, is this old.</summary>
-    private static ClientSteamJet Jet(float age, int type = 0)
+    private static ClientSteamJet Jet(float age, int type = 0, (float Start, float End)? size = null)
     {
+        (float start, float end) = size ?? (8f, 16f);
         ClientEntityList list = new(_ => true);
         EntityStateTable table = new(EntityBaselines.None);
         table.SetClassName(1, ClientSteamJet.ClassName);
@@ -130,8 +141,8 @@ public sealed class SteamJetDrawConformanceTests
         [
             Float(0, "m_Speed", 0.001f),
             Float(1, "m_JetLength", 0.004f),
-            Float(2, "m_StartSize", 8f),
-            Float(3, "m_EndSize", 16f),
+            Float(2, "m_StartSize", start),
+            Float(3, "m_EndSize", end),
             Float(4, "m_Rate", 0.01f),
             Float(5, "m_SpreadSpeed", 0f),
             Of(6, "m_nType", PropertyValue.FromInt(type), SendPropType.Int),

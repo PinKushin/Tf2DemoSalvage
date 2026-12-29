@@ -9,7 +9,7 @@ using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
-/// <summary>`C_SteamJet` (`c_steamjet.cpp:131-528`), from the packet to its puffs a frame on (B990); the engine is quoted in <see cref="ClientSteamJet"/>.</summary>
+/// <summary>`C_SteamJet` (`c_steamjet.cpp:138-523`), from the packet to its puffs a frame on (B990); the engine is quoted in <see cref="ClientSteamJet"/>.</summary>
 public sealed class ClientSteamJetConformanceTests
 {
     private const int Jet = 41;
@@ -17,7 +17,7 @@ public sealed class ClientSteamJetConformanceTests
     private const string Entity = "DT_BaseEntity";
     private static readonly ClientFrameClock Clock = new(10f, 0.1f, 10f);
 
-    /// <summary>On its first frame one puff, not yet moved: at the jet, along its forward, aside by `rand()` in the order right, up (`:279-298`).</summary>
+    /// <summary>On its first frame one puff, not yet moved: at the jet, along its forward, aside by `rand()` in the order right, up (`:304-325`).</summary>
     [Test]
     public void Update_TheFirstFrame_MakesOnePuffAtTheJet()
     {
@@ -40,7 +40,7 @@ public sealed class ClientSteamJetConformanceTests
         list.RandState.ShouldBe(stream.RandState, "the rolls are the other stream's");
     }
 
-    /// <summary>`forward = -right; right = forward` for an old `env_steamjet` (`:263-268`): turned to face +X's left, +Y.</summary>
+    /// <summary>`forward = -right; right = forward` for an old `env_steamjet` (`:286-292`): turned to face +X's left, +Y.</summary>
     [Test]
     public void Update_AJetThatFacesLeft_BlowsToItsLeft()
     {
@@ -68,7 +68,7 @@ public sealed class ClientSteamJetConformanceTests
         Steam(list).Size.ShouldBe((700f, 600f));
     }
 
-    /// <summary>What a packet never says is as the constructor left it (`:131-151`): it steams, 26 a second, for two thirds of one.</summary>
+    /// <summary>What a packet never says is as the constructor left it (`:138-155`): it steams, 26 a second, for two thirds of one.</summary>
     [Test]
     public void Receive_NothingSaid_IsWhatTheConstructorMade()
     {
@@ -100,7 +100,7 @@ public sealed class ClientSteamJetConformanceTests
         (Steam(list).Material, Steam(list).HeatWave, Steam(list).Puffs.Count).ShouldBe(("sprites/heatwave", false, 1));
     }
 
-    /// <summary>`pos += v·dt`, `roll += delta·dt` (`:445-446`), a puff made this frame too.</summary>
+    /// <summary>`pos += v·dt`, `roll += delta·dt` (`:456-457`), a puff made this frame too.</summary>
     [Test]
     public void Update_TheNextFrame_MovesAndRolls()
     {
@@ -118,7 +118,7 @@ public sealed class ClientSteamJetConformanceTests
         });
     }
 
-    /// <summary>Turned off it makes no more, and what there is ends past its life, not at it (`:252`, `:439`).</summary>
+    /// <summary>Turned off it makes no more, and what there is ends past its life, not at it (`:273`, `:450`).</summary>
     [Test]
     public void Update_TurnedOff_EmptiesPastALifetime()
     {
@@ -135,7 +135,7 @@ public sealed class ClientSteamJetConformanceTests
 
     /// <summary>
     /// A jet the map turns on later starts with a puff at once, and makes them at its rate from there: `m_ParticleSpawn` is asked only while it
-    /// steams (`:252-259`).
+    /// steams (`:273-279`).
     /// </summary>
     [Test]
     public void Update_TurnedOnLater_StartsThen()
@@ -152,7 +152,7 @@ public sealed class ClientSteamJetConformanceTests
     }
 
     /// <summary>
-    /// Its light is sampled again only when it has moved or turned more than a tenth, and only as it makes a puff (`:299`, `:459-463`); the color
+    /// Its light is sampled again only when it has moved or turned more than a tenth, and only as a puff is due (`:328`, `:467-474`); the color
     /// is the one it had then.
     /// </summary>
     [Test]
@@ -188,34 +188,54 @@ public sealed class ClientSteamJetConformanceTests
     }
 
     /// <summary>
-    /// `SetBBox( origin, origin + forward · speed )` wider by the larger size while it steams (`:180`, `:271-274`), and its puffs' own after.
+    /// `SetBBox( origin, origin + forward · speed )` as a puff is due (`:296-300`), wider by the larger size (`:180`). It ends the box's own updates
+    /// for good (`particlemgr.h:376`, `particlemgr.cpp:538-544`), so it stands once the jet is off too, wherever its puffs are.
     /// </summary>
     [Test]
-    public void Box_SteamingAndNot_IsTheJetsThenItsPuffs()
+    public void Box_SteamingAndTurnedOff_IsTheJetsUntilTheNextPuffIsDue()
     {
+        (Vector3, Vector3) jets = (new Vector3(91f, 191f, 291f), new Vector3(173f, 209f, 309f));
         (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
-        Send(list, packets, table, Enter(Whole));
+        Send(list, packets, table, Enter([.. Whole.Where(static property => property.Index != 4), Float(4, "m_Rate", 1f)]));
         Run(list, 5);
-        Steam(list).Box.ShouldBe((new Vector3(91f, 191f, 291f), new Vector3(173f, 209f, 309f)));
+        Steam(list).Box.ShouldBe(jets);
+
+        // Its place moves at once, its box with the next puff.
+        list.Get(Jet)!.Origin[0] = 150f;
+        Run(list, 1);
+        Steam(list).Box.ShouldBe(jets, "none was due");
+        Run(list, 16);
+        Steam(list).Box.ShouldBe((new Vector3(141f, 191f, 291f), new Vector3(223f, 209f, 309f)));
 
         Send(list, packets, table, Changed(Int(6, "m_bEmit", 0)));
-        Run(list, 5);
-
-        IReadOnlyList<SteamPuff> puffs = Steam(list).Puffs;
-        Steam(list).Box.Min.X.ShouldBe(puffs.Min(static puff => puff.Position.X) - 9f, 0.001f);
-        Steam(list).Box.Max.X.ShouldBe(puffs.Max(static puff => puff.Position.X) + 9f, 0.001f);
-        puffs.Min(static puff => puff.Position.X).ShouldBeGreaterThan(100f, "the control: they left it");
+        (Vector3, Vector3) stood = Steam(list).Box;
+        Run(list, 20);
+        Steam(list).Box.ShouldBe(stood);
+        Steam(list).Puffs.Max(static puff => puff.Position.X).ShouldBeGreaterThan(223f, "the control: one is out of it");
     }
 
     /// <summary>One of no speed and no length: 0 / 0 is no life, not one that is not a number (above Valve).</summary>
     [Test]
     public void DataChanged_NoSpeedAndNoLength_EndsItsPuffsAtOnce()
     {
-        ClientEntityList list = Made([Float(1, "m_Speed", 0f), Float(5, "m_JetLength", 0f)]);
+        ClientEntityList list = Made([Float(1, "m_Speed", 0f), Float(4, "m_Rate", 10f), Float(5, "m_JetLength", 0f)]);
 
-        Run(list, 20);
+        Run(list, 1);
+        Steam(list).Puffs.Count.ShouldBe(1, "its first frame ages nothing");
+        Run(list, 19);
+        Steam(list).Puffs.ShouldBeEmpty();
+    }
 
-        Steam(list).Puffs.Count.ShouldBeLessThanOrEqualTo(2);
+    /// <summary>`UpdateAllEffects` cuts a frame to a tenth of a second (`particlemgr.cpp:1938-2024`).</summary>
+    [Test]
+    public void Update_AFrameOfHalfASecond_IsATenth()
+    {
+        ClientEntityList list = Made([.. Whole.Where(static property => property.Index != 4), Float(4, "m_Rate", 1f)]);
+
+        list.SimulateMapParticles(0.5f);
+        list.SimulateMapParticles(0.5f);
+
+        Steam(list).Puffs.ShouldHaveSingleItem().Lifetime.ShouldBe(0.1f);
     }
 
     /// <summary>A paused frame has no time: no puff is made or moved.</summary>
@@ -247,6 +267,17 @@ public sealed class ClientSteamJetConformanceTests
         list.SimulateMapParticles(0.0625f);
 
         (Steam(list).Puffs.Count, list.ParticleRoom()).ShouldBe((2048, 0));
+
+        // Two draws a puff, and none for those there was no room for.
+        ClientEntityList stream = new(_ => true);
+
+        for (int draw = 0; draw < 2 * 2048; draw++)
+        {
+            _ = stream.Rand(-8f, 8f);
+        }
+
+        list.RandState.ShouldBe(stream.RandState);
+
         list.Remove(Train);
         list.ParticleRoom().ShouldBe(0, "counted again once anything left");
         list.Remove(Jet);
