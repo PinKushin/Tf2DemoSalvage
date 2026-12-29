@@ -88,6 +88,33 @@ public sealed class BspTerrainTests
         }
     }
 
+    /// <summary>What the map marks for no ray lets a line through, and nothing else does (B1246): 518 of this map's 578 when it was counted.</summary>
+    [Test]
+    public void From_EveryDisplacement_StopsALineUnlessItsMarkedNotTo()
+    {
+        BspTerrain terrain = BspTerrain.Create(_map);
+        int marked = 0;
+
+        foreach (BspSurface surface in _displacements)
+        {
+            IReadOnlyList<SurfaceVertex> corners = terrain.ReadTriangles(surface);
+            System.Numerics.Vector3 At(int corner) => new(corners[corner].X, corners[corner].Y, corners[corner].Z);
+            System.Numerics.Vector3 middle = (At(0) + At(1) + At(2)) / 3f;
+            System.Numerics.Vector3 across = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(At(1) - At(0), At(2) - At(0))) * 4f;
+            DisplacementCollision alone = DisplacementCollision.From([surface], terrain);
+
+            float Through(System.Numerics.Vector3 from, System.Numerics.Vector3 to) => alone.Sweep(from.X, from.Y, from.Z, to.X, to.Y, to.Z, 0f);
+
+            // From both sides: a triangle stops only what meets its face.
+            bool stops = MathF.Min(Through(middle + across, middle - across), Through(middle - across, middle + across)) < 1f;
+            bool noRay = (terrain.CollisionFlags(surface) & BspTerrain.NoRay) != 0;
+            marked += noRay ? 1 : 0;
+            stops.ShouldBe(!noRay, $"face {surface.FaceIndex}");
+        }
+
+        marked.ShouldBeInRange(100, _displacements.Count - 10, "the control: it has both kinds");
+    }
+
     /// <remarks>
     /// The decal mesh is the drawn one (B702): its nodes' runs tile its index list end to end, in walk order, and its
     /// triangles are <see cref="BspTerrain.ReadTriangles"/>'s, corner for corner, on every displacement of a real map.

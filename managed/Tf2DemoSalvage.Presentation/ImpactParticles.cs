@@ -217,6 +217,7 @@ public sealed class ImpactParticles
         _sparkEffects.Clear();
         _tracerLines.Clear();
         _smokeCells.Clear();
+        _steamLight.Clear();
         _snowfall.Clear();
         _snowedTo = null;
     }
@@ -559,6 +560,10 @@ public sealed class ImpactParticles
 
                     into.Add(stack, eye, forward, right, up, sees, place, sphere);
                 }
+                else if (entity.SteamJet is { } jet)
+                {
+                    into.Add(jet, LightOf(entity.Index, jet.Ramp), eye, forward, right, up, sees, place);
+                }
                 else if (entity.SmokeVolume is { } volume)
                 {
                     (float x, float y, float z) = entity.AbsOrigin;
@@ -596,6 +601,29 @@ public sealed class ImpactParticles
     /// <summary>Apart from <see cref="CellsOf"/>, whose every call would otherwise make the closure.</summary>
     private static IReadOnlyList<SmokeCell> MadeCells(ImpactMap map, ClientSmokeVolume volume) =>
         SmokeVolumeCells.Of(volume, at => EffectEntities.LightAt(map.Lighting, at), WorldTrace(map.Level));
+
+    /// <summary>Each steam jet's light and what it was sampled with: the map's, so asked again only when the jet does (B990).</summary>
+    private readonly Dictionary<int, (SteamRamp Ramp, Vector3[] Colors)> _steamLight = [];
+
+    /// <summary>A jet's five colors; `internal` for a test of what is asked again.</summary>
+    /// <param name="index">The jet's entity.</param>
+    /// <param name="ramp">What it last sampled with.</param>
+    internal Vector3[] LightOf(int index, SteamRamp ramp)
+    {
+        if (_steamLight.TryGetValue(index, out (SteamRamp Ramp, Vector3[] Colors) held) && held.Ramp == ramp)
+        {
+            return held.Colors;
+        }
+
+        Vector3[] colors = SteamLight(_map!, ramp);
+
+        _steamLight[index] = (ramp, colors);
+        return colors;
+    }
+
+    /// <summary>Apart from <see cref="LightOf"/>, whose every call would otherwise make the closure.</summary>
+    private static Vector3[] SteamLight(ImpactMap map, SteamRamp ramp) =>
+        ImpactDraw.SteamColors(ramp, at => EffectEntities.UnclampedLightAt(map.Lighting, at));
 
     /// <summary>Empties the sky's, the water views' and the monitors' lists.</summary>
     private void ClearSubViews()

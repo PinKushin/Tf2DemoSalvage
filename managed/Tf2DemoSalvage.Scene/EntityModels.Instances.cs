@@ -453,7 +453,8 @@ public sealed partial class EntityModelSet
             (float X, float Y, float Z) origin = (lit.X, lit.Y, lit.Z);
 
             // The point its distance fade is measured from, kept for the views that fade it from their own eye (B716).
-            _fadeOrigins[^1] = origin;
+            (float X, float Y, float Z) fadePoint = FadePointOf(prop);
+            _fadeOrigins[^1] = fadePoint;
 
             // **The last unmeasured thing in this loop, and it runs three times per prop per
             // frame.** Everything else has been split and come back at a millisecond or less while
@@ -749,14 +750,11 @@ public sealed partial class EntityModelSet
             // 255 drew every entity at full alpha however far away it was, with the multiply
             // sitting there correct and unreached.
             //
-            // Measured at the prop's illumination point, which is where this loop already decided
-            // the model IS — the same point the cubemap and the lighting use, so all three agree
-            // about its position rather than each deriving one.
+            // Measured to the entity's own middle (`FadePointOf`).
             //
             // **A static prop takes its own entry instead** (B430): `engine.dll` `FUN_180202c60` writes
             // the prop's alpha from the entry `UnserializeModels` built, measured from its render
-            // origin — the placement, not the illumination point. The factor is 1 for the reason
-            // `EntityFade.DistanceAlpha` gives: no local player's zoom to look through. Its screen fades —
+            // origin — the placement. Its screen fades —
             // the 0x20 branch and the level fade — come with it through `StaticPropFade.Opacity` (B432).
             long fadingAt = System.Diagnostics.Stopwatch.GetTimestamp();
             PlaceComposeTicks += fadingAt - placingAt;
@@ -774,9 +772,9 @@ public sealed partial class EntityModelSet
                 // `CurrentViewOrigin()` while that view collates (B717).
                 fade = prop.StaticFade is not null || prop.StaticScreen is not null
                     ? StaticPropFade.Opacity(
-                        prop.StaticFade, prop.StaticScreen ?? default, (prop.Pose.X, prop.Pose.Y, prop.Pose.Z), skyEye ?? eye, 1f,
+                        prop.StaticFade, prop.StaticScreen ?? default, (prop.Pose.X, prop.Pose.Y, prop.Pose.Z), skyEye ?? eye, DistanceFactor,
                         lens, LevelScreenFade, ViewScreenFade)
-                    : EntityFadeFrom(prop, skyEye ?? eye, origin, lens);
+                    : EntityFadeFrom(prop, skyEye ?? eye, fadePoint, lens);
             }
 
             FxBlendResult fx = FxBlend.Compute(
@@ -804,7 +802,7 @@ public sealed partial class EntityModelSet
 
                 float portalBlend = AreaPortalWindow.Blend(
                     AreaPortalWindow.Distance(
-                        watching, (minX, minY, minZ), (maxX, maxY, maxZ)),
+                        watching, (minX, minY, minZ), (maxX, maxY, maxZ)) * DistanceFactor,
                     window.FadeStart,
                     window.FadeEnd,
                     window.TranslucencyLimit);

@@ -8193,8 +8193,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 instance.WorldBounds;
 
             _render.LogInformation(
-                "  culled {Model}: world box {World}",
+                "  not among the opaque {Model}: alpha {Alpha}, {Placed}, {Pass}, world box {World}",
                 instance.ModelPath,
+                instance.Alpha,
+                instance.SizeBucket is null ? "collated here" : "collated by the scene",
+                _translucentEntries.Exists(entry => entry.Instance.EntityIndex == instance.EntityIndex && entry.Instance.ModelPath == instance.ModelPath) ? "translucent" : "in no pass",
                 $"({box.MinX:0},{box.MinY:0},{box.MinZ:0})..({box.MaxX:0},{box.MaxY:0},{box.MaxZ:0})");
 
             kept.Add(instance.ModelPath);

@@ -48341,6 +48341,75 @@ That also settles B139's *interpolated* black for `$additive`. Under water too: 
 
 *Not compared*: any other effect than the tank's. Tests: `VtfSheetConformanceTests`, `Build_ACard_PlaysByTheFlagsItsKindLooksAt`.
 
+## B1243 — the boards a Mann vs. Machine tank breaks through are never drawn, and a movement kept in an `.ani` file never plays (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
+
+*Seen* in films of `b1235tank.dem` from tick 2620, ours and TF2's: TF2 has some hundred splinters flying out of the tunnel's mouth and lying before it for the rest of the wave. Ours had an open tunnel.
+They are one model, `wood_boards_2bridges.mdl`, that plays one movement. Two faults, each enough to lose it:
+
+- **Its distance fade was measured to the wrong point.** `ComputeDistanceFade` measures to `WorldSpaceCenter()` (`cdll_util.cpp:1080`), the middle of the entity's collision box. Ours measured to the point the model is lit at, which was filed as *interpolated* with B268
+  and is close for nearly every model. This one's `illumposition` is (−188, 2629, 301): 3,560 units from an eye that stood 930 from the boards, past its 3,200, so its alpha was 0.
+- **Its movement lies in `wood_boards_2bridges.ani`**, which nothing here opened. A model may keep animations, or sections of one, in blocks of a second file (`mstudioanimdesc_t::pAnimBlock`, `studio.cpp:43-63`; `studiohdr_t`'s `szanimblocknameindex`, `numanimblocks`,
+  `animblockindex`), and `StudioAnimation` gave nothing for those. The model's own file has the first 30 of 292 frames.
+
+*Measured* over the 16,926 models TF2 installs: 73 name an `.ani`. Five are TF2's own, all Mann vs. Machine's: the three sets of boards, the tank's death (`boss_tank_part1_destruction`, 15 of its 16 animations) and the hatch's destruction (12 of 13).
+The rest are Half-Life 2's, crows, pigeons and gulls among them, which a map may place. No player or weapon model has one.
+
+**Fixed:** `StudioAnimationBlocks` puts the `.ani` behind the model as it is read, so everything that reads an animation still takes one file; IK rules and local hierarchies in a block are found there too. A section whose block is missing is the last frame of the one before, as the
+engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity's middle.
+
+*Seen* after it, films of ours and TF2's side by side at five moments from the breaking on: the splinters are in the same places in the air and on the ground, and as brown (B1245). Not looked at: the hatch's destruction, a crow.
+
+*Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
+
+## B1246 — terrain a map marks as no obstacle stops our traces: sunlight, lamps, bullets, the camera (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
+
+*Seen* beside TF2 in `b1235tank.dem`: in the tunnel of `mvm_decoy` TF2's tank turns from dark to sunlit as it moves on, and ours stayed dark. *Measured* with the `prop-light` probe: from the tank's lighting point our ray to the sun ends on a
+rock face at (496, 915, 904), a displacement of flags 14.
+
+*Read*: a mapper marks terrain "no physics", "no hull" or "no ray collision" (`SURF_NOPHYSICS_COLL` 2, `SURF_NOHULL_COLL` 4, `SURF_NORAY_COLL` 8, `builddisp.h:737-739`; in the map file they are `minTess` with its high bit set, `builddisp.cpp:762-768`).
+A line then passes the third (`CDispCollTree::AABBTree_Ray`, `dispcoll_common.cpp:656`) and a box the second (`AABBTree_SweepAABB`, `:896`). Here a bullet's decal and the physics asked for theirs already; `DisplacementCollision`, which every other trace goes through, for none.
+
+*Measured* over the 256 maps on this machine: 120 have terrain no ray meets and 140 terrain no hull meets, 13,299 and 19,343 pieces of 177,728. Most of it is the hills behind the play area: 886 of the 934 pieces of `cp_process_f12`, 1,090 of 1,587 of
+`cp_snakewater_final1`, 518 of 578 of `cp_process_final`. So near those a model stood in shade where TF2 has it in the sun, and a trace that ran far enough ended too soon.
+
+*Found in its review*: terrain has contents, too, and all of it was taken for solid. A trace skips a piece whose contents it did not ask for (engine.dll `0x1801694a0`), and a line one that has none of `MASK_OPAQUE` (`dispcoll_common.cpp:660`). *Measured*: 5,378 more
+pieces on 134 maps, 1,036 of 1,502 on `pl_aquarius`, nearly all a window's.
+
+**Fixed** in `DisplacementCollision.SweepSurface` and `BspTerrain.CollisionFlags`. Tests: `SweepSurface_MarkedTerrain_LetsThroughWhatItIsMarkedFor`, `SweepSurface_TerrainOfContents_StopsWhatAsksForThem`, `From_EveryDisplacement_StopsALineUnlessItsMarkedNotTo`. *Seen* after it beside TF2: the tank is dark and then sunlit in the same frames, in the same shades by eye. Not looked at: a match map.
+
+## B1242 — the icons over players' heads trail behind them: skulls, nemesis marks, Mannpower's powers (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
+
+*Seen* in the films of `b1235tank.dem`: over each robot marked for death TF2 has one skull, ours a smear of them along the way it had walked.
+
+`C_TFPlayer::AddOverheadEffect` makes nothing where the effect is there already (`c_tf_player.cpp:11574-11576`): it is one effect for as long as he wears it. Ours took its first tick as part of which effect it is, and that tick as no more than two seconds back, a limit meant
+for what a seek steps over. So an icon worn for longer was another effect at every tick, and the ones before it faded where they had stood. Since B765; each such icon cost up to a hundred effects, too.
+
+**Fixed:** which effect it is goes by the tick it was put on; where a seek starts it is fixed when it is met (`SteppedFrom`, as the crit glow has it). And one taken off is gone at once with its particles (`StopEmissionAndDestroyImmediately`, `:11607`), where ours let them fade.
+Test: `AddOverheadIcons_AnIconWornForLong_IsOneEffectThroughout`. *Seen* after it beside TF2: one skull over each robot, where TF2's is.
+
+## B1245 — a model whose lighting point lies in a wall is black, where TF2 gives it the light beside the wall (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
+
+*Seen* the moment B1243's boards were drawn: they lay there pitch black, and are brown wood in TF2. Their lighting point is under `mvm_decoy`'s rock.
+
+*Read*: a leaf with no ambient samples has the number of another leaf where the index of its first sample would be, the nearest with some, which `vrad` looks for (`leaf_ambient_lighting.cpp:486-511`, `:693-708`). `Mod_LeafAmbientColorAtPos` (*read in disassembly*, `engine.dll`
+`0x180102160`, of the build installed on 2026-12-29) then takes that leaf's samples and box, one step and no further; 0 is no leaf. `BspAmbientLight.Read` read the count alone, found 0 and gave no light. It said so in the log, "its leaf carries no ambient light, so it draws black".
+
+**Fixed** in `BspAmbientLight.Read`, so everything lit from the leaves has it. Test: `AmbientRead_ALeafWithNoSamples_HasItsNeighborsOneStepAway`.
+
+## B1244 — a scoped player's zoom does not keep far things from fading (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`), not looked at beside TF2
+
+*Read*: three fades multiply their distance by the local player's `GetFOVDistanceAdjustFactor()`, his field of view over his usual one: an entity's (`cdll_util.cpp:1082-1087`), a static prop's (`viewrender.cpp:3470-3491`) and an areaportal window's
+(`c_func_areaportalwindow.cpp:136`). Of these none had it, only the grass (B580); a glow's is B1247. With a rifle's scope at 20 of 75 a prop that fades out at 900 units is there to 3,375. Left out since B268 because "a recording has no local player", which is not so of a recording made by a player.
+
+**Fixed:** `EntityModelSet.DistanceFactor`, from the same `CameraPresenter.DistanceFactorNow` the grass takes. A SourceTV recording's is 1.
+
+*Not looked at yet*: a scoped view beside TF2.
+
+## B1247 — a glow seen through a scope is as dim, and one that grows with distance as large, as without it (2026-12-29) — OPEN
+
+*Read* in the review of B1244: `GlowSightDistance` multiplies the distance by the local player's `GetFOVDistanceAdjustFactor()` too (`c_pixel_visibility.cpp:786-790`), and `EntitySpriteBatches` hands `EntitySprites.GlowBlend` the distance
+without it. At 20 of 75 a glow stays at full brightness to 4,500 units, not 1,200. Fire's overlay has the factor as well (`c_fire_smoke.h:250`); nothing here draws one. *Next*: `EntityModelSet.DistanceFactor` to the five `EntitySpriteBatches.Build` calls of `FrameParticles`.
+
 ## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN, gated parts merge (D278): all but the loss and victory panels and the scoreboard built (branches `fix/b1235-wave-panel`, `fix/b1235-tank-and-credits`)
 
 **Built, second part**: `TfMvmBossStatusPanel` (tanks, and robots with `m_bUseBossHealthBar`), `TfCurrencyStatusPanel`, `TfInWorldCurrencyStatus`, `TfWaveCompleteSummaryPanel`, the bomb carrier's meter, the warning of spies, the announcer's countdown, the victory splash and the server's message; and the bomb's compass, which is the flag panel's (`tf_hud_flagstatus.cpp:88-117`, `:293`, `:353`; `tf_hud_objectivestatus.cpp:211-216`). What was heard is one state, `TfMannVsMachineHeard`, stepped by the panel and by the host for a seek (D270).
@@ -53450,7 +53519,7 @@ from the map's origin and was culled. Any entity is such an end, a player too, b
 **How many** (*measured*, `particles manifest`): of the 959 materials TF2's 9,737 particle systems name, 225 are `UnlitGeneric` and one states an `$alpha`: `particle/particle_smokegrenade`, .27. Five systems use it: `impact_concrete_child_base` and
 `impact_metal_child_base`, a bullet's smoke on concrete and metal, `bonzo_vomit2_red` and `_blue`, and `utaunt_cash_trail2`. They are about a quarter as thick now as they were. None names a `ParticleSphere`.
 
-## B990 — a map's `env_steam` is not drawn; its dust, smoke stacks, smoke volumes, wind and snow are (2026-12-23) — OPEN, gated parts merge (D278): what is drawn FIXED (branches `fix/b990-map-dust`, `fix/b990-snow`)
+## B990 — a map's dust, smoke stacks, smoke volumes, steam, wind and snow were not drawn (2026-12-23) — FIXED (branches `fix/b990-map-dust`, `fix/b990-snow`, `fix/b990-env-steam`)
 
 Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place one / how many): `func_dustmotes` 87 / 680, `env_spark` 67 /
 303, `env_wind` 25 / 25, `env_smokestack` 11 / 369, `env_steam` 9 / 22, `func_smokevolume` 8 / 15, `func_precipitation` 4 / 41,
@@ -53458,7 +53527,7 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 `CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
 
 **Dust, smoke stacks, smoke volumes and wind are drawn since `fix/b990-map-dust` (2026-12-28), and were set beside TF2: see "Checked" at the end. Sparks were
-drawn already (B415). Snow is drawn since `fix/b990-snow`, the same day: its own part below; `env_steam` and `env_shake` are not looked at.**
+drawn already (B415). Snow is drawn since `fix/b990-snow`, the same day, and steam since `fix/b990-env-steam` (2026-12-29): their own parts below.**
 Paths are under `game/client` of the SDK unless they say otherwise.
 
 **The old particle manager, which both are effects of** (*read*). `UpdateAllEffects` (`particlemgr.cpp:1938-2024`) runs once a frame, after
@@ -53502,7 +53571,7 @@ client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `I
 `rand()` is the host's own (`ClientEntityList.Rand`). Drawn by `ImpactDraw.Dust` and `Smoke` through `ImpactRenderables`, in every view.
 
 **What differs from TF2 as written:**
-- A smoke stack goes on out of view (*interpolated*: what a view drew is not the demo's; one that stood still looks like one that did not).
+- A smoke stack goes on out of view (`docs/ABOVE-VALVE.md`; what a view drew is not the demo's, and one that stood still looks like one that did not).
   **It may show on `cp_egypt_final`**: once all 247 torches have been met they ask for 2,964 puffs of the 2,048. In TF2 those out of view keep theirs
   and take no more, so what dies in view goes back to what is in view; here all of them take turns, and a torch in view may be a third thinner.
   To look at first there. If it shows, the stacks' puffs belong with the view, as TF2 has them, and out of the checkpoint.
@@ -53578,6 +53647,26 @@ So it follows the one who watches and is not the demo's: no state on the host, n
 - *Beside TF2* (`b990snow3`, `koth_overcast_final`, from the recorder's eye): the same small blue-grey flakes, as large and in the same part of the picture. *Measured*: some 125 small dots a frame more than beta.75 drew there. TF2 has 235 of them
   in all, and beta.75, without this snow, had 243 from the map's particle effect alone: that effect is too thick here (B1209), so the two cannot be told apart in TF2's film yet. TF2 loses its snow at a jump to the demo's start, as the old entities take
   the manager with them.
+
+**Steam, `env_steam`: `ClientSteamJet`, built 2026-12-29** (*read*, `c_steamjet.cpp`, `game/server/steamjet.cpp`). *Measured*: 9 maps, 22 jets. 17 are steam, 5 hot air (`koth_rotunda` 2, `pd_nutcracker` 3); 4 stand on a train or a cart.
+- *Makes*: a puff each time its rate says, at the jet, along its forward and up to its spread aside, by `rand()`. The rate and the material are the ones it was made with. An old `env_steamjet` faces its left. What the wire never says is as the
+  client's constructor has it, which steams.
+- *Sizes*: a puff keeps its two sizes as bytes, so the 700 and 600 of `pd_watergate`'s tower are 188 and 88. And it grows by the seconds it has lived, not by their share of its life (`:419`, `:428`): one that lives 7 seconds goes far past its end size. Hot air is drawn by the jet's own two numbers, uncut.
+- *Its box* (`:296-300`): from the jet to a second's way along it, taken as a puff is due and for good (`particlemgr.h:376`), wider by its larger size. So a view that has only the far end of a long jet in it draws none of it, in TF2 and here.
+- *Light* (`:465-523`): the map's at five places along the jet, taken again only once it has moved a tenth of a unit, with its color multiplied in or, by spawnflag 1, added.
+- *Hot air* draws `sprites/heatwave`, a `Refract` that smears the picture behind it. The random normal the engine gives it is read only for a reflection, which that material has none of (`refract_ps2x.fxc`), so it is left out.
+- *Differs*: its rolls come from a stream of its own. That random normal is three draws of `rand()` for each puff at each drawing (`:360`, `vector.h:556-562`), so beside hot air in view TF2's shared stream moves on by the frame rate, and here it does not: whatever else asks `rand()` there gets
+  other numbers than in TF2. *Above Valve* (`docs/ABOVE-VALVE.md`): it goes on out of view, and one of no speed and no length ends its puffs at once.
+- `CBaseParticleEntity::GetSortOrigin` is the topmost parent's place; the two smoke stacks with a parent (`cp_premuda`, `pl_cashworks`) were sorted by their own, and go by it now too.
+
+| recording made for it | beside TF2, from the recorder's eye, `mat_hdr_level 0` |
+|---|---|
+| `cp_cargo`, steam at a pipe's bend, tick 330 | *measured*, one picture each: the steam's middle is (115.9, 113.7, 106.6) of 255 here and (115.4, 113.4, 106.7) in TF2. Four patches beside it without steam differ by 0.8 at most. Which puffs there are is `rand()`'s |
+| `pd_nutcracker`, hot air over a fan, tick 330 | by eye: the pillar and the bricks behind it are smeared alike and are sharp beside it |
+
+**Not compared with TF2**: `pd_watergate`'s tower, which the map turns on; a jet on a train; `koth_rotunda`. **No frame time was measured.**
+
+`env_shake` sends the `Shake` message (`UTIL_ScreenShake`), which the recorder's view takes since B1106.
 
 **What a checkpoint pays** (*arithmetic*). A mote is two vectors and three floats, 36 bytes; a list grown to the limit of 2,048 is 73,728 bytes, 72 KB.
 A smoke stack's puff is 48 bytes, so 96 KB at the limit; the 247 torches of `cp_egypt_final` would hold 12 each, 2,964, and meet it. A volume's puff is 24 and its cell 16: 21.6 KB for `cp_steel`'s 540.

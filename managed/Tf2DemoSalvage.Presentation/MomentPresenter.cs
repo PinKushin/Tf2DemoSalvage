@@ -40,6 +40,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="RealTime">`gpGlobals->realtime`, the window's wall clock, which jiggle bones step on (B615), a seek's ticks apart (`SpringTime`); null is none.</param>
 /// <param name="ViewerPaused">Whether the viewer itself is paused, which holds the jiggle bones (D279, B912).</param>
 /// <param name="Jumps">The transport's count of jumps, after which a held jiggle bone re-seeds (D279 review 3).</param>
+/// <param name="DistanceFactor">The local player's `GetFOVDistanceAdjustFactor()` (B1244).</param>
 public readonly record struct MomentView(
     int CurrentTick,
     bool FirstPerson,
@@ -76,7 +77,10 @@ public readonly record struct MomentView(
     bool ViewerPaused = false,
 
     // The transport's jumps (`PlaybackPresenter.Jumps`): a held jiggle bone re-seeds after one (D279 review 3).
-    int Jumps = 0);
+    int Jumps = 0,
+
+    // The local player's `GetFOVDistanceAdjustFactor()`: what a scope takes off every fade's distance (B1244).
+    float DistanceFactor = 1f);
 
 /// <summary>Samples a moment from the demo and hands it to the scene.</summary>
 /// <remarks>
@@ -514,6 +518,7 @@ public sealed class MomentPresenter
             // Above Valve, D279: nothing drawn moves while the viewer is paused (B912).
             HoldsJiggle = view.ViewerPaused,
             JiggleJumps = view.Jumps,
+            DistanceFactor = view.DistanceFactor,
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).

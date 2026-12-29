@@ -464,8 +464,6 @@ public sealed class BspTerrain
 
         int vertexStart = BinaryPrimitives.ReadInt32LittleEndian(info[DispVertexStartOffset..]);
         int power = BinaryPrimitives.ReadInt32LittleEndian(info[DispPowerOffset..]);
-        int minTess = BinaryPrimitives.ReadInt32LittleEndian(info[DispMinTessOffset..]);
-
         if (power is < MinimumPower or > MaximumPower)
         {
             throw new InvalidDataException($"Displacement {surface.DisplacementIndex} declares power {power}.");
@@ -497,9 +495,46 @@ public sealed class BspTerrain
         DisplacementCollisionTree tree = DisplacementCollisionTree.Build(
             [.. Array.ConvertAll(corners, corner => new System.Numerics.Vector3(corner.X, corner.Y, corner.Z))], power, field);
 
-        bool flagged = (minTess & int.MinValue) != 0;
+        int flags = CollisionFlags(surface);
 
-        return (tree, flagged && (minTess & 0x2) != 0, flagged && (minTess & 0x8) != 0);
+        return (tree, (flags & NoPhysics) != 0, (flags & NoRay) != 0);
+    }
+
+    /// <summary>`SURF_NOPHYSICS_COLL`, `SURF_NOHULL_COLL` and `SURF_NORAY_COLL` (`builddisp.h:737-739`): a mapper's marks on terrain nothing is to meet.</summary>
+    public const int NoPhysics = 0x2, NoHull = 0x4, NoRay = 0x8;
+
+    /// <summary>`CDispCollTree::m_nContents`, the info's own (engine.dll `0x18016ebf0`): what a trace must ask for to meet it.</summary>
+    /// <param name="surface">A surface whose <c>DisplacementIndex</c> is not -1.</param>
+    /// <returns>The contents, solid for a face that is no displacement of this map's.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="surface"/> is null.</exception>
+    public int Contents(BspSurface surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+
+        return !surface.IsDisplacement || surface.DisplacementIndex >= Count
+            ? BspLeafTree.ContentsSolid
+            : BinaryPrimitives.ReadInt32LittleEndian(_infos.Span[((surface.DisplacementIndex * DispInfoStride) + DispContentsOffset)..]);
+    }
+
+    /// <summary>
+    /// `CCoreDispInfo::InitDispInfo`'s flags: <c>minTess</c> where its high bit is set (`public/builddisp.cpp:762-768`). With <see cref="NoRay"/>, too, where
+    /// its contents are not <c>MASK_OPAQUE</c>'s: `AABBTree_Ray` lets a line through for either (`dispcoll_common.cpp:656-661`).
+    /// </summary>
+    /// <param name="surface">A surface whose <c>DisplacementIndex</c> is not -1.</param>
+    /// <returns>The flags, 0 for none and for a face that is no displacement of this map's.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="surface"/> is null.</exception>
+    public int CollisionFlags(BspSurface surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+
+        if (!surface.IsDisplacement || surface.DisplacementIndex >= Count)
+        {
+            return 0;
+        }
+
+        int minTess = BinaryPrimitives.ReadInt32LittleEndian(_infos.Span[((surface.DisplacementIndex * DispInfoStride) + DispMinTessOffset)..]);
+
+        return (minTess < 0 ? minTess & int.MaxValue : 0) | ((Contents(surface) & BspLeafTree.MaskOpaque) == 0 ? NoRay : 0);
     }
 
     /// <summary>Rotates a quad so the corner nearest a point comes first.</summary>

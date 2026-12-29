@@ -1264,6 +1264,9 @@ public sealed class ClientEntity
     /// <summary>A `C_SmokeStack`'s smoke, set on creation; null for every other class (B990).</summary>
     public ClientSmokeStackEntity? SmokeStack { get; internal set; }
 
+    /// <summary>A `C_SteamJet`'s steam, set on creation; null for every other class (B990).</summary>
+    public ClientSteamJet? SteamJet { get; internal set; }
+
     /// <summary>A `C_FuncSmokeVolume`'s puffs, set on creation; null for every other class (B990).</summary>
     public ClientSmokeVolume? SmokeVolume { get; internal set; }
 
@@ -1424,6 +1427,22 @@ public sealed class ClientEntity
     /// <summary>`m_pMoveParent`: the entity `HierarchySetParent` linked this one under (`:2385-2408`).</summary>
     public ClientEntity? MoveParent { get; internal set; }
 
+    /// <summary>`GetRootMoveParent()`: the topmost of its parents, or itself (`c_baseentity.cpp`); a chain that loops ends.</summary>
+    internal ClientEntity RootMoveParent
+    {
+        get
+        {
+            ClientEntity root = this;
+
+            for (int parents = 0; parents < MaximumParents && root.MoveParent is { } above; parents++)
+            {
+                root = above;
+            }
+
+            return root;
+        }
+    }
+
     /// <summary>`EF_BONEMERGE` (`const.h`).</summary>
     internal const int BoneMergeEffect = 0x001;
 
@@ -1503,6 +1522,17 @@ public sealed class ClientEntity
     /// (<see cref="AttachmentFrame"/>), and a looping chain ends.
     /// </summary>
     public (float X, float Y, float Z) AbsOrigin => AbsOriginWithin(MaximumParents);
+
+    /// <summary><see cref="AbsOrigin"/> as a vector.</summary>
+    internal System.Numerics.Vector3 AbsPlace
+    {
+        get
+        {
+            (float x, float y, float z) = AbsOrigin;
+
+            return new System.Numerics.Vector3(x, y, z);
+        }
+    }
 
     /// <summary>`GetAbsAngles()`, as <see cref="EntityToWorld"/> answers it.</summary>
     public (float Pitch, float Yaw, float Roll) AbsAngles => MoveParent is null

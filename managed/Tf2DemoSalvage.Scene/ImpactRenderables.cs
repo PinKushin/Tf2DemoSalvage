@@ -184,6 +184,34 @@ public sealed class ImpactRenderables
         }
     }
 
+    /// <summary>A map's steam jet, likewise (B990).</summary>
+    /// <param name="jet">The jet.</param>
+    /// <param name="colors">Its light (<see cref="ImpactDraw.SteamColors"/>).</param>
+    /// <param name="eye">The view's origin.</param>
+    /// <param name="forward">Its forward.</param>
+    /// <param name="right">Its right.</param>
+    /// <param name="up">Its up.</param>
+    /// <param name="sees">Whether the view collates a box; null collates every one.</param>
+    /// <param name="placeOf">The view's place for a collated box; null places none.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public void Add(
+        ClientSteamJet jet,
+        IReadOnlyList<Vector3> colors,
+        Vector3 eye,
+        Vector3 forward,
+        Vector3 right,
+        Vector3 up,
+        Func<(Vector3 Min, Vector3 Max), bool>? sees,
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+    {
+        ArgumentNullException.ThrowIfNull(jet);
+
+        if (jet.Puffs.Count > 0 && Collates(jet.Box, jet.SortOrigin, sees, placeOf))
+        {
+            ImpactDraw.Steam(jet, colors, eye, forward, right, up, CornersFor(jet.Material));
+        }
+    }
+
     /// <summary>A map's smoke volume, likewise (B990).</summary>
     /// <param name="volume">The volume.</param>
     /// <param name="at">Where its entity is, which moves its box and not its puffs.</param>

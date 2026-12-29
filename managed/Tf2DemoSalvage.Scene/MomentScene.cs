@@ -1330,6 +1330,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **`info.EyeCamera` remains the fallback** for callers with no device — the scene tests,
         // and any frame posed before a camera has been uploaded.
         _models.ViewOrigin = eye ?? info.EyeCamera?.Origin;
+        _models.DistanceFactor = info.DistanceFactor;
 
         // **The corpses need the DEMO's tick, not one derived from playback seconds** (B58). A
         // demo's ticks do not start at zero (`docs/memory/demo-ticks-do-not-start-at-zero.md`), so

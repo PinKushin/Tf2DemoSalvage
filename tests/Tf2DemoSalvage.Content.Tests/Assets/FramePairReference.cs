@@ -561,6 +561,16 @@ internal static class FramePairReference
                 bytes[(entry + AnimationSectionDataOffset)..]);
 
             wanted = local;
+
+            // A block that is not there: "back up until a previously loaded block is found" (`studio.cpp:135-149`).
+            while (block != 0 && --section >= 0)
+            {
+                entry -= AnimationSectionStride;
+                block = BinaryPrimitives.ReadInt32LittleEndian(bytes[entry..]);
+                data = BinaryPrimitives.ReadInt32LittleEndian(
+                    bytes[(entry + AnimationSectionDataOffset)..]);
+                wanted = sectionFrames - 1;
+            }
         }
 
         if (block != 0 || data == 0)

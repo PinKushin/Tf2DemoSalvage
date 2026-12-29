@@ -668,6 +668,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.LightGlow?.DataChanged(entity);
             entity.Dust?.DataChanged(this, created);
             entity.SmokeStack?.DataChanged(created);
+            entity.SteamJet?.DataChanged(entity, created);
             entity.SmokeVolume?.DataChanged(this, created);
             entity.Wind?.DataChanged();
             entity.Building?.DataChanged(this, entity);
@@ -969,6 +970,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
 
             entity.SmokeStack?.Update(this, entity, frameTime);
+            entity.SteamJet?.Update(this, entity, frameTime);
             entity.SmokeVolume?.Update(this, frameTime);
         }
     }
@@ -1006,7 +1008,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             foreach (ClientEntity entity in _entities.Values)
             {
-                held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0) + (entity.SmokeVolume?.Puffs.Count ?? 0);
+                held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0) + (entity.SteamJet?.Puffs.Count ?? 0) +
+                    (entity.SmokeVolume?.Puffs.Count ?? 0);
             }
 
             _particles = held;

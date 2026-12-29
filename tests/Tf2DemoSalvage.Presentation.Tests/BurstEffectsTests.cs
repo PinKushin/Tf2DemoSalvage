@@ -1006,6 +1006,75 @@ public sealed class BurstEffectsTests
         bursts.Bursts[0].At.At.ShouldNotBe(bursts.Bursts[1].At.At, "the control: side by side, not stacked");
     }
 
+    /// <summary>
+    /// `AddOverheadEffect` makes nothing where the effect is there already (c_tf_player.cpp:11574-11576): an icon worn for minutes is one effect, stepped from
+    /// where a seek met it, and `RemoveOverheadEffect` destroys it at once (B1242).
+    /// </summary>
+    [Test]
+    public void AddOverheadIcons_AnIconWornForLong_IsOneEffectThroughout()
+    {
+        (BurstEffects bursts, _) = Drawn();
+        List<(long Key, int Tick)> seen = [];
+
+        foreach ((int tick, bool seeked) in new[] { (5000, true), (5001, false), (5400, false), (6000, true) })
+        {
+            bursts.AddOverheadIcons(Marked, NobodyDormant, Medic, _ => Played, paused: false, inEyes: null, Vector3.Zero, tick, Icons, seeked);
+            seen.Add((bursts.Bursts[^1].Key, bursts.Bursts[^1].Tick));
+            bursts.Bursts[^1].RemovedWhenUnoffered.ShouldBeTrue();
+        }
+
+        seen.Select(static one => one.Key).Distinct().ShouldHaveSingleItem();
+        seen.Select(static one => one.Tick).ShouldBe(
+            [5000 - OverheadIcons.ReplayTicks, 5000 - OverheadIcons.ReplayTicks, 5000 - OverheadIcons.ReplayTicks, 6000 - OverheadIcons.ReplayTicks]);
+    }
+
+    /// <summary>
+    /// An icon left out while the view is in its wearer's eyes, or while nothing has a place for him, is met afresh after it: stepped from two seconds
+    /// back, not from where it was first met, which after minutes would be every tick between in one frame (B1242).
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AddOverheadIcons_AnIconLeftOutForAFrame_IsMetAfresh(bool inHisEyes)
+    {
+        (BurstEffects bursts, _) = Drawn();
+        int wearer = inHisEyes ? Patient : 77;
+        Dictionary<string, ParticleSystem> mark = new(StringComparer.Ordinal)
+        {
+            ["mark_for_death"] = System("mark_for_death") with
+            {
+                Parameters = new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+                {
+                    ["control point to disable rendering if it is the camera"] = new DmxValue(DmxAttributeType.Whole, 0d),
+                },
+            },
+        };
+        IReadOnlyList<ScenePlayer> Worn(int tick) => [Marked(tick)[0] with { EntityIndex = wearer }];
+
+        // 77 is drawn by nothing here, so his place is only what dormancy gives him.
+        IReadOnlyList<SceneDormantPlayer> Asleep(int tick) =>
+            tick == 5400 || inHisEyes ? [] : [new SceneDormantPlayer(77, 500f, 0f, 0f, IsAlive: true) { OverheadEffects = Marked(tick)[0].OverheadEffects, PlayerClass = 3 }];
+
+        List<int> from = [];
+
+        foreach (int tick in new[] { 5000, 5400, 5401 })
+        {
+            bool left = tick == 5400;
+            int before = bursts.Bursts.Count;
+            bursts.AddOverheadIcons(
+                then => inHisEyes || left ? Worn(then) : [], Asleep, Medic, _ => Played, paused: false,
+                inEyes: left && inHisEyes ? Patient : null, Vector3.Zero, tick, mark);
+
+            (bursts.Bursts.Count - before).ShouldBe(left ? 0 : 1);
+
+            if (!left)
+            {
+                from.Add(bursts.Bursts[^1].Tick);
+            }
+        }
+
+        from.ShouldBe([5000 - OverheadIcons.ReplayTicks, 5401 - OverheadIcons.ReplayTicks]);
+    }
+
     /// <remarks>
     /// **A recorder observing in chase sees from the camera** (`CBasePlayer::EyePosition`, baseplayer_shared.cpp:343-351):
     /// the line runs from the view's origin, not from his body. The camera at (200, -100) puts him due north: the icons
