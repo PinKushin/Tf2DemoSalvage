@@ -93,9 +93,9 @@ public sealed class TwoPassWiringTests
 
         device.Classify(lamp).ShouldBe((false, true, false), "the control: glass by itself");
         device.Classify(hat).ShouldBe((true, false, false), "the control: wood by itself");
-        device.Classify(lamp with { DrawnInside = (Wood, null) }).ShouldBe((true, false, false));
-        device.Classify(hat with { DrawnInside = (Glass, null) }).ShouldBe((false, true, false));
-        device.Classify(hat with { DrawnInside = (Glass, null), TwoPass = true }).ShouldBe((true, true, true));
+        device.Classify(lamp with { DrawnInside = new(Wood, null) }).ShouldBe((true, false, false));
+        device.Classify(hat with { DrawnInside = new(Glass, null) }).ShouldBe((false, true, false));
+        device.Classify(hat with { DrawnInside = new(Glass, null), TwoPass = true }).ShouldBe((true, true, true));
     });
 
     private static PropModels.ModelFrames Triangle(int material) =>
