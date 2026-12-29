@@ -99,6 +99,31 @@ public sealed class DecodedDemoTests
         }
     }
 
+    /// <summary>
+    /// A file with a byte in it that is no command plays up to it and says so (B1293): 2000 ticks at 0.015 are 30 seconds. The control is the same demo
+    /// whole, and one damaged at its start plays nothing.
+    /// </summary>
+    [TestCase(false, 2000, null)]
+    [TestCase(true, 2000, "this file is damaged: it plays for 00:00:30 and ends")]
+    [TestCase(true, 5, "this file is damaged: nothing of it can be played")]
+    public void Damage_OfAFileDamagedHalfway_SaysHowLongItPlays(bool damaged, int at, string? said)
+    {
+        const int TicksAt = 1060;
+        byte[] whole = SyntheticViews.Demo(9, [SyntheticViews.Packet(5, (1f, 2f, 3f)), SyntheticViews.Packet(at, (1f, 2f, 3f))]);
+        byte[] file = [.. whole, .. damaged ? [0x63, 1, 2, 3, 4] : Array.Empty<byte>(), .. new byte[] { 7, 0, 0, 0 }];
+        BitConverter.TryWriteBytes(file.AsSpan(TicksAt), damaged ? 4000 : at);
+        string path = Temporary(file);
+
+        try
+        {
+            DecodedDemo.Read(path, NullLogger.Instance).Damage.ShouldBe(said);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Test]
     public void Read_OnADemoWithNoSchema_KeepsTheHeaderAndThePreRead()
     {

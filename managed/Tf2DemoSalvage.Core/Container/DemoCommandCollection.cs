@@ -44,7 +44,7 @@ public sealed class DemoCommandCollection : IReadOnlyCollection<DemoCommand>
     /// <param name="path">The demo.</param>
     /// <returns>The file, ready to enumerate as often as a writer needs.</returns>
     /// <exception cref="EndOfStreamException">The file is shorter than a header.</exception>
-    /// <exception cref="InvalidDataException">The file is not a demo, or a command is corrupt.</exception>
+    /// <exception cref="InvalidDataException">The file is not a demo.</exception>
     public static DemoCommandCollection Open(string path)
     {
         using FileStream stream = OpenRead(path);

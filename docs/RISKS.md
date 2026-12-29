@@ -48382,6 +48382,25 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1294 — a damaged demo ends at the damage, though the recording goes on after it (2026-12-29) — OPEN, above Valve
+
+*Asked by the owner* of B1293's files: *"can we fix it somehow?"*. *Measured* over the 113 files of the i46 archive, by looking after each damaged place for twelve commands in a row that are whole and in order: 12 are damaged, and 98.67 to 100 percent of each is readable commands.
+Five are damaged only in the load data at the start, some 11 KB from within `dem_stringtables` to the signon's end, and the packets after it run on; in `163984_auto-20120825-1303-cp_badlands` they are all 56,661 the header states, ticks 1 to 226,663. In the other seven the packets break off and go on at another tick, forwards or back.
+Most breaks lie within a few hundred bytes of a multiple of 65,536, and so does what two servers writing into one file would leave (*interpolated*).
+
+*To find out*: whether the string tables and baselines of the damaged start can be read up to the damage and the rest taken from what follows, or from another demo of the same server and map (then said so on screen); and whether a packet after a break is of the same server, since entity deltas mean nothing without the snapshot they count from.
+The file is never written to: this is the viewer reading past damage, not demo repair (D1).
+
+## B1293 — a damaged demo opens and plays nothing, and nobody is told why (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1293-damaged-demo`)
+
+*Seen* while outlines were looked at in old demos: `163984_auto-20120825-1303-cp_badlands.dem` of the i46 LAN's archive showed its map and stood still, and `--shot` waited for its tick until it was ended from outside. The log had "Unrecognised demo command 224 at offset 480921".
+*Measured*: 10 of the first 65 files of that archive are damaged so, most within the signon data; the others read. *Interpolated*: the LAN's servers are numbered to 25 and name their files by minute and map, so two may have written into one file.
+
+*Read* (engine.dll `0x1800bf520`, `CDemoFile::ReadCmdHeader`): a byte that is no command is reported, "unknown command", and taken for `dem_stop`, so the demo ends there; so does a file with no end (`dem_stop` missing). Ours threw, the pre-read failed on it, and no demo player was made.
+
+**Fixed:** `DemoCommandReader` ends at such a byte, as it did at a cut tail, and reports it to whoever asks; the text dump writes what comes before it. A length below zero ends it too: that the engine does the same is *not read*. `DecodedDemo.Damage` tells the status bar how long the file plays.
+Tests: `Read_UnknownCommandByte_EndsThereAndSaysSo`, `Read_ADamagedCommand_EndsLikeTheArrayReader`, `Damage_OfAFileDamagedHalfway_SaysHowLongItPlays`.
+
 ## B1292 — in a demo older than `m_hGlowEnt` the payload cart has no outline (2026-12-29) — OPEN, above Valve
 
 *Asked by the owner* ("can that be fixed?"). *Read*: the server names the cart to outline in `CTeamTrainWatcher`'s `m_hGlowEnt` (`team_train_watcher.cpp:139`, `:762-818`), and `GlowObjects.Made` reads that alone. A demo whose schema lacks the property names none, so its cart has no outline; TF2 itself shows none there either, so this would be an

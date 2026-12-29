@@ -33,6 +33,32 @@ public sealed record DecodedDemo(LoadedDemo Demo)
     /// <summary>The watcher's interpolation under the server's bounds (<see cref="DemoPreRead.Interpolation"/>); null with no pre-read.</summary>
     public InterpolationSchedule? Interpolation { get; init; }
 
+    /// <summary>What to tell a user of a damaged file; null for one that plays as long as its header says (B1293).</summary>
+    /// <remarks>
+    /// Over two seconds short, as an intact demo's last command can lie a few ticks before what the header states. A header that states no length, which a
+    /// crash leaves, has the file measured instead (<see cref="LoadedDemo.LengthWasMeasured"/>) and says so itself.
+    /// </remarks>
+    public string? Damage
+    {
+        get
+        {
+            const int Slack = 132;
+
+            if (PreRead is { } read && Demo.LastTick - read.StopTick <= Slack)
+            {
+                return null;
+            }
+
+            if (PreRead is not { StopTick: > Slack } cut)
+            {
+                return "this file is damaged: nothing of it can be played";
+            }
+
+            double interval = cut.IntervalPerTick > 0f ? cut.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
+            return $"this file is damaged: it plays for {TimeSpan.FromSeconds(Math.Round(cut.StopTick * interval)):hh\\:mm\\:ss} and ends";
+        }
+    }
+
     /// <summary>The model facts the demo's hosts read at the update that sets a model (B870).</summary>
     public IModelFacts? Models { get; init; }
 

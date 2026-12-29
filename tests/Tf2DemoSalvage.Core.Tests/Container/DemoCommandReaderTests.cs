@@ -231,13 +231,21 @@ public sealed class DemoCommandReaderTests
     }
 
     [Test]
-    public void Read_UnknownCommandByte_ThrowsInvalidData()
+    public void Read_UnknownCommandByte_EndsThereAndSaysSo()
     {
-        byte[] stream = new StreamBuilder().Raw(0x63).Raw(BitConverter.GetBytes(0)).Build();
+        // B1293: the engine says "unknown command" and takes it for dem_stop (`CDemoFile::ReadCmdHeader`, engine.dll 0x1800bf520).
+        byte[] stream = new StreamBuilder()
+            .Command(DemoCommandType.ConsoleCmd, 1).RawData(0x41, 0x00)
+            .Raw(0x63).Raw(BitConverter.GetBytes(0))
+            .Command(DemoCommandType.ConsoleCmd, 2).RawData(0x42, 0x00)
+            .Build();
 
-        InvalidDataException exception = Should.Throw<InvalidDataException>(() => ReadAll(stream));
+        string? reported = null;
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(stream.AsMemory(), reason => reported = reason)];
 
-        exception.Message.ShouldContain("99");
+        commands.ShouldHaveSingleItem().Tick.ShouldBe(1);
+        reported.ShouldNotBeNull().ShouldContain("99");
+        ReadAll(stream).Count.ShouldBe(1, "and nothing is thrown at a caller who does not ask why");
     }
 
     [Test]
@@ -289,15 +297,19 @@ public sealed class DemoCommandReaderTests
     }
 
     [Test]
-    public void Read_NegativePayloadLength_ThrowsInvalidData()
+    public void Read_NegativePayloadLength_EndsThereAndSaysSo()
     {
-        // A negative length would otherwise rewind the cursor and loop forever.
+        // B1293. A negative length would otherwise rewind the cursor and loop forever.
         byte[] stream = new StreamBuilder()
             .Command(DemoCommandType.DataTables, 1)
             .Raw(BitConverter.GetBytes(-8))
+            .Raw(0x01, 0x02, 0x03, 0x04)
             .Build();
 
-        Should.Throw<InvalidDataException>(() => ReadAll(stream));
+        string? reported = null;
+        DemoCommandReader.Read(stream.AsMemory(), reason => reported = reason).ShouldBeEmpty();
+
+        reported.ShouldNotBeNull().ShouldContain("-8");
     }
 
     [Test]
@@ -319,34 +331,21 @@ public sealed class DemoCommandReaderTests
     }
 
     [Test]
-    public void Read_NegativePayloadLength_IsStillFatal()
-    {
-        // The line between the two. A short file is ordinary; a negative length is a value no
-        // writer produces, and continuing past it would rewind the cursor and loop. Truncation
-        // being tolerated must not quietly make this tolerated too.
-        byte[] stream = new StreamBuilder()
-            .Command(DemoCommandType.DataTables, 1)
-            .Raw(BitConverter.GetBytes(-8))
-            .Raw(0x01, 0x02, 0x03, 0x04)
-            .Build();
-
-        Should.Throw<InvalidDataException>(
-            () => DemoCommandReader.Read(stream.AsMemory(), _ => { }).ToList());
-    }
-
-    [Test]
     public void Read_EmptyStream_YieldsNothing()
     {
         ReadAll([]).ShouldBeEmpty();
     }
 
     [Test]
-    public void Read_IsLazy_AndDoesNotThrowUntilEnumerated()
+    public void Read_IsLazy_AndReportsNothingUntilEnumerated()
     {
         byte[] stream = new StreamBuilder().Raw(0x63).Build();
+        int reports = 0;
 
-        IEnumerable<DemoCommand> lazy = DemoCommandReader.Read(stream);
+        IEnumerable<DemoCommand> lazy = DemoCommandReader.Read(stream.AsMemory(), _ => reports++);
 
-        Should.Throw<InvalidDataException>(() => lazy.ToList());
+        reports.ShouldBe(0);
+        lazy.ShouldBeEmpty();
+        reports.ShouldBe(1);
     }
 }

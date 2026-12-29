@@ -90,23 +90,27 @@ public sealed class DemoCommandStreamTests
         streamReason.ShouldBe(memoryReason);
     }
 
-    [Test]
-    public void Read_UnrecognisedCommand_ThrowsLikeTheArrayReader()
+    /// <summary>Damage ends both walks at the same command, with the same words and the same tail (B1293).</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Read_ADamagedCommand_EndsLikeTheArrayReader(bool negativeLength)
     {
-        using MemoryStream stream = new([0x63]);
+        byte[] good = [(byte)DemoCommandType.SyncTick, .. BitConverter.GetBytes(1)];
+        byte[] bad = negativeLength
+            ? [(byte)DemoCommandType.DataTables, .. BitConverter.GetBytes(1), .. BitConverter.GetBytes(-8), 1, 2, 3, 4]
+            : [0x63, 5, 6, 7, 8, 9];
+        using MemoryStream stream = new([.. good, .. bad]);
+        string? fromStream = null, fromArray = null;
+        byte[] tail = [];
 
-        Should.Throw<InvalidDataException>(() => DemoCommandReader.Read(stream).ToList())
-            .Message.ShouldBe(Should.Throw<InvalidDataException>(() => DemoCommandReader.Read(new byte[] { 0x63 }).ToList()).Message);
-    }
+        DemoCommandReader.Read(stream, (kept, reason) => (tail, fromStream) = (kept.ToArray(), reason)).Count().ShouldBe(1);
+        (IReadOnlyList<DemoCommand> commands, ReadOnlyMemory<byte> arrayTail) =
+            DemoCommandReader.ReadWhole(new byte[][] { good, bad }.SelectMany(static part => part).ToArray(), reason => fromArray = reason);
 
-    [Test]
-    public void Read_NegativeLength_ThrowsLikeTheArrayReader()
-    {
-        byte[] body = [(byte)DemoCommandType.DataTables, .. BitConverter.GetBytes(1), .. BitConverter.GetBytes(-8), 1, 2, 3, 4];
-        using MemoryStream stream = new(body);
-
-        Should.Throw<InvalidDataException>(() => DemoCommandReader.Read(stream, (_, _) => { }).ToList())
-            .Message.ShouldBe(Should.Throw<InvalidDataException>(() => DemoCommandReader.Read(body, _ => { }).ToList()).Message);
+        commands.Count.ShouldBe(1);
+        fromStream.ShouldNotBeNull().ShouldBe(fromArray);
+        tail.ShouldBe(bad);
+        arrayTail.ToArray().ShouldBe(bad);
     }
 
     [Test]
