@@ -120,6 +120,12 @@ online viewer below needs.
 **Clips for a video editor (owner-stated, 2026-12-24; being built).** Export, then finding the moments, a queue, layers and
 motion blur, in that order. It feeds a video editor and is not one: D300.
 
+**Text a frag video maker puts in the map — an addition above Valve (owner-stated, 2026-12-29; feature, not started).** Words that stand
+in the world and go behind walls, placed in the viewer, where an editor tracks the camera in After Effects for it. The owner, asked
+whether it should go on the list, after seeing TF2's own `point_worldtext` signs while B1201 was measured: *"yea put it on the list"*. It
+is drawn by what B1201 ports, so it comes after that, and after the export steps of D300. Open for when it is built: how a text is
+placed and kept with a demo, and whether it can hang from a player.
+
 **Online viewer — match dribble.tf's reach in the browser (owner-stated, 2026-10-03).** A roadmap item, ordered
 **after full Valve parity in the 3D viewer**, and possibly after video editing and export. dribble.tf plays demos in
 the browser on demos.tf's Rust parser; the goal is to match that capability from this codebase and be faster and
