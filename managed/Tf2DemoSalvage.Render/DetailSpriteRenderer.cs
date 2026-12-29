@@ -664,8 +664,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     /// flash in the game darker than the engine draws it and lets them occlude what is behind them
     /// instead of adding to it.
     ///
-    /// **A detail sprite never calls this and keeps the translucent default**, which is what
-    /// `detailsprites` is: the pass is shared, the material's choice is not.
+    /// **A detail sprite comes here through <see cref="SetGrass"/>**: the pass is shared, the material's choice is not.
     /// </remarks>
     /// <param name="adds">What `SpriteCard` adds to the texel, none for a material without (`spritecard.cpp:438-440`): with the blend, as they are one combo.</param>
     /// <param name="overbright">`fOverbrightFactor`, which the material's own share takes a second time.</param>
@@ -715,6 +714,9 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     {
         SetBlend(SpriteBlend.Translucent, new SpriteAdds(0f) { Fog = SpriteFog.ToColor, FogsByDistance = true }, overbright: 1f);
         SetFog(fog, eye, toneMapScale);
+
+        // It ends in `TONEMAP_SCALE_LINEAR` (`:504`), the vertex color's light times the view's exposure as the ground's is (B1226).
+        SetColourScale(toneMapScale);
     }
 
     private SpriteAdds _fogs;

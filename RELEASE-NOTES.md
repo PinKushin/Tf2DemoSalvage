@@ -2,7 +2,8 @@
 
 ## Changes in 0.1.0-beta.77
 
-- **Grass fades into a map's fog (B1109).** It stayed as clear as near grass. On most maps the difference is small, since grass is drawn only near you; on a map with thick fog, such as `koth_toxic`, it shows. It follows TF2's source and was not compared with TF2 on screen.
+- **With HDR on, grass is as light as the ground it stands on (B1226).** TF2 brightens and darkens the picture as your eyes would, and the viewer left the grass out of that. How much it shows depends on the place: in 2fort's yard it is little. It follows TF2's source and was not compared with TF2 on screen.
+- **Grass fades into a map's fog (B1109).** It stayed as clear as near grass. The difference is small, since grass is drawn only near you. It follows TF2's source and was not compared with TF2 on screen.
 
 ## Changes in 0.1.0-beta.76
 
@@ -1504,7 +1505,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   `spec_mode 3`, TF2's camera that stays in place and looks at the player, does nothing, nor does any number but 4, 5 and 7 (B1108);
   after a jump the class portrait on the HUD stands at another point of its idle motion than when you play there (B1225).
 - **The world (beta.76), open:**
-  glows, light shafts, ropes, smoke stacks and grass that are seen in a reflection or down through water take the air's fog there and not the water's (B1109);
+  glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   with the camera inside a wall, props and the sky are drawn, where TF2 leaves them out (B1210).
 - **Effects, hats and corpses (beta.72), open:**
   a map's `env_steam` is not drawn (B990), nor text a map hangs in the world, `point_worldtext` (B1201);

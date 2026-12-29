@@ -51690,7 +51690,8 @@ It changes every map with fog: a distant `env_sprite` glow is dimmer, one inside
 *Not carried*: a `Sprite` of mode 5 fogs in two draws, to the color and to black (`sprite_dx9.cpp:297-330`), ours to black in one.
 **Grass** (branch `fix/b1109-grass-fog`): `detail/detailsprites` and each map's own like it are an `UnlitGeneric`, translucent, without `$nofog`, so it goes to the fog's color, by distance in radial fog, in every view by the fog that view's sprites take (`Device3D.FogOf`). *Observed*, before and after: `ctf_2fort`'s far tufts change by up to 6 of 255,
 `koth_toxic`'s through a doorway by up to 9, nothing else at all. It is little because the grass fades out by 1,200 units and most fog is thin there. Not compared with TF2. Test: `DrawDetailSprites_GrassInFog_GoesToTheFogsColor`.
-*Left*: water. A reflection, and what is seen down through the surface, take the main view's fog; with the camera under water they take the water's. Only the beam was compared with TF2.
+**In water's views** all of these take the air's fog from that view's own eye, as TF2 has it for a reflection (`viewrender.cpp:6011`) and for what is seen up through the surface (`:6232`); the latter had the water's before, and radial fog in a reflection was measured from the player. A monitor's camera under water gives them the water's.
+*Left*: what is seen down through the surface, which TF2 gives the water's fog by its depth (`:6060`), has the air's. Only the beam was compared with TF2. No test reaches the calls in `Device3D`: they were seen to act in the pictures above.
 
 ## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — FIXED (branch `fix/b1209-draw-distance`)
 
@@ -51711,6 +51712,11 @@ some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 2
 `no_self_blast_dmg`, `ExplosionCore_Wall_Jumper` (`tf_weaponbase_rocket.cpp:461-470`, `tf_weaponbase_grenadeproj.cpp:345-351`), for the pumpkin spell at Halloween, `halloween_explosion`, and for a Merasmus bomb. The feed had the index and the
 picker took a table; the presenter gave it none, so each was the default, `ExplosionCore_wall`, the largest there is. It had been left so on purpose, because the demo then measured held no such blast. The names have been the host's since the dispatches needed them.
 Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
+
+## B1226 — with HDR on, grass was not lit by the exposure that lights the ground (2026-12-28) — FIXED (branch `fix/b1109-grass-fog`)
+
+*Found* by two reviews of B1109's grass. *Read*: the grass's shader ends in `TONEMAP_SCALE_LINEAR` (`vertexlit_and_unlit_generic_ps2x.fxc:504`), the light times the view's exposure, as the ground's does; ours gave that scale to particles alone. So wherever the exposure is not 1, grass was lighter or darker than the ground it stands on by that much.
+With HDR off the scale is 1 and nothing changes. *Observed*, before and after with HDR on in `ctf_2fort`'s yard, where the exposure is near 1: the grass in front changes by up to 7 of 255. Not compared with TF2. *Not known*: since when; it reads as if always. Test: `DrawDetailSprites_GrassAtHalfTheToneMapScale_IsHalfAsLight`.
 
 ## B1225 — after a seek the class portrait on the HUD is at another point of its idle motion than when played there (2026-12-28) — OPEN
 

@@ -136,15 +136,28 @@ public sealed class SpriteFogRenderTests
     [TestCase(0, true, 51)]
     [TestCase(Size - 1, null, 170)]
     [Category(TestCategories.MutationHeavy)]
-    public void DrawDetailSprites_GrassInFog_GoesToTheFogsColor(int x, bool? radial, int expected)
+    public void DrawDetailSprites_GrassInFog_GoesToTheFogsColor(int x, bool? radial, int expected) =>
+        Grass(x, radial is { } round ? Fog with { End = 0.5f, Radial = round } : null, 1f).ShouldBeInRange(expected - 3, expected + 3);
+
+    /// <summary>
+    /// Grass is lit by the view's exposure as the ground is (`TONEMAP_SCALE_LINEAR`, `vertexlit_and_unlit_generic_ps2x.fxc:504`; B1226): 0.4 in linear
+    /// light at half is 0.2, stored as 124. In full fog the fog's color is halved too.
+    /// </summary>
+    [TestCase(false, 124)]
+    [TestCase(true, 34)]
+    [Category(TestCategories.MutationHeavy)]
+    public void DrawDetailSprites_GrassAtHalfTheToneMapScale_IsHalfAsLight(bool fogged, int expected) =>
+        Grass(Size - 1, fogged ? Fog with { End = 0.5f } : null, 0.5f).ShouldBeInRange(expected - 3, expected + 3);
+
+    private static int Grass(int x, SceneFog? fog, float toneMapScale)
     {
         using OffscreenTarget target = Skip.Unless(OffscreenTarget.TryCreate(Size, Size), "no Direct3D on this machine");
         MapTexture white = new(1, 1, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }), IsTransparent: true);
 
         StripPicture.Draw(target, Identity, MapCache.Effects(), []);
-        target.DrawDetailSprites(Quad(), white, Identity, 0, 1, radial is { } round ? Fog with { End = 0.5f, Radial = round } : null);
+        target.DrawDetailSprites(Quad(), white, Identity, 0, 1, fog, toneMapScale);
 
-        target.PixelAt(x, Size / 2).Red.ShouldBeInRange(expected - 3, expected + 3);
+        return target.PixelAt(x, Size / 2).Red;
     }
 
     /// <summary>The whole target at 0.4, its depth 0 at the left and 1 at the right.</summary>
