@@ -185,6 +185,52 @@ public sealed class OverlayRenderListsConformanceTests
         Materials(queue.Order(null, null, null, Opaque)).ShouldBe([20]);
     }
 
+    /// <summary>
+    /// Surfaces of all four groups in one walk, mixed: each group draws whole, 3 first, displacements ahead of brushes, and within one the last material
+    /// queued first. Every surface is asked its group once (<c>R_DrawSurface</c> reads it off the surface), and a second view starts empty.
+    /// </summary>
+    [Test]
+    public void Order_SurfacesOfFourGroupsInOneWalk_DrawsGroupByGroupAskingEachOnce()
+    {
+        OverlayRenderLists queue = new(
+            [
+                Fragment(face: 0, material: 20, first: 100), Fragment(face: 1, material: 21, first: 106), Fragment(face: 2, material: 22, first: 112),
+                Fragment(face: 3, material: 23, first: 118), Fragment(face: 4, material: 24, first: 136),
+                Fragment(face: 30, material: 40, first: 124), Fragment(face: 31, material: 41, first: 130),
+            ],
+            Spans((0, 10), (1, 11), (2, 12), (3, 13), (4, 16), (30, 14), (31, 15)));
+        List<int> asked = [];
+
+        // Group 3: face 2 and displacement 31. Group 2: 4. Group 1: 0 then 3. Group 0: 1 and displacement 30.
+        int Group(int face)
+        {
+            asked.Add(face);
+
+            return face switch { 2 or 31 => 3, 4 => 2, 0 or 3 => 1, _ => 0 };
+        }
+
+        for (int view = 0; view < 2; view++)
+        {
+            asked.Clear();
+
+            Materials(queue.Order([0, 1, 2, 3, 4], [new ReachedDisplacement(30, true), new ReachedDisplacement(31, true)], null, Opaque, Group))
+                .ShouldBe([41, 22, 24, 23, 20, 40, 21]);
+            asked.ShouldBe([30, 31, 0, 1, 2, 3, 4]);
+        }
+    }
+
+    /// <summary>A surface without overlays holds its sort ID's place: reached first, it puts ID 10 ahead of 11, though what 10 draws is reached last.</summary>
+    [Test]
+    public void Order_ASurfaceWithoutOverlaysReachedFirst_GivesItsSortIdThePlace()
+    {
+        OverlayRenderLists queue = new(
+            [Fragment(face: 1, material: 21, first: 100), Fragment(face: 2, material: 22, first: 106)],
+            Spans((0, 10), (1, 11), (2, 10)));
+
+        Materials(queue.Order([0, 1, 2], [], null, Opaque)).ShouldBe([21, 22]);
+        Materials(queue.Order([1, 2], [], null, Opaque)).ShouldBe([22, 21], "the control: without it, 11 is first");
+    }
+
     [Test]
     public void Order_DisplacementOverlays_DrawBeforeEveryBrushOverlayWhateverTheirLayer()
     {
