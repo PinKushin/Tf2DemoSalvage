@@ -48374,6 +48374,8 @@ No leaf names a displacement, so `VisibleWorld.Batches` drew every one whose box
 
 **Fixed:** the same lists decide what is drawn. *Observed*: on that picture the backdrop has 10 runs for 25 and the shapes are gone; the main view's 8,256 corners are the same there. Test: `Batches_ADisplacementInView_IsDrawnOnlyFromALeafItTouches`; `Batches_ForACameraInsideTheMap_DropNothingThatIsOnScreenAndUnoccluded` asked for the old rule and asks
 for this one now. *Not measured*: what it saves on a match map.
+Two reviews found the lists' boxes a unit too small each way: the engine files the collision tree's box, "Bloat a little" (`dispcoll_common.cpp:485-490`), so ground that lies on a leaf's own plane, or sinks from it, stood on the solid side alone and would not have been drawn.
+Until now that cost it its overlays (B457). The address is of B457's build of engine.dll, not of the December one.
 
 ## B1246 — terrain a map marks as no obstacle stops our traces: sunlight, lamps, bullets, the camera (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
 

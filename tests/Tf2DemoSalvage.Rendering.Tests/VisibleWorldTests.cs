@@ -186,18 +186,23 @@ public sealed class VisibleWorldTests
 
     /// <summary>
     /// A displacement is drawn from the leaves its box touches, as `R_DrawLeaf` reaches it (engine.dll 0x1800db7b0, B1249): not where none of them is seen,
-    /// however well it is in view. Drawn by its box alone, the hills of a whole map stood in the sky view of its backdrop.
+    /// however well it is in view. Drawn by its box alone, the hills of a whole map stood in the sky view of its backdrop. The box is a unit larger each way
+    /// (`dispcoll_common.cpp:485-490`), so one that lies on the plane, or behind it up to it, is in the leaf on either side.
     /// </summary>
-    [TestCase(1, true, Description = "x above 50, where the displacement is")]
-    [TestCase(2, false)]
-    public void Batches_ADisplacementInView_IsDrawnOnlyFromALeafItTouches(int seen, bool drawn)
+    [TestCase(90f, 110f, 1, true, Description = "x above 50, where the displacement is")]
+    [TestCase(90f, 110f, 2, false)]
+    [TestCase(50f, 50f, 1, true, Description = "flat on the plane")]
+    [TestCase(50f, 50f, 2, true)]
+    [TestCase(30f, 50f, 1, true, Description = "sunk from the plane")]
+    [TestCase(30f, 48f, 1, false)]
+    public void Batches_ADisplacementInView_IsDrawnOnlyFromALeafItTouches(float low, float high, int seen, bool drawn)
     {
         byte[] plane = new byte[20], node = new byte[32];
         BitConverter.TryWriteBytes(plane, 1f);
         BitConverter.TryWriteBytes(plane.AsSpan(12), 50f);
         BitConverter.TryWriteBytes(node.AsSpan(4), -2);
         BitConverter.TryWriteBytes(node.AsSpan(8), -3);
-        WorldFaceSpan[] spans = [new(11, 0, 3, 5, SurfaceCategory.Terrain, (90f, -8f, -8f), (110f, 8f, 8f), Displacement: 0)];
+        WorldFaceSpan[] spans = [new(11, 0, 3, 5, SurfaceCategory.Terrain, (low, -8f, -8f), (high, 8f, 8f), Displacement: 0)];
 
         VisibleWorld world = new(spans, BspLeafTree.FromLumps(node, plane, new byte[32 * 3]), FaceList());
 

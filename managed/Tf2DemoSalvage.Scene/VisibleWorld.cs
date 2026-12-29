@@ -168,7 +168,11 @@ public sealed class VisibleWorld
                      .OrderBy(at => spans[at].Displacement))
         {
             reached.Clear();
-            tree.LeavesTouchingBox(spans[at].Min, spans[at].Max, reached);
+
+            // The collision tree's box, "Bloat a little" (`dispcoll_common.cpp:485-490`): without it ground that lies on a leaf's own plane, or
+            // sinks from it, is filed on the solid side alone, which nobody sees (B1249).
+            (float X, float Y, float Z) min = spans[at].Min, max = spans[at].Max;
+            tree.LeavesTouchingBox((min.X - 1f, min.Y - 1f, min.Z - 1f), (max.X + 1f, max.Y + 1f, max.Z + 1f), reached);
 
             foreach (int leaf in reached.Where(leaf => leaf >= 0 && leaf < byLeaf.Length))
             {
