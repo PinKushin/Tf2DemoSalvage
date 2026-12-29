@@ -674,6 +674,12 @@ public sealed class ClientEntity
     /// <summary>A player's eyes on a kill streak, made at his first think (B1056).</summary>
     public KillStreakEyes? KillStreakEyes { get; internal set; }
 
+    /// <summary>A robot's eyes, made at his first think (B1102).</summary>
+    internal RobotEyes? RobotEyes { get; set; }
+
+    /// <summary>A TF player's `m_nBotSkill` (`DT_TFPlayer`, `c_tf_player.cpp:3781`), 0 for one who is no bot.</summary>
+    public int BotSkill { get; set; }
+
     /// <summary>`m_PlayerClass.m_iClass` (`DT_TFPlayerClassShared`).</summary>
     public int PlayerClass { get; set; }
 

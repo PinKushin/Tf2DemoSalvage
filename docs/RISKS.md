@@ -48280,9 +48280,19 @@ and the cloak's refraction smears them; until he is wholly visible again, 68 fra
 Not read: which box and which point TF2 sorts the effect by (`CClientLeafSystem::SortEntities`, `CNewParticleEffect`'s render bounds) and how ours differs. A real Spy's glow is stopped as he cloaks and fades within a second, so little of it is
 seen in play; any other effect on a cloaking player may show it longer.
 
-## B1102 — the robots' eyes in Mann vs. Machine do not glow (2026-12-28) — OPEN
+## B1228 — nothing shows through a wall: TF2 outlines players, the payload cart, the flag and more, and names every player in a SourceTV demo (2026-12-29) — OPEN
 
-*Read* while B1056 was built: `C_TFPlayer::UpdateMVMEyeGlowEffect` (`c_tf_player.cpp:10612-10660`) puts `bot_eye_glow` at a robot's eyes in a color by his skill, apart from a kill streak's glow. Nothing here does.
+*Seen* beside TF2's film of `b1102robots` (SourceTV, `mvm_decoy`): each robot has his name and a health bar over his head, and ours has not. *Read*: nor does ours have the outline of whom a wall hides; the film shows nobody hidden. It is two parts of the engine, neither built nor filed (finding 38 named the first and left it):
+- **The glow**: `CGlowObjectManager` (`glow_outline_effect.cpp`), drawn after the scene by `ClientModeTFNormal::DoPostScreenSpaceEffects` (`clientmode_tf.cpp:1628`), `glow_outline_effect_enable` 1. Who makes one: a player or building with `m_bGlowEnabled`, which is networked, or the client's own switch (`c_basecombatcharacter.cpp:129`, `:150`); the train a team's watcher points at (`c_team_train_watcher.cpp:90`);
+  the flag (`entity_capture_flag.cpp:514`); a map's `tf_glow` (`c_tf_glow.cpp:78`); Mann vs. Machine's money (`c_entity_currencypack.cpp:64`); a dropped weapon (`tf_dropped_weapon.cpp:458`); stickies (`tf_weapon_grenade_pipebomb.cpp:260`); the coach's student and power-ups (`c_tf_player.cpp:11361`, `:11370`).
+- **The spectator's view**: `CTFHudSpectatorExtras` (`tf_hud_spectator_extras.cpp`). In a SourceTV demo it switches the glow on for every living player and every building, and writes name and health bar over each; a dead or spectating recorder has it by `tf_spec_xray` (1). `tf_spec_xray_disable` turns it off and is saved by TF2.
+Most ask for the glow where the thing is hidden and nowhere else (`bRenderWhenOccluded` alone); the colors are the teams' (`tf_gamerules.cpp:17565`). *Not known*: how the shipped client blurs it, which the published function speaks of and does not do.
+
+## B1102 — the robots' eyes in Mann vs. Machine do not glow (2026-12-28) — FIXED 2026-12-29 (branch `fix/b1102-robot-eyes`)
+
+`C_TFPlayer::UpdateMVMEyeGlowEffect` (`c_tf_player.cpp:10612-10650`) puts `bot_eye_glow` at a robot's eyes, blue, or orange from a skill of 2 up, and a giant's at eyes of his own; nothing here did. `RobotEyes`, thought beside a kill streak's. A Spy's go out while he is disguised, and everybody's as he dies.
+*Interpolated*: TF2 asks again as his most health changes, which is the player resource's; here as his model or his being a giant does. `m_nBotSkill` had not been read before.
+*Seen* on a recording made for it, `b1102robots` (SourceTV, wave 5 of `mvm_decoy`, 25 robots): beside TF2's film from the same spot and tick, the scouts have the same blue points under the cap's rim; the giant heavy's are orange in both, TF2's seen from afar and ours close up. Tests: `RobotEyesConformanceTests`.
 
 ## B1103 — `MomentInfo.Seconds` calls itself `curtime` and is not the server's (2026-12-28) — OPEN
 
