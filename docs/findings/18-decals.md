@@ -202,12 +202,33 @@ The reader matches `Overlay_EmitOverlayFace` field for field — BasisU packed i
 **640×64 along U:V against named faces spanning 640×288**, a U ratio of 1.00. Neither the parse nor
 the coverage was ever wrong.
 
-### Why this is interpolated rather than transcribed
+### It was interpolated, and it was found wanting (B1251)
 
-`engine/overlay.cpp` builds the fragments and was never released. Searching source-sdk-2013 for the
-lump by name — `doverlay`, `Overlay_`, `OVERLAY_BSP_FACE_COUNT` — finds vbsp and `bspfile.h` and
-nothing else. The algorithm above is derived from what an overlay is, not read off Valve's. Flagged
-per D44; a decompiler is the next step if it is ever found wanting.
+`engine/overlay.cpp` was never released, so the algorithm above was derived from what an overlay is
+and flagged as such (D44). The outline it gives is right. The PICTURE it laid on that outline was
+not: over the bounding rectangle of the four corners, which is the same thing only while the mapper
+leaves the quad a rectangle. One mark in ten is none. A road is many of them end to end, each pulled
+slantwise to meet the next, and every joint showed.
+
+**What the engine does** *(evidence class: read from a decompilation, engine.dll x64 of 2026-12-23)*:
+
+| step | function |
+|---|---|
+| the quad's four world corners, holding U0 V0, U0 V1, U1 V1, U1 V0; the face's corners moved onto the quad's plane | `0x180115390` |
+| a plane for each edge of the face; the quad is cut by each, and a cut's texture lies straight between its two corners | `0x18010d9d0`, `0x18010f7d0` |
+| a plain face: each triangle of its fan by itself, one of a square unit or less passed over | `0x1801146f0` |
+| … a piece's point is put on the face along the overlay's normal, 0.1 off it, and reads the picture by where it stands in the quad | `0x180114a60` |
+| terrain: cut by the flat face's four edges, each point found in that face | `0x18010f3c0` |
+| … split along every column, every row and every second diagonal of the grid, each way | `0x18010e490`, `0x18010e6e0` |
+| … each point's texture copied from the cuts, the normal that of the piece's first triangle | `0x18010e9f0` |
+| … and lifted: its flat place (`PointInQuadFromBarycentric`), that place's three area weights in the flat grid's triangle there, the same weights over the three corners as displaced, each 0.1 up its normal. An even cell is cut from its near corner to the opposite, an odd one across; weights that miss one by 0.001 mean the cell's other triangle | `0x1801773f0`, `0x180111540`, `0x180112360`, `0x18015d6d0` |
+
+No step turns a piece round, so it goes round as the quad does, and a mark wound against its normal is a back
+that the cull drops: `pd_watergate`'s mirrored "no trespassing" sign is in the map and TF2 never shows it.
+
+So the engine does clip the quad to the face, the way B134 threw out. What was wrong with that code
+was not the direction but the drop: it went along the FACE's normal, and the engine's goes along the
+overlay's.
 
 ---
 
@@ -224,7 +245,7 @@ wrong together.
 | pass order | `DrawWorld` (surfaces **and** overlays), then `DrawOpaqueRenderables` (static props, brush models) — `viewrender.cpp:5487` | props were batched **with** the world, so they preceded the overlay pass | **fixed**, B135 |
 | overlay cull mode | the material's, and `MATERIAL_CULLMODE_CCW` is the default — `imaterialsystem.h:180` | `CullMode.None`, copied from the world's both-sided state | **fixed**, B135 |
 | depth writes on a marking | `EnableDepthWrites( false )` — `DecalModulate_dx9.cpp:66` | wrote depth, so an overlay occluded what was drawn afterwards | **fixed**, B135 |
-| depth bias | `SHADER_POLYOFFSET_DECAL` → `m_DepthBias_Decal = -262144` — `materialsystem_config.h:223` | none. Valve's number is a **D3D9** value and the APIs disagree on what a bias is (D46, D48); our fragments are coplanar by construction since B134, so the intent needs no offset | differs **deliberately** |
+| depth bias | `SHADER_POLYOFFSET_DECAL` → `m_DepthBias_Decal = -262144` — `materialsystem_config.h:223` | the reciprocals the engine applies, by B456's row; and a piece stands 0.1 off what it marks, as there (B1251) | **fixed**, B456 and B1251 |
 | render order | four layers, `OVERLAY_RENDER_ORDER_NUM_BITS`, packed into `m_nFaceCountAndRenderOrder` and set by `SetRenderOrder` | batches keyed by order and material, emitted order-major — read from `COverlayMgr::RenderOverlays` in engine.dll (below) | **fixed**, B138 |
 | fade distance | `doverlayfade_t` in `LUMP_OVERLAY_FADES` (60), per overlay while `r_overlayfadeenable` is 0 (engine.dll 0x18010a580) | read; faded per batch from the view origin | **fixed**, B455 |
 | decal polygon offset | `ApplyZBias` (shaderapidx9 0x180014600) applies the **reciprocals**: 1/−262144 of the range, slope 1/−0.5 | DecalModulate takes −64 steps and −2 | **fixed**, B456 |
@@ -233,7 +254,7 @@ wrong together.
 | displacement overlays | their own batch, all layers, before any brush overlay; leaf lists by displacement index; a culled one keeps its sort place (0x1800e3a90, 0x1800c61f0) | the same | **fixed**, B457 |
 | overlays on brush entities | never drawn — `R_DrawBrushModel` never reaches the overlay manager | not drawn | matches, B457 |
 | sort key's lightmap page | sort ID is {material, lightmap page} from materialsystem.dll's allocator | the allocator ported (`LightmapSortIds`); material order assumes a fresh process | **fixed**, B457 |
-| fragment construction | `COverlayMgr::RenderOverlays`, `engine/Overlay.cpp` — not published | face clipped to the overlay's projected volume (B134) | **interpolated** |
+| fragment construction | `COverlayMgr::RenderOverlays`, `engine/Overlay.cpp` — read in engine.dll (above) | the same | **fixed**, B1251 |
 
 ### The two still open, and why they are worth doing
 
