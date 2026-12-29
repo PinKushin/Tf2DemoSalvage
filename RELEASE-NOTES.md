@@ -1,4 +1,4 @@
-# Tf2DemoSalvage 0.1.0-beta.75
+# Tf2DemoSalvage 0.1.0-beta.76
 
 ## Changes in 0.1.0-beta.76
 
@@ -1493,7 +1493,11 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   an old demo on a map TF2 has changed since without renaming it is drawn on the version you have installed when the recorded one cannot be found; of the 120 map versions this project's demos recorded, it holds 45 only in another version and has not searched for them yet; the status bar says so, and doors and players can then look wrong (B894, B1018);
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
   on a SourceTV demo, switching the camera or the player leaves the auto-director on, where TF2 turns it off (B855);
-  `spec_mode 3`, TF2's camera that stays in place and looks at the player, does nothing, nor does any number but 4, 5 and 7 (B1108).
+  `spec_mode 3`, TF2's camera that stays in place and looks at the player, does nothing, nor does any number but 4, 5 and 7 (B1108);
+  after a jump the class portrait on the HUD stands at another point of its idle motion than when you play there (B1225).
+- **The world (beta.76), open:**
+  grass takes no fog, and glows, light shafts, ropes and smoke stacks take none of the water's while the camera is under it (B1109);
+  with the camera inside a wall, props and the sky are drawn, where TF2 leaves them out (B1210).
 - **Effects, hats and corpses (beta.72), open:**
   a map's `env_steam` is not drawn (B990), nor text a map hangs in the world, `point_worldtext` (B1201);
   a taunt's kart throws its dust over its own rim, where TF2's stays clean (B1206), and a parachute over a Halloween kart is missing (B1097);
