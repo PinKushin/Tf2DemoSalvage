@@ -2717,6 +2717,44 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>
+    /// `CalcViewModelBobHelper` for every viewmodel, as `SetUpViews` reaches it for the one on screen (`view.cpp:676`,
+    /// `C_BasePlayer::CalcViewModelView`, `baseviewmodel_shared.cpp:393-409`): nothing while the frame stands still
+    /// (`tf_weaponbase.cpp:4735`) or he is dead, and for the weapon's hand only with a weapon.
+    /// </summary>
+    /// <remarks>
+    /// **Every player's, not the watched one's alone** (B1216, above Valve, D270): the state is the sum of what was stepped, so whom the
+    /// watcher watched, and from when, would be in it, and a seek could not land on what playing there shows. Each is as if watched
+    /// from the start.
+    ///
+    /// *Interpolated:* the speed. The engine reads `GetLocalVelocity().Length2D()`, for another player the network origin's change
+    /// over the simulation time's (`C_BasePlayer::PostDataUpdate`); this is <see cref="EstimateAbsVelocity"/>, his own for the local player.
+    /// </remarks>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    /// <param name="ownerless">Whether a viewmodel that names no owner is the local player's: a player's client, not SourceTV's.</param>
+    public void BobViewModels(ClientFrameClock clock, float frameTime, bool ownerless)
+    {
+        if (frameTime <= 0f)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (!entity.IsViewModel || entity.IsDormant ||
+                (entity.ViewModelSlot == SceneViewmodel.MainHand && entity.ViewModelWeapon is null) ||
+                (entity.ViewModelOwner ?? (ownerless ? (int?)LocalPlayer : null)) is not { } owner ||
+                Get(owner) is not { IsPlayer: true, LifeState: 0 } player)
+            {
+                continue;
+            }
+
+            (float x, float y, _) = EstimateAbsVelocity(player, clock);
+            entity.Bob = entity.Bob.Step(MathF.Sqrt((x * x) + (y * y)), clock.CurTime);
+        }
+    }
+
+    /// <summary>
     /// `C_BaseAnimating::UpdateClientSideAnimations` (`c_baseanimating.cpp:6368-6381`), which `OnRenderStart` runs after
     /// `InterpolateServerEntities` (`cdll_client_int.cpp:2156`, `:2189`): each list entry whose flags hold
     /// `FCLIENTANIM_SEQUENCE_CYCLE` runs `UpdateClientSideAnimation` (`:5134-5146`), which for a sequence other than −1

@@ -98,6 +98,9 @@ public readonly record struct SceneViewmodel(
     /// <summary>The cycle `C_BaseViewModel::Interpolate` left this frame, which the scene draws as it stands.</summary>
     public float Cycle { get; init; }
 
+    /// <summary>Its head bob as the frame left it (B1216).</summary>
+    public ViewModelBob Bob { get; init; }
+
     /// <summary>Seconds of curtime since `m_flAnimTime`, when its animation last restarted: what hangs from it runs from there.</summary>
     public float AgeSeconds { get; init; }
 

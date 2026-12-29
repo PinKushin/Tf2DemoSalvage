@@ -51703,11 +51703,23 @@ some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 2
 picker took a table; the presenter gave it none, so each was the default, `ExplosionCore_wall`, the largest there is. It had been left so on purpose, because the demo then measured held no such blast. The names have been the host's since the dispatches needed them.
 Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 
+## B1225 — after a seek the class portrait on the HUD is at another point of its idle motion than when played there (2026-12-28) — OPEN
+
+*Seen* with B1216 (`koth_product`, tick 30000, the 3D portrait by the health): the man stands a little differently by each route. D270 wants them the same. *Likely*, not checked: his animation runs from when the panel was made or last changed, on the window's clock (`VguiMdlPanel.CycleStartTime`), as in TF2, and a seek starts it anew.
+
+## B1216 — after a seek the weapon in hand stands a little elsewhere than when played there (2026-12-28) — FIXED (branch `fix/b1216-bob-after-a-seek`)
+
+*Seen* with B1214 on `cp_badlands` and again with B1224 on `koth_product`, the pictures of a seek beside those of playing there: the world the same, the gun some pixels off. *Read*: the bob's phase, `m_flBobTime`, is the sum of the owner's speed over the time since the viewmodel was made, kept on the viewmodel
+(`CalcViewModelBobHelper`, `tf_weaponbase.cpp:4713-4788`), and TF2 steps the one on screen. Ours was one state in the scene, stepped with the frames drawn (B525), so a seek added the whole jump to it as one step, and the window's two seconds could not make the sum again. `CalcViewModelLag`, the other thing that could sway it, returns at once: `cl_wpn_sway_interp` is 0.0 (`tf_viewmodel.cpp:64`, `:94`).
+*Fix* (D270, above Valve): the host steps every viewmodel's, watched or not, and its checkpoints hold it. With it the off hand's viewmodel takes its own bob, twice with a weapon, as `CTFViewModel::AddViewModelBob` has it (`:72-83`); it took the gun's before.
+*Observed*: `koth_product` at tick 30000, reached by a seek and played to from 29700: the gun in one place, 2.04 percent of the pixels different where it was 14.25. What is left is the botkiller head by a pixel or two (B1224) and the class portrait on the HUD (B1225).
+*Left*: a viewmodel's min-mode offset is the gun's for the off hand too. Tests: `ViewModelBobConformanceTests`, `Checkpoint_OfAViewModelInMidBob_HoldsItsBob`, `Bobbed_ByHandAndWeapon_TakesTheBobThatManyTimes`, `Build_TwoHandsWithTheirOwnBobs_PlacesEachByItsOwn`.
+
 ## B1224 — after a seek what hangs on a spring stood elsewhere each time, or hung limp (2026-12-28) — FIXED (branch `fix/b1224-springs-after-a-seek`)
 
 *Seen* by accident in a before and after of B1212: `20210813_2117_koth_product_rcx_red_snipr.dem`, tick 30000, the recorder's gold botkiller head. The same build drew it elsewhere each time (9.6 percent of the picture's pixels), the gun itself in one place. *Read*: the jiggle bones step on `gpGlobals->realtime` (`c_baseanimating.cpp:1586`), so ours on the window's
 clock (B615), and a seek's window ticks asked that clock too: each stepped the spring by the time the machine took to pose it. While a movie is made the clock stands still within a frame, so there each step was the smallest there is and the spring hung limp from the movie's first picture.
-*Fix* (D270, above Valve): the window's ticks are a tick apart on the springs' clock, the landing one more, and the clock goes on from there (`MomentPresenter.SpringTime`); a frame drawn between two batches holds them. The HUD's clock has had the like since B876. *Observed*: two pictures of that tick now agree but for 0.03 percent of their pixels, along the head's outline (*reasoned*: the clock is a float, so a step's last digit goes by when the seek began); and the head hangs low, by the gun, where it had stood up over half the view. *Compared* with playing from tick 29700: near it, not equal, because the gun it hangs on is some pixels off after a seek (B1216).
+*Fix* (D270, above Valve): the window's ticks are a tick apart on the springs' clock, the landing one more, and the clock goes on from there (`MomentPresenter.SpringTime`); a frame drawn between two batches holds them. The HUD's clock has had the like since B876. *Observed*: two pictures of that tick now agree but for 0.03 percent of their pixels, along the head's outline (*reasoned*: the clock is a float, so a step's last digit goes by when the seek began); and the head hangs low, by the gun, where it had stood up over half the view. *Compared* with playing from tick 29700: near it, not equal, because the gun it hung on was some pixels off after a seek (B1216). With that fixed it is a pixel or two off; *likely*, not checked, it swings longer than the window's two seconds.
 *Not looked at*: a movie. Test: `Show_ASeeksWindowTicks_StepTheSpringsATickEach` and the two after it.
 
 ## B1223 — with `mat_hdr_level 0` water's reflection was paler than TF2's (2026-12-28) — FIXED (branch `fix/b1223-ldr-water`)
@@ -52834,7 +52846,7 @@ takes everyone for dead (tf_playerpanel.cpp:69), so one made in a seek's pre-rol
 :3912) counts as a death seen (`TfPlayerPanel.SawThemDie`; `Update_APlayerDeadBeforeASeeksPreRoll_IsMarkedOnce`, `Update_APlayerDeadBeforeASeeksPreRoll_IsGreyAsOneSeenToDie`). A bar lays its panels
 out again as it sizes them, which puts the flag away, so the look is taken again after a layout until the bar has settled (a later one, a capture's on a king of the hill map, puts the flags away in TF2 too); the first fix missed that and only a picture showed it. *Observed* after
 both: that moment opened directly has the played one's flags. The gun's sway in the same pictures is at
-another point of its swing by each route: its phase is a sum since the view model was made, in TF2 too (B525), and is left so.
+another point of its swing by each route: its phase is a sum since the view model was made, in TF2 too (B525); fixed in B1216.
 
 ## B1014 — a seek's first frame starts an unusual hat's effect at the map's origin when the hat is out of view — OPEN, gated parts merge (D278): fixed for the map's origin (branch `fix/b1014-worn-effects`), left for a hat posed earlier than its landing
 

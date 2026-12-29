@@ -123,8 +123,7 @@ public readonly record struct MomentInfo(
     // The watcher's `tf_use_min_viewmodels` (B525): each weapon at its item's min-mode offset from the eye.
     bool UseMinViewmodels = false,
 
-    // Whether playback is running — `gpGlobals->frametime` is not zero — which is all the viewmodel's bob asks of a
-    // frame before it steps (`CalcViewModelBobHelper`, tf_weaponbase.cpp:4735; B525).
+    // Whether playback is running: `gpGlobals->frametime` is not zero.
     bool Playing = true,
 
     // The watcher's `r_lightaverage` and `r_lightinterp` (B676): defaults as `engine.dll` registers them.
