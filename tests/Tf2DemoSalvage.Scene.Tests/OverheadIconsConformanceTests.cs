@@ -61,7 +61,6 @@ public sealed class OverheadIconsConformanceTests
         SceneDormantPlayer asleep = new(9, 0f, 0f, 0f, IsAlive: true) { OverheadEffects = [new OverheadIcon("mark_for_death", 95)] };
 
         IReadOnlyList<OverheadIconRun> runs = new OverheadIcons().At(
-            103,
             [Carrying(new OverheadIcon("mark_for_death", 100), new OverheadIcon("particle_nemesis_red", 102))],
             [asleep]);
 
@@ -71,14 +70,6 @@ public sealed class OverheadIconsConformanceTests
             new OverheadIconRun(7, "particle_nemesis_red", 102, 1, 2),
             new OverheadIconRun(9, "mark_for_death", 95, 0, 1),
         ]);
-    }
-
-    /// <remarks>A seek lands on a mark made before the window, which is taken as its start: the bound.</remarks>
-    [Test]
-    public void At_ASeekIntoALongRun_StartsItAtTheWindow()
-    {
-        new OverheadIcons().At(1000, [Carrying(new OverheadIcon("mark_for_death", 10))], [])
-            .ShouldHaveSingleItem().From.ShouldBe(1000 - OverheadIcons.ReplayTicks);
     }
 
     private static ScenePlayer Carrying(params OverheadIcon[] icons) =>

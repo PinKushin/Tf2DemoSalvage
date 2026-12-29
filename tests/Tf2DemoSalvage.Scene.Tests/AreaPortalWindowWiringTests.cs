@@ -65,6 +65,12 @@ public sealed class AreaPortalWindowWiringTests
         models.Instances(props, instances);
 
         instances[0].Alpha.ShouldBe(255);
+
+        // `flDist *= local->GetFOVDistanceAdjustFactor()` (`c_func_areaportalwindow.cpp:136`): through a scope it is near (B1244).
+        models.DistanceFactor = 0.001f;
+        instances.Clear();
+        models.Instances(props, instances);
+        instances[0].Alpha.ShouldBe(0);
     }
 
     /// <remarks>

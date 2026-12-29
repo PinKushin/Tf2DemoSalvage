@@ -277,7 +277,8 @@ public sealed partial class ViewerPresenter
 
                 // Above Valve, D279: the jiggle bones hold while the viewer is paused (B912), re-seeded after a jump.
                 Window.Frame().ViewerPaused,
-                _jumps.Jumps));
+                _jumps.Jumps,
+                _camera.DistanceFactorNow()));
     }
 
     /// <summary>The recorder's screen overlay, resolved against the map's loaded materials (`CViewRender::PerformScreenOverlay`).</summary>

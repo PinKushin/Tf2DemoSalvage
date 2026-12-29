@@ -94,9 +94,7 @@ public static class EntityFade
     /// producing a negative falloff, and a negative minimum means "start 400 units short of the
     /// maximum", clamped at zero when the maximum is closer than that.
     ///
-    /// The view's FOV factor (<c>GetFOVDistanceAdjustFactor</c>, which scales the distance when a
-    /// player is zoomed) is not applied: it is the LOCAL player's field of view, and a recording
-    /// has no local player whose zoom this viewer is looking through.
+    /// The local player's zoom (<c>GetFOVDistanceAdjustFactor</c>) is in the distance the caller hands (<see cref="EntityModelSet.DistanceFactor"/>, B1244).
     /// </remarks>
     public static byte DistanceAlpha(float minimum, float maximum, float distance)
     {

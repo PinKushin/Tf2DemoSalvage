@@ -101,6 +101,20 @@ public sealed class StaticPropFadeConformanceTests
         instances.ShouldHaveSingleItem().Alpha.ShouldBe(159);
     }
 
+    /// <summary>`UpdateRenderablesOpacity` hands the local player's zoom on (`viewrender.cpp:3470-3491`, B1244).</summary>
+    [Test]
+    public void Instances_AStaticPropWhileTheLocalPlayerIsZoomed_FadesFartherOut()
+    {
+        EntityModelSet models = new() { ViewOrigin = (0f, 0f, 0f), DistanceFactor = 0.5f };
+        List<ModelInstance> instances = [];
+        SceneProp[] props = [Static(x: 400f, Band())];
+
+        models.Add(props, ModelFramesFixture.OneTriangle);
+        models.Instances(props, instances);
+
+        instances.ShouldHaveSingleItem().Alpha.ShouldBe(159);
+    }
+
     /// <remarks>The control: the same prop with no entry is opaque at the same distance.</remarks>
     [Test]
     public void Instances_AStaticPropWithNoEntry_IsOpaque()

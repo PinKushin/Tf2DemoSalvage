@@ -307,6 +307,9 @@ public sealed class BurstEffects
     /// <summary>The tick each crit glow was first stepped from (B903).</summary>
     private readonly SteppedFrom _critFrom = new(CritBoostGlow.WindowTicks);
 
+    /// <summary>The tick each icon over a head was first stepped from (B1242).</summary>
+    private readonly SteppedFrom _overheadFrom = new(OverheadIcons.ReplayTicks);
+
     /// <summary>
     /// The tick each effect a player carries is stepped from, fixed while it plays: its making, or its particles' lifetime
     /// before a seek met it, and never one its emission was stopped on, which reads as an owner that makes nothing
@@ -550,6 +553,7 @@ public sealed class BurstEffects
         _healBeamFrom.Clear();
         _overhealFrom.Clear();
         _critFrom.Clear();
+        _overheadFrom.Clear();
         _lastOffers.Clear();
 
         // The level's entities go with it, and the next one's reuse their indices: each is made `NOT_VISIBLE` afresh
@@ -2149,7 +2153,8 @@ public sealed class BurstEffects
             _frame.FirstPerson ? _frame.Followed : null,
             new Vector3(_frame.Viewing.Origin.X, _frame.Viewing.Origin.Y, _frame.Viewing.Origin.Z),
             tick,
-            systems);
+            systems,
+            _frame.Seeked);
 
     /// <summary>The same over the demo's players as data, which a test can supply (D214).</summary>
     /// <param name="recordedAt">The recorded players on a tick.</param>
@@ -2161,6 +2166,7 @@ public sealed class BurstEffects
     /// <param name="camera">The view's origin.</param>
     /// <param name="tick">The tick being shown.</param>
     /// <param name="systems">The loaded particle systems by name.</param>
+    /// <param name="seeked">Whether the frame was reached by a seek, after which each icon is met again.</param>
     internal void AddOverheadIcons(
         Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
         Func<int, IReadOnlyList<SceneDormantPlayer>> dormantAt,
@@ -2170,10 +2176,13 @@ public sealed class BurstEffects
         int? inEyes,
         Vector3 camera,
         int tick,
-        IReadOnlyDictionary<string, ParticleSystem> systems)
+        IReadOnlyDictionary<string, ParticleSystem> systems,
+        bool seeked = false)
     {
         IReadOnlyList<SceneDormantPlayer> dormantNow = dormantAt(tick);
-        IReadOnlyList<OverheadIconRun> runs = _overheadIcons.At(tick, recordedAt(tick), dormantNow);
+        IReadOnlyList<OverheadIconRun> runs = _overheadIcons.At(recordedAt(tick), dormantNow);
+
+        _overheadFrom.Frame(tick, seeked);
 
         _dormantNow.Clear();
 
@@ -2206,6 +2215,11 @@ public sealed class BurstEffects
 
             int entity = shown.Entity;
 
+            // One effect for as long as he wears it, and gone with its particles when he does not: `m_mapOverheadEffects` holds it, and
+            // `RemoveOverheadEffect` is `StopEmissionAndDestroyImmediately` (c_tf_player.cpp:11570-11610). *Until 2026-12-29* one worn for longer than the
+            // window was another effect each tick, whose last ones faded where they had stood: a trail of skulls behind a robot (B1242).
+            long key = OverheadKeys + ((long)shown.From << 13) + ((long)OverheadIconKey(shown.Name) << 7) + entity;
+
             // A dormant player's icons stand at his last place: his think keeps them, and nothing moves him (B765).
             SceneDormantPlayer? asleep = _dormantNow.TryGetValue(entity, out SceneDormantPlayer dormant) ? dormant : null;
             Vector3? where = asleep is { } still ? new Vector3(still.X, still.Y, still.Z) : null;
@@ -2218,6 +2232,8 @@ public sealed class BurstEffects
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
             if (!systems.TryGetValue(shown.Name, out ParticleSystem? definition) || where is not { } drawn)
             {
+                // Not drawn this frame; there again, it is met as a seek meets it, as an overheal is.
+                _overheadFrom.Remove(key);
                 continue;
             }
 
@@ -2228,6 +2244,7 @@ public sealed class BurstEffects
             if (entity == inEyes &&
                 definition.Parameters.TryGetValue(SkipRenderControlPoint, out DmxValue skip) && skip.Number == 0d)
             {
+                _overheadFrom.Remove(key);
                 continue;
             }
 
@@ -2263,13 +2280,16 @@ public sealed class BurstEffects
 
             _burstsNow.Add(
                 new ParticleBurst(
-                    OverheadKeys + ((long)run.From << 13) + ((long)OverheadIconKey(run.Name) << 7) + entity,
+                    key,
                     definition,
                     At(tick, asDrawn: !paused),
-                    run.From,
+                    _overheadFrom.Of(key, run.From, stopped: null, placed: true),
                     null,
                     null,
-                    then => (At(then, asDrawn: false), null)));
+                    then => (At(then, asDrawn: false), null))
+                {
+                    RemovedWhenUnoffered = true,
+                });
         }
     }
 

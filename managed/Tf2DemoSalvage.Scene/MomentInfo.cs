@@ -179,6 +179,9 @@ public readonly record struct MomentInfo(
     /// <remarks>The viewer's own transport, never a pause recorded in the demo, which TF2 plays through.</remarks>
     public bool HoldsJiggle { get; init; }
 
+    /// <summary>The local player's `GetFOVDistanceAdjustFactor()` (<see cref="EntityModelSet.DistanceFactor"/>).</summary>
+    public float DistanceFactor { get; init; } = 1f;
+
     /// <summary>The transport's count of jumps, after which a held jiggle bone re-seeds on its goal (D279 review 3).</summary>
     public int JiggleJumps { get; init; }
 

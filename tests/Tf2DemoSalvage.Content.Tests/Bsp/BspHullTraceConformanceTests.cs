@@ -96,14 +96,39 @@ public sealed class BspHullTraceConformanceTests
         Ground().SweepSurface(10f, 10f, 50f, 10f, 10f, -50f, (1f, 1f, 1f), BspLeafTree.ContentsWater).Fraction.ShouldBe(1f);
     }
 
+    /// <summary>
+    /// A line passes terrain marked `SURF_NORAY_COLL` and a box terrain marked `SURF_NOHULL_COLL` (`dispcoll_common.cpp:656`, `:896`), each the other's
+    /// not; `SURF_NOPHYSICS_COLL` is no trace's business (B1246).
+    /// </summary>
+    [TestCase(0, 0f, true)]
+    [TestCase(0, 10f, true)]
+    [TestCase(BspTerrain.NoRay, 0f, false)]
+    [TestCase(BspTerrain.NoRay, 10f, true)]
+    [TestCase(BspTerrain.NoHull, 0f, true)]
+    [TestCase(BspTerrain.NoHull, 10f, false)]
+    [TestCase(BspTerrain.NoPhysics, 0f, true)]
+    [TestCase(BspTerrain.NoPhysics, 10f, true)]
+    public void SweepSurface_MarkedTerrain_LetsThroughWhatItIsMarkedFor(int flags, float extent, bool stops) =>
+        (Ground(flags).SweepSurface(10f, 10f, 50f, 10f, 10f, -50f, (extent, extent, extent), BspLeafTree.MaskSolid).Fraction < 1f).ShouldBe(stops);
+
+    /// <summary>A trace meets only terrain whose contents it asks for (engine.dll `0x1801694a0`; B1246): 2 is a window's, 8 a grate's, 0x4081 what blocks light.</summary>
+    [TestCase(0x10000002, BspLeafTree.MaskSolid, true)]
+    [TestCase(0x10000008, BspLeafTree.MaskSolid, true)]
+    [TestCase(0x10000002, BspLeafTree.MaskOpaque, false)]
+    [TestCase(0x80, BspLeafTree.MaskOpaque, true)]
+    [TestCase(0x80, BspLeafTree.MaskSolid, false)]
+    [TestCase(1, BspLeafTree.MaskOpaque, true)]
+    public void SweepSurface_TerrainOfContents_StopsWhatAsksForThem(int contents, int mask, bool stops) =>
+        (Ground(contents: contents).SweepSurface(10f, 10f, 50f, 10f, 10f, -50f, (10f, 10f, 10f), mask).Fraction < 1f).ShouldBe(stops);
+
     /// <summary>One square of terrain at z = 0, 100 on a side.</summary>
-    private static DisplacementCollision Ground() => DisplacementCollision.FromTriangles(
+    private static DisplacementCollision Ground(int flags = 0, int contents = BspLeafTree.ContentsSolid) => DisplacementCollision.FromTriangles(
     [
         (7, (IReadOnlyList<SurfaceVertex>)
         [
             new(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f), new(100f, 0f, 0f, 0f, 0f, 0f, 0f, 0f), new(0f, 100f, 0f, 0f, 0f, 0f, 0f, 0f),
             new(100f, 0f, 0f, 0f, 0f, 0f, 0f, 0f), new(100f, 100f, 0f, 0f, 0f, 0f, 0f, 0f), new(0f, 100f, 0f, 0f, 0f, 0f, 0f, 0f),
-        ]),
+        ], flags, contents),
     ]);
 
     /// <summary>A world of one half-space through the origin with the normal and contents given, as the mask suite builds.</summary>

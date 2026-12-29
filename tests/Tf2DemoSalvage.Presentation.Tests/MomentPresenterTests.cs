@@ -422,6 +422,20 @@ public sealed class MomentPresenterTests
         models.LightAverage.Rate.ShouldBe(2f);
     }
 
+    /// <summary>The recorder's zoom reaches every fade's distance (B1244).</summary>
+    [Test]
+    public void PoseNow_AViewWhoseLocalPlayerIsZoomed_HandsItToTheModelSet()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource() };
+
+        presenter.Show(0d, View() with { DistanceFactor = 20f / 75f });
+        presenter.PoseNow();
+
+        models.DistanceFactor.ShouldBe(20f / 75f);
+    }
+
     /// <summary>
     /// B744: every render frame poses, paused or not. `OnRenderStart` invalidates every bone cache each frame
     /// (cdll_client_int.cpp:2163), and the jiggle bones step on `gpGlobals->realtime` (c_baseanimating.cpp:1586).
