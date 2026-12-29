@@ -857,6 +857,7 @@ public sealed partial class DemoHost : IDisposable
 
         // `input->CAM_Think()` (`:2179`) before it, and its own `CalcView` and `OverrideView` (B1042).
         StepCamera();
+        Entities?.BobViewModels(frame, FrameTime, IsHltv);
         Entities?.UpdateClientSideAnimations(frame, FrameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
 
         // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )`, then
@@ -2567,6 +2568,7 @@ public sealed partial class DemoHost : IDisposable
             EntityIndex = entity.Index,
             NewSequenceParity = entity.NewSequenceParity,
             Cycle = entity.CurrentCycle,
+            Bob = entity.Bob,
             AgeSeconds = Math.Max(CurTime - entity.AnimTime, 0f),
             HandsBodyEdits = gun?.HandsBodyEdits ?? [],
 

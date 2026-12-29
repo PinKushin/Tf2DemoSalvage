@@ -1825,9 +1825,6 @@ public sealed class MomentScene : IGameSystemPerFrame
         UploadNow(upload, MomentRoute);
     }
 
-    /// <summary>The main viewmodel's bob state — `CTFViewModel::m_BobState` — stepped as frames advance (B525).</summary>
-    private readonly ViewmodelBob _viewmodelBob = new();
-
     /// <summary>Poses whatever the first-person view shows at this moment.</summary>
     /// <remarks>
     /// **A viewmodel has no position of its own, so this is where it gets one.** Its table is
@@ -2321,10 +2318,8 @@ public sealed class MomentScene : IGameSystemPerFrame
         bool alive = held?.LifeState is null or LifeAlive;
 
         // **`CTFViewModel::CalcViewModelView`, in its order** (B525): the eye; the weapon's min-mode offset along the
-        // eye's own axes when the watcher asks for it (`tf_viewmodel.cpp:196-221`); then the base, where the weapon
-        // adds its bob from its OWNER's speed (`baseviewmodel_shared.cpp:402`). The bob steps once a frame and only
-        // while a frame advances, so a paused capture draws whatever the playing before it left — nothing, from a
-        // fresh seek.
+        // eye's own axes when the watcher asks for it (`tf_viewmodel.cpp:196-221`); then the base, where each viewmodel
+        // takes the bob the host stepped for it (B1216) and a tenth of the shake (`ViewmodelScene.Build`).
         ViewmodelPlacement eye = MinViewmodel.Offset(
             new ViewmodelPlacement(
                 camera.Origin.X,
@@ -2335,15 +2330,6 @@ public sealed class MomentScene : IGameSystemPerFrame
                 camera.Angles.Roll),
             info.UseMinViewmodels,
             MinViewmodel.OffsetAttribute(held, Weapons.Items));
-
-        // No weapon, no bob: `if ( pWeapon != NULL )` guards the call.
-        if (weaponModel is not null)
-        {
-            _viewmodelBob.Calc(held?.Speed, (float)info.Seconds, info.Playing);
-            eye = _viewmodelBob.Add(eye);
-        }
-
-        eye = eye.Shaken(info.Shake);
 
         long buildAt = Stopwatch.GetTimestamp();
 
@@ -2372,7 +2358,8 @@ public sealed class MomentScene : IGameSystemPerFrame
 
                 // B771: the wearables that follow a viewmodel, judged in `Build`.
                 _viewmodelWearables,
-                _models);
+                _models,
+                info.Shake);
 
         long addAt = Stopwatch.GetTimestamp();
 

@@ -1036,6 +1036,9 @@ public sealed class ClientEntity
     /// <summary>A minigun's barrel (<see cref="MinigunBarrel"/>); zero for anything else.</summary>
     public BarrelSpin Barrel { get; internal set; }
 
+    /// <summary>A viewmodel's `m_BobState` (<see cref="ClientEntityList.BobViewModels"/>); zero for anything else.</summary>
+    public ViewModelBob Bob { get; internal set; }
+
     /// <summary>A minigun's `m_iPrevMinigunState`, its state at its last `OnDataChanged` (`tf_weapon_minigun.cpp:1145`).</summary>
     internal int PrevMinigunState { get; set; }
 

@@ -135,6 +135,7 @@ public sealed class ViewmodelScene
     /// on it. Null for none.
     /// </param>
     /// <param name="bodygroups">The models' body groups, for what an animation set on the weapon (B963); null sets none.</param>
+    /// <param name="shake">The frame's view shake, which each viewmodel takes after its own bob (B1106).</param>
     public ViewmodelSceneResult Build(
         IViewmodelSource viewmodels,
         int follower,
@@ -146,9 +147,11 @@ public sealed class ViewmodelScene
         bool watcherFlips = false,
         Func<int, bool>? itemFlips = null,
         IReadOnlyList<SceneProp>? wearables = null,
-        IModelBodygroups? bodygroups = null)
+        IModelBodygroups? bodygroups = null,
+        (System.Numerics.Vector3 Offset, float Angle) shake = default)
     {
         ArgumentNullException.ThrowIfNull(viewmodels);
+        ViewmodelPlacement eye = at;
 
         // **B515: `ShouldFlipViewModel`, per viewmodel** — its weapon's item against the owner's preference, or the
         // watcher's `cl_flipviewmodels` when the viewmodel names no owner. The attached `c_` weapon takes its
@@ -166,6 +169,8 @@ public sealed class ViewmodelScene
         {
             return new ViewmodelSceneResult([], Changed(string.Empty, -1, -1));
         }
+
+        at = eye.Bobbed(weapon).Shaken(shake);
 
         // **Whether the networked viewmodel IS the weapon** decides where the item lives. Under
         // attach-to-hands the first prop is the ARMS — no item, no attributes — and the weapon is
@@ -307,7 +312,7 @@ public sealed class ViewmodelScene
                 OffHandEntityIndex,
                 offHand.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(offHand.Sequence, offHand.PlaybackRate, SkinOf(offHand, false), offHand.NewSequenceParity) with { Cycle = offHand.Cycle },
+                eye.Bobbed(offHand).Shaken(shake).PoseFor(offHand.Sequence, offHand.PlaybackRate, SkinOf(offHand, false), offHand.NewSequenceParity) with { Cycle = offHand.Cycle },
                 ItemDefinitionIndex: offHand.WeaponItem,
                 Econ: offHand.WeaponEcon,
                 ItemTeam: offHand.WeaponItemTeam,
@@ -407,6 +412,38 @@ public sealed class ViewmodelScene
 public readonly record struct ViewmodelPlacement(
     float X, float Y, float Z, float Pitch, float Yaw, float Roll)
 {
+    /// <summary>
+    /// `CBaseViewModel::CalcViewModelView`'s two bobs (`baseviewmodel_shared.cpp:393-409`, B525): the weapon's own where it holds
+    /// one (`CTFWeaponBase::AddViewmodelBob`, `tf_weaponbase.cpp:4845-4854`), then the off hand's viewmodel's, the same state
+    /// again (`CTFViewModel::AddViewModelBob`, `tf_viewmodel.cpp:72-83`).
+    /// </summary>
+    /// <param name="held">The viewmodel, with the bob the host left it.</param>
+    /// <returns>The placement after them.</returns>
+    public ViewmodelPlacement Bobbed(in SceneViewmodel held)
+    {
+        ViewmodelPlacement placed = held.WeaponClassName is null ? this : Bobbed(held.Bob);
+
+        return held.Slot is null or SceneViewmodel.MainHand ? placed : placed.Bobbed(held.Bob);
+    }
+
+    /// <summary>`AddViewModelBobHelper` (`tf_weaponbase.cpp:4801-4822`).</summary>
+    private ViewmodelPlacement Bobbed(in ViewModelBob bob)
+    {
+        (float fx, float fy, float fz) = AngleVectors.Forward(Pitch, Yaw);
+        (float rx, float ry, float rz) = AngleVectors.Right(Pitch, Yaw, Roll);
+
+        float forward = bob.Vertical * 0.4f;
+        float sideways = bob.Lateral * 0.2f;
+
+        return new ViewmodelPlacement(
+            X + (fx * forward) + (rx * sideways),
+            Y + (fy * forward) + (ry * sideways),
+            Z + (fz * forward) + (bob.Vertical * 0.1f) + (rz * sideways),
+            Pitch - (bob.Vertical * 0.4f),
+            Yaw - (bob.Lateral * 0.3f),
+            Roll + (bob.Vertical * 0.5f));
+    }
+
     /// <summary>`vieweffects->ApplyShake( vmorigin, vmangles, 0.1 )` (`baseviewmodel_shared.cpp:413-414`), over what the eye itself took.</summary>
     /// <param name="shake">The frame's shake.</param>
     /// <returns>The placement after it.</returns>
