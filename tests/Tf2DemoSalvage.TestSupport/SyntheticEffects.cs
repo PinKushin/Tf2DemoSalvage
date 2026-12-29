@@ -224,7 +224,7 @@ internal static class SyntheticEffects
                     "DT_BaseEntity" =>
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity"), Int("m_CollisionGroup"), Int("moveparent"), Int("m_nRenderMode"), Int(SimulationTime)]),
                     "DT_BaseAnimating" =>
-                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_nMuzzleFlashParity")]),
+                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_nMuzzleFlashParity"), Int("m_hLightingOrigin")]),
                     "DT_BasePlayer" =>
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_iHealth"), Table("localdata", "DT_LocalPlayerExclusive")]),
                     "DT_TFPlayer" =>

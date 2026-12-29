@@ -2445,6 +2445,9 @@ public sealed partial class EntityState
     /// </remarks>
     public (int Entity, int Serial)? WeaponAssociatedWith() => Handle($"{WearableTable}.m_hWeaponAssociatedWith");
 
+    /// <summary>The entity it is lit at, <c>m_hLightingOrigin</c> (`c_baseanimating.cpp:197`), undereferenced; null when never sent (B272).</summary>
+    public int? LightingOriginHandle() => Integer($"{AnimatingTable}.m_hLightingOrigin");
+
     /// <summary>A weapon's <c>m_hExtraWearable</c>, slot and serial; null when none (B69).</summary>
     /// <remarks>
     /// A <c>CNetworkHandle</c> on <c>DT_TFWeaponBase</c> (<c>tf_weaponbase.h:757</c>): the world wearable a weapon's attached

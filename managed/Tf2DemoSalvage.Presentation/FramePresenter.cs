@@ -678,7 +678,8 @@ public sealed partial class FramePresenter
             _frame.DoPixelVisibility,
             _frame.ShownTick,
             _models.WorldView,
-            Host);
+            Host,
+            _models.DistanceFactor);
 
         ParticleWorld.Take(_particles.Query, _frame.Loaded?.Level, _frame.Loaded?.Lighting, Host, _moments.Players);
 

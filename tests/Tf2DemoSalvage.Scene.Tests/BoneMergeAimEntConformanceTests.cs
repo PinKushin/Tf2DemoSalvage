@@ -249,6 +249,25 @@ public sealed class BoneMergeAimEntConformanceTests
     }
 
     /// <summary>
+    /// The entity's own `m_hLightingOrigin` before where it hangs (`c_baseanimating.cpp:3307-3310`, B272), and an econ item's owner before that:
+    /// `CEconEntity::OnInternalDrawModel` calls the base and then sets its own (econ_entity.cpp:1949-1962).
+    /// </summary>
+    [TestCase(false, 7f)]
+    [TestCase(true, 100f)]
+    public void IlluminationPoint_AMergeWithALightingOrigin_IsThereUnlessAnOwnedEconItem(bool owned, float x)
+    {
+        SceneProp player = Player(flags: 0);
+        SceneProp item = Item(fastCull: false) with { LightingOrigin = (7f, 8f, 9f) };
+        item = owned ? item with { OwnedBy = 1, ItemDefinitionIndex = 5 } : item;
+
+        EntityModelSet models = new();
+        models.Add([player, item], _ => Baked() with { Skinned = SyntheticSkinnedModel.WithBones("bip_pelvis") });
+        models.Instances([player, item], [], seconds: 0d);
+
+        models.IlluminationPoint(item, item.Pose).X.ShouldBe(x);
+    }
+
+    /// <summary>
     /// **An aligned merge is lit at THIS frame's aim-ent origin, not its last bone setup's** (B69 f): the engine places
     /// aim-ents in <c>CalcAimEntPositions</c> after the bone pre-pass (cdll_client_int.cpp:2210-2239), each through
     /// <c>CBoneMergeCache::GetAimEntOrigin</c>, which sets the FOLLOW's bones up itself (bone_merge_cache.cpp:227-259), and

@@ -629,7 +629,7 @@ public readonly record struct ScenePose
 /// A static prop flagged <c>STATIC_PROP_USE_LIGHTING_ORIGIN</c> is lit at its lump's
 /// <c>m_LightingOrigin</c>: <c>CStaticProp::Init</c>, `engine.dll` `0x1802052c0`, stores it as the
 /// handle's lighting origin that <c>CStaticPropMgr::PrecacheLighting</c> (`0x180205b20`) builds the
-/// light cache from. Null everywhere else.
+/// light cache from. An entity with an <c>m_hLightingOrigin</c> is lit where that one stands (`c_baseanimating.cpp:3307-3310`, B272). Null everywhere else.
 /// </param>
 /// <param name="StaticFade">A static prop's distance fade entry (B430); null everywhere else.</param>
 /// <param name="StaticScreen">A static prop's screen-fade inputs (B432); null everywhere else.</param>
@@ -874,6 +874,7 @@ public sealed record SceneProp(
 /// <param name="Vision">What <c>ValidateModelIndex</c> chooses among at every draw, or null (B873 review 6).</param>
 /// <param name="Collision">Its networked solidity and bounds, or null when it states no solid type.</param>
 /// <param name="AssociatedItem">The item of the weapon <paramref name="WeaponAssociatedWith"/> names; null with it (B1002).</param>
+/// <param name="LightingOrigin">Where the entity its <c>m_hLightingOrigin</c> names stands; null for one lit at itself (B272).</param>
 public readonly record struct ScenePropFacts(
     string ModelPath,
     int? ItemDefinitionIndex,
@@ -896,7 +897,8 @@ public readonly record struct ScenePropFacts(
     int MoveType = 0,
     VisionModels? Vision = null,
     SceneCollision? Collision = null,
-    (int? DefinitionIndex, EconAttributeWire? Econ)? AssociatedItem = null)
+    (int? DefinitionIndex, EconAttributeWire? Econ)? AssociatedItem = null,
+    (float X, float Y, float Z)? LightingOrigin = null)
 {
     /// <summary>Which of Valve's model types the path names (<see cref="SceneMath.KindOf"/>).</summary>
     public SceneModelKind Kind => SceneMath.KindOf(ModelPath, ItemDefinitionIndex);

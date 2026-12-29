@@ -1067,6 +1067,13 @@ public sealed partial class EntityModelSet
             return (centre.X, centre.Y, centre.Z);
         }
 
+        // A point of its own replaces the illumination point outright, wherever the model stands or hangs: a flagged static prop's lump
+        // point (B427), or the entity `m_hLightingOrigin` names (`c_baseanimating.cpp:3307-3310`, B272), which the item's above overwrites.
+        if (prop.LightingOrigin is { } origin)
+        {
+            return origin;
+        }
+
         // **An aligned merge that is not an owned econ item is lit at its own aim-ent origin** (B69): only
         // `CEconEntity::OnInternalDrawModel` moves the lighting origin (above); anything else is lit at its render origin, which
         // `MoveToAimEnt` made the aim-ent's (c_baseentity.cpp:4294-4301) — a corpse's worn gib, a sapper on its building. At
@@ -1098,12 +1105,6 @@ public sealed partial class EntityModelSet
             _lightPoints.TryGetValue(wearer, out (float X, float Y, float Z) worn))
         {
             return worn;
-        }
-
-        // A flagged static prop's lump point replaces the illumination point outright (B427).
-        if (prop.LightingOrigin is { } origin)
-        {
-            return origin;
         }
 
         // **A move child's pose is LOCAL, so it is lit where the chain puts it** (B551). The wire sends

@@ -24,6 +24,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="ShownTick">The moment the frame showed, fraction included (D221); null for <paramref name="Tick"/>.</param>
 /// <param name="View">The views the world pass collated by, which the effects are collated by too (finding 84, D1); null draws every effect.</param>
 /// <param name="Host">The client as this frame left it, for its suns and its clock; null for none.</param>
+/// <param name="DistanceFactor">The local player's `GetFOVDistanceAdjustFactor()`, which a glow's distance is multiplied by (B1247).</param>
 public readonly record struct ParticleFrame(
     LoadedMap? Loaded,
     int Tick,
@@ -34,7 +35,8 @@ public readonly record struct ParticleFrame(
     bool DoPixelVisibility,
     double? ShownTick = null,
     CollationView? View = null,
-    DemoHost? Host = null);
+    DemoHost? Host = null,
+    float DistanceFactor = 1f);
 
 /// <summary>What a loaded map holds that a frame's particles read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Systems">The map's particle systems by name.</param>
@@ -240,7 +242,8 @@ public sealed class FrameParticles
                 RenderableViews.IsReflection(own.ViewId),
 
                 // Each a translucent renderable in this view's own walk (B734).
-                place));
+                place,
+                frame.DistanceFactor));
         }
     }
 
@@ -504,7 +507,8 @@ public sealed class FrameParticles
             _monitorSpriteSees[at],
             SpriteClock(frame),
             SpritePlaces,
-            placeOf: _monitorSpritePlace[at]));
+            placeOf: _monitorSpritePlace[at],
+            distanceFactor: frame.DistanceFactor));
     }
 
     /// <summary>Appends the sky view's strips after its particles and sprites (B711).</summary>
@@ -544,7 +548,8 @@ public sealed class FrameParticles
             SkySpriteSees,
             SpriteClock(frame),
             SpritePlaces,
-            placeOf: SkySpritePlace));
+            placeOf: SkySpritePlace,
+            distanceFactor: frame.DistanceFactor));
     }
 
     private readonly ILogger _renderLog;
@@ -767,7 +772,8 @@ public sealed class FrameParticles
             SpritePlaces,
 
             // Each a translucent renderable in the main view's walk, as the effects are (B734).
-            placeOf: frame.View is null ? null : MainSpritePlace);
+            placeOf: frame.View is null ? null : MainSpritePlace,
+            distanceFactor: frame.DistanceFactor);
 
         // **Each sub-view's own, in draw order, each issuing before the next asks** (B711, B716): over its own collation, from
         // its own camera, its glows asking its own queries. Its sprites and its issue run at its step, when its strips are
