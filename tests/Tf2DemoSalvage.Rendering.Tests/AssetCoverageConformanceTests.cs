@@ -204,9 +204,8 @@ public sealed class AssetCoverageConformanceTests
         // **Team and distance conditionals**, which select content rather than shade it.
         "$teammatch", "$matchinverted", "$playerdistance", "$fadedistance",
 
-        // **Declarations rather than effects**: $model says the material is for a model, $nofog
-        // exempts it from fog this project does not draw either.
-        "$model", "$nofog",
+        // **A declaration rather than an effect**: $model says the material is for a model.
+        "$model",
     };
 
     /// <summary>Loads the map, skipping when the game is not installed.</summary>

@@ -1109,7 +1109,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // tone-map scale under integer HDR UNLESS the shader disabled fog gamma correction, which only DecalModulate does.
         // Mode 3 is Modulate (scaled), mode 4 DecalModulate (unscaled, and its factor first takes
         // `pow( saturate( fogFactor ), 0.4f )`, decalmodulate_ps2x.fxc:42). The output is a gamma value (B641), so the lerp
-        // is in gamma as Valve's is. Mode 2, none, is the `Wireframe` shader's `MATERIAL_VAR_NOFOG` (B788).
+        // is in gamma as Valve's is. Mode 2, none, is `$nofog`'s (B1233) and the `Wireframe` shader's (B788).
         static const float StoredGrey = 128.0f / 255.0f;
 
         // Under height fog the grey is 128/255 through the height-fog branch's conversion, which follows `r_shader_srgb`
@@ -1185,11 +1185,14 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 return own;
             }
 
-            bool fogged = heightFog.x > 0.5f && Fogs(mode) && opaqueDraw.y < 1.5f;
+            bool fogged = heightFog.x > 0.5f && opaqueDraw.y < 1.5f;
 
             if (fogged && (opaqueDraw.y > 0.5f || heightFog.z < 0.5f))
             {
-                return WaterFogAlpha(wpos);
+                // Asked of the scene's fog alone (`bWriteWaterFogToAlpha`, lightmappedgeneric_dx9_helper.cpp:914), so a material
+                // with no fog writes its factor too, which is 0: `SetPixelShaderFogParams` hands it (0, fog z, 1, 0)
+                // (shaderapidx9.dll 0x180022dc0, B1233).
+                return Fogs(mode) ? WaterFogAlpha(wpos) : 0.0f;
             }
 
             return DepthOr(wpos, own);
@@ -8372,7 +8375,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <returns>True for either modulating shader, whatever else the material declares (B635).</returns>
     private static bool Modulates(MapTexture? surface) => surface is { IsModulate: true } or { IsModulateTwice: true };
 
-    /// <summary>Fog mode 2: no fog, <c>MATERIAL_VAR_NOFOG</c> (the <c>Wireframe</c> shader, B788).</summary>
+    /// <summary>Fog mode 2: no fog, <c>MATERIAL_VAR_NOFOG</c>: <c>$nofog</c> (B1233) and the <c>Wireframe</c> shader (B788).</summary>
     internal const float FogModeNone = 2f;
 
     /// <summary>Fog mode 3: toward the grey times the tone-map scale, the factor as it is (`Modulate`, B637).</summary>
