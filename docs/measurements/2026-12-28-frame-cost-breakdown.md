@@ -54,6 +54,16 @@ seconds 5 to 14 of the capture, all with stacks) give it 1.5 percent. The shares
 
 About 3 percent is the allocator, most of that its own tracing under WPR.
 
+**`DemoMoments.PropsInto`, taken apart** from the same captures (2026-12-29; 429 samples of *stv*, 361 of *pov*, so a part of a tenth is some 40 samples). Shares of it, and the time that is of the frames above; what is inside another is indented:
+
+| part | stv | pov |
+|---|---|---|
+| `DemoHost.PropsInto`, the entities | 85 %, 0.46 ms | 56 %, 0.15 ms |
+| - `Prop`: is it as it stood, else made anew | 49 %, 0.27 ms | 32 %, 0.08 ms |
+| - - `ReceivedProp.Of`, the wire's part | 20 %, 0.11 ms | 9 %, 0.02 ms |
+| - the rest: every entity asked whether a view has it, the sort | 36 %, 0.19 ms | 24 %, 0.06 ms |
+| `RagdollProps.Fill`, the corpses' models, gear, body groups, gibs | 12 %, 0.07 ms | 39 %, 0.10 ms |
+
 ## Verdict
 
 No method dominates: the frame is many small costs, and the largest that are the viewer's own and not the engine's are half a millisecond each in a busy SourceTV match, less in a player's demo. Debug and Release differ by no more than two runs of one build do, as both are optimized (D176).
