@@ -51813,7 +51813,7 @@ fill what the viewer has never saved, which `settings.cfg` can tell, since it wr
 ## B1232 — a hat that falls off the dead can be missing for good when its model was not loaded at that moment (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1232-vision-models`)
 
 **It could happen to one kind of model alone**: *read*, D287 holds from the level load every model an item of the recording names, or an entity (`DemoModels.LookAhead`), and such a one is never on its way (`ModelLoader.IsTracked`). What an item wears only for a watcher with goggles, `m_nModelIndexOverrides`, was not on that list; it is now, from the look-ahead's
-`AttachedModels`. *Not seen*. Test: `Needed_WithAndWithoutTheLookAhead_DifferByTheLookAheadAlone`. As it was filed:
+`AttachedModels`, whether or not the watcher has that vision, which TF2 would not read: a few hats' memory, *not measured*. *Not seen*. Test: `Needed_WithAndWithoutTheLookAhead_DifferByTheLookAheadAlone`. As it was filed:
 
 *Read in our code, not seen*, while B1217's review was answered: `CorpseBodies.Thrown` and `CorpseBodies.Seed` ask `ModelLoader.Geometry` once, as the man dies, and that answers null for a dynamic model still on its way (`ModelLoader.cs`, `Geometry`). Then no hat falls, or it has no body. The walk ahead gets there first, before anything of that
 moment was drawn, so its checkpoints lack the hat and a seek shows none where playing may show one (D270). TF2 has the model, since the man wore it. *Not known*: how many hats of a match are of dynamic models. *Next*: the bounds and the `.phy` from the model's own files, as an outfit's body groups are now (`FileBodygroups`).
