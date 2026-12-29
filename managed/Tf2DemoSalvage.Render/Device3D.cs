@@ -2784,7 +2784,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 // records what it set as the world's camera, so using it here would make
                 // `ReapplyCamera` put the SKY view back and leave the map drawn through it until
                 // the user next moved. The viewmodel pass avoids the same trap the same way.
-                if (view.SkyCamera is { } skyView && view.SkyBatches.Count > 0)
+                if (view.SkyCamera is { } skyView)
                 {
                     _world.SetCamera(
                         _device,
@@ -6144,15 +6144,15 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 half.SkyBatches = cull.SkyRunsFrom(
                     sky.Origin.X, sky.Origin.Y, sky.Origin.Z, half.SkyFrustum, _world.IsTwoSidedMaterial);
 
-                half.SkyCamera = half.SkyBatches.Count > 0 ? sky.ToMatrix() : null;
-                half.SkyScreen = half.SkyCamera is not null ? sky.ScreenView(_height) : null;
-                half.SkyView = half.SkyCamera is not null ? sky : null;
+                // Whether or not the room has a face in view: many are models alone, and `CSkyboxView::Draw` (`viewrender.cpp:4994`) asks
+                // nothing after `PreRender3dSkyboxWorld` (B1252).
+                half.SkyCamera = sky.ToMatrix();
+                half.SkyScreen = sky.ScreenView(_height);
+                half.SkyView = sky;
 
                 // Its own translucent runs and overlays, from the same walk (B711): `CSkyboxView::DrawInternal`'s
                 // `DrawWorld` and translucent pass over its own world list (`viewrender.cpp:4920-4932`).
-                half.SkyLists = half.SkyView is not null
-                    ? WorldLists.SkyTranslucentAndOverlays(cull, half.SkyOverlayLists, half.SkyEye, _world.IsBlendedMaterial)
-                    : null;
+                half.SkyLists = WorldLists.SkyTranslucentAndOverlays(cull, half.SkyOverlayLists, half.SkyEye, _world.IsBlendedMaterial);
             }
             else
             {
