@@ -103,16 +103,6 @@ public static class HudStates
         };
     }
 
-    /// <summary>
-    /// **On SourceTV the local player's observer target is the HLTV camera's** (`C_BasePlayer::GetObserverTarget`,
-    /// c_baseplayer.cpp:645): whom this viewer's camera follows in first person or on the shoulder, nobody when it is free.
-    /// </summary>
-    /// <param name="mode">The camera.</param>
-    /// <param name="followed">Whom it follows, or null.</param>
-    /// <returns>The entity index, 0 for nobody.</returns>
-    public static int ObserverTargetOf(CameraMode mode, int? followed) =>
-        mode is CameraMode.FirstPerson or CameraMode.ThirdPerson ? followed ?? 0 : 0;
-
     /// <summary>The interval the HUD's clocks run on: the server's, or TF2's 66.67 a second where the demo states none.</summary>
     /// <param name="serverInterval">The interval the demo's `svc_ServerInfo` stated, or 0.</param>
     /// <returns>The interval in seconds.</returns>
@@ -289,7 +279,9 @@ public static class HudStates
                     CameraMode.ThirdPerson => Core.Scene.ObserverModes.Chase,
                     _ => Core.Scene.ObserverModes.Roaming,
                 },
-                ObserverTarget = ObserverTargetOf(view.Mode, view.Followed),
+
+                // `GetPrimaryTarget` in every mode: a free camera keeps whom it last watched (`c_baseplayer.cpp:544-547`, hltvcamera.cpp:275-292).
+                ObserverTarget = view.Followed ?? 0,
             };
         }
 

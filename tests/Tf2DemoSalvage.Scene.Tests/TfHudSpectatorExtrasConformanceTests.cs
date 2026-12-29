@@ -93,7 +93,39 @@ public sealed class TfHudSpectatorExtrasConformanceTests
 
         Painted(state with { ConVars = TestConVars.Of(("tf_spec_xray", "1")) }).ShouldBe(
             ["text Mate 188 58 58 255 at 300,8", "color 127 127 127 255", "fill 285 33 355 39", "color 188 58 58 255", "fill 285 33 299 39"]);
+        Names(state with { ConVars = TestConVars.Of(("tf_spec_xray", "2")) }).ShouldBe(["Mate"], "the cloaked stay hidden where every foe is shown");
         Names(Watching() with { Players = [spy, cloaked, dead] }).ShouldBe(["Foe", "Cloaked"], "SourceTV sees who they are");
+        Names(state with { Players = [spy with { DisguiseTeam = 1 }], ConVars = TestConVars.Of(("tf_spec_xray", "1")) }).ShouldBeEmpty("disguised, but not as one of his");
+        Names(state with { Players = [spy with { DisguiseTarget = 9 }], ConVars = TestConVars.Of(("tf_spec_xray", "1")) }).ShouldBe(["Foe"], "whom he wore has left (:222)");
+    }
+
+    /// <summary>`:131`: himself never; `:231`: the height is a whole number, 82 × 1.75 = 143, so clip y −0.43 at 1 down.</summary>
+    [Test]
+    public void Paint_AGiantAndTheLocalPlayer_IsAtHisHeightAndNotNamed()
+    {
+        ScenePlayer himself = new(1, 0f, 0f, 0f, Red, 100, Soldier) { EntityHealth = 100, MaxHealth = 100 };
+        ScenePlayer giant = new(3, 0f, 0f, -100f, Blue, 100, Soldier) { EntityHealth = 100, MaxHealth = 100, ModelScale = 1.75f };
+
+        // Clip y 0.43 is HUD y 136 (240 × 0.57), 136 − 35 for the name; with the half unit left on it would be 135.
+        Painted(Watching() with { Players = [himself, giant] })[0].ShouldBe("text Foe 124 168 196 255 at 305,101");
+    }
+
+    /// <summary>`:269`, `:296`: a dead recorder is shown his own team's, and one watched has no name.</summary>
+    [Test]
+    public void Paint_BuildingsOfADeadRecorder_AreHisTeamsAndNotTheOneWatched()
+    {
+        SceneBuilding Of(int index, int team, int builder) => new(index)
+        {
+            ObjectType = SceneBuilding.Sentrygun, UpgradeLevel = 1, Drawn = true, Team = team, Health = 1, MaxHealth = 1, Position = (0f, 0f, 0f), BuilderEntityIndex = builder,
+        };
+        HudState state = Watching() with
+        {
+            IsHltv = false, Team = Red, ObserverMode = ObserverModes.Chase, Players = [], Buildings = [Of(20, Red, 2), Of(21, Blue, 3)],
+            ConVars = TestConVars.Of(("tf_spec_xray", "1")),
+        };
+
+        Names(state).ShouldBe(["Mate's"]);
+        Names(state with { ObserverTarget = 20 }).ShouldBeEmpty();
     }
 
     /// <summary>`:265-357`: a building by its kind's height, and none over one that is not drawn, as when it is carried, or that is the map's own.</summary>

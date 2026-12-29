@@ -17,7 +17,9 @@ namespace Tf2DemoSalvage.Scene.Hud;
 ///     everyone: SourceTV, a spectator, or a dead man with tf_spec_xray above 1;  else his team, and Spies who look like it
 /// Paint, each frame:    `GetAbsOrigin()` and the height of what it is;  the name 35 above, a bar of 70 by 6 ten above
 /// </code>
-/// It also switches on each one's outline (<c>SetClientSideGlowEnabled</c>), which TF2 shows a live spectator and in no SourceTV demo: not built.
+/// It also switches on each one's outline (<c>SetClientSideGlowEnabled</c>), which a demo shows only under `replay_rendersetting_renderglow 1`
+/// (clientmode_shared.cpp:804-814): not built. *Not kept*: a building destroyed stays in TF2's list, and its name is written over whatever takes
+/// its slot; buildings that overlap are painted by kind and not by age; a sapper has no name here.
 /// </remarks>
 public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVguiTickSignal
 {
@@ -83,7 +85,7 @@ public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVgui
         IReadOnlyList<ScenePlayer> players = state.Players ?? [];
         IReadOnlyList<SceneBuilding> buildings = state.Buildings ?? [];
 
-        // `RemoveEntity` of a player gone; a building gone leaves the list as its slot is painted (`GetEnt`, :394).
+        // `RemoveEntity` of a player gone; of a building gone, which `GetEnt` finds no more (:394).
         _shown.RemoveAll(shown => shown.IsBuilding ? state.Building(shown.Entity) is null : state.Player(shown.Entity) is null);
 
         for (int at = 0; at < players.Count; at++)
@@ -182,7 +184,8 @@ public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVgui
             (!everyone && foe && !(disguised && player.DisguiseTeam == state.Team));
 
         // "don't draw their name if we're currently spectating them", and "if we're in chase mode, just remove them entirely".
-        bool watched = (state.IsHltv || !state.Alive) && (state.ObserverTarget == index || _spectatorTarget.TargetIndex == index);
+        // SourceTV's own player is dead (`m_lifeState` 2 on the wire).
+        bool watched = !state.Alive && (state.ObserverTarget == index || _spectatorTarget.TargetIndex == index);
 
         if (hidden || (watched && state.ObserverMode == ObserverModes.Chase))
         {
@@ -191,15 +194,17 @@ public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVgui
         }
 
         bool looksOurs = !state.IsHltv && state.Team >= FirstGameTeam && disguised && foe;
-        int? worn = looksOurs ? player.DisguiseTarget : null;
+
+        // One who has left is no target, and the Spy's own name and health are shown (:222).
+        int? worn = looksOurs && player.DisguiseTarget is { } target && state.Names?.ContainsKey(target) == true ? target : null;
         (int health, int most) = worn is null
-            ? (player.EntityHealth ?? player.Health ?? 0, player.MaxHealth ?? 0)
+            ? (player.EntityHealth ?? 0, player.MaxHealth ?? 0)
             : (player.DisguiseHealth ?? 0, _spectatorTarget.DisguiseMaxHealth(player));
 
         // `GetGlowEffectColor` (c_tf_player.cpp:11423-11475). *Not kept*: a flag carrier's by his health, in CTF, which a living recorder has
         // for the moments after his respawn.
         Show(new Extra(
-            index, false, state.Names?.GetValueOrDefault(worn ?? index) ?? string.Empty, HullMaxZ * (player.ModelScale ?? 1f),
+            index, false, state.Names?.GetValueOrDefault(worn ?? index) ?? string.Empty, (int)(HullMaxZ * (player.ModelScale ?? 1f)),
             Share(health, most), TeamGlowColor(looksOurs ? player.DisguiseTeam ?? team : team), !watched));
     }
 
@@ -215,13 +220,13 @@ public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVgui
             return;
         }
 
-        float offset = (building.ObjectType, building.UpgradeLevel) switch
+        int offset = (building.ObjectType, building.UpgradeLevel) switch
         {
-            (SceneBuilding.Teleporter, _) => 30f,
-            (SceneBuilding.Dispenser, _) => 70f,
-            (_, 1) => 50f,
-            (_, 2) => 65f,
-            _ => 80f,
+            (SceneBuilding.Teleporter, _) => 30,
+            (SceneBuilding.Dispenser, _) => 70,
+            (_, 1) => 50,
+            (_, 2) => 65,
+            _ => 80,
         };
 
         Show(new Extra(
@@ -267,5 +272,5 @@ public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVgui
 
     /// <summary>`spec_extra_t`.</summary>
     private readonly record struct Extra(
-        int Entity, bool IsBuilding, string Name, float Offset, float Health, (byte Red, byte Green, byte Blue, byte Alpha) Color, bool Named);
+        int Entity, bool IsBuilding, string Name, int Offset, float Health, (byte Red, byte Green, byte Blue, byte Alpha) Color, bool Named);
 }
