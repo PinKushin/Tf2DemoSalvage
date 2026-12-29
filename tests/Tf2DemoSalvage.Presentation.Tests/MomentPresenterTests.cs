@@ -552,6 +552,45 @@ public sealed class MomentPresenterTests
         models.RealTime.ShouldBe(7d);
     }
 
+    /// <summary>
+    /// D270 (B1224): a seek's window ticks are played frames, so the springs' clock moves a tick for each, whatever the machine took;
+    /// a frame drawn between two batches holds; the landing is one tick more, and the clock runs on from there with the window's.
+    /// </summary>
+    [Test]
+    public void Show_ASeeksWindowTicks_StepTheSpringsATickEach()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { Interval = 0.25f } };
+
+        presenter.PlaysThrough = true;
+        Pose(100d, 5d).ShouldBe(5.25d, "the window's first tick");
+        Pose(101d, 5d).ShouldBe(5.5d, "a movie's clock stands still within a frame");
+
+        presenter.NextFrame(9d);
+        presenter.PoseNow();
+        models.RealTime.ShouldBe(5.5d, "between two batches");
+        models.HoldsJiggle.ShouldBeTrue();
+
+        Pose(102d, 9d).ShouldBe(5.75d, "a slow batch");
+        models.HoldsJiggle.ShouldBeFalse();
+
+        presenter.PlaysThrough = false;
+        Pose(103d, 12d).ShouldBe(6d, "the landing");
+        Pose(103d, 12.5d).ShouldBe(6.5d, "played on");
+
+        presenter.NextFrame(13d);
+        presenter.PoseNow();
+        models.RealTime.ShouldBe(7d, "a paused frame");
+
+        double Pose(double tick, double wall)
+        {
+            presenter.Show(tick, View() with { RealTime = wall });
+            presenter.PoseNow();
+            return models.RealTime;
+        }
+    }
+
     [Test]
     public void NextFrame_BeforeAnyBuild_PosesNothing()
     {
