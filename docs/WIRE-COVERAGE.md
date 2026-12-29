@@ -14,7 +14,7 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**489 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**490 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
@@ -153,10 +153,10 @@ Not declared in this SDK.
 | `DT_Local` | 16 | 37 |
 | `DT_ScriptIntro` | 15 | 17 |
 | `DT_EnvProjectedTexture` | 14 | 14 |
-| `DT_TFPlayerResource` | 14 | 26 |
 | `DT_MaterialModifyControl` | 13 | 13 |
 | `DT_PropVehicleChoreoGeneric` | 13 | 14 |
 | `DT_PropVehicleDriveable` | 13 | 14 |
+| `DT_TFPlayerResource` | 13 | 26 |
 | `DT_PoseController` | 11 | 11 |
 | `DT_AI_BaseNPC` | 10 | 11 |
 | `DT_LocalPlayerExclusive` | 10 | 19 |
