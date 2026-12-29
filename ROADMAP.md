@@ -120,10 +120,12 @@ online viewer below needs.
 **Clips for a video editor (owner-stated, 2026-12-24; being built).** Export, then finding the moments, a queue, layers and
 motion blur, in that order. It feeds a video editor and is not one: D300.
 
-**An old demo with the look of its time — an addition above Valve (owner-stated, 2026-12-29; feature, begun).** *"i wanted the look of old tf2"*.
+**An old demo with the look of its time — an addition above Valve (owner-stated, 2026-12-29; parked the same day).** *"i wanted the look of old tf2"*.
+**Parked** because hardly anybody would have the files: the owner calls it *"worthless work"* unless the old models are packaged, and the
+assistant will not package Valve's (D303). Of `download_depot`: *"it only goes back to like steam machine update or something. we got our clients
+from archive.org for a [...] reason"*. The setting that exists stays as it is. What it was to be:
 `cl_old_game_folder` (D303) fills in only the models today's TF2 lacks. To come: a file both have is taken from the old folder, models and
-materials, for an old demo; `.gcf` archives, which the installs before SteamPipe have; and the drawing rules of the time. *To be checked first*:
-whether Steam's own `download_depot` still gives a user an old build of TF2, which would give everyone the files from Valve itself.
+materials, for an old demo; `.gcf` archives, which the installs before SteamPipe have; and the drawing rules of the time.
 
 **Text a frag video maker puts in the map — an addition above Valve (owner-stated, 2026-12-29; feature, not started).** Words that stand
 in the world and go behind walls, placed in the viewer, where an editor tracks the camera in After Effects for it. The owner, asked
