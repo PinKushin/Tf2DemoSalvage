@@ -111,7 +111,7 @@ did the code for four months: a renderer that sets `animation_fit_lifetime` had 
 Machine and burned for five seconds where TF2's is smoke after one and a half.
 
 `CSheet`'s constructor plays each sequence through once, into 1,024 samples. Frame `i` stands at `1024 · ( the lengths before it ) / (int)total`, and a sample lies
-between two frames by the published `GetInterpolationData` (`mathlib_base.cpp:4133`), round to the first unless the sequence clamps. A renderer then takes sample
+between two frames by the published `GetInterpolationData` (`mathlib_base.cpp:4133`), the last going over into the first again unless the sequence clamps. A renderer then takes sample
 `(int)( age · perSecond )`:
 
 | drawn by | `perSecond` |

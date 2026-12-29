@@ -260,6 +260,23 @@ public sealed class TfMvmStatusPanelsConformanceTests
         static string? Text(VguiPanel panel, string container, string name) => ((VguiEditablePanel)panel.FindChildByName(container)!).DialogVariable(name);
     }
 
+    /// <summary>Above Valve: a layout loaded again, by a new window size, leaves the summary up and a tank's bar as long as its health.</summary>
+    [Test]
+    public void OnTick_TheLayoutLoadedAgain_ShowsOnWhatItShowed()
+    {
+        (TfHudMannVsMachineStatus status, HudState state) = Built();
+        HudViewport viewport = (HudViewport)status.Parent!;
+        HudState shown = state with { RoundState = BetweenRounds, CurTime = 100f, Wave = state.Wave! with { Bosses = [new SceneBoss(40, "tank", 0.5f)] } };
+        status.HandleUserMessage(new SceneUserMessage(1, 60, new byte[] { 0, 4 }) { Name = SceneUserMessage.MvmAnnouncement }, shown);
+        Bosses(status, shown).Bars[0].FindChildByName("ProgressBar")!.Wide.ShouldBe(78, "the control");
+
+        VguiLayout.SolveTraverse(viewport, viewport.Context!, forceApplySchemeSettings: true);
+        status.OnTick();
+
+        status.FindChildByName("WaveCompleteSummaryPanel")!.Visible.ShouldBeTrue();
+        Bosses(status, shown).Bars[0].FindChildByName("ProgressBar")!.Wide.ShouldBe(78);
+    }
+
     private static TfMvmBossStatusPanel Bosses(TfHudMannVsMachineStatus status, HudState state)
     {
         HudViewport viewport = (HudViewport)status.Parent!;

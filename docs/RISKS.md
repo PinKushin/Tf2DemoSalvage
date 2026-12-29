@@ -48311,7 +48311,7 @@ That also settles B139's *interpolated* black for `$additive`. Under water too: 
 *Read in disassembly*, `particles.lib` (`psheet.obj`, `builtin_particle_render_ops.obj`); finding 52 has it in full. Five things, all wrong since B373:
 - `animation_fit_lifetime` was obeyed on every card. TF2 looks at it only where the material is no `SpriteCard` and the card faces the view. 1,346 of the 9,843 shipped systems set it, rocket fire, flames, blood and burning players among them, and nearly all draw with sprite cards.
 - Every frame of a sequence was shown as long as any other. Each has its own length in the sheet: the tank's fire is 5 to 15 long and its smoke 20 to 75. *Measured*: 12 of the 291 sheets among the effects' textures have frames of unequal length.
-- `use animation rate as FPS` counted frames, not the lengths together, and counted on cards that are turned another way, where TF2 does not.
+- `use animation rate as FPS` counted frames, not the lengths together, and counted on a card that is no sprite card and is turned another way than to the view, where TF2 does not.
 - A sheet of version 0 (`explosionfiresmoke.vtf`, `particle_pebble_1.vtf`) was read with version 1's stride, so its pictures were from anywhere.
 - A renderer that states no `animation rate` had 1 and not 0.1; a sequence the sheet lacks was another than TF2's.
 

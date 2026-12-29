@@ -364,7 +364,9 @@ public sealed class ParticleSpritesTests
     [TestCase(false, 0, true, true, 0.125f, Description = "which goes before the frames")]
     [TestCase(false, 0, true, false, 1f)]
     [TestCase(false, 1, true, true, 0f, Description = "upright: once a second")]
-    public void Build_ACard_PlaysByTheFlagsItsKindLooksAt(bool card, int type, bool asFrames, bool fits, float along)
+    [TestCase(true, 1, true, true, 1f, Description = "an upright sprite card still counts frames")]
+    [TestCase(true, 0, true, true, 0f, true, Description = "a card of two sequences looks at neither")]
+    public void Build_ACard_PlaysByTheFlagsItsKindLooksAt(bool card, int type, bool asFrames, bool fits, float along, bool two = false)
     {
         ParticleStore particles = new();
         particles.Add(Vector3.Zero, lives: 16f);
@@ -373,9 +375,25 @@ public sealed class ParticleSpritesTests
 
         ParticleSprites.Build(
             particles, Vector3.UnitX, Vector3.UnitY, corners, TwoFrames, 1f, asFrames, fits, eye: new Vector3(0f, 100f, 0f),
-            facing: SpriteFacing.View with { Card = card, Type = type });
+            facing: SpriteFacing.View with { Card = card, Type = type }, second: two ? (0f, 0f) : null);
 
-        ((Spread(corners, one => one.U).Least * 2f) + corners[0].Blend).ShouldBe(along);
+        ((Spread(corners, one => one.U).Least * 2f) + (corners[0].Blend % DetailSpriteVertex.Dual)).ShouldBe(along);
+    }
+
+    /// <summary>A sequence the sheet lacks is its lowest, by number and not by place.</summary>
+    [Test]
+    public void Build_ASequenceTheSheetLacks_IsItsLowest()
+    {
+        ParticleStore particles = new();
+        particles.Add(Vector3.Zero, lives: 1f);
+        particles.PlaySequence(0, 3);
+        List<DetailSpriteVertex> corners = [];
+
+        ParticleSprites.Build(
+            particles, Vector3.UnitX, Vector3.UnitY, corners,
+            [new SheetSequence(9, false, 1f, [TwoFrames[0].Frames[0]]), new SheetSequence(4, false, 1f, [TwoFrames[0].Frames[1]])], 1f, false, false);
+
+        Spread(corners, one => one.U).ShouldBe((0.5f, 1f));
     }
 
     /// <summary>The smallest and largest of one coordinate across a quad's corners.</summary>

@@ -153,16 +153,15 @@ public static class ParticleSprites
             // **Which flags count is by how the card is drawn**, *read in disassembly* out of `builtin_particle_render_ops.obj` (B1240): a sprite card
             // looks at the FPS flag alone (`RenderSpriteCard`), so `animation_fit_lifetime` does nothing on one; a card of another shader that faces the
             // view at both, the lifetime first (`RenderNonSpriteCardCameraFacing`); two sequences, and a card turned any other way, at neither.
-            bool plain = second is null && faces.Type == 0;
             (SheetFrame frame, SheetFrame next, float blend) = sheet.Count == 0
                 ? (VtfSheet.Whole, VtfSheet.Whole, 0f)
                 : VtfSheet.At(
                     VtfSheet.Numbered(sheet, particles.SequenceOf(index)),
                     particles.AgeOf(index),
                     rate,
-                    asFramesPerSecond && (plain || (faces.Card && second is null)),
+                    asFramesPerSecond && second is null && (faces.Card || faces.Type == 0),
                     particles.LifetimeOf(index),
-                    fitLifetime && plain && !faces.Card);
+                    fitLifetime && second is null && faces is { Card: false, Type: 0 });
 
             (float U0, float V0, float U1, float V1) image = frame.Second;
 

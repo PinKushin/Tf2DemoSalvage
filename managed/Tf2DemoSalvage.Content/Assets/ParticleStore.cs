@@ -438,8 +438,8 @@ public sealed class ParticleStore
     /// <returns>Its age.</returns>
     /// <remarks>
     /// **Seconds, not a fraction, because the sheet animation is clocked in seconds.**
-    /// `render_animated_sprites` on `rockettrail` sets `use animation rate as FPS`, so the frame is
-    /// `age × rate` and <see cref="Through"/> cannot answer it — a fraction has no idea how long the
+    /// `render_animated_sprites` on `rockettrail` sets `use animation rate as FPS`, and
+    /// <see cref="Through"/> cannot answer that — a fraction has no idea how long the
     /// life it is a fraction OF was.
     /// </remarks>
     public float AgeOf(int index) => Age - Born[index];

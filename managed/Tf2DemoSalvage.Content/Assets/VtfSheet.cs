@@ -21,7 +21,24 @@ public readonly record struct SheetFrame(float Duration, float U0, float V0, flo
 /// <param name="TotalTime">The sum of the frame durations, as the file states it.</param>
 /// <param name="Frames">The frames, in order.</param>
 public sealed record SheetSequence(
-    int Id, bool Clamp, float TotalTime, IReadOnlyList<SheetFrame> Frames);
+    int Id, bool Clamp, float TotalTime, IReadOnlyList<SheetFrame> Frames)
+{
+    /// <summary>`m_flFrameSpan`: the lengths of its frames together, whatever <see cref="TotalTime"/> says (`CSheet::CSheet`, B1240).</summary>
+    public float Span
+    {
+        get
+        {
+            float span = 0f;
+
+            for (int at = 0; at < Frames.Count; at++)
+            {
+                span += Frames[at].Duration;
+            }
+
+            return span;
+        }
+    }
+}
 
 /// <summary>
 /// The sprite sheet a particle texture carries — VTF resource <c>0x10</c> (B373).
@@ -127,7 +144,7 @@ public static class VtfSheet
             }
 
             // A sheet with no data chunk would have to fit in four bytes, which no sequence does.
-            return ((type >> 24) & NoDataChunk) != 0 || payload + 12 > (uint)vtf.Length
+            return ((type >> 24) & NoDataChunk) != 0 || payload > (uint)(vtf.Length - 12)
                 ? []
                 : Sequences(vtf, (int)payload);
         }
@@ -202,56 +219,55 @@ public static class VtfSheet
         }
         else if (asFramesPerSecond)
         {
-            float span = Span(sequence);
+            float span = sequence.Span;
             perSecond = span > 0f ? perSecond / span : 0f;
         }
 
         int sample = unchecked((int)(long)(age * perSecond));
         sample = sequence.Clamp ? (int)Math.Min((uint)sample, Samples - 1) : sample & (Samples - 1);
 
-        // `GetInterpolationData`: the frame before the sample and the one after. Where a sample stands on a frame the engine has it wholly the later of
-        // two; here it is the earlier with none of the next, which is the same picture.
+        // `GetInterpolationData`: the first frame that stands at the sample or after it, and the one before.
         float share = 1f / total * Samples;
         float before = 0f;
         int at = 0;
 
-        while (at + 1 < count && share * (before + sequence.Frames[at].Duration) <= sample)
+        while (at + 1 < count && share * (before + sequence.Frames[at].Duration) < sample)
         {
             before += sequence.Frames[at++].Duration;
         }
 
-        SheetFrame frame = sequence.Frames[at];
         bool last = at + 1 == count;
-
-        if (last && sequence.Clamp)
-        {
-            return (frame, frame, 0f);
-        }
+        float from = share * before;
 
         // After the last one comes the first, at the sequence's end.
-        float from = share * before;
-        float to = last ? Samples : share * (before + frame.Duration);
+        float to = last ? Samples : share * (before + sequence.Frames[at].Duration);
 
-        return (frame, sequence.Frames[last ? 0 : at + 1], (sample - from) / (to - from));
+        // On a frame it is wholly that one: the engine has it as all of the later of two, here it is the earlier with none of the next.
+        if (sample == 0 || (!last && sample >= to))
+        {
+            at += sample == 0 ? 0 : 1;
+            return (sequence.Frames[at], sequence.Frames[After(sequence, at)], 0f);
+        }
+
+        return last && sequence.Clamp
+            ? (sequence.Frames[at], sequence.Frames[at], 0f)
+            : (sequence.Frames[at], sequence.Frames[After(sequence, at)], (sample - from) / (to - from));
     }
+
+    private static int After(SheetSequence sequence, int at) => (at + 1 < sequence.Frames.Count, sequence.Clamp) switch
+    {
+        (true, _) => at + 1,
+        (_, true) => at,
+        _ => 0,
+    };
 
     /// <summary>`SEQUENCE_SAMPLE_COUNT`, as the constructor has it.</summary>
     private const int Samples = 1024;
 
-    /// <summary>`m_flFrameSpan`: the lengths of its frames together.</summary>
-    private static float Span(SheetSequence sequence)
-    {
-        float span = 0f;
-
-        for (int at = 0; at < sequence.Frames.Count; at++)
-        {
-            span += sequence.Frames[at].Duration;
-        }
-
-        return span;
-    }
-
-    /// <summary>The sequence of a number: one the sheet does not have is the lowest it has, as `CSheet` fills its table of 64.</summary>
+    /// <summary>
+    /// The sequence of a number: one the sheet does not have is the lowest it has, as `CSheet` fills its table of 64. *Ours*: such a one played by frames
+    /// a second goes at the lowest's pace; the engine fills the table and not the lengths, so there it is by whatever stands in that memory.
+    /// </summary>
     /// <param name="sheet">The sheet's sequences, at least one.</param>
     /// <param name="number">`SEQUENCE_NUMBER`.</param>
     /// <returns>The sequence.</returns>
@@ -307,7 +323,8 @@ public static class VtfSheet
 
             cursor += 16;
 
-            if (frames is < 0 or > 4096 || cursor + (frames * stride) > vtf.Length)
+            // "sequence number %d too high in sheet": the engine reads no further.
+            if (id is < 0 or > 63 || frames is < 0 or > 4096 || cursor + (frames * stride) > vtf.Length)
             {
                 break;
             }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
 
@@ -148,6 +149,40 @@ public sealed class VtfSheetConformanceTests
 
         Shown(VtfSheet.At(uneven with { Frames = [uneven.Frames[2]] }, 0.4f, 1f, false, 1f, false)).ShouldBe((2, 2, 0f));
         Shown(VtfSheet.At(uneven with { TotalTime = 0.5f }, 0.4f, 1f, false, 1f, false)).ShouldBe((0, 0, 0f));
+    }
+
+    /// <summary>A frame of no length shows on its own sample alone; a file's total that is not the sum moves where the frames stand and not the pace.</summary>
+    [Test]
+    public void At_AnOddSheet_StandsWhereTheEngineHasIt()
+    {
+        SheetSequence uneven = Uneven(false);
+        SheetSequence empty = uneven with { Frames = [uneven.Frames[0], uneven.Frames[1] with { Duration = 0f }, uneven.Frames[2], uneven.Frames[3]] };
+
+        Shown(VtfSheet.At(empty, 0.125f, 1f, false, 1f, false)).ShouldBe((1, 2, 0f));
+        Shown(VtfSheet.At(empty, 0.25f, 1f, false, 1f, false)).ShouldBe((2, 3, 0.5f));
+        Shown(VtfSheet.At(empty with { Frames = [uneven.Frames[0] with { Duration = 0f }, .. uneven.Frames.Skip(1)] }, 0f, 1f, false, 1f, false)).ShouldBe((0, 1, 0f));
+
+        // Twice the sum: at half of the total the last frame has long begun, a quarter in.
+        Shown(VtfSheet.At(uneven with { TotalTime = 16f }, 0.4375f, 8f, true, 1f, false)).ShouldBe((3, 0, 0.25f));
+    }
+
+    /// <summary>Backwards it wraps; clamped, the sample below 0 is the last, as the engine compares it without a sign.</summary>
+    [TestCase(false, 3, 0, 0.5f)]
+    [TestCase(true, 3, 3, 0f)]
+    public void At_ARateBelowZero_PlaysFromTheEnd(bool clamp, int frame, int next, float blend) =>
+        Shown(VtfSheet.At(Uneven(clamp), 0.25f, -1f, false, 1f, false)).ShouldBe((frame, next, blend));
+
+    /// <summary>A sequence numbered past 63 ends the reading, and a sheet said to lie past the file's end is none.</summary>
+    [Test]
+    public void Read_ADamagedSheet_IsWhatCameBefore()
+    {
+        (float, float, float, float, float)[] frame = [(1f, 0f, 0f, 1f, 1f)];
+
+        VtfSheet.Read(Vtf(Sheet, flags: 0, Payload([(2, 0, frame), (64, 0, frame), (3, 0, frame)]))).ShouldHaveSingleItem().Id.ShouldBe(2);
+
+        byte[] past = Vtf(Sheet, flags: 0, Payload([(2, 0, frame)]));
+        BitConverter.GetBytes(0xFFFFFFF8).CopyTo(past, EntriesAt + 4);
+        VtfSheet.Read(past).ShouldBeEmpty();
     }
 
     /// <summary>`CSheet` has 64 places and fills those the sheet leaves empty with its lowest sequence.</summary>
