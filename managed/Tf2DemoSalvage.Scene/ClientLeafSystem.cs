@@ -161,6 +161,11 @@ public sealed class ClientLeafSystem
     /// <returns>The handles, in the order collation walks them.</returns>
     public IReadOnlyList<int> RenderablesInLeaf(int leaf) => _inLeaf[leaf];
 
+    /// <summary>The leaves a renderable was last linked into — its half of the bidirectional set; none for an unplaced one.</summary>
+    /// <param name="handle">The renderable.</param>
+    /// <returns>The leaves, valid until it is linked again.</returns>
+    public IReadOnlyList<int> LeavesOf(int handle) => _renderables[handle].Leaves;
+
     /// <summary>Registers a renderable, dirty so it is linked at the next <see cref="PreRender"/>.</summary>
     /// <param name="box">Its world-space box.</param>
     /// <returns>Its handle.</returns>

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 
+using Tf2DemoSalvage.Content.Bsp;
+
 namespace Tf2DemoSalvage.Scene;
 
 /// <summary>
@@ -24,7 +26,8 @@ public sealed class BoxCollation
     private readonly HashSet<int> _sky = [];
     private readonly List<HashSet<int>> _monitors = [];
     private int _monitorViews;
-    private readonly List<int> _touched = [];
+    private readonly List<int> _alone = [];
+    private IReadOnlyList<int> _touched = [];
     private readonly List<HashSet<int>> _water = [];
     private int _waterViews;
     private CollationView? _view;
@@ -33,9 +36,10 @@ public sealed class BoxCollation
     /// <param name="view">The frame's views.</param>
     /// <param name="min">The box's lower corner, in world space.</param>
     /// <param name="max">The box's upper corner, in world space.</param>
+    /// <param name="renderable">The entity it is the renderable of, or -1; see <see cref="CollatedBox.Renderable"/>.</param>
     /// <returns>True when the main view would draw it.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
-    public bool Sees(CollationView view, Vector3 min, Vector3 max)
+    public bool Sees(CollationView view, Vector3 min, Vector3 max, int renderable = -1)
     {
         ArgumentNullException.ThrowIfNull(view);
         Prepare(view);
@@ -47,7 +51,7 @@ public sealed class BoxCollation
             return true;
         }
 
-        Touch(view, min, max);
+        Touch(view, min, max, renderable);
 
         bool listed = view.Views.MainLeaves is null || TouchesAny(_main);
 
@@ -62,29 +66,31 @@ public sealed class BoxCollation
     /// <param name="view">The frame's views.</param>
     /// <param name="min">The box's lower corner, in world space.</param>
     /// <param name="max">The box's upper corner, in world space.</param>
+    /// <param name="renderable">The entity it is the renderable of, or -1; see <see cref="CollatedBox.Renderable"/>.</param>
     /// <returns>The place; 0 for an unplaced box, which joins the main view there, and for a frame with no view walk.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
     /// <remarks>Asked only of a box <see cref="Sees"/> answered true for, so a box in no listed leaf is never asked.</remarks>
-    public int Place(CollationView view, Vector3 min, Vector3 max)
+    public int Place(CollationView view, Vector3 min, Vector3 max, int renderable = -1)
     {
         ArgumentNullException.ThrowIfNull(view);
         Prepare(view);
 
-        return PlaceIn(view, view.Views.MainLeaves, _mainPlace, min, max);
+        return PlaceIn(view, view.Views.MainLeaves, _mainPlace, min, max, renderable);
     }
 
     /// <summary>The 3D skybox view's place for a box it collates, in its own list (B734): see <see cref="Place"/>.</summary>
     /// <param name="view">The frame's views.</param>
     /// <param name="min">The box's lower corner, in world space.</param>
     /// <param name="max">The box's upper corner, in world space.</param>
+    /// <param name="renderable">The entity it is the renderable of, or -1; see <see cref="CollatedBox.Renderable"/>.</param>
     /// <returns>The place.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
-    public int PlaceInSky(CollationView view, Vector3 min, Vector3 max)
+    public int PlaceInSky(CollationView view, Vector3 min, Vector3 max, int renderable = -1)
     {
         ArgumentNullException.ThrowIfNull(view);
         Prepare(view);
 
-        return PlaceIn(view, view.Views.SkyLeaves, _skyPlace, min, max);
+        return PlaceIn(view, view.Views.SkyLeaves, _skyPlace, min, max, renderable);
     }
 
     /// <summary>One water view's place for a box it collates, in its own list (B734): see <see cref="Place"/>.</summary>
@@ -92,15 +98,16 @@ public sealed class BoxCollation
     /// <param name="water">The water view's place in <see cref="RenderableViews.Water"/>.</param>
     /// <param name="min">The box's lower corner, in world space.</param>
     /// <param name="max">The box's upper corner, in world space.</param>
+    /// <param name="renderable">The entity it is the renderable of, or -1; see <see cref="CollatedBox.Renderable"/>.</param>
     /// <returns>The place; 0 for a water view the frame does not have.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
-    public int PlaceInWater(CollationView view, int water, Vector3 min, Vector3 max)
+    public int PlaceInWater(CollationView view, int water, Vector3 min, Vector3 max, int renderable = -1)
     {
         ArgumentNullException.ThrowIfNull(view);
         Prepare(view);
 
         return water >= 0 && water < _waterViews
-            ? PlaceIn(view, view.Views.Water![water].Leaves, ViewPlaces.At(_waterPlaces, water), min, max)
+            ? PlaceIn(view, view.Views.Water![water].Leaves, ViewPlaces.At(_waterPlaces, water), min, max, renderable)
             : 0;
     }
 
@@ -109,15 +116,16 @@ public sealed class BoxCollation
     /// <param name="monitor">The monitor view's place in <see cref="RenderableViews.Monitors"/>.</param>
     /// <param name="min">The box's lower corner, in world space.</param>
     /// <param name="max">The box's upper corner, in world space.</param>
+    /// <param name="renderable">The entity it is the renderable of, or -1; see <see cref="CollatedBox.Renderable"/>.</param>
     /// <returns>The place; 0 for a monitor the frame does not have.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
-    public int PlaceInMonitor(CollationView view, int monitor, Vector3 min, Vector3 max)
+    public int PlaceInMonitor(CollationView view, int monitor, Vector3 min, Vector3 max, int renderable = -1)
     {
         ArgumentNullException.ThrowIfNull(view);
         Prepare(view);
 
         return view.Views.Monitors is { } monitors && monitor >= 0 && monitor < _monitorViews && monitor < monitors.Count
-            ? PlaceIn(view, monitors[monitor].World.Leaves, ViewPlaces.At(_monitorPlaces, monitor), min, max)
+            ? PlaceIn(view, monitors[monitor].World.Leaves, ViewPlaces.At(_monitorPlaces, monitor), min, max, renderable)
             : 0;
     }
 
@@ -125,14 +133,14 @@ public sealed class BoxCollation
     /// The index in <paramref name="leaves"/> of the first listed leaf the box is in; 0 for an unplaced box, no list, or a box
     /// in none of it.
     /// </summary>
-    private int PlaceIn(CollationView view, IReadOnlyList<int>? leaves, ViewPlaces places, Vector3 min, Vector3 max)
+    private int PlaceIn(CollationView view, IReadOnlyList<int>? leaves, ViewPlaces places, Vector3 min, Vector3 max, int renderable = -1)
     {
         if (leaves is null || !WorldSpaceBounds.IsPlaced((min.X, min.Y, min.Z, max.X, max.Y, max.Z)))
         {
             return 0;
         }
 
-        Touch(view, min, max);
+        Touch(view, min, max, renderable);
 
         // Built on the first ask for this view: a view whose place nobody asks pays nothing for it.
         if (!places.Built)
@@ -192,9 +200,10 @@ public sealed class BoxCollation
     /// <param name="view">The frame's views.</param>
     /// <param name="min">The box's lower corner, in world space.</param>
     /// <param name="max">The box's upper corner, in world space.</param>
+    /// <param name="renderable">The entity it is the renderable of, or -1; see <see cref="CollatedBox.Renderable"/>.</param>
     /// <returns>True when the sky view lists a leaf the box is in and its frustum holds the box.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
-    public bool SeesInSky(CollationView view, Vector3 min, Vector3 max)
+    public bool SeesInSky(CollationView view, Vector3 min, Vector3 max, int renderable = -1)
     {
         ArgumentNullException.ThrowIfNull(view);
         Prepare(view);
@@ -204,7 +213,7 @@ public sealed class BoxCollation
             return false;
         }
 
-        Touch(view, min, max);
+        Touch(view, min, max, renderable);
 
         return TouchesAny(_sky) && !view.Views.SkyFrustum.Cull(min.X, min.Y, min.Z, max.X, max.Y, max.Z);
     }
@@ -214,9 +223,10 @@ public sealed class BoxCollation
     /// <param name="monitor">The monitor view's place in <see cref="RenderableViews.Monitors"/>.</param>
     /// <param name="min">The box's lower corner, in world space.</param>
     /// <param name="max">The box's upper corner, in world space.</param>
+    /// <param name="renderable">The entity it is the renderable of, or -1; see <see cref="CollatedBox.Renderable"/>.</param>
     /// <returns>True when that monitor lists a leaf the box is in and its frustum holds the box.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
-    public bool SeesInMonitor(CollationView view, int monitor, Vector3 min, Vector3 max)
+    public bool SeesInMonitor(CollationView view, int monitor, Vector3 min, Vector3 max, int renderable = -1)
     {
         ArgumentNullException.ThrowIfNull(view);
         Prepare(view);
@@ -228,7 +238,7 @@ public sealed class BoxCollation
             return false;
         }
 
-        Touch(view, min, max);
+        Touch(view, min, max, renderable);
 
         return TouchesAny(_monitors[monitor]) &&
             !monitors[monitor].World.Frustum.Cull(min.X, min.Y, min.Z, max.X, max.Y, max.Z);
@@ -239,9 +249,10 @@ public sealed class BoxCollation
     /// <param name="water">The water view's place in <see cref="RenderableViews.Water"/>.</param>
     /// <param name="min">The box's lower corner, in world space.</param>
     /// <param name="max">The box's upper corner, in world space.</param>
+    /// <param name="renderable">The entity it is the renderable of, or -1; see <see cref="CollatedBox.Renderable"/>.</param>
     /// <returns>True when that view lists a leaf the box is in and its frustum holds the box.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
-    public bool SeesInWater(CollationView view, int water, Vector3 min, Vector3 max)
+    public bool SeesInWater(CollationView view, int water, Vector3 min, Vector3 max, int renderable = -1)
     {
         ArgumentNullException.ThrowIfNull(view);
         Prepare(view);
@@ -251,7 +262,7 @@ public sealed class BoxCollation
             return false;
         }
 
-        Touch(view, min, max);
+        Touch(view, min, max, renderable);
 
         return TouchesAny(_water[water]) && !view.Views.Water![water].Frustum.CullRenderable(
             view.Tree?.AreaOf(_touched) ?? -1, (min.X, min.Y, min.Z), (max.X, max.Y, max.Z));
@@ -278,6 +289,8 @@ public sealed class BoxCollation
         }
 
         _view = view;
+        Release();
+        _views++;
         _main.Clear();
         _sky.Clear();
 
@@ -327,20 +340,82 @@ public sealed class BoxCollation
         _waterViews = water.Count;
     }
 
-    /// <summary>The leaves the box is in, or leaf 0 on a map with no tree.</summary>
-    private void Touch(CollationView view, Vector3 min, Vector3 max)
+    /// <summary>
+    /// The leaves the box is in, or leaf 0 on a map with no tree: a renderable's as the leaf system keeps them, linked anew when its box changed
+    /// (`RenderableChanged`, `PreRender`, `clientleafsystem.cpp:1274`, `:528`; B1217), and a box asked for by itself through the tree each time.
+    /// </summary>
+    private void Touch(CollationView view, Vector3 min, Vector3 max, int renderable = -1)
     {
-        _touched.Clear();
+        if (renderable >= 0 && view.Tree is { IsEmpty: false } map)
+        {
+            _touched = Linked(map, renderable, (min.X, min.Y, min.Z, max.X, max.Y, max.Z));
+            return;
+        }
+
+        _alone.Clear();
+        _touched = _alone;
 
         if (view.Tree is { IsEmpty: false } tree)
         {
-            tree.EnumerateLeavesInBox((min.X, min.Y, min.Z), (max.X, max.Y, max.Z), _touched);
+            tree.EnumerateLeavesInBox((min.X, min.Y, min.Z), (max.X, max.Y, max.Z), _alone);
         }
         else
         {
-            _touched.Add(0);
+            _alone.Add(0);
         }
     }
+
+    /// <summary>A renderable's leaves, as the leaf system holds them.</summary>
+    private IReadOnlyList<int> Linked(
+        BspLeafTree tree, int renderable, (float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ) box)
+    {
+        // A new map is a new leaf system (`LevelInitPreEntity`).
+        if (_leaves is not { } leaves || !ReferenceEquals(tree, _leavesOf))
+        {
+            _leaves = leaves = new ClientLeafSystem(tree.LeafCount, tree.EnumerateLeavesInBox);
+            _leavesOf = tree;
+            _handles.Clear();
+        }
+
+        int handle;
+
+        if (_handles.TryGetValue(renderable, out (int Handle, long Asked) held))
+        {
+            handle = held.Handle;
+            leaves.RenderableChanged(handle, box);
+        }
+        else
+        {
+            handle = leaves.AddRenderable(box);
+        }
+
+        _handles[renderable] = (handle, _views);
+        leaves.PreRender();
+        Relinked += leaves.Relinked;
+
+        return leaves.LeavesOf(handle);
+    }
+
+    /// <summary>`RemoveRenderable` for those the last frame did not ask for: gone, or no longer drawn.</summary>
+    private void Release()
+    {
+        foreach ((int renderable, (int handle, long asked)) in _handles)
+        {
+            if (asked < _views)
+            {
+                _leaves?.RemoveRenderable(handle);
+                _handles.Remove(renderable);
+            }
+        }
+    }
+
+    private readonly Dictionary<int, (int Handle, long Asked)> _handles = [];
+    private ClientLeafSystem? _leaves;
+    private BspLeafTree? _leavesOf;
+    private long _views;
+
+    /// <summary>How many times a renderable was put through the tree.</summary>
+    internal long Relinked { get; private set; }
 
     /// <summary>Indexed, so a frame's new view boxes no enumerator (B599).</summary>
     private static void AddAll(IReadOnlyList<int>? leaves, HashSet<int> into)

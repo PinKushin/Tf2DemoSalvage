@@ -325,7 +325,7 @@ public sealed class EntityRopes
         IReadOnlyDictionary<string, EngineSprite> sprites,
         Func<int, bool>? dormantWithModel = null,
         int? holidayStyle = null,
-        Func<(Vector3 Min, Vector3 Max), bool>? sees = null,
+        Func<CollatedBox, bool>? sees = null,
         int slot = 0)
     {
         ArgumentNullException.ThrowIfNull(sprites);

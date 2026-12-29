@@ -99,8 +99,8 @@ public sealed class EffectEntities
         _ropeCollide = RopeCollide;
         _ropeEndDormant = RopeEndDormantWithModel;
         _christmas = () => ChristmasActive(_frame.Host);
-        _beamSees = box => _boxes.Sees(_models.WorldView!, box.Min, box.Max);
-        _trailPlace = box => _boxes.Place(_models.WorldView!, box.Min, box.Max);
+        _beamSees = box => _boxes.Sees(_models.WorldView!, box.Min, box.Max, box.Renderable);
+        _trailPlace = box => _boxes.Place(_models.WorldView!, box.Min, box.Max, box.Renderable);
         _beamBox = BeamBox;
         _sniperLines = () => _frame.Host is { } host ? DemoMoments.ShotsOf(host)?.LinesOf(host) : null;
     }
@@ -113,8 +113,8 @@ public sealed class EffectEntities
     private readonly BoxCollation _boxes = new();
 
     /// <summary>The main view's place for a collated trail's box (B734).</summary>
-    private readonly Func<(Vector3 Min, Vector3 Max), int> _trailPlace;
-    private readonly Func<(Vector3 Min, Vector3 Max), bool> _beamSees;
+    private readonly Func<CollatedBox,int> _trailPlace;
+    private readonly Func<CollatedBox,bool> _beamSees;
     private readonly Func<int, BeamEntityBox?> _beamBox;
 
     /// <summary>The entity a beam end's handle names, and its render box — what <c>ComputeBounds</c> unions.</summary>
@@ -376,10 +376,10 @@ public sealed class EffectEntities
     private readonly List<IReadOnlyList<ParticleBatch>> _waterBuilt = [];
 
     /// <summary>Per water view, the cull its strips pass: made once per view index, so a frame allocates none (B599).</summary>
-    private readonly List<Func<(Vector3 Min, Vector3 Max), bool>> _waterSees = [];
+    private readonly List<Func<CollatedBox,bool>> _waterSees = [];
 
     /// <summary>Per water view, its place for a trail it collates (B734), made once per place.</summary>
-    private readonly List<Func<(Vector3 Min, Vector3 Max), int>> _waterPlace = [];
+    private readonly List<Func<CollatedBox,int>> _waterPlace = [];
 
     /// <summary>Each water view's ropes, beams and trails joined, reused.</summary>
     private readonly List<List<ParticleBatch>> _waterJoined = [];
@@ -409,9 +409,9 @@ public sealed class EffectEntities
                 int index = _waterSees.Count;
 
                 _waterSees.Add(box =>
-                    _models.WorldView is { } views && _boxes.SeesInWater(views, index, box.Min, box.Max));
+                    _models.WorldView is { } views && _boxes.SeesInWater(views, index, box.Min, box.Max, box.Renderable));
                 _waterPlace.Add(box =>
-                    _models.WorldView is { } views ? _boxes.PlaceInWater(views, index, box.Min, box.Max) : 0);
+                    _models.WorldView is { } views ? _boxes.PlaceInWater(views, index, box.Min, box.Max, box.Renderable) : 0);
             }
 
             while (_waterJoined.Count <= at)
@@ -459,10 +459,10 @@ public sealed class EffectEntities
     private readonly List<List<ParticleBatch>> _monitorJoined = [];
 
     /// <summary>Per monitor view, the cull its strips pass: made once per place, so a frame allocates none (B599).</summary>
-    private readonly List<Func<(Vector3 Min, Vector3 Max), bool>> _monitorSees = [];
+    private readonly List<Func<CollatedBox,bool>> _monitorSees = [];
 
     /// <summary>Per monitor view, its place for a trail it collates (B734), made once per place.</summary>
-    private readonly List<Func<(Vector3 Min, Vector3 Max), int>> _monitorPlace = [];
+    private readonly List<Func<CollatedBox,int>> _monitorPlace = [];
 
     /// <summary>
     /// Each monitor view's ropes, beams and trails, its own water views' first (B711, B715): <c>DrawMonitors</c> runs every
@@ -490,8 +490,8 @@ public sealed class EffectEntities
             {
                 int index = _monitorSees.Count;
 
-                _monitorSees.Add(box => _models.WorldView is { } views && _boxes.SeesInMonitor(views, index, box.Min, box.Max));
-                _monitorPlace.Add(box => _models.WorldView is { } views ? _boxes.PlaceInMonitor(views, index, box.Min, box.Max) : 0);
+                _monitorSees.Add(box => _models.WorldView is { } views && _boxes.SeesInMonitor(views, index, box.Min, box.Max, box.Renderable));
+                _monitorPlace.Add(box => _models.WorldView is { } views ? _boxes.PlaceInMonitor(views, index, box.Min, box.Max, box.Renderable) : 0);
                 _monitorJoined.Add([]);
             }
 
@@ -529,17 +529,17 @@ public sealed class EffectEntities
 
     private readonly List<ParticleBatch> _skyJoined = [];
 
-    private Func<(Vector3 Min, Vector3 Max), bool>? _skySeesMade;
+    private Func<CollatedBox,bool>? _skySeesMade;
 
     /// <summary>The sky view's cull, made once.</summary>
-    private Func<(Vector3 Min, Vector3 Max), bool> SkySees =>
-        _skySeesMade ??= box => _models.WorldView is { } views && _boxes.SeesInSky(views, box.Min, box.Max);
+    private Func<CollatedBox,bool> SkySees =>
+        _skySeesMade ??= box => _models.WorldView is { } views && _boxes.SeesInSky(views, box.Min, box.Max, box.Renderable);
 
-    private Func<(Vector3 Min, Vector3 Max), int>? _skyPlaceMade;
+    private Func<CollatedBox,int>? _skyPlaceMade;
 
     /// <summary>The sky view's place for a trail it collates (B734), made once.</summary>
-    private Func<(Vector3 Min, Vector3 Max), int> SkyPlace =>
-        _skyPlaceMade ??= box => _models.WorldView is { } views ? _boxes.PlaceInSky(views, box.Min, box.Max) : 0;
+    private Func<CollatedBox,int> SkyPlace =>
+        _skyPlaceMade ??= box => _models.WorldView is { } views ? _boxes.PlaceInSky(views, box.Min, box.Max, box.Renderable) : 0;
 
     /// <summary>
     /// The 3D skybox view's ropes, beams and trails (B711): <c>CSkyboxView::DrawInternal</c> collates and draws its own
@@ -581,11 +581,11 @@ public sealed class EffectEntities
     private List<ParticleBatch> DrawViewStrips(
         List<ParticleBatch> joined,
         in BeamView view,
-        Func<(Vector3 Min, Vector3 Max), bool> cull,
+        Func<CollatedBox,bool> cull,
         Func<GlowQuery, float> glow,
         int slot,
         (float Seconds, float Elapsed, int? HolidayStyle, IReadOnlyDictionary<string, EngineSprite> Sprites) frame,
-        Func<(Vector3 Min, Vector3 Max), int> place)
+        Func<CollatedBox,int> place)
     {
         joined.Clear();
         joined.AddRange(_ropes.Draw(
