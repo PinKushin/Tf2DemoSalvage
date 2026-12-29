@@ -254,7 +254,7 @@ public sealed class BodygroupEventConformanceTests
             ClientEntityList.SetEffects(weapon, ClientEntity.NoDrawEffect);
         }
 
-        _ = list.PoseOfTheDead(Owner);
+        _ = list.PoseOfTheDead(Owner, new ClientFrameClock(1f, 0.1f, 1f));
 
         player.BodyEdits.Count.ShouldBe(left);
     }

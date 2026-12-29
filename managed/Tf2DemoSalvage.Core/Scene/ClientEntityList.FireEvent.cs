@@ -212,8 +212,14 @@ public sealed partial class ClientEntityList
     /// (`CreateTFRagdoll`, `c_tf_player.cpp:790-793`): a weapon put away as he died takes back what his reload had set.
     /// </summary>
     /// <param name="index">The player.</param>
+    /// <param name="clock">The frame's clocks.</param>
     /// <returns>His pose; null for none.</returns>
-    internal HostPlayerPose? PoseOfTheDead(int index)
+    /// <remarks>
+    /// **His pose parameters are interpolated anew** (`GetRagdollInitBoneArrays`, `c_baseanimating.cpp:4774-4793`; B1227), at `curtime` and 0.05 seconds
+    /// before: this frame's own, which `UpdateClientSideAnimation` wrote, are ahead of both. The recorder's are not interpolated, as he is predicted, and
+    /// his cycle is set back instead (`ForceSetupBonesAtTimeFakeInterpolation`, `c_baseplayer.cpp:2666-2686`).
+    /// </remarks>
+    internal HostPlayerPose? PoseOfTheDead(int index, ClientFrameClock clock)
     {
         if (Get(index) is not { } player)
         {
@@ -225,7 +231,20 @@ public sealed partial class ClientEntityList
             player.BodyWritten();
         }
 
-        return player.PlayerPose();
+        if (player.PlayerPose() is not { } pose)
+        {
+            return null;
+        }
+
+        int count = pose.PoseParameters.Count;
+        float cycle = index == LocalPlayer ? (10f + pose.Cycle - (player.PlaybackRate * LimbSwing.Seconds)) % 1f : pose.Cycle;
+
+        // The pose before is taken first (`c_baseanimating.cpp:4780-4781`).
+        LimbSwing swing = new(
+            player.PoseParametersAt(clock.CurTime - LimbSwing.Seconds, clock.Interpolation)[..count],
+            player.PoseParametersAt(clock.CurTime, clock.Interpolation)[..count],
+            cycle);
+        return pose with { Bones = pose.Bones with { Swing = swing } };
     }
 
     /// <summary>
@@ -240,12 +259,12 @@ public sealed partial class ClientEntityList
     /// **His place is most of what differs between the two poses**: `ForceSetupBonesAtTime` interpolates him again, while his cycle, his
     /// fading sequences and his render angles are the same in both. `m_vecRagdollVelocity`, which can have the killing blow in it, moves no
     /// whole corpse. The local player's is his velocity (`C_BasePlayer::ForceSetupBonesAtTimeFakeInterpolation`, `c_baseplayer.cpp:2666-2686`).
-    /// *Not carried*, so no limb has a motion of its own (B1227): the pose parameters, which are interpolated too (`c_baseanimating.cpp:890`); the local
-    /// player's cycle, which is set back; foot IK and autoplay sequences, which take the time. Nor a move parent's turn, which no player of TF2's is seen to have.
+    /// His limbs' own is <see cref="PoseOfTheDead"/>'s. *Not carried*: foot IK and autoplay sequences, which take the time; nor a move parent's turn, which
+    /// no player of TF2's is seen to have.
     /// </remarks>
     internal ((float X, float Y, float Z)? Stood, (float X, float Y, float Z) Motion) StartOfTheDead(int? index, ClientFrameClock clock)
     {
-        const float BoneDt = 0.05f;
+        const float BoneDt = LimbSwing.Seconds;
         if (Get(index ?? ClientEntity.NoParent) is not { IsDormant: false } player)
         {
             return default;

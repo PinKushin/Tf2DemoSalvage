@@ -675,11 +675,13 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
         PredictedSlot original = weapon.SavePredictedSlot();
         weapon.Weapon.NextPrimaryAttack = 9f;
         weapon.WeaponLocal.InReload = true;
+        weapon.Cycle[0] = original.Fields.Cycle + 0.5f;
         (weapon.NetworkOrigin[0], weapon.NetworkAngles[1], weapon.Velocity[0], weapon.Origin[0], weapon.Angles[1]) = (7f, 5f, 6f, 8f, 4f);
 
         weapon.RestorePredicted(original, PredictionCopy.NetworkedOnly);
 
         weapon.ShouldSatisfyAllConditions(
+            () => weapon.Cycle[0].ShouldBe(original.Fields.Cycle, "`m_flCycle`, `c_baseanimating.cpp:216`"),
             () => (weapon.Weapon.NextPrimaryAttack, weapon.WeaponLocal.InReload).ShouldBe((0f, true)),
             () => (weapon.NetworkOrigin[0], weapon.NetworkAngles[1], weapon.Velocity[0])
                 .ShouldBe((original.NetworkOrigin.X, original.NetworkAngles.Y, original.Velocity.X)),
@@ -693,11 +695,13 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
         PredictedSlot original = player.SavePredictedSlot();
         player.PlayerNetworked.NextAttack = 9f;
         player.PlayerLocal.Buttons = 1;
+        player.Cycle[0] = original.Fields.Cycle + 0.5f;
         (player.NetworkOrigin[0], player.NetworkAngles[1], player.Velocity[0], player.Origin[0], player.Angles[1]) = (7f, 5f, 6f, 8f, 4f);
 
         player.RestorePredicted(original, PredictionCopy.NonNetworkedOnly);
 
         player.ShouldSatisfyAllConditions(
+            () => player.Cycle[0].ShouldBe(original.Fields.Cycle + 0.5f, "a TF player's `m_flCycle` is private, `c_tf_player.cpp:3846`"),
             () => (player.PlayerNetworked.NextAttack, player.PlayerLocal.Buttons).ShouldBe((9f, 0)),
             () => (player.NetworkOrigin[0], player.NetworkAngles[1], player.Velocity[0]).ShouldBe((7f, 5f, 6f)),
             () => (player.Origin[0], player.Angles[1]).ShouldBe((original.Origin.X, original.Angles.Y)));

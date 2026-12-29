@@ -130,6 +130,21 @@ public sealed class ClientEntity
         RemoveVar(Cycle);
     }
 
+    /// <summary>
+    /// `m_flPoseParameter` as `Interpolate( flTime )` leaves it (`ForceSetupBonesAtTime`, `c_baseanimating.cpp:4760-4772`); as it is while it is not
+    /// interpolated, the recorder's (`UpdateRelevantInterpolatedVars`).
+    /// </summary>
+    internal float[] PoseParametersAt(float time, float interpolation)
+    {
+        float[] at = [.. PoseParameters];
+        if (_poseParameters is { } watcher && Vars.Any(entry => ReferenceEquals(entry.Watcher, watcher)))
+        {
+            watcher.Interpolate(time, interpolation, at, watcher.Looping, default, extrapolation: null);
+        }
+
+        return at;
+    }
+
     /// <summary>The entity index.</summary>
     public int Index { get; }
 
@@ -1734,7 +1749,7 @@ public sealed class ClientEntity
 
     /// <summary>The fields prediction copies, as they are now.</summary>
     internal PredictedFields SavePredicted() =>
-        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity, ResetEventsParity, MuzzleFlashParity);
+        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity, ResetEventsParity, MuzzleFlashParity, Cycle[0]);
 
     /// <summary>
     /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): a view model's, a TF weapon's
@@ -1773,6 +1788,7 @@ public sealed class ClientEntity
             {
                 Sequence = from.Sequence;
                 PlaybackRate = from.PlaybackRate;
+                Cycle[0] = from.Cycle;
             }
 
             _weapon = networked ? from.Weapon : _weapon;
