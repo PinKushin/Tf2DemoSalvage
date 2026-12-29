@@ -150,6 +150,21 @@ public sealed class IdTargetsTests
         new Looking().With(watching, SourceTv, [Player(Other, 300f)], Empty, null).IdTarget.ShouldBe(named);
     }
 
+    /// <summary>"don't show IDs if mp_fadetoblack is on", to the dead of a team (c_tf_player.cpp:7047-7052).</summary>
+    [TestCase("1", SceneTeams.Red, null)]
+    [TestCase("0", SceneTeams.Red, Other)]
+    [TestCase("1", SceneTeams.Spectator, Other)]
+    public void WithOver_ADeadObserverUnderFadeToBlack_IsToldNobody(string fade, int team, int? named)
+    {
+        HudState watching = Living with
+        {
+            Alive = false, LocalIndex = 20, Team = team, ObserverMode = ObserverModes.Roaming, View = Eye,
+            ConVars = new HudConVars(name => name == "mp_fadetoblack" ? fade : null),
+        };
+
+        new Looking().With(watching, SourceTv, [Player(Other, 300f)], Empty, null).IdTarget.ShouldBe(named);
+    }
+
     [Test]
     public void WithOver_WithNoSampleOfThisTickFromTheFrame_TracesTheRecordingsOwnPlayers()
     {

@@ -184,7 +184,7 @@ public sealed class CameraPresenter
     /// <returns>It; none before a demo.</returns>
     public Occlusion OcclusionNow() => new(_client?.Host?.Occluders ?? default, _settings.Occlusion);
 
-    /// <summary>The mode the user asked for, which death does not change; see <see cref="EffectiveMode"/>.</summary>
+    /// <summary>The mode the user asked for, which death does not change.</summary>
     public CameraMode Mode => _cameraMode;
 
     /// <summary>Whether first person is the mode asked for, which a dead target does not change.</summary>
@@ -210,9 +210,6 @@ public sealed class CameraPresenter
 
     /// <summary>Whether the free camera is the one asked for.</summary>
     public bool FreeLook => _freeLook;
-
-    /// <summary>The mode actually drawn through, which death can change.</summary>
-    public CameraMode EffectiveMode => _effectiveMode;
 
     /// <summary>Whether the viewport is drawn through a player's eyes.</summary>
     public bool FirstPerson => _firstPerson;
@@ -869,33 +866,57 @@ public sealed class CameraPresenter
 
     /// <summary>
     /// `spec_player` (`SpectatorGUI.cpp:881-911`, B1239): on SourceTV turns to whom the argument names (`C_HLTVCamera::SpecPlayerByPredicate`,
-    /// `hltvcamera.cpp:648-659`), in any mode, unless he observes and is no spectator. The auto-director stays as it is.
+    /// `hltvcamera.cpp:648-662`), in any mode, unless he observes and is no spectator. The auto-director stays as it is.
+    /// The free camera is put behind him, looking as it did (`SetPrimaryTarget`, `:575-582`: `CalcChaseCamView` leaves its place in `m_vCamOrigin`).
     /// </summary>
     /// <param name="argument">What was typed.</param>
     public void SpectateNamed(string argument)
     {
         // In a recording a player made the command goes to the server, which is not there.
-        if (_client is not { IsSourceTv: true, Host: { } host } client)
+        if (_client is not { IsSourceTv: true, Host: { Entities: { } entities } host })
         {
             return;
         }
 
-        IReadOnlyList<ScenePlayer> players = client.Players();
+        // `UTIL_PlayerByIndex` has the dormant too.
         int? named = Core.Net.PlayerLookup.ByCommandArgument(
-            [.. host.Roster.Values.Where(known => players.Any(player => player.EntityIndex == known.EntityIndex))], argument);
-        ScenePlayer chosen = players.FirstOrDefault(player => player.EntityIndex == named);
+            [.. host.Roster.Values.Where(known => entities.Get(known.EntityIndex) is { IsPlayer: true })], argument);
 
-        if (named is null || (chosen.ObserverMode > ObserverModes.None && chosen.Team != SceneTeams.Spectator))
+        if (named is not { } index || entities.Get(index) is not { } chosen ||
+            (chosen.ObserverMode > ObserverModes.None && chosen.Team != SceneTeams.Spectator))
         {
             _spectateLog.LogInformation("{Message}", $"spec_player {argument}: nobody to follow by that");
             return;
         }
 
-        if (_spectator.Spectating != chosen.EntityIndex)
+        if (ObserverTarget(_window().Tick) == index)
         {
-            _spectator.Spectating = chosen.EntityIndex;
-            _view.CameraChanged();
+            return;
         }
+
+        _spectator.Spectating = index;
+
+        if (_freeLook && _spectator.Chase(_window().ShownTick, Aspect)?.Origin is { } behind)
+        {
+            _freeOrigin = behind;
+        }
+
+        _view.CameraChanged();
+    }
+
+    /// <summary>
+    /// `GetPrimaryTarget`, whom the HUD is told: a free camera's is whom a view last followed or a command named, and nobody before either (B1239).
+    /// </summary>
+    /// <param name="tick">The tick asked about.</param>
+    /// <returns>The entity, or null for nobody.</returns>
+    public int? ObserverTarget(int tick)
+    {
+        if (!_freeLook || _client is not { IsSourceTv: true })
+        {
+            return Followed(tick);
+        }
+
+        return _spectator.Spectating is null ? _heldTarget : _spectator.Picked(tick)?.EntityIndex;
     }
 
     /// <summary>Who to follow and whether the director chooses: the launch option and the watcher's `spec_autodirector`.</summary>

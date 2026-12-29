@@ -3075,6 +3075,22 @@ public sealed class ConfigConsoleConformanceTests
         named.ShouldBe(asked is null ? [] : [asked]);
     }
 
+    /// <summary>In a config read at startup, or the viewer's replay of the launch line, it does nothing: TF2 has no local player then. An alias of its name is shadowed.</summary>
+    [Test]
+    public void Load_SpecPlayer_DoesNothingAndAnAliasDoesNotTakeItsName()
+    {
+        ConfigConsole console = new();
+        List<string> named = [];
+        console.SpecPlayer = named.Add;
+
+        console.Load("spec_player early\nalias spec_player \"echo mine\"\nbind k \"spec_player late\"");
+        console.Load("spec_player again", replaying: true);
+        named.ShouldBeEmpty();
+
+        console.KeyDown("k");
+        named.ShouldBe(["late"]);
+    }
+
     /// <remarks>
     /// **What the claim, the settings screen and the unbound report credit, route by route** (B844 review 4, Fable,
     /// Sonnet): after `unbindall` the only bind is `k`. A compound bind, another case, `spec_mode 5 6` and `spec_next x` are

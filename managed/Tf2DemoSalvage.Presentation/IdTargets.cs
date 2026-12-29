@@ -114,8 +114,11 @@ public sealed class IdTargets
             _ => of.View,
         };
 
+        // "don't show IDs if mp_fadetoblack is on", for one of a team who is dead (`:7047-7052`).
+        bool black = state.Team > SceneTeams.Spectator && !state.Alive && state.ConVars.GetBool("mp_fadetoblack");
+
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (!state.HasLocalPlayer || _frame.Demo is not { } demo || _level is not { } level || MainView(state, demo) is not { } eye)
+        if (black || !state.HasLocalPlayer || _frame.Demo is not { } demo || _level is not { } level || MainView(state, demo) is not { } eye)
         {
             return state with { IdTarget = null };
         }

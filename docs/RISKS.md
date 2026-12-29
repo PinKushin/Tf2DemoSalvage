@@ -46609,11 +46609,12 @@ D246 keeps what is there, so it is the owner's to say. *Not fixed*.
 ## B1239 — `spec_player` is missing, and the target ID is empty in a camera that follows nobody (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1239-spectator-target`)
 
 Found in B1108's review. *Read*, not measured. Two things of TF2's spectator the viewer lacks.
-- `spec_player <steamid, #userid or part of a name>` turns the SourceTV camera to that player (`SpectatorGUI.cpp:881-911`, `C_HLTVCamera::SpecPlayerByPredicate`, `hltvcamera.cpp:661-673`), unless he is an observer who is not on the spectators' team. The viewer ignores it.
+- `spec_player <steamid, #userid or part of a name>` turns the SourceTV camera to that player (`SpectatorGUI.cpp:877-902`, `C_HLTVCamera::SpecPlayerByPredicate`, `hltvcamera.cpp:648-662`), unless he is an observer who is not on the spectators' team. The viewer ignores it.
 - In a mode that is neither the chase nor the death camera, `C_TFPlayer::UpdateIDTarget` names the player in line with the view, from 10 units ahead of it and past whom it follows (`c_tf_player.cpp:7058-7079`): the fixed camera (3), the free one (7) and a number without a view (9) alike. The viewer names nobody there.
 
 **Fixed.** `PlayerLookup.ByCommandArgument` is `UTIL_PlayerByCommandArg` (`util_shared.cpp:1072-1143`): a Steam id, `#` and a user id, a part of one player's name, a bare user id; nobody where two are meant. The auto-director is left on, as TF2 leaves it. `IdTargets` traces from the camera
-drawn through where an observer follows nobody. Tests: `ByCommandArgument_WhatWasTyped_IsWhomTf2Means`, `SpectateNamed_InASourceTvDemo_TurnsToHim`, `WithOver_AnObserversCamera_NamesWhoIsInItsLineWhereItFollowsNobody`, `ShouldDraw_ByMode_NamesWhomTheLineMeetsOrWhomItFollows`.
+drawn through where an observer follows nobody, and past whom a view last followed or a command named: nobody before either (`CameraPresenter.ObserverTarget`), so the free camera's item panel is empty until then too. A free camera is put behind the player named, looking as it did (`SetPrimaryTarget`, `hltvcamera.cpp:575-582`). In a config read at startup the command does nothing.
+*Left*: the lock a server without `tv_transmitall` puts on every such command (B853). *Not measured*: what the trace costs a frame of the free camera, where it now runs each. Tests: `ByCommandArgument_WhatWasTyped_IsWhomTf2Means`, `SpectateNamed_InASourceTvDemo_TurnsToHim`, `WithOver_AnObserversCamera_NamesWhoIsInItsLineWhereItFollowsNobody`, `ShouldDraw_ByMode_NamesWhomTheLineMeetsOrWhomItFollows`.
 *Not compared with TF2 on screen.*
 
 ## B1248 — after a seek an effect that sleeps out of view wakes at another point of its life than when played there (2026-12-29) — OPEN, low

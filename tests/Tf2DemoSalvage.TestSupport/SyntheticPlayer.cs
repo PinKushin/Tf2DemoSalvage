@@ -108,6 +108,7 @@ internal static class SyntheticPlayer
             [
                 Int("m_fFlags", bits: 11),
                 Int("m_lifeState", bits: 3),
+                UnsignedInt("m_iObserverMode", bits: 3),
                 Table("baseanimating", "DT_BaseAnimating"),
             ]),
 

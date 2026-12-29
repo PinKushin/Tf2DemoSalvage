@@ -83,7 +83,7 @@ public sealed class CameraPresenterTests
         camera.Mode.ShouldBe(CameraMode.Free);
         camera.FreeLook.ShouldBeTrue();
         camera.FirstPerson.ShouldBeFalse();
-        camera.EffectiveMode.ShouldBe(CameraMode.Free);
+        camera.Asked().Mode.ShouldBe(CameraMode.Free);
         window.Names.ShouldBeEmpty("asking changes nothing");
     }
 
@@ -106,7 +106,7 @@ public sealed class CameraPresenterTests
         camera.EnterCamera(CameraMode.ThirdPerson).ShouldBeTrue();
 
         camera.Mode.ShouldBe(CameraMode.ThirdPerson);
-        camera.EffectiveMode.ShouldBe(CameraMode.ThirdPerson);
+        camera.Asked().Mode.ShouldBe(CameraMode.ThirdPerson);
         camera.FirstPerson.ShouldBeFalse("the viewmodel and the hidden player are first person's alone");
         camera.FollowedEntity().ShouldNotBeNull();
         window.Names.ShouldBe([nameof(ICameraView.CameraChanged)]);
@@ -143,7 +143,7 @@ public sealed class CameraPresenterTests
             camera.DemoOpening(spectateWho: null);
         }
 
-        camera.EffectiveMode.ShouldBe((placed, taunting) switch
+        camera.Asked().Mode.ShouldBe((placed, taunting) switch
         {
             (true, _) => CameraMode.Free,
             (_, true) => CameraMode.ThirdPerson,
@@ -557,20 +557,20 @@ public sealed class CameraPresenterTests
     }
 
     [Test]
-    public void EffectiveMode_InTheEyesOfADeadTarget_IsTheChaseWhileTheModeAskedForStays()
+    public void Asked_InTheEyesOfADeadTarget_IsTheChaseWhileTheModeAskedForStays()
     {
         DemoMoments played = SourceTv();
         (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(played);
         spectator.Spectating = First;
         camera.ToggleFirstPerson();
 
-        camera.EffectiveMode.ShouldBe(CameraMode.FirstPerson, "the control: alive at this tick");
+        camera.Asked().Mode.ShouldBe(CameraMode.FirstPerson, "the control: alive at this tick");
 
         played.Run(FirstDead, playing: true);
         window.Window = new CameraWindow(FirstDead, FirstDead, 1280, 720, false);
 
         camera.Mode.ShouldBe(CameraMode.FirstPerson);
-        camera.EffectiveMode.ShouldBe(CameraMode.ThirdPerson, "CalcInEyeCamView hands a dead target to the chase camera");
+        camera.Asked().Mode.ShouldBe(CameraMode.ThirdPerson, "CalcInEyeCamView hands a dead target to the chase camera");
         camera.FirstPerson.ShouldBeFalse();
 
         // Leaving asks the mode that was ASKED FOR: a dead target must not make the key enter a mode already on.
@@ -649,7 +649,7 @@ public sealed class CameraPresenterTests
 
         camera.OpenIn(mode);
 
-        camera.EffectiveMode.ShouldBe(mode);
+        camera.Asked().Mode.ShouldBe(mode);
         Origin(camera).ShouldNotBe(free, "the window is seen from a player and not from the free camera");
         window.Names.ShouldBeEmpty("entered at the landing, which says so");
 
@@ -913,14 +913,16 @@ public sealed class CameraPresenterTests
     }
 
     /// <summary>
-    /// `spec_player` turns to whom it names in any mode, the free camera left where it stands (`SetPrimaryTarget`, `hltvcamera.cpp:568-603`, B1239);
-    /// a name nobody has, or one with a part of two men's, changes nothing.
+    /// `spec_player` turns to whom it names in any mode, the free camera put 96 behind him (`SetPrimaryTarget`, `hltvcamera.cpp:567-600`, B1239);
+    /// a name nobody has, one with a part of two men's, his who is followed already and a dead man's who watches change nothing.
     /// </summary>
     [TestCase("second", CameraMode.ThirdPerson, Second)]
     [TestCase("second", CameraMode.Free, Second)]
+    [TestCase("second", CameraMode.Free, First, ObserverModes.Chase)]
+    [TestCase("first", CameraMode.Free, First)]
     [TestCase("nobody", CameraMode.ThirdPerson, First)]
     [TestCase("man", CameraMode.ThirdPerson, First)]
-    public void SpectateNamed_InASourceTvDemo_TurnsToHim(string typed, CameraMode mode, int followed)
+    public void SpectateNamed_InASourceTvDemo_TurnsToHim(string typed, CameraMode mode, int followed, int observing = ObserverModes.None)
     {
         static byte[] Record(string name)
         {
@@ -933,18 +935,41 @@ public sealed class CameraPresenterTests
             Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.DemoWithRoster(
                 [
                     new(First, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 0f, 0f, SceneTeams.Red)),
-                    new(Second, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(400f, 0f, 0f, SceneTeams.Blu)),
+                    new(Second, SyntheticEffects.PlayerClass, new System.Collections.Generic.Dictionary<string, Core.Schema.PropertyValue>(
+                        SyntheticEffects.Standing(400f, 0f, 0f, SceneTeams.Blu), System.StringComparer.Ordinal)
+                    {
+                        ["m_iObserverMode"] = Core.Schema.PropertyValue.FromInt(observing),
+                    }),
                 ],
                 [Record("First man"), Record("Second man")]))));
         spectator.Spectating = First;
         camera.EnterCamera(mode);
-        (float, float, float) free = camera.FreeLookCamera().Origin;
+        (float X, float Y, float Z) free = camera.FreeLookCamera().Origin;
 
         camera.SpectateNamed(typed);
 
         spectator.Spectating.ShouldBe(followed);
+        camera.ObserverTarget(0).ShouldBe(followed);
         camera.Mode.ShouldBe(mode);
-        camera.FreeLookCamera().Origin.ShouldBe(free);
+        (float X, float Y, float Z) now = camera.FreeLookCamera().Origin;
+        bool moves = mode == CameraMode.Free && followed == Second;
+        (now.X, now.Y).ShouldBe(moves ? (400f - 96f, 0f) : (free.X, free.Y));
+    }
+
+    /// <summary>The free camera's target is nobody's until a view has followed one, and then the last one's (`m_iTraget1`, B1239).</summary>
+    [Test]
+    public void ObserverTarget_OfTheFreeCamera_IsWhomAViewLastFollowed()
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+
+        camera.ObserverTarget(0).ShouldBeNull();
+
+        camera.EnterCamera(CameraMode.ThirdPerson);
+        _ = camera.FrameView(0d, 0d, paused: false);
+        int? followed = camera.FollowedEntity().ShouldNotBeNull();
+        camera.EnterCamera(CameraMode.Free);
+
+        camera.ObserverTarget(0).ShouldBe(followed);
     }
 
     [Test]

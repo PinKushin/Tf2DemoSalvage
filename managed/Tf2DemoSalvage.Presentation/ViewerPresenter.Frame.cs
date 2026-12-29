@@ -158,7 +158,7 @@ public sealed partial class ViewerPresenter
             (float)Window.VguiSeconds(),
             _camera.ViewFovNow().World,
             _camera.ObserverMode,
-            _camera.Followed(hudTick),
+            _camera.ObserverTarget(hudTick),
             _lastViewing,
 
             // The live channels are the transport's tick's: at any other, a seek's window, the host there answers.

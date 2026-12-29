@@ -107,7 +107,14 @@ public static class PlayerLookup
         }
 
         List<PlayerInfo> named = [.. players.Where(player => player.Name.Contains(argument, StringComparison.OrdinalIgnoreCase))];
-        uint? account = AccountId(argument);
+
+        // `SetFromStringStrict` takes plain digits of 32 bits as an account, and neither it nor the legacy prefix knows small letters.
+        uint? account = uint.TryParse(argument, NumberStyles.None, CultureInfo.InvariantCulture, out uint digits) ? digits : AccountId(argument);
+
+        if (argument.StartsWith("[u", StringComparison.Ordinal) || argument.StartsWith('s'))
+        {
+            account = null;
+        }
         int? user = argument[0] == '#' ? UserId(argument[1..]) : null;
 
         // Every way that finds somebody has to find the same one. Two men with that part of a name are nobody (`UTIL_PlayerByPartialName`).

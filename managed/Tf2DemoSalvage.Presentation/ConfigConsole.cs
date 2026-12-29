@@ -1797,7 +1797,7 @@ public sealed class ConfigConsole
 
     /// <summary>The ConCommands this console implements itself, found by name before any alias is (B820).</summary>
     private static readonly HashSet<string> BuiltIns =
-        new([.. Definers, "toggle", "incrementvar", "multvar", StartMovieCommand, EndMovieCommand], StringComparer.OrdinalIgnoreCase);
+        new([.. Definers, "toggle", "incrementvar", "multvar", StartMovieCommand, EndMovieCommand, SpecPlayerCommand],StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether the dispatcher looks a name up among the aliases: a `+`/`-` button, or a name no command claims.</summary>
     private static bool ConsultsAlias(string name) => name.StartsWith('+') || name.StartsWith('-') || !IsCommand(name);
@@ -2592,7 +2592,11 @@ public sealed class ConfigConsole
         // `spec_player` (`SpectatorGUI.cpp:881-911`, B1239), whose first check is a local player who observes: with no demo it does nothing.
         if (string.Equals(command, SpecPlayerCommand, StringComparison.OrdinalIgnoreCase))
         {
-            if (asTyped.Count == 2)
+            if ((_loading && !_stuffing && !_putOff) || _replaying)
+            {
+                // A config at startup, or the launch line: TF2 has no local player yet, and the viewer's replay of either is no second start.
+            }
+            else if (asTyped.Count == 2)
             {
                 SpecPlayer?.Invoke(asTyped[1]);
             }

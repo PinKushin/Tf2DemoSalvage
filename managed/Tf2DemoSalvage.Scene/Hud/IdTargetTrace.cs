@@ -28,8 +28,8 @@ public readonly record struct IdTraceHit(int? Entity, bool IsPlayer, int Team, b
 /// (:7083) and never read — the mask is `MASK_SOLID | CONTENTS_DEBRIS` either way, which is what this ports.
 /// The world and entity geometry is the caller's: the traces are delegates, and the viewer answers them with the BSP
 /// sweep, the players' collision hulls for `MASK_SOLID` and their hitboxes for `MASK_SHOT`.
-/// **Not modelled here:** the branches before the trace — `mp_fadetoblack`, a forced ID target, and death cam or chase
-/// naming the observer target (:7051-7068) — which only the spectator's ID reads, and it takes its target itself.
+/// **Not here:** the branches before the trace (:7047-7065). `mp_fadetoblack` and the modes are the caller's (<c>IdTargets</c>); in the death and the
+/// chase camera <see cref="TfSpectatorTargetId"/> takes the observer target itself; nothing in TF2 sets a forced ID target.
 /// </remarks>
 public static class IdTargetTrace
 {
