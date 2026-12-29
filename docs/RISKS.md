@@ -51668,7 +51668,7 @@ had drawn, so the end was not found and the beam left out. Tests: `BeamEnd_AnEnt
 *Seen* beside TF2 (`b990snow3.dem`): a wide pale beam sweeps the sky once in some 12 seconds; in 690 frames of ours there is none. *Read* in the map: a `func_rotating`, `lighthouselight_rot`, 30 degrees a second, with a `point_spotlight` that turns with it. Other spotlights of the map are drawn.
 *Next*: which entity the beam is in the demo (a `CBeam`?), and what we do with it.
 
-## B1109 — sprites and beams took no fog, so a far one was too bright (2026-12-28) — OPEN, gated parts merge (D278): all but grass and what is seen through water fixed (branch `fix/b1213-searchlight`)
+## B1109 — sprites and beams took no fog, so a far one was too bright (2026-12-28) — OPEN, gated parts merge (D278): all but what is seen in water fixed (branches `fix/b1213-searchlight`, `fix/b1109-grass-fog`)
 
 *Found* beside TF2's film of B1213's searchlight: TF2's fades out over its length, ours stayed as bright to its end. B139 had listed it as not done. *Read*, each shader in its own dx9 file:
 
@@ -51688,7 +51688,10 @@ with no curve takes the fog's color as stored (the upload of c29, B653). The 3D 
 It changes every map with fog: a distant `env_sprite` glow is dimmer, one inside the fog's start is as it was. Tests: `SpriteFogRenderTests`.
 **What the view draws after its fog is off has none** (`DisableFog()`, `viewrender.cpp:1437` and `:2132`): the sun's glow and an `env_lightglow`'s (`:1444`), client effects such as tracers (`:1463`), voice icons (`:2140`) and the view model's effects (`:2160`). The first round of this fogged them; three reviews found it.
 *Not carried*: a `Sprite` of mode 5 fogs in two draws, to the color and to black (`sprite_dx9.cpp:297-330`), ours to black in one.
-*Left*: grass (`UnlitGeneric`), which has its own draws in each view; and water: a reflection takes the main view's fog, and a view under water has none of its own for these. Only the beam was compared with TF2.
+**Grass** (branch `fix/b1109-grass-fog`): `detail/detailsprites` and each map's own like it are an `UnlitGeneric`, translucent, without `$nofog`, so it goes to the fog's color, by distance in radial fog, in every view by the fog that view's sprites take (`Device3D.FogOf`). *Observed*, before and after: `ctf_2fort`'s far tufts change by up to 6 of 255,
+`koth_toxic`'s through a doorway by up to 9, nothing else at all. It is little because the grass fades out by 1,200 units and most fog is thin there. Not compared with TF2. Test: `DrawDetailSprites_GrassInFog_GoesToTheFogsColor`.
+**In water's views** all of these take the air's fog from that view's own eye, as TF2 has it for a reflection (`viewrender.cpp:6011`) and for what is seen up through the surface (`:6232`); the latter had the water's before, and radial fog in a reflection was measured from the player. A monitor's camera under water gives them the water's.
+*Left*: what is seen down through the surface, which TF2 gives the water's fog by its depth (`:6060`), has the air's. Only the beam was compared with TF2. No test reaches the calls in `Device3D`: they were seen to act in the pictures above.
 
 ## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — FIXED (branch `fix/b1209-draw-distance`)
 
@@ -51709,6 +51712,11 @@ some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 2
 `no_self_blast_dmg`, `ExplosionCore_Wall_Jumper` (`tf_weaponbase_rocket.cpp:461-470`, `tf_weaponbase_grenadeproj.cpp:345-351`), for the pumpkin spell at Halloween, `halloween_explosion`, and for a Merasmus bomb. The feed had the index and the
 picker took a table; the presenter gave it none, so each was the default, `ExplosionCore_wall`, the largest there is. It had been left so on purpose, because the demo then measured held no such blast. The names have been the host's since the dispatches needed them.
 Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
+
+## B1226 — with HDR on, grass was not lit by the exposure that lights the ground (2026-12-28) — FIXED (branch `fix/b1109-grass-fog`)
+
+*Found* by two reviews of B1109's grass. *Read*: the grass's shader ends in `TONEMAP_SCALE_LINEAR` (`vertexlit_and_unlit_generic_ps2x.fxc:504`), the light times the view's exposure, as the ground's does; ours gave that scale to particles alone. So wherever the exposure is not 1, grass was lighter or darker than the ground it stands on by that much.
+With HDR off the scale is 1 and nothing changes. *Observed*, before and after with HDR on in `ctf_2fort`'s yard, where the exposure is near 1: the grass in front changes by up to 7 of 255. Not compared with TF2. *Not known*: since when; it reads as if always. Test: `DrawDetailSprites_GrassAtHalfTheToneMapScale_IsHalfAsLight`.
 
 ## B1225 — after a seek the class portrait on the HUD is at another point of its idle motion than when played there (2026-12-28) — OPEN
 

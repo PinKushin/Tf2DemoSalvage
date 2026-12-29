@@ -1,5 +1,10 @@
 # Tf2DemoSalvage 0.1.0-beta.76
 
+## Changes in 0.1.0-beta.77
+
+- **With HDR on, grass is as light as the ground it stands on (B1226).** TF2 brightens and darkens the picture as your eyes would, and the viewer left the grass out of that. How much it shows depends on the place: in 2fort's yard it is little. It follows TF2's source and was not compared with TF2 on screen.
+- **Grass fades into a map's fog (B1109).** It stayed as clear as near grass. The difference is small, since grass is drawn only near you. It follows TF2's source and was not compared with TF2 on screen.
+
 ## Changes in 0.1.0-beta.76
 
 - **Water reflects (B1221).** The water of `ctf_2fort`, and of any map whose water has a reflection picture, was clear and flat. It has its waves now, with the sky and the banks in them, as in TF2.
@@ -1500,7 +1505,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   `spec_mode 3`, TF2's camera that stays in place and looks at the player, does nothing, nor does any number but 4, 5 and 7 (B1108);
   after a jump the class portrait on the HUD stands at another point of its idle motion than when you play there (B1225).
 - **The world (beta.76), open:**
-  grass takes no fog, and glows, light shafts, ropes and smoke stacks take none of the water's while the camera is under it (B1109);
+  glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   with the camera inside a wall, props and the sky are drawn, where TF2 leaves them out (B1210).
 - **Effects, hats and corpses (beta.72), open:**
   a map's `env_steam` is not drawn (B990), nor text a map hangs in the world, `point_worldtext` (B1201);
