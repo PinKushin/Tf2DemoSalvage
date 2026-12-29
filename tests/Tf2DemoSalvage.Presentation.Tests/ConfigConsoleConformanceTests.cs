@@ -3058,6 +3058,23 @@ public sealed class ConfigConsoleConformanceTests
         console.Bindings().KeyFor(ViewerAction.CycleTargetForward).ShouldBe("MOUSE1");
     }
 
+    /// <summary>`spec_player` hands its one argument on, whatever case it is typed in; with none or two it says how it is used (`SpectatorGUI.cpp:888-892`, B1239).</summary>
+    [TestCase("spec_player gummo", "gummo")]
+    [TestCase("SPEC_PLAYER #12", "#12")]
+    [TestCase("spec_player", null)]
+    [TestCase("spec_player a b", null)]
+    public void KeyDown_SpecPlayer_HandsOnOneArgument(string typed, string? asked)
+    {
+        ConfigConsole console = new();
+        List<string> named = [];
+        console.SpecPlayer = named.Add;
+        console.Load($"bind k \"{typed}\"");
+
+        console.KeyDown("k");
+
+        named.ShouldBe(asked is null ? [] : [asked]);
+    }
+
     /// <remarks>
     /// **What the claim, the settings screen and the unbound report credit, route by route** (B844 review 4, Fable,
     /// Sonnet): after `unbindall` the only bind is `k`. A compound bind, another case, `spec_mode 5 6` and `spec_next x` are

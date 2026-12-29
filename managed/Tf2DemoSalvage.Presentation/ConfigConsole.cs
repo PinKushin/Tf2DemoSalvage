@@ -877,6 +877,12 @@ public sealed class ConfigConsole
     /// </summary>
     public Func<bool>? Spectating { get; set; }
 
+    /// <summary>TF2's command that turns the camera to a named player.</summary>
+    private const string SpecPlayerCommand = "spec_player";
+
+    /// <summary>What <c>spec_player</c>'s argument is handed to; null where nobody wired it (B1239).</summary>
+    public Action<string>? SpecPlayer { get; set; }
+
     /// <summary>The one-shot a command raises: a spectator command's (B844), else the action the command names.</summary>
     private static ViewerAction? OneShotOf(string command) =>
         SpectatorCommands.TryGetValue(command, out ViewerAction spectator) ? spectator : KeyBindings.ActionOf(command);
@@ -2580,6 +2586,22 @@ public sealed class ConfigConsole
               (shot != ViewerAction.Screenshot || ScreenshotsTaken) &&
               (shot is not (ViewerAction.FirstPersonView or ViewerAction.ThirdPersonView) || HltvPlayback?.Invoke() is not true)))
         {
+            return true;
+        }
+
+        // `spec_player` (`SpectatorGUI.cpp:881-911`, B1239), whose first check is a local player who observes: with no demo it does nothing.
+        if (string.Equals(command, SpecPlayerCommand, StringComparison.OrdinalIgnoreCase))
+        {
+            if (asTyped.Count == 2)
+            {
+                SpecPlayer?.Invoke(asTyped[1]);
+            }
+            else if (Spectating?.Invoke() is true)
+            {
+                Log.LogInformation("{Message}", "Usage: spec_player { steamid | #userid | partial name match }");
+            }
+
+            acted = true;
             return true;
         }
 

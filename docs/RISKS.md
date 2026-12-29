@@ -46594,21 +46594,33 @@ after `spec_mode 3` it is first person and after `spec_mode 9` too. The viewer d
 `spec_mode` goes on from the view it has. Fix shape: a fourth `CameraMode` that keeps the last view's place and steps the easing
 each frame, through the HUD's observer mode, the ears and a seek; and the number held beside the mode as the cycle's base.
 
-## B1236 — in a dead player's eyes the HUD is told the chase camera is on (2026-12-29) — OPEN
+## B1236 — in a dead player's eyes the HUD is told the chase camera is on (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1239-spectator-target`)
 
 Found on B1108. *Read*, not measured. In first person on a SourceTV demo a dead target is seen from behind, but the mode stays in-eye: `GetObserverMode` is `m_nCameraMode` (`c_baseplayer.cpp:645`, `hltvcamera.cpp:262-273`), which `CalcInEyeCamView` does not change (`:307-312`). `HudStates.At` hands the HUD the mode drawn through,
-so until he is back it has 5 for 4: his crosshair's rule, the item panel and the scope's charge go by that. Fix shape: hand it `CameraPresenter.ObserverMode` in every mode. *Not fixed*: what each reader shows of it is to be compared with TF2 first.
+so until he is back it had 5 for 4: the crosshair's rule, the item panel and the scope's charge go by that.
+
+**Fixed**: the HUD is handed `CameraPresenter.ObserverMode` in every mode. What that changes in a dead man's eyes, by TF2's source: the crosshair is drawn (`tf_hud_crosshair`'s in-eye rule), the item panel stays up, the scope's charge is his. Test: `At_ASourceTvCamera_HasItsNumber`. *Not compared with TF2 on screen.*
 
 ## B1237 — the free camera starts where it was left, and TF2's where the last view was (2026-12-29) — OPEN
 
 Found on B1108. *Read*, not measured. `C_HLTVCamera` has one place for all its modes, so roaming goes on from the eyes or the chase camera it follows (`CalcRoamingView` moves `m_vCamOrigin`, `hltvcamera.cpp:452`). The viewer's free camera has a place of its own and goes back to it. Coming back to a spot the watcher chose may be wanted, and
 D246 keeps what is there, so it is the owner's to say. *Not fixed*.
 
-## B1239 — `spec_player` is missing, and the target ID is empty in a camera that follows nobody (2026-12-29) — OPEN
+## B1239 — `spec_player` is missing, and the target ID is empty in a camera that follows nobody (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1239-spectator-target`)
 
 Found in B1108's review. *Read*, not measured. Two things of TF2's spectator the viewer lacks.
 - `spec_player <steamid, #userid or part of a name>` turns the SourceTV camera to that player (`SpectatorGUI.cpp:881-911`, `C_HLTVCamera::SpecPlayerByPredicate`, `hltvcamera.cpp:661-673`), unless he is an observer who is not on the spectators' team. The viewer ignores it.
-- In a mode that is neither the chase nor the death camera, `C_TFPlayer::UpdateIDTarget` names the player in line with the view, from 10 units ahead of it and past whom it follows (`c_tf_player.cpp:7058-7079`): the fixed camera (3), the free one (7) and a number without a view (9) alike. The viewer names nobody there. *Not fixed*.
+- In a mode that is neither the chase nor the death camera, `C_TFPlayer::UpdateIDTarget` names the player in line with the view, from 10 units ahead of it and past whom it follows (`c_tf_player.cpp:7058-7079`): the fixed camera (3), the free one (7) and a number without a view (9) alike. The viewer names nobody there.
+
+**Fixed.** `PlayerLookup.ByCommandArgument` is `UTIL_PlayerByCommandArg` (`util_shared.cpp:1072-1143`): a Steam id, `#` and a user id, a part of one player's name, a bare user id; nobody where two are meant. The auto-director is left on, as TF2 leaves it. `IdTargets` traces from the camera
+drawn through where an observer follows nobody. Tests: `ByCommandArgument_WhatWasTyped_IsWhomTf2Means`, `SpectateNamed_InASourceTvDemo_TurnsToHim`, `WithOver_AnObserversCamera_NamesWhoIsInItsLineWhereItFollowsNobody`, `ShouldDraw_ByMode_NamesWhomTheLineMeetsOrWhomItFollows`.
+*Not compared with TF2 on screen.*
+
+## B1248 — after a seek an effect that sleeps out of view wakes at another point of its life than when played there (2026-12-29) — OPEN, low
+
+*Seen* in films of `b1235tank.dem` beside TF2's: the banner's ring under the robots (`soldierbuff_mvm`, a pulse a second) is on when they come into view at tick 3148. In TF2 and in ours played from tick 2220 it fades within 0.2 seconds; in ours begun at 2620 a whole pulse is there.
+*Read*: an effect not drawn for 8 seconds sleeps and its clock stands (`particles_new.cpp:536`, `particlemgr.cpp:1775`), so where it stands is when it was last in view, and a seek does not know what was in view before its window. The condition ended while they slept. D270 wants the two the same.
+*Not measured*: how often a match shows it; it takes an effect of more than 8 seconds, out of view for as long, met again after a seek. *Next*: nothing cheap is known, since what was drawn is the watcher's camera's own past.
 
 ## B850 — a key bound to `+duck` opens no spectator menu while spectating (2026-11-25) — OPEN
 

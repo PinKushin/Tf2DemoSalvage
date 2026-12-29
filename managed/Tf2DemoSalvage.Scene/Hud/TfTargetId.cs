@@ -1352,7 +1352,7 @@ public sealed class TfSpectatorTargetId : TfTargetId
         return WithoutSecondary(state.ObserverMode is ObserverModes.DeathCam or ObserverModes.Chase
             && state.ObserverTarget != 0 && state.ObserverTarget != state.LocalIndex
             ? state.ObserverTarget
-            : 0);
+            : state.IdTarget ?? 0);
     }
 
     /// <inheritdoc/>

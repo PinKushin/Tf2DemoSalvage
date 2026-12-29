@@ -95,17 +95,27 @@ public sealed class IdTargets
 
     /// <summary>`C_TFPlayer::GetIDTarget()` for the local player this frame — <see cref="IdTargetTrace"/> from the view.</summary>
     /// <remarks>
-    /// Traced only where `CMainTargetID` can draw: a point-of-view demo's living recorder outside any observer mode. The
-    /// view is the first-person camera, `MainViewOrigin()` and `MainViewForward()`; the world is the BSP, the players
+    /// Traced where the answer is asked: for `CMainTargetID` a point-of-view demo's living recorder outside any observer mode, for
+    /// `CSpectatorTargetID` an observer whose camera is on nobody (<see cref="MainView"/>; B1239). The
+    /// view is `MainViewOrigin()` and `MainViewForward()`; the world is the BSP, the players
     /// their hulls and posed hitboxes (<see cref="IdTargetTraces"/>). The same traces answer `GetDroppedWeaponInRange`'s
     /// (tf_player_shared.cpp:14761), `TF_WEAPON_PICKUP_RANGE` long.
     /// </remarks>
     private HudState WithIdTraces(HudState state)
     {
+        // The view whose line is traced, null where no trace is asked for. `UpdateIDTarget` (c_tf_player.cpp:7058-7063) names an observer's target
+        // in the death and the chase camera, `CSpectatorTargetID` in first person (tf_hud_target_id.cpp:1243), and the freeze camera shows none.
+        FreeCamera? MainView(HudState of, DemoMoments demo) => of.ObserverMode switch
+        {
+            <= ObserverModes.None => of.Alive && demo.HasRecordedView ? _frame.Eye() : null,
+            ObserverModes.FreezeCam => null,
+            ObserverModes.DeathCam or ObserverModes.Chase => of.ObserverTarget != 0 && of.ObserverTarget != of.LocalIndex ? null : of.View,
+            ObserverModes.InEye => of.ObserverTarget != 0 ? null : of.View,
+            _ => of.View,
+        };
+
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (!state.HasLocalPlayer || !state.Alive || state.ObserverMode > Core.Scene.ObserverModes.None
-            || _frame.Demo is not { HasRecordedView: true } demo || _level is not { } level
-            || _frame.Eye() is not { } eye)
+        if (!state.HasLocalPlayer || _frame.Demo is not { } demo || _level is not { } level || MainView(state, demo) is not { } eye)
         {
             return state with { IdTarget = null };
         }
@@ -192,6 +202,15 @@ public sealed class IdTargets
         (float x, float y, float z) = AngleVectors.Forward(eye.Angles.Pitch, eye.Angles.Yaw);
         Vector3 from = new(eye.Origin.X, eye.Origin.Y, eye.Origin.Z);
         Vector3 forward = new(x, y, z);
+
+        if (state.ObserverMode > ObserverModes.None)
+        {
+            return state with
+            {
+                IdTarget = IdTargetTrace.GetIdTarget(
+                    from, forward, state.LocalIndex, state.Team, isObserver: true, state.ObserverTarget, traces.Solid, traces.Shot),
+            };
+        }
 
         return state with
         {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Microsoft.Extensions.Logging;
 
@@ -864,6 +865,37 @@ public sealed class CameraPresenter
         }
 
         _view.CameraChanged();
+    }
+
+    /// <summary>
+    /// `spec_player` (`SpectatorGUI.cpp:881-911`, B1239): on SourceTV turns to whom the argument names (`C_HLTVCamera::SpecPlayerByPredicate`,
+    /// `hltvcamera.cpp:648-659`), in any mode, unless he observes and is no spectator. The auto-director stays as it is.
+    /// </summary>
+    /// <param name="argument">What was typed.</param>
+    public void SpectateNamed(string argument)
+    {
+        // In a recording a player made the command goes to the server, which is not there.
+        if (_client is not { IsSourceTv: true, Host: { } host } client)
+        {
+            return;
+        }
+
+        IReadOnlyList<ScenePlayer> players = client.Players();
+        int? named = Core.Net.PlayerLookup.ByCommandArgument(
+            [.. host.Roster.Values.Where(known => players.Any(player => player.EntityIndex == known.EntityIndex))], argument);
+        ScenePlayer chosen = players.FirstOrDefault(player => player.EntityIndex == named);
+
+        if (named is null || (chosen.ObserverMode > ObserverModes.None && chosen.Team != SceneTeams.Spectator))
+        {
+            _spectateLog.LogInformation("{Message}", $"spec_player {argument}: nobody to follow by that");
+            return;
+        }
+
+        if (_spectator.Spectating != chosen.EntityIndex)
+        {
+            _spectator.Spectating = chosen.EntityIndex;
+            _view.CameraChanged();
+        }
     }
 
     /// <summary>Who to follow and whether the director chooses: the launch option and the watcher's `spec_autodirector`.</summary>

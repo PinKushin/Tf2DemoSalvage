@@ -103,16 +103,17 @@ public sealed class HudStatesTests
     }
 
     /// <summary>On SourceTV `GetObserverMode` is the camera's stored number, with a view or without (`c_baseplayer.cpp:645`, B1108).</summary>
-    [TestCase(CameraMode.Fixed, ObserverModes.Fixed)]
-    [TestCase(CameraMode.Kept, 9)]
-    [TestCase(CameraMode.Free, ObserverModes.Roaming)]
-    public void At_ACameraThatFollowsNobody_HasItsNumber(CameraMode mode, int number)
+    [TestCase(ObserverModes.Fixed)]
+    [TestCase(ObserverModes.InEye)]
+    [TestCase(9)]
+    [TestCase(ObserverModes.Roaming)]
+    public void At_ASourceTvCamera_HasItsNumber(int number)
     {
         DemoHost host = SyntheticEffects.Played(SyntheticEffects.Demo([], [], [], []));
         host.IsHltv.ShouldBeTrue("the control");
 
         HudStates.At(
-                new HudView(null, 0, null, null, null, null, 1f, 90f, mode, Followed: null, Host: host, ObserverMode: number), null, new float[16])
+                new HudView(null, 0, null, null, null, null, 1f, 90f, number, Followed: null, Host: host), null, new float[16])
             .ObserverMode.ShouldBe(number);
     }
 
@@ -122,11 +123,11 @@ public sealed class HudStatesTests
     /// player's, or on SourceTV that of whom the camera looks through the eyes of (B998). The other cameras pin the engine's
     /// fallback to the local player; a real SourceTV client holds no weapon.
     /// </remarks>
-    [TestCase(false, CameraMode.FirstPerson, 75f)]
-    [TestCase(true, CameraMode.FirstPerson, 40f)]
-    [TestCase(true, CameraMode.ThirdPerson, 75f)]
-    [TestCase(true, CameraMode.Free, 75f)]
-    public void At_AHeldRifle_IsTheViewedPlayersChargeAsTheClientHoldsIt(bool sourceTv, CameraMode mode, float expected)
+    [TestCase(false, ObserverModes.InEye, 75f)]
+    [TestCase(true, ObserverModes.InEye, 40f)]
+    [TestCase(true, ObserverModes.Chase, 75f)]
+    [TestCase(true, ObserverModes.Roaming, 75f)]
+    public void At_AHeldRifle_IsTheViewedPlayersChargeAsTheClientHoldsIt(bool sourceTv, int mode, float expected)
     {
         System.Collections.Generic.Dictionary<string, Core.Schema.PropertyValue> none = [];
         SyntheticEffects.Placed[] placed =

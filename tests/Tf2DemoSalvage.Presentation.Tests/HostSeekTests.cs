@@ -122,7 +122,7 @@ public sealed partial class HostSeekTests
             {
                 asked.Add((tick, moments.Host?.PlaybackTick));
 
-                return (new HudView(seek.Timeline, tick, null, null, null, null, 1f, 90f, CameraMode.Free, null), [], seek.Frame(tick));
+                return (new HudView(seek.Timeline, tick, null, null, null, null, 1f, 90f, ObserverModes.Roaming, null), [], seek.Frame(tick));
             },
             static () => default,
             static () => 2.5d,

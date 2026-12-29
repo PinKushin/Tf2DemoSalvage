@@ -912,6 +912,41 @@ public sealed class CameraPresenterTests
         window.Names.ShouldBe([nameof(ICameraView.CameraChanged), nameof(ICameraView.CameraChanged)]);
     }
 
+    /// <summary>
+    /// `spec_player` turns to whom it names in any mode, the free camera left where it stands (`SetPrimaryTarget`, `hltvcamera.cpp:568-603`, B1239);
+    /// a name nobody has, or one with a part of two men's, changes nothing.
+    /// </summary>
+    [TestCase("second", CameraMode.ThirdPerson, Second)]
+    [TestCase("second", CameraMode.Free, Second)]
+    [TestCase("nobody", CameraMode.ThirdPerson, First)]
+    [TestCase("man", CameraMode.ThirdPerson, First)]
+    public void SpectateNamed_InASourceTvDemo_TurnsToHim(string typed, CameraMode mode, int followed)
+    {
+        static byte[] Record(string name)
+        {
+            byte[] record = new byte[Core.Net.PlayerInfo.RecordBytes];
+            System.Text.Encoding.ASCII.GetBytes(name).CopyTo(record, 0);
+            return record;
+        }
+
+        (CameraPresenter camera, _, SpectatorView spectator) = Camera(
+            Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.DemoWithRoster(
+                [
+                    new(First, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 0f, 0f, SceneTeams.Red)),
+                    new(Second, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(400f, 0f, 0f, SceneTeams.Blu)),
+                ],
+                [Record("First man"), Record("Second man")]))));
+        spectator.Spectating = First;
+        camera.EnterCamera(mode);
+        (float, float, float) free = camera.FreeLookCamera().Origin;
+
+        camera.SpectateNamed(typed);
+
+        spectator.Spectating.ShouldBe(followed);
+        camera.Mode.ShouldBe(mode);
+        camera.FreeLookCamera().Origin.ShouldBe(free);
+    }
+
     [Test]
     public void Aspect_BeforeTheViewportHasASize_IsSixteenByNine()
     {

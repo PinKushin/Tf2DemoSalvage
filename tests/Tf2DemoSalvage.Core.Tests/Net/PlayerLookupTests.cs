@@ -23,6 +23,27 @@ public sealed class PlayerLookupTests
         new PlayerInfo("SourceTV", UserId: 1, SteamId: "[U:1:42]", EntityIndex: 1, IsBot: true, IsSourceTv: true),
     ];
 
+    /// <summary>`UTIL_PlayerByCommandArg` (util_shared.cpp:1072-1143): each way, no preference for a whole name, and nobody where two are meant.</summary>
+    [TestCase("KOEL", 4)]
+    [TestCase("b4nny", null, Description = "a part of two names")]
+    [TestCase("b4nnyP", 2)]
+    [TestCase("#12", 3)]
+    [TestCase("12", 3)]
+    [TestCase("#99", null)]
+    [TestCase("[U:1:1234567]", 3)]
+    [TestCase("76561197961500295", 3)]
+    [TestCase("STEAM_0:1:500", 4)]
+    [TestCase("sourcetv", 1, Description = "SourceTV's own is a player like another")]
+    [TestCase("4", 2, Description = "a part of one name goes before a user id")]
+    [TestCase("", null)]
+    [TestCase("nobody", null)]
+    public void ByCommandArgument_WhatWasTyped_IsWhomTf2Means(string typed, int? entity)
+    {
+        PlayerInfo[] players = typed == "4" ? [Roster[0], new PlayerInfo("koel", 4, "b", 9, IsBot: false, IsSourceTv: false)] : Roster;
+
+        PlayerLookup.ByCommandArgument(players, typed).ShouldBe(entity);
+    }
+
     [Test]
     public void Resolve_ASteamId3_FindsThePlayer()
     {

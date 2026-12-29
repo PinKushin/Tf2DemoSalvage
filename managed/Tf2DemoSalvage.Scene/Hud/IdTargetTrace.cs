@@ -12,9 +12,9 @@ namespace Tf2DemoSalvage.Scene.Hud;
 public readonly record struct IdTraceHit(int? Entity, bool IsPlayer, int Team, bool StartSolid, bool DidHitNonWorldEntity);
 
 /// <summary>
-/// `C_TFPlayer::UpdateIDTarget`'s trace (c_tf_player.cpp:7041), over `GetIDTarget()` (:7025) — free camera and an alive
-/// local player's own crosshair target, as distinct from a spectator's (whose target is always the observer target;
-/// see <see cref="TfSpectatorTargetId"/>). Feeds <see cref="TfMainTargetId"/> via <see cref="HudState.IdTarget"/>.
+/// `C_TFPlayer::UpdateIDTarget`'s trace (c_tf_player.cpp:7041), over `GetIDTarget()` (:7025): an alive local player's own crosshair
+/// target, and a spectator's whose camera is on nobody (B1239). Feeds <see cref="TfMainTargetId"/> and
+/// <see cref="TfSpectatorTargetId"/> via <see cref="HudState.IdTarget"/>.
 /// </summary>
 /// <remarks>
 /// Two rays from the same view, `MainViewOrigin()`/`MainViewForward()` (:7072): a `MASK_SOLID | CONTENTS_DEBRIS` trace

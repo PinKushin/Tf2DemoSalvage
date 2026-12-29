@@ -114,6 +114,31 @@ public sealed class IdTargetsTests
         state.EyePosition.ShouldBe((0f, 0f, 64f));
     }
 
+    /// <summary>
+    /// An observer whose camera is on nobody is told who stands in its line (`UpdateIDTarget`, c_tf_player.cpp:7058-7079, B1239), the one it last followed
+    /// looked past; in the death and the chase camera, in first person and in the freeze camera nothing is traced.
+    /// </summary>
+    [TestCase(ObserverModes.Roaming, 0, Other)]
+    [TestCase(ObserverModes.Fixed, 0, Other)]
+    [TestCase(9, 0, Other)]
+    [TestCase(ObserverModes.Roaming, Other, Behind)]
+    [TestCase(ObserverModes.Chase, 0, Other)]
+    [TestCase(ObserverModes.Chase, Other, null)]
+    [TestCase(ObserverModes.DeathCam, Other, null)]
+    [TestCase(ObserverModes.InEye, Other, null)]
+    [TestCase(ObserverModes.FreezeCam, 0, null)]
+    public void WithOver_AnObserversCamera_NamesWhoIsInItsLineWhereItFollowsNobody(int mode, int followed, int? named)
+    {
+        Looking looking = new();
+        HudState watching = Living with { Alive = false, LocalIndex = 20, Team = 1, ObserverMode = mode, ObserverTarget = followed, View = Eye };
+
+        HudState state = looking.With(watching, SourceTv, [Player(Other, 300f), Player(Behind, 400f)], Empty, null);
+
+        state.IdTarget.ShouldBe(named);
+        state.WeaponPickupTraceHit.ShouldBeNull("only the living pick up");
+        looking.EyeAsked.ShouldBe(0, "the view is the camera's own");
+    }
+
     [Test]
     public void WithOver_WithNoSampleOfThisTickFromTheFrame_TracesTheRecordingsOwnPlayers()
     {
