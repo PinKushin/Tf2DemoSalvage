@@ -48372,7 +48372,10 @@ A line then passes the third (`CDispCollTree::AABBTree_Ray`, `dispcoll_common.cp
 *Measured* over the 256 maps on this machine: 120 have terrain no ray meets and 140 terrain no hull meets, 13,299 and 19,343 pieces of 177,728. Most of it is the hills behind the play area: 886 of the 934 pieces of `cp_process_f12`, 1,090 of 1,587 of
 `cp_snakewater_final1`, 518 of 578 of `cp_process_final`. So near those a model stood in shade where TF2 has it in the sun, and a trace that ran far enough ended too soon.
 
-**Fixed** in `DisplacementCollision.SweepSurface`. Test: `SweepSurface_MarkedTerrain_LetsThroughWhatItIsMarkedFor`. *Seen* after it beside TF2: the tank is dark and then sunlit in the same frames, in the same shades by eye. Not looked at: a match map.
+*Found in its review*: terrain has contents, too, and all of it was taken for solid. A trace skips a piece whose contents it did not ask for (engine.dll `0x1801694a0`), and a line one that has none of `MASK_OPAQUE` (`dispcoll_common.cpp:660`). *Measured*: 5,378 more
+pieces on 134 maps, 1,036 of 1,502 on `pl_aquarius`, nearly all a window's.
+
+**Fixed** in `DisplacementCollision.SweepSurface` and `BspTerrain.CollisionFlags`. Tests: `SweepSurface_MarkedTerrain_LetsThroughWhatItIsMarkedFor`, `SweepSurface_TerrainOfContents_StopsWhatAsksForThem`, `From_EveryDisplacement_StopsALineUnlessItsMarkedNotTo`. *Seen* after it beside TF2: the tank is dark and then sunlit in the same frames, in the same shades by eye. Not looked at: a match map.
 
 ## B1242 — the icons over players' heads trail behind them: skulls, nemesis marks, Mannpower's powers (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
 
@@ -48396,11 +48399,16 @@ Test: `AddOverheadIcons_AnIconWornForLong_IsOneEffectThroughout`. *Seen* after i
 ## B1244 — a scoped player's zoom does not keep far things from fading (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`), not looked at beside TF2
 
 *Read*: three fades multiply their distance by the local player's `GetFOVDistanceAdjustFactor()`, his field of view over his usual one: an entity's (`cdll_util.cpp:1082-1087`), a static prop's (`viewrender.cpp:3470-3491`) and an areaportal window's
-(`c_func_areaportalwindow.cpp:136`). Only the grass had it (B580). With a rifle's scope at 20 of 75 a prop that fades out at 900 units is there to 3,375. Left out since B268 because "a recording has no local player", which is not so of a recording made by a player.
+(`c_func_areaportalwindow.cpp:136`). Of these none had it, only the grass (B580); a glow's is B1247. With a rifle's scope at 20 of 75 a prop that fades out at 900 units is there to 3,375. Left out since B268 because "a recording has no local player", which is not so of a recording made by a player.
 
 **Fixed:** `EntityModelSet.DistanceFactor`, from the same `CameraPresenter.DistanceFactorNow` the grass takes. A SourceTV recording's is 1.
 
 *Not looked at yet*: a scoped view beside TF2.
+
+## B1247 — a glow seen through a scope is as dim, and one that grows with distance as large, as without it (2026-12-29) — OPEN
+
+*Read* in the review of B1244: `GlowSightDistance` multiplies the distance by the local player's `GetFOVDistanceAdjustFactor()` too (`c_pixel_visibility.cpp:786-790`), and `EntitySpriteBatches` hands `EntitySprites.GlowBlend` the distance
+without it. At 20 of 75 a glow stays at full brightness to 4,500 units, not 1,200. Fire's overlay has the factor as well (`c_fire_smoke.h:250`); nothing here draws one. *Next*: `EntityModelSet.DistanceFactor` to the five `EntitySpriteBatches.Build` calls of `FrameParticles`.
 
 ## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN, gated parts merge (D278): all but the loss and victory panels and the scoreboard built (branches `fix/b1235-wave-panel`, `fix/b1235-tank-and-credits`)
 

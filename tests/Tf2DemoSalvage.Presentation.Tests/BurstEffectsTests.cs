@@ -1028,6 +1028,53 @@ public sealed class BurstEffectsTests
             [5000 - OverheadIcons.ReplayTicks, 5000 - OverheadIcons.ReplayTicks, 5000 - OverheadIcons.ReplayTicks, 6000 - OverheadIcons.ReplayTicks]);
     }
 
+    /// <summary>
+    /// An icon left out while the view is in its wearer's eyes, or while nothing has a place for him, is met afresh after it: stepped from two seconds
+    /// back, not from where it was first met, which after minutes would be every tick between in one frame (B1242).
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AddOverheadIcons_AnIconLeftOutForAFrame_IsMetAfresh(bool inHisEyes)
+    {
+        (BurstEffects bursts, _) = Drawn();
+        int wearer = inHisEyes ? Patient : 77;
+        Dictionary<string, ParticleSystem> mark = new(StringComparer.Ordinal)
+        {
+            ["mark_for_death"] = System("mark_for_death") with
+            {
+                Parameters = new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+                {
+                    ["control point to disable rendering if it is the camera"] = new DmxValue(DmxAttributeType.Whole, 0d),
+                },
+            },
+        };
+        IReadOnlyList<ScenePlayer> Worn(int tick) => [Marked(tick)[0] with { EntityIndex = wearer }];
+
+        // 77 is drawn by nothing here, so his place is only what dormancy gives him.
+        IReadOnlyList<SceneDormantPlayer> Asleep(int tick) =>
+            tick == 5400 || inHisEyes ? [] : [new SceneDormantPlayer(77, 500f, 0f, 0f, IsAlive: true) { OverheadEffects = Marked(tick)[0].OverheadEffects, PlayerClass = 3 }];
+
+        List<int> from = [];
+
+        foreach (int tick in new[] { 5000, 5400, 5401 })
+        {
+            bool left = tick == 5400;
+            int before = bursts.Bursts.Count;
+            bursts.AddOverheadIcons(
+                then => inHisEyes || left ? Worn(then) : [], Asleep, Medic, _ => Played, paused: false,
+                inEyes: left && inHisEyes ? Patient : null, Vector3.Zero, tick, mark);
+
+            (bursts.Bursts.Count - before).ShouldBe(left ? 0 : 1);
+
+            if (!left)
+            {
+                from.Add(bursts.Bursts[^1].Tick);
+            }
+        }
+
+        from.ShouldBe([5000 - OverheadIcons.ReplayTicks, 5401 - OverheadIcons.ReplayTicks]);
+    }
+
     /// <remarks>
     /// **A recorder observing in chase sees from the camera** (`CBasePlayer::EyePosition`, baseplayer_shared.cpp:343-351):
     /// the line runs from the view's origin, not from his body. The camera at (200, -100) puts him due north: the icons

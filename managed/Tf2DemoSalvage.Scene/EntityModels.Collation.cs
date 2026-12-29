@@ -620,8 +620,7 @@ public sealed partial class EntityModelSet
     /// computed this frame for the same view id (`clientleafsystem.cpp:1403-1436`, <c>m_TranslucencyCalculated</c> and
     /// <c>m_TranslucencyCalculatedView</c>), and its distance fade is measured from <c>CurrentViewOrigin()</c>
     /// (`ComputeDistanceFade`, `cdll_util.cpp:1078`). So each sub-view fades an entity from its own eye, and a later view
-    /// sharing its id keeps the first one's blend. *Interpolated:* the fade point is the illumination point, as the main
-    /// view's is. An areaportal window's blend is its own distance blend (B358), so it keeps the instance's.
+    /// sharing its id keeps the first one's blend. The fade point is the main view's (<see cref="FadePointOf"/>). An areaportal window's blend is its own distance blend (B358), so it keeps the instance's.
     /// </remarks>
     private int? EntityAlphaFrom(SceneProp prop, int ordered, RenderableView view)
     {

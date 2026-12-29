@@ -109,6 +109,9 @@ public sealed class BspLeafTree
     public const int MaskSolid =
         ContentsSolid | ContentsMoveable | ContentsWindow | ContentsGrate;
 
+    /// <summary><c>MASK_OPAQUE</c>, "everything that blocks lighting" (<c>bspflags.h:113-114</c>): the last bit is <c>CONTENTS_OPAQUE</c>.</summary>
+    public const int MaskOpaque = ContentsSolid | ContentsMoveable | 0x80;
+
     /// <summary>What a player's movement collides with — <c>MASK_PLAYERSOLID</c> (<c>bspflags.h:108</c>), less <c>CONTENTS_MONSTER</c>.</summary>
     /// <remarks><c>MASK_SOLID</c> plus <c>CONTENTS_PLAYERCLIP</c>; the monster bit is left out for <see cref="MaskSolid"/>'s reason.</remarks>
     public const int MaskPlayerSolid = MaskSolid | ContentsPlayerClip;

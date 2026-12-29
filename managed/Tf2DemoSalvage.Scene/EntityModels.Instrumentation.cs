@@ -301,7 +301,7 @@ public sealed partial class EntityModelSet
     public (float X, float Y, float Z)? ViewOrigin { get; set; }
 
     /// <summary>
-    /// The local player's `GetFOVDistanceAdjustFactor()`, which every distance fade's distance is multiplied by: a brush's or a model's
+    /// The local player's `GetFOVDistanceAdjustFactor()`, which these fades' distances are multiplied by: a brush's or a model's
     /// (`cdll_util.cpp:1082-1087`), a static prop's, an areaportal window's (`c_func_areaportalwindow.cpp:131`). Below 1 while he looks through a scope (B1244).
     /// </summary>
     public float DistanceFactor { get; set; } = 1f;
