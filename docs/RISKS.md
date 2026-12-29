@@ -48385,7 +48385,8 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 ## B1292 — in a demo older than `m_hGlowEnt` the payload cart has no outline (2026-12-29) — OPEN, above Valve
 
 *Asked by the owner* ("can that be fixed?"). *Read*: the server names the cart to outline in `CTeamTrainWatcher`'s `m_hGlowEnt` (`team_train_watcher.cpp:139`, `:762-818`), and `GlowObjects.Made` reads that alone. A demo whose schema lacks the property names none, so its cart has no outline; TF2 itself shows none there either, so this would be an
-addition. The server's own search can be made here: what a `phys_constraint` ties to the train (`:771-789`, names that are in the map and not in the demo), else the `prop_dynamic` whose parent is the train (`:791-806`), else the train (`:809-812`). Only where the schema has no such property: one that is sent empty is the server's answer.
+addition. The server's own search can be made here: what a `phys_constraint` ties to the train (`:771-789`, names that are in the map and not in the demo), else the `prop_dynamic` whose parent is the train (`:791-806`), else the train (`:809-812`). Only where the schema has no such property: one that is sent empty is the server's answer. **The owner's rule for it**, 2026-12-29: *"if it wouldnt outline something in a modern demo, because its like hidden for some map reason, it shouldnt for us either"*.
+So whatever keeps the server or the client from outlining a cart in a modern demo keeps ours from it in an old one.
 The flag needs nothing: `m_bGlowEnabled` is true from its constructor until it is sent (`entity_capture_flag.cpp:262`), and ours takes it so. *Not checked*: which protocols lack each property, and either outline on an old demo.
 
 ## B1291 — `m_hLightingOriginRelative` is not read (2026-12-29) — OPEN, low
