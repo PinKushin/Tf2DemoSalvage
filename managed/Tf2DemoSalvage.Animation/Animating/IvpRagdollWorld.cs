@@ -1238,7 +1238,7 @@ public sealed class IvpRagdoll
         IvpPush.Limit(body, _world.Simulation.Environment.Limits, _world.Simulation.Environment.InverseStep);
 
     /// <summary>Gives every body the corpse's inherited velocity — <c>AddVelocity</c>, in Source in/s.</summary>
-    /// <param name="velocity">How the player moved (`ClientEntityList.MotionOfTheDead`, B1093).</param>
+    /// <param name="velocity">How the player moved (`ClientEntityList.StartOfTheDead`, B1093).</param>
     /// <remarks>
     /// `RagdollApplyAnimationAsVelocity` (`ragdoll_shared.cpp:458`) derives a velocity for each body from two poses 0.05 seconds apart
     /// (`GetRagdollInitBoneArrays`, `c_tf_player.cpp:890`). Of a player it is mostly his place that differs, and that alone is carried: one for all.

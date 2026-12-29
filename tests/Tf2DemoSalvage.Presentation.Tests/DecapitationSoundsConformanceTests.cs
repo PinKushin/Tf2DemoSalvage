@@ -27,6 +27,8 @@ public sealed class DecapitationSoundsConformanceTests
 
         (sound.Name, sound.Tick, sound.EntityIndex, sound.Script).ShouldBe(("player/flow.wav", 302, 77, DecapitationSounds.Name));
         (sound.OriginX, sound.OriginY, sound.OriginZ).ShouldBe((1f, 2f, 3f));
+        DecapitationSounds.For([Corpse(20) with { BuiltTick = 302, Stood = (4f, 5f, 6f) }], Scripts).ShouldHaveSingleItem().OriginX
+            .ShouldBe(4f, "where he was drawn (B1094)");
         sound.Order.ShouldBe(new ClientSoundOrder(ClientSoundPhase.DataChanged, 0, 0));
     }
 

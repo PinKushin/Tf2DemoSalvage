@@ -51645,12 +51645,14 @@ five do not pass the rule set before them, for one pair went 5.5 ms the other wa
 
 *What would settle it*: pairs with the machine's load recorded beside each run, and a rule by the median, written before the runs. *Not to be done lightly*: a walk that yields to the frame makes the first jump slower (D292).
 
-## B1217 — the frame's processor time is many small costs, some of them ours and not TF2's (2026-12-28) — OPEN
+## B1217 — the frame's processor time is many small costs, some of them ours and not TF2's (2026-12-28) — OPEN, gated parts merge (D278)
 
 *Measured* with the kernel's samples on two demos (measurements/2026-12-28-frame-cost-breakdown.md): no method dominates. One by one, each toward what TF2 keeps:
 
 - **A beam's leaves, done.** Each beam's box went through the map's tree for the main view and again for the sky, every frame. TF2 links a renderable to its leaves when it is added or changed (`clientleafsystem.cpp:1274`, `:528`), and so does ours now, in a `ClientLeafSystem` of `BoxCollation`'s. Its two parts of the frame take 0.23 ms for 0.70 on f12; the
-  mean frame does not show it (measurements/2026-12-28-beam-leaves.md). A film of 150 frames differs from one of the build before by no more than two films of that build do. Tests: `Sees_ARenderable_IsLinkedAnewOnlyWhenItsBoxChanges`, `Build_AnEntsBeamAttachedToItself_StartsItsBoxAtItsOwnOrigin`.
+  mean frame does not show it, and 600 pictures of a searchlight are the same to the bit (measurements/2026-12-28-beam-leaves.md). *What differs from TF2*: there an update marks the beam changed if its bounds differ from those it holds (`beam_shared.cpp:1036`, `collisionproperty.cpp:682-709`, `:1389`); ours computes the box for each view that asks and
+  compares it then. Tests: `Sees_ARenderable_IsLinkedAnewOnlyWhenItsBoxChanges`, `BuildOver_AStillBeamInEveryViewOfTwoFrames_GoesThroughTheTreeOnce`, `Build_AnEntsBeamAttachedToItself_StartsItsBoxAtItsOwnOrigin`.
+- **What still goes through the tree each time a view asks**, left: sprite trails, ropes, snipers' dots, the holiday lights, and the sprites, smoke and impact effects of `FrameParticles` and `ImpactParticles`. In TF2 the entities among them have a handle too; the others were not read.
 - **The overlays' order, done.** The reached surfaces were walked once for each of the four water sort groups. *Read in disassembly*, engine.dll x64 of 2026-12-23: the group is two bits of a surface's flags (0xC00000), set as the level loads (findings/70, "The water sort groups"), and `R_DrawSurface` (`0x1800e24d0`) appends the surface once, to that group's list, by its sort
   ID (`0x1800d3a10`). So does `OverlayRenderLists` now. Its part takes less than half of what it took on the mean, and the mean frame does not show it; 200 pictures of 2fort's moat are the same to the byte (measurements/2026-12-29-overlay-order.md). Tests: `Order_SurfacesOfFourGroupsInOneWalk_DrawsGroupByGroupAskingEachOnce`, `Order_ASurfaceWithoutOverlaysReachedFirst_GivesItsSortIdThePlace`.
 - **A corpse's outfit**, to do: `RagdollProps.Fill` works out each corpse's gear, body groups and gibs every frame, some 0.1 ms (measurements/2026-12-28-frame-cost-breakdown.md). TF2 does it once, as the corpse is made (`C_TFRagdoll::CreateTFRagdoll`, `c_tf_player.cpp:681`, `:869`).
@@ -51686,7 +51688,7 @@ had drawn, so the end was not found and the beam left out. Tests: `BeamEnd_AnEnt
 *Seen* beside TF2 (`b990snow3.dem`): a wide pale beam sweeps the sky once in some 12 seconds; in 690 frames of ours there is none. *Read* in the map: a `func_rotating`, `lighthouselight_rot`, 30 degrees a second, with a `point_spotlight` that turns with it. Other spotlights of the map are drawn.
 *Next*: which entity the beam is in the demo (a `CBeam`?), and what we do with it.
 
-## B1109 — sprites and beams took no fog, so a far one was too bright (2026-12-28) — OPEN, gated parts merge (D278): all but grass and what is seen through water fixed (branch `fix/b1213-searchlight`)
+## B1109 — sprites and beams took no fog, so a far one was too bright (2026-12-28) — OPEN, gated parts merge (D278): all but what is seen in water fixed (branches `fix/b1213-searchlight`, `fix/b1109-grass-fog`)
 
 *Found* beside TF2's film of B1213's searchlight: TF2's fades out over its length, ours stayed as bright to its end. B139 had listed it as not done. *Read*, each shader in its own dx9 file:
 
@@ -51706,7 +51708,10 @@ with no curve takes the fog's color as stored (the upload of c29, B653). The 3D 
 It changes every map with fog: a distant `env_sprite` glow is dimmer, one inside the fog's start is as it was. Tests: `SpriteFogRenderTests`.
 **What the view draws after its fog is off has none** (`DisableFog()`, `viewrender.cpp:1437` and `:2132`): the sun's glow and an `env_lightglow`'s (`:1444`), client effects such as tracers (`:1463`), voice icons (`:2140`) and the view model's effects (`:2160`). The first round of this fogged them; three reviews found it.
 *Not carried*: a `Sprite` of mode 5 fogs in two draws, to the color and to black (`sprite_dx9.cpp:297-330`), ours to black in one.
-*Left*: grass (`UnlitGeneric`), which has its own draws in each view; and water: a reflection takes the main view's fog, and a view under water has none of its own for these. Only the beam was compared with TF2.
+**Grass** (branch `fix/b1109-grass-fog`): `detail/detailsprites` and each map's own like it are an `UnlitGeneric`, translucent, without `$nofog`, so it goes to the fog's color, by distance in radial fog, in every view by the fog that view's sprites take (`Device3D.FogOf`). *Observed*, before and after: `ctf_2fort`'s far tufts change by up to 6 of 255,
+`koth_toxic`'s through a doorway by up to 9, nothing else at all. It is little because the grass fades out by 1,200 units and most fog is thin there. Not compared with TF2. Test: `DrawDetailSprites_GrassInFog_GoesToTheFogsColor`.
+**In water's views** all of these take the air's fog from that view's own eye, as TF2 has it for a reflection (`viewrender.cpp:6011`) and for what is seen up through the surface (`:6232`); the latter had the water's before, and radial fog in a reflection was measured from the player. A monitor's camera under water gives them the water's.
+*Left*: what is seen down through the surface, which TF2 gives the water's fog by its depth (`:6060`), has the air's. Only the beam was compared with TF2. No test reaches the calls in `Device3D`: they were seen to act in the pictures above.
 
 ## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — FIXED (branch `fix/b1209-draw-distance`)
 
@@ -51727,6 +51732,11 @@ some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 2
 `no_self_blast_dmg`, `ExplosionCore_Wall_Jumper` (`tf_weaponbase_rocket.cpp:461-470`, `tf_weaponbase_grenadeproj.cpp:345-351`), for the pumpkin spell at Halloween, `halloween_explosion`, and for a Merasmus bomb. The feed had the index and the
 picker took a table; the presenter gave it none, so each was the default, `ExplosionCore_wall`, the largest there is. It had been left so on purpose, because the demo then measured held no such blast. The names have been the host's since the dispatches needed them.
 Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
+
+## B1226 — with HDR on, grass was not lit by the exposure that lights the ground (2026-12-28) — FIXED (branch `fix/b1109-grass-fog`)
+
+*Found* by two reviews of B1109's grass. *Read*: the grass's shader ends in `TONEMAP_SCALE_LINEAR` (`vertexlit_and_unlit_generic_ps2x.fxc:504`), the light times the view's exposure, as the ground's does; ours gave that scale to particles alone. So wherever the exposure is not 1, grass was lighter or darker than the ground it stands on by that much.
+With HDR off the scale is 1 and nothing changes. *Observed*, before and after with HDR on in `ctf_2fort`'s yard, where the exposure is near 1: the grass in front changes by up to 7 of 255. Not compared with TF2. *Not known*: since when; it reads as if always. Test: `DrawDetailSprites_GrassAtHalfTheToneMapScale_IsHalfAsLight`.
 
 ## B1225 — after a seek the class portrait on the HUD is at another point of its idle motion than when played there (2026-12-28) — OPEN
 
@@ -51896,17 +51906,27 @@ A weapon asks for its world model in its `OnDataChanged` (`c_basecombatweapon.cp
 command, for everything the recorder predicts (`prediction.cpp:1255-1258`). *Seen* in `b899spec`: the taunt's kart came 45 to 75 pictures after TF2's, a bonesaw or a launcher in the hands until then, and stayed one picture on a man already standing. Now both agree to the picture (`DemoHost.WeaponDataChanged`,
 `ClientEntityList.AddDataChangeEvent`). In a demo of a real match the server marks the weapon as the taunt's own, so it is updated in that packet and only the end could show. Tests: `At_AWeaponQueuedByItsOwnersTaunt_HoldsThePropUntilItsEndWithNoUpdateOfItsOwn`, `RunPrediction_AnotherPredictable_IsLatchedAtEachCommand`.
 
-## B1094 — one corpse still rises where TF2's does not (2026-12-27) — OPEN
+## B1227 — a corpse's limbs have no motion of their own, and it starts up to a frame ahead of TF2's (2026-12-29) — OPEN
 
-*Measured* after B1093, the same death (`tf2-2026-pub-pov-clean` tick 21417, struck in the air under the edge of an upper floor): ours leaves at some 180 a second upward and TF2's at 40, and a tick after its making ours is 17 units higher. TF2's goes sideways a little faster. So the upward part of the blow
-(14306 of 24000) does not reach it. *Not known* why. To look at first: something above that stops it at once (ours has 4 to 10 contacts in its first 8 ticks, with what is not looked at).
-*Left of B1093*: no limb has a motion of its own. TF2's two poses differ in the pose parameters and the overlay layers too, so a man who dies flinching or turning his aim throws his arms (`c_baseanimating.cpp:889-890`, `c_baseanimatingoverlay.cpp:107`), and the recorder's also by his cycle, set 0.05 seconds
-back (`c_baseplayer.cpp:2666-2686`); how much is not measured. And a corpse is put at `PhysGetSyncCreateTime()` (`physics.cpp:1038-1052`, `c_baseanimating.cpp:4784-4793`), up to a frame back along its player's way, so as to reach his place at `curtime`: ours starts there and is up to a frame ahead, some units and no more.
+*Read*, left of B1093 and B1094; seen in no picture. `GetRagdollInitBoneArrays` interpolates the player anew at each of its two times, and his pose parameters with him (`c_baseanimating.cpp:890`, `:4763-4782`), so a man who dies turning his aim throws his arms; the recorder's also by his cycle, set 0.05 seconds back
+(`c_baseplayer.cpp:2666-2686`). Ours gives every limb his place's motion and poses him as his last frame left him, where TF2's pose parameters are some two ticks older. *How much is not measured.* His gestures are not among them: `SetNumAnimOverlays` makes his layers without a history (`c_baseanimatingoverlay.cpp:156-166`, against `:107`).
+And a corpse is put at `PhysGetSyncCreateTime()` (`physics.cpp:1038-1052`, `c_baseanimating.cpp:4784-4793`), up to a frame back along its player's way, so as to reach his place at `curtime`: ours starts there and is up to a frame ahead, some units and no more.
+Two more of its places: the death animation of a player out of the client's sight stands where he was last drawn (`c_tf_player.cpp:844`) and ours where the server says; and pieces made late, of a body that dissolves or bursts by the Bombinomicon, start where the player is drawn (`:1106`, `bCurrentPosition`, `:1432-1490`), which ours does not have.
+
+## B1094 — a corpse started where the server had moved its player back to, not where he was seen (2026-12-27) — FIXED 2026-12-29 (branch `fix/b1094-corpse-place`)
+
+Every whole corpse was put at `m_vecRagdollOrigin`. TF2 uses that for its pieces (`c_tf_player.cpp:1075`, `:1106`, `:1149`) and for a player the client does not see (`:797-799`); one it sees is posed on his own bones where he is drawn (`:748-787`, `:911`, `GetRagdollInitBoneArrays`), and so says the source beside it:
+`SetAbsOrigin( /* m_vecRagdollOrigin : */ pPlayer->GetRenderOrigin() )`. The server writes that place while lag compensation has the dead man moved back to where his killer saw him, so it is behind him by the killer's ping: *measured* on `tf2-2026-pub-pov-clean` tick 21417, 33 units, the place he had stood at 13 ticks before.
+Now `SceneRagdoll.Start`: where he is drawn, for the body, its death animation, the hats that fall from it, the camera on it and a decapitation's sound. Tests: `Frame_ACorpseLeftWhole_StartsWhereItsPlayerIsDrawn`, `StartOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisPlaceAndVelocityAndNone`; the fixture's server now says 3000 units away.
+*Seen* beside a new film of TF2's, played from the demo's start: the corpse goes the same way and leaves the picture with TF2's. It tumbles otherwise, as it must: he dies floating, and each picks one of three floating animations at random (`primary_floatA` to `C`).
+
+**What this entry said before was wrong**: "ours leaves at 180 a second upward and TF2's at 40". TF2's film had been taken after a jump to tick 21000, 380 ticks before. TF2's clock keeps the offset it lands with until a packet is more than 10 ticks off, so in that film everything but the recorder's view was some 6 ticks late, the dead man with it, and he died higher, in another pose.
+The physics had been looked for first, and was right: `vphysics.dll` and the port agree on this corpse within 0.15 units over 12 ticks (`vphysics-drop corpse`). The rule is in `docs/memory/driving-tf2-demo-playback.md`.
 
 ## B1093 — a corpse was flung off with the killing blow counted twice (2026-12-27) — FIXED (branch `fix/b1093-corpse-speed`)
 
-Every whole corpse but one that plays a death animation, wherever the kill had thrown its player. Now it starts with his own movement (`ClientEntityList.MotionOfTheDead`): his place at `curtime` less his place 0.05 seconds before. *Seen* beside TF2's film, `b1008hat` tick 332, a BLU Soldier shot by a rocket on the flat: he folds up and lands
-where TF2's does, picture for picture through the first second, where he had flown down the hall. A dormant player's corpse starts at rest, as in TF2. The fixtures that slid a corpse along by `m_vecRagdollVelocity` now have a man who runs. Tests: `Frame_ACorpse_StartsAsItsPlayerMoved`, `MotionOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisVelocityAndNone`. How it was found:
+Every whole corpse but one that plays a death animation, wherever the kill had thrown its player. Now it starts with his own movement (`ClientEntityList.StartOfTheDead`): his place at `curtime` less his place 0.05 seconds before. *Seen* beside TF2's film, `b1008hat` tick 332, a BLU Soldier shot by a rocket on the flat: he folds up and lands
+where TF2's does, picture for picture through the first second, where he had flown down the hall. A dormant player's corpse starts at rest, as in TF2. The fixtures that slid a corpse along by `m_vecRagdollVelocity` now have a man who runs. Tests: `Frame_ACorpse_StartsAsItsPlayerMoved`, `StartOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisPlaceAndVelocityAndNone`. How it was found, with TF2's upward speed wrong (B1094):
 
 *Seen* once, beside TF2's film for B1092: `tf2-2026-pub-pov-clean` tick 21417, a RED Soldier backstabbed in the air. His body is in TF2's picture for some 25 ticks and has left ours after 8, upward. *Measured* in ours: force (−17770, −7454, 14306), velocity
 (−162, 117, 204), force bone 0; the root bone moves 7 to 10 units a tick, about 480 a second up and as much along x. *Measured* in TF2's, by the pelvis's place in its pictures against the recorded view: sideways as ours (−506, −16 against −522, −7), and upward some 40 a second where ours has 471: it stays at 135 and falls to 112 in 19 ticks.
@@ -53554,7 +53574,7 @@ The whole list as counted:
 an inch apart (a heavy), up to six on one limb (a scout), both at rest within the same second. Not run down: which contact first
 answers differently. The brushes are the same; the port's world also holds the map's other two brush objects, which a corpse passes.
 
-## B982 — a new corpse's speed is the one on the wire, not its player's (2026-12-23) — OPEN
+## B982 — a new corpse's speed is the one on the wire, not its player's (2026-12-23) — FIXED by B1093; what is left is B1227
 
 `CRagdoll::Init` gives each limb the motion between two poses, `boneDt` apart (`ragdoll.cpp:121`, `c_baseanimating.cpp:4775`): the
 living player's, 0.05 seconds apart. We give every limb `m_vecRagdollVelocity`. Stated at `IvpRagdoll.Inherit` since corpses had

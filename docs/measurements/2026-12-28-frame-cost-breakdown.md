@@ -66,4 +66,5 @@ About 3 percent is the allocator, most of that its own tracing under WPR.
 
 ## Verdict
 
-No method dominates: the frame is many small costs, and the largest that are the viewer's own and not the engine's are half a millisecond each in a busy SourceTV match, less in a player's demo. Debug and Release differ by no more than two runs of one build do, as both are optimized (D176).
+No method dominates: the frame is many small costs, and the largest that are the viewer's own and not the engine's are half a millisecond each in a busy SourceTV match, less in a player's demo. No difference between Debug and Release is shown, as both are optimized (D176): in the first round of *stv* Debug took 3.59 ms longer, but its own two runs differ by 3.25, in the
+second round 0.08, and in *pov* each was the faster once.

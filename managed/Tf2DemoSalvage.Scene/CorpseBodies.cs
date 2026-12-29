@@ -160,7 +160,7 @@ public sealed class CorpseBodies
         poser.Add([item], Geometry);
         Vector3? root = poser.WornRoot(wearer, item, clock.CurTickAt(dead.FirstTick) * (double)interval);
         _posers.Add(poser);
-        return root ?? new Vector3(dead.X, dead.Y, dead.Z + PlayerHull.CenterHeight(flags: null));
+        return root ?? new Vector3(dead.Start.X, dead.Start.Y, dead.Start.Z + PlayerHull.CenterHeight(flags: null));
     }
 
     /// <summary>How long a corpse plays its death animation before it is a ragdoll, in seconds; null for one that plays none.</summary>

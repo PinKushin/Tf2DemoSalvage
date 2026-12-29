@@ -220,9 +220,19 @@ public readonly record struct SceneRagdoll(
 
     /// <summary>
     /// How its player moved as it was made, units a second, which each of its limbs starts with
-    /// (<see cref="ClientEntityList.MotionOfTheDead"/>, B1093); null for one no client made.
+    /// (<see cref="ClientEntityList.StartOfTheDead"/>, B1093); null for one no client made.
     /// </summary>
     public (float X, float Y, float Z)? Motion { get; init; }
+
+    /// <summary>
+    /// Where its player was drawn as it was made, from whose bones a whole corpse starts (`GetRagdollInitBoneArrays`,
+    /// `c_tf_player.cpp:911`, B1094); null for a dormant one, whose corpse lies at `m_vecRagdollOrigin` (`:797-799`).
+    /// The server writes that one while lag compensation has him moved back, so it is behind him by his killer's ping.
+    /// </summary>
+    public (float X, float Y, float Z)? Stood { get; init; }
+
+    /// <summary>Where a whole corpse starts; a gib starts at `m_vecRagdollOrigin` (`c_tf_player.cpp:1106`).</summary>
+    public (float X, float Y, float Z) Start => Stood ?? (X, Y, Z);
 
     /// <summary>`m_bElectrocuted`: killed by a medic's charged attack, whose sparks it is made with (`c_tf_player.cpp:934-940`, B1092).</summary>
     public bool Electrocuted { get; init; }

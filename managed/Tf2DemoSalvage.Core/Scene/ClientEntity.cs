@@ -1153,6 +1153,16 @@ public sealed class ClientEntity
     /// <summary>A TF player's `m_bIsMiniBoss` (`DT_TFPlayer`, `c_tf_player.cpp:3779`): a giant robot.</summary>
     public bool IsMiniBoss { get; set; }
 
+    /// <summary>`m_PlayerClass.m_vecCustomModelOffset`; zero unsent.</summary>
+    public (float X, float Y, float Z) CustomModelOffset { get; set; }
+
+    /// <summary>`C_TFPlayer::GetRenderOrigin` of a player at a place, which adds a custom model's offset (`c_tf_player.cpp:10697-10706`).</summary>
+    /// <param name="at">The place.</param>
+    /// <returns>Where he is drawn.</returns>
+    internal (float X, float Y, float Z) RenderOrigin((float X, float Y, float Z) at) => CustomModel is null
+        ? at
+        : (at.X + CustomModelOffset.X, at.Y + CustomModelOffset.Y, at.Z + CustomModelOffset.Z);
+
     /// <summary>A TF player's `m_bViewingCYOAPDA` (`DT_TFPlayer`, `c_tf_player.cpp:3834`).</summary>
     public bool ViewingCyoaPda { get; set; }
 

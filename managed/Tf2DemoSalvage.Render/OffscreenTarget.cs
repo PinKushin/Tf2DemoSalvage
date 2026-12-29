@@ -715,9 +715,12 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="camera">The view-projection matrix.</param>
     /// <param name="firstQuad">The first quad to draw.</param>
     /// <param name="quads">How many.</param>
+    /// <param name="fog">The fog they stand in, or null for none; the eye is at the world's origin.</param>
+    /// <param name="toneMapScale">The view's tone-map scale.</param>
     /// <exception cref="ArgumentNullException">A list or the camera is null.</exception>
     public void DrawDetailSprites(
-        IReadOnlyList<DetailSpriteVertex> corners, MapTexture sheet, float[] camera, int firstQuad, int quads)
+        IReadOnlyList<DetailSpriteVertex> corners, MapTexture sheet, float[] camera, int firstQuad, int quads,
+        Tf2DemoSalvage.Core.Scene.SceneFog? fog = null, float toneMapScale = 1f)
     {
         ArgumentNullException.ThrowIfNull(corners);
         ArgumentNullException.ThrowIfNull(camera);
@@ -729,6 +732,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         _detailSheet = WorldRenderer.UploadTexture(_device, _context, sheet);
 
         _detail.SetSheet(_detailSheet);
+        _detail.SetGrass(fog, default, toneMapScale);
         _detail.Upload(_device, _context, corners);
         _detail.Draw(_device, _context, camera, firstQuad * DetailSprites.CornersPerQuad, quads * DetailSprites.CornersPerQuad);
     }

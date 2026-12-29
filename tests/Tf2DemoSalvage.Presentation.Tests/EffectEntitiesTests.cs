@@ -8,6 +8,7 @@ using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
+using Tf2DemoSalvage.Scene.Tests;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -150,6 +151,45 @@ public sealed class EffectEntitiesTests
 
         beside.SelectMany(static batch => batch.Corners).ShouldNotBeEmpty("the control: the spotlight draws from here");
         built.SelectMany(static batch => batch.Corners).ShouldBe(beside.SelectMany(static batch => batch.Corners));
+    }
+
+    /// <summary>
+    /// A beam that stands still goes through the map's tree once, however many views ask for it and place it, in this frame and the next: the main one, the
+    /// sky's, a water view and a monitor each hand on whose box it is (`RenderableChanged`, `clientleafsystem.cpp:1274`; B1217). One that moves goes again.
+    /// </summary>
+    [Test]
+    public void BuildOver_AStillBeamInEveryViewOfTwoFrames_GoesThroughTheTreeOnce()
+    {
+        ((float X, float Y, float Z) f, (float X, float Y, float Z) r, (float X, float Y, float Z) u) = Camera.Basis();
+        BspLeafTree tree = OneWayLeaves.Tree();
+        FakePosedEntities models = new();
+        EffectEntities effects = new(models, new RecordingLogger());
+        (Vector3 forward, Vector3 right, Vector3 up) = Axes();
+        SceneProp moved = Spotlight() with { Pose = Spotlight().Pose with { Z = 120f } };
+
+        Frames(Spotlight()).ShouldBe(1);
+        Frames(moved).ShouldBe(2, "the control: a beam that changed");
+
+        long Frames(SceneProp beam)
+        {
+            for (int frame = 0; frame < 2; frame++)
+            {
+                RenderableView view = new([OneWayLeaves.Above], default, Camera.Origin, r, u, f, Camera, 1, 1024f);
+
+                models.WorldView = new CollationView(
+                    default,
+                    new RenderableViews(
+                        [OneWayLeaves.Above], [OneWayLeaves.Above], default, [view], [new MonitorRenderableView(view with { ViewId = 2 }, 0)], SkyCamera: Camera),
+                    tree);
+
+                effects.BuildOver(Frame(beam), Map(), forward, right, up, static _ => 1f).ShouldNotBeEmpty("the main view");
+                effects.SkyBuilt.ShouldNotBeEmpty("the sky's");
+                effects.WaterBuilt.ShouldHaveSingleItem().ShouldNotBeEmpty("the water's");
+                effects.MonitorsBuilt.ShouldHaveSingleItem().ShouldNotBeEmpty("the monitor's");
+            }
+
+            return effects.BoxesWalked;
+        }
     }
 
     /// <remarks>

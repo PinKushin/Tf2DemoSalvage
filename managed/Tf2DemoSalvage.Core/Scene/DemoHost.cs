@@ -917,7 +917,7 @@ public sealed partial class DemoHost : IDisposable
                 PlaybackTick,
                 Corpses.Building ? player => Entities?.PoseOfTheDead(player) : null,
                 Corpses.Building ? SceneRagdoll.FadeTimeOf(Entities?.ClientConVars) : SceneRagdoll.DefaultFadeTime,
-                Corpses.Building ? player => Entities?.MotionOfTheDead(player, frame) ?? default : null);
+                Corpses.Building ? player => Entities?.StartOfTheDead(player, frame) ?? default : null);
         }
 
         // The place of a brush hung from a model's attachment, which what follows traces against (B942).
