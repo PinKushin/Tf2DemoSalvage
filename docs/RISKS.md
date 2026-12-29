@@ -51939,7 +51939,7 @@ the smoke of skipped blasts. `docs/memory/driving-tf2-demo-playback.md` has the 
 
 *Seen* in both of GitHub's runs of beta.75's `ModalFramesUiTests`: "the loop never began", for the move and the menu at `8cfe9f3d1`, for the move and the resize at `d615ad2f7`. Everything here passes on the owner's machine, and on GitHub's
 `ModalFramesTests` (a plain window), the file dialog and the third of the three pass too. *Tried, and no cure*: waiting two frame reports before the command is posted. *Ruled out by reading*: the viewer's own message check removes nothing.
-*Not known*: whether the command is lost before the window hears it, or the loop begins and is ended at once. *Now*: the viewer logs each loop `ModalFrames` watches as it begins and ends, with how many run (a move or resize, the window's menu, a file dialog; not the start's question for TF2's folder), and the test's failure gives both counts, what Windows says
+*Seen again* at `15416ccd3` (beta.76), the move and the menu, with the counts below: 0 began, 0 ended, flags 0. So no loop is begun and ended at once: the command is lost, or refused, before one begins. *Not known*: which. *Next*: the viewer logs each `WM_SYSCOMMAND` its window is given. *Since beta.75*: the viewer logs each loop `ModalFrames` watches as it begins and ends, with how many run (a move or resize, the window's menu, a file dialog; not the start's question for TF2's folder), and the test's failure gives both counts, what Windows says
 and the viewer's last twenty lines.
 
 ## B1086 — a corpus test finds an unusual hat undrawn that the viewer draws (2026-12-27) — OPEN, the test's fault
