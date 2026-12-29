@@ -564,6 +564,10 @@ public sealed class ImpactParticles
                 {
                     into.Add(jet, LightOf(entity.Index, jet.Ramp), eye, forward, right, up, sees, place);
                 }
+                else if (entity is { WorldText: { } text, ShowsText: true })
+                {
+                    into.Add(text, entity.AbsOrigin, entity.AbsAngles, right, up, _frame.Host.CurTime, entities.ClientConVars, sees, place);
+                }
                 else if (entity.SmokeVolume is { } volume)
                 {
                     (float x, float y, float z) = entity.AbsOrigin;

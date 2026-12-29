@@ -335,6 +335,8 @@ public static class EngineConVars
         new("r_screenfademinsize", "0", Replicated: false, Cheat: true),                     // viewrender.cpp:166; cvarlist.log "cheat", B717
         new("r_screenfademaxsize", "0", Replicated: false, Cheat: true),                     // viewrender.cpp:167; cvarlist.log "cheat", B717
         new("r_drawviewmodel", "1", Replicated: false, Cheat: false),                        // viewrender.cpp:116
+        new("pointworldtext_rainbowspeed_time", "100.0f", Replicated: false, Cheat: false),  // c_point_worldtext.cpp:785, B1201
+        new("pointworldtext_rainbowspeed_char", "15.0f", Replicated: false, Cheat: false),   // c_point_worldtext.cpp:786
         new("r_lightaverage", "1", Replicated: false, Cheat: false),                         // engine.dll, B676
         new("r_lightinterp", "5", Replicated: false, Cheat: true),                           // engine.dll, flags 0x4000, B676
         new("r_worldlights", "4", Replicated: false, Cheat: false),                          // engine.dll FUN_180010150, B676

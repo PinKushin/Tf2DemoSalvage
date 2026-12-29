@@ -1267,6 +1267,17 @@ public sealed class ClientEntity
     /// <summary>A `C_SteamJet`'s steam, set on creation; null for every other class (B990).</summary>
     public ClientSteamJet? SteamJet { get; internal set; }
 
+    /// <summary>A `C_PointWorldText`'s text, set on creation; null for every other class (B1201).</summary>
+    public ClientWorldText? WorldText { get; internal set; }
+
+    /// <summary>
+    /// Whether a view is handed its text: there, and no `EF_NODRAW`, which is all its `ShouldDraw` asks (`c_point_worldtext.cpp:626-629`), so
+    /// `kRenderNone` does not hide it. A blend of 0 does, and `kRenderEnvironmental`, which is in no list a view draws (`c_baseentity.cpp:5661-5701`).
+    /// *Not carried*: a render effect that blinks it.
+    /// </summary>
+    public bool ShowsText => WorldText is not null && !IsDormant && (Effects & NoDrawEffect) == 0 &&
+        (RenderMode == RenderModes.Normal || (RenderMode != RenderModes.Environmental && RenderAlpha != 0));
+
     /// <summary>A `C_FuncSmokeVolume`'s puffs, set on creation; null for every other class (B990).</summary>
     public ClientSmokeVolume? SmokeVolume { get; internal set; }
 

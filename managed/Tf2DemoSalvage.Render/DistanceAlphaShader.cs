@@ -1,10 +1,14 @@
 using System;
 
+using Silk.NET.Core.Native;
+using Silk.NET.Direct3D11;
+
 namespace Tf2DemoSalvage.Render;
 
 /// <summary>
 /// `#if DISTANCEALPHA` of `vertexlit_and_unlit_generic_ps2x.fxc:281-329` as HLSL, shared by the two pixel shaders that draw an
-/// `UnlitGeneric` whose alpha is a distance: the VGUI surface's and the world's (a spawn door's no-entry sign, B1099).
+/// `UnlitGeneric` whose alpha is a distance: the VGUI surface's, the world's (a spawn door's no-entry sign, B1099) and the sprites' (a text
+/// hung in the world, B1201).
 /// </summary>
 internal static class DistanceAlphaShader
 {
@@ -57,6 +61,41 @@ internal static class DistanceAlphaShader
         }
 
         """;
+
+    /// <summary>The slot where a shader keeps <see cref="Fields"/> in a buffer of their own, `b9`.</summary>
+    private const uint Slot = 9;
+
+    /// <summary>Binds a material's <see cref="Fields"/> at <see cref="Slot"/>, by the viewport now bound.</summary>
+    /// <param name="device">The device.</param>
+    /// <param name="context">The context.</param>
+    /// <param name="shape">The material's distance alpha.</param>
+    /// <param name="buffer">The caller's buffer, made on its first use.</param>
+    internal static unsafe void Bind(
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, VguiDistanceAlpha shape, ref ComPtr<ID3D11Buffer> buffer)
+    {
+        if (buffer.Handle is null)
+        {
+            BufferDesc description = new()
+            {
+                ByteWidth = Floats * sizeof(float),
+                Usage = Usage.Dynamic,
+                BindFlags = (uint)BindFlag.ConstantBuffer,
+                CPUAccessFlags = (uint)CpuAccessFlag.Write,
+            };
+
+            SilkMarshal.ThrowHResult(device.CreateBuffer(in description, null, ref buffer));
+        }
+
+        uint viewports = 1;
+        Viewport viewport = default;
+        context.RSGetViewports(ref viewports, ref viewport);
+
+        MappedSubresource mapped = default;
+        SilkMarshal.ThrowHResult(context.Map(buffer, 0, Map.WriteDiscard, 0, ref mapped));
+        Write(shape, Math.Max(1, (int)viewport.Width), Math.Max(1, (int)viewport.Height), new Span<float>(mapped.PData, Floats));
+        context.Unmap(buffer, 0);
+        context.PSSetConstantBuffers(Slot, 1, ref buffer);
+    }
 
     /// <summary>Writes <see cref="Fields"/> for a material.</summary>
     /// <param name="shape">Its distance alpha.</param>

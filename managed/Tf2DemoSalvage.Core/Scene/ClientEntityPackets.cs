@@ -251,6 +251,7 @@ public sealed class ClientEntityPackets(
                     ? new ClientSmokeStackEntity(index)
                     : null;
                 entity.SteamJet = string.Equals(state.ClassName, ClientSteamJet.ClassName, StringComparison.Ordinal) ? new ClientSteamJet(index) : null;
+                entity.WorldText = string.Equals(state.ClassName, ClientWorldText.ClassName, StringComparison.Ordinal) ? new ClientWorldText() : null;
                 entity.SmokeVolume = string.Equals(state.ClassName, ClientSmokeVolume.ClassName, StringComparison.Ordinal)
                     ? new ClientSmokeVolume()
                     : null;
@@ -396,6 +397,7 @@ public sealed class ClientEntityPackets(
         entity.SmokeStack?.Receive(
             state, state.Integer($"{ClientSmokeStackEntity.Table}.m_iMaterialModel") is > 0 and int smoke ? models?.Path(smoke - 1) : null);
         entity.SteamJet?.Receive(state);
+        entity.WorldText?.Receive(state);
         entity.SmokeVolume?.Receive(state);
         entity.Wind?.Receive(state);
         entity.SniperDot?.Receive(state);

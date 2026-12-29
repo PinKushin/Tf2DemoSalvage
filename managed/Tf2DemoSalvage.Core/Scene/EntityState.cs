@@ -137,6 +137,10 @@ public sealed partial class EntityState
                 "m_SpreadSpeed", "m_Speed", "m_StartSize", "m_EndSize", "m_Rate", "m_JetLength", "m_bEmit", "m_bFaceLeft", "m_nType",
                 "m_spawnflags", "m_flRollSpeed",
             ],
+            [ClientWorldText.Table] =
+            [
+                "m_szText", "m_colTextColor", "m_flTextSize", "m_flTextSpacingX", "m_flTextSpacingY", "m_nOrientation", "m_nFont", "m_bRainbow",
+            ],
             [ClientSmokeVolume.Table] =
             [
                 "m_Color1", "m_Color2", "m_MaterialName", "m_ParticleDrawWidth", "m_ParticleSpacingDistance", "m_DensityRampSpeed",
