@@ -24,4 +24,15 @@ The owner's machine, a Debug build of `fix/b1217-frame-cost` on `ab8efd74d` with
 
 ## Result
 
+The load beside the runs was not recorded. Mean frame, each round in the order it ran; every held run said at which tick it held, 31200 or 21200:
+
+| round | stv walking | stv held | pov walking | pov held |
+|---|---|---|---|---|
+| 1 (walking first) | 11.13 ms | 9.94 ms | 5.05 ms | 4.54 ms |
+| 2 (held first) | 14.26 ms | 11.28 ms | 5.25 ms | 5.70 ms |
+| 3 (walking first) | 11.63 ms | 10.42 ms | 5.02 ms | 5.63 ms |
+| mean | 12.34 ms | 10.55 ms | 5.11 ms | 5.29 ms |
+
 ## Verdict
+
+Not shown. In the player's demo the held walk is no faster. In the SourceTV demo it was faster in all three rounds, by 1.8 ms on the mean, but its walking runs differ by 3.1 ms among themselves and the slowest held run is slower than the fastest walking one. So a cost there is possible and three rounds do not settle it.
