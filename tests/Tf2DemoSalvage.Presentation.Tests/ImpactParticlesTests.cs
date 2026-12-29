@@ -227,6 +227,46 @@ public sealed class ImpactParticlesTests
             color => color.Red.ShouldBe(1f, 0.01f), color => color.Green.ShouldBe(0.5f, 0.01f), color => color.Blue.ShouldBe(0.25f, 0.01f));
     }
 
+    /// <summary>
+    /// A text hung in the world through a frame's own path (B1201): where its entity is, in the rainbow of the host's time, 100 degrees a second and 15 a
+    /// letter (`c_point_worldtext.cpp:785-786`, `:857`); none with `EF_NODRAW`.
+    /// </summary>
+    [TestCase(0, true)]
+    [TestCase(0x020, false)]
+    public void WithOver_AMapWithAText_DrawsItInTheTimesRainbow(int effects, bool shown)
+    {
+        DemoMoments played = Timeline(
+            [
+                new(
+                    50,
+                    ClientWorldText.ClassName,
+                    new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                    {
+                        ["DT_PointWorldText.m_vecOrigin"] = PropertyValue.FromVector(500f, 0f, 64f),
+                        ["DT_BaseEntity.m_fEffects"] = PropertyValue.FromInt(effects),
+                        ["DT_PointWorldText.m_szText"] = PropertyValue.FromString("Hi"),
+                        ["DT_PointWorldText.m_bRainbow"] = PropertyValue.FromInt(1),
+                    }),
+            ],
+            [],
+            Effect(600, "CTETFBlood"));
+        (ImpactParticles impacts, _) = Presenter();
+        ImpactMap map = new Map().Data();
+        DemoHost host = new Hosted.Walk(Hosted.DemoOf(played)!).To(400);
+        ImpactFrame frame = Frame(played, 400) with { Host = host };
+        List<DetailSpriteVertex> expected = [];
+
+        WorldTextDraw.Build(
+            host.Entities!.Get(50)!.WorldText!, new Vector3(500f, 0f, 64f), default, default, default, (host.CurTime * 100f, 15f), expected);
+
+        impacts.StepOver(frame, map);
+        List<DetailSpriteVertex> drawn = Quads(impacts.WithOver([], frame, map));
+
+        host.CurTime.ShouldBeGreaterThan(1f, "the control: the hue has turned");
+        expected.Count.ShouldBe(12);
+        drawn.ShouldBe(shown ? expected : []);
+    }
+
     /// <summary>The map is asked for a jet's light once, again when the jet samples again, and again with another map.</summary>
     [Test]
     public void LightOf_AJet_IsAskedOnceForWhatItSampled()

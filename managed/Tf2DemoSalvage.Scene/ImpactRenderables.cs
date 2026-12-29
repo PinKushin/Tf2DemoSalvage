@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
@@ -212,6 +213,48 @@ public sealed class ImpactRenderables
         }
     }
 
+    /// <summary>A text hung in the world, a renderable of its own (B1201).</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="origin">Its entity's `GetAbsOrigin()`.</param>
+    /// <param name="angles">Its entity's `GetAbsAngles()`.</param>
+    /// <param name="right">The view's right.</param>
+    /// <param name="up">The view's up.</param>
+    /// <param name="seconds">`gpGlobals->curtime`, which turns a rainbow.</param>
+    /// <param name="conVars">The watcher's console variables, or null for their defaults.</param>
+    /// <param name="sees">Whether the view collates a box; null collates every one.</param>
+    /// <param name="placeOf">The view's place for a collated box; null places none.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public void Add(
+        ClientWorldText text,
+        (float X, float Y, float Z) origin,
+        (float Pitch, float Yaw, float Roll) angles,
+        Vector3 right,
+        Vector3 up,
+        float seconds,
+        Func<string, string?>? conVars,
+        Func<(Vector3 Min, Vector3 Max), bool>? sees,
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        if (text.Text.IsEmpty)
+        {
+            return;
+        }
+
+        StudioBox local = WorldTextDraw.BoxOf(text);
+        (float minX, float minY, float minZ, float maxX, float maxY, float maxZ) = WorldSpaceBounds.Placed(local, origin, angles);
+        Vector3 at = new(origin.X, origin.Y, origin.Z);
+
+        // `SortEntities` takes the middle of the box as it is unturned (`clientleafsystem.cpp:1770-1776`).
+        Vector3 middle = at + (new Vector3(local.MinX + local.MaxX, local.MinY + local.MaxY, local.MinZ + local.MaxZ) * 0.5f);
+
+        if (Collates((new Vector3(minX, minY, minZ), new Vector3(maxX, maxY, maxZ)), at, sees, placeOf, middle))
+        {
+            WorldTextDraw.Build(text, at, angles, right, up, WorldTextDraw.HueAt(seconds, conVars), CornersFor(WorldTextFonts.MaterialOf(text.Font)));
+        }
+    }
+
     /// <summary>A map's smoke volume, likewise (B990).</summary>
     /// <param name="volume">The volume.</param>
     /// <param name="at">Where its entity is, which moves its box and not its puffs.</param>
@@ -261,7 +304,7 @@ public sealed class ImpactRenderables
     /// <summary>Whether the view collates a box; where it does, what is built next is placed by it.</summary>
     private bool Collates(
         (Vector3 Min, Vector3 Max) box, Vector3 sortOrigin, Func<(Vector3 Min, Vector3 Max), bool>? sees,
-        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf, Vector3? middle = null)
     {
         if (sees is not null && !sees(box))
         {
@@ -269,7 +312,7 @@ public sealed class ImpactRenderables
             return false;
         }
 
-        Vector3 centre = (box.Min + box.Max) * 0.5f;
+        Vector3 centre = middle ?? ((box.Min + box.Max) * 0.5f);
 
         _placement = placeOf is null
             ? null

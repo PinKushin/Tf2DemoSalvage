@@ -82,6 +82,12 @@ public readonly record struct ParticleMaterial(
     /// </summary>
     public (bool Color, bool Alpha)? Unlit { get; init; }
 
+    /// <summary>
+    /// An <c>UnlitGeneric</c>'s <c>$color</c>, in linear light: `g_DiffuseModulation.rgb`, which it multiplies by whether or not it takes its
+    /// corners' color (`vertexlit_and_unlit_generic_ps2x.fxc:374-377`; B1201). One for a material that states none.
+    /// </summary>
+    public (float Red, float Green, float Blue) UnlitColor { get; init; } = (1f, 1f, 1f);
+
     /// <summary>Makes corners what the shader takes of them, whatever built them: once each, as they are handed to be drawn.</summary>
     /// <param name="corners">The corners, their colors as the particle has them.</param>
     /// <param name="from">The first to take.</param>
@@ -132,7 +138,13 @@ public readonly record struct ParticleMaterial(
                 linear = (Linear(color.R), Linear(color.G), Linear(color.B));
             }
 
-            corners[at] = corner with { Red = linear.R, Green = linear.G, Blue = linear.B, Alpha = (takes.Alpha ? corner.Alpha : 1f) * Alpha };
+            corners[at] = corner with
+            {
+                Red = linear.R * UnlitColor.Red,
+                Green = linear.G * UnlitColor.Green,
+                Blue = linear.B * UnlitColor.Blue,
+                Alpha = (takes.Alpha ? corner.Alpha : 1f) * Alpha,
+            };
         }
     }
 
@@ -262,6 +274,7 @@ public readonly record struct ParticleMaterial(
             Unlit = vmt is not null && vmt.Shader.StartsWith("UnlitGeneric", System.StringComparison.OrdinalIgnoreCase)
                 ? (Stated(vmt, "$vertexcolor"), Stated(vmt, "$vertexalpha"))
                 : null,
+            UnlitColor = UnlitColorOf(vmt),
             SecondSequenceZoom = vmt is null ? null : SecondSequenceZoomOf(vmt.Shader, vmt.Value),
             Shader = vmt?.Shader,
             NoFog = vmt is { NoFog: true },
@@ -269,6 +282,16 @@ public readonly record struct ParticleMaterial(
             // Whether an effect on it is a translucent renderable (B734).
             IsTranslucent = IsTranslucentOf(vmt, sheet?.IsTransparent ?? false),
         };
+
+    private static (float Red, float Green, float Blue) UnlitColorOf(VmtMaterial? vmt)
+    {
+        (float red, float green, float blue, float _) = vmt?.Modulation ?? (1f, 1f, 1f, 1f);
+
+        return (Lit(red), Lit(green), Lit(blue));
+
+        // One above 1 is a brightness and stays as it is (`BaseVSShader.cpp:656-658`).
+        static float Lit(float stated) => stated > 1f ? stated : Linear(stated);
+    }
 
     /// <summary>Its `$alpha`, the `srgb?` form first; one for a material that states none.</summary>
     private static float AlphaOf(VmtMaterial? vmt) =>
@@ -466,6 +489,12 @@ public readonly record struct SpriteAdds(float Self, float Second = 0f, bool Sph
     /// </summary>
     public bool FeathersBySceneAlone { get; init; }
 
+    /// <summary>
+    /// An <c>UnlitGeneric</c>'s <c>$distancealpha</c>, whose texture's alpha is how far a texel is from the shape's edge (B1201); null elsewhere. It adds
+    /// nothing, but is one more way to make the pixel.
+    /// </summary>
+    public VguiDistanceAlpha? DistanceAlpha { get; init; }
+
     /// <summary>What fog takes it to; as the next two, set by <see cref="ParticleMaterial.ShaderAdds"/>.</summary>
     public SpriteFog Fog { get; init; }
 
@@ -484,7 +513,7 @@ public readonly record struct SpriteAdds(float Self, float Second = 0f, bool Sph
         if (vmt is not null && vmt.Shader.StartsWith("UnlitGeneric", System.StringComparison.OrdinalIgnoreCase))
         {
             float feather = FeatherOf(vmt.Value("$depthblend") ?? "0", vmt.Value("$depthblendscale"));
-            return new SpriteAdds(0f) { Feather = feather, FeathersBySceneAlone = feather > 0f };
+            return new SpriteAdds(0f) { Feather = feather, FeathersBySceneAlone = feather > 0f, DistanceAlpha = VguiDistanceAlpha.Read(vmt.Value) };
         }
 
         // On unless it says not, as SpriteCard's (`particlesphere_dx9.cpp:36-45`).
