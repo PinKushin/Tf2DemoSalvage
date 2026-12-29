@@ -48382,6 +48382,11 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1291 — `m_hLightingOriginRelative` is not read (2026-12-29) — OPEN, low
+
+*Read* (`c_baseanimating.cpp:3301-3306`, `C_InfoLightingRelative::GetLightingOffset`, `:121`): an entity can take its light from a point set off from it by the difference between an `info_lighting_relative` and its landmark. B272 read the other handle alone. *Measured*: none of the 167 entities of `b1235tank` that send it names one; no other recording was asked,
+and no map was searched for the entity. Where a merged item that is no econ item is lit before its own pose, ours also gives it its wearer's lighting point, which B272 can now have moved, and TF2 the place it hangs from.
+
 ## B1249 — the main map's hills stand as gray shapes in the sky of its backdrop (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1249-terrain-by-leaf`)
 
 *Seen* beside TF2 while B272's hatch was compared (`mvm_decoy`, camera 200 -1700 520, 20 -146): flat shapes of the fog's color over the horizon, where TF2 has the sky. They are the map's own hills, seen from the 3D skybox's camera at 16 times their distance, so wholly fogged.
@@ -51958,7 +51963,10 @@ Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 *Found* by two reviews of B1109's grass. *Read*: the grass's shader ends in `TONEMAP_SCALE_LINEAR` (`vertexlit_and_unlit_generic_ps2x.fxc:504`), the light times the view's exposure, as the ground's does; ours gave that scale to particles alone. So wherever the exposure is not 1, grass was lighter or darker than the ground it stands on by that much.
 With HDR off the scale is 1 and nothing changes. *Observed*, before and after with HDR on in `ctf_2fort`'s yard, where the exposure is near 1: the grass in front changes by up to 7 of 255. Not compared with TF2. *Not known*: since when; it reads as if always. Test: `DrawDetailSprites_GrassAtHalfTheToneMapScale_IsHalfAsLight`.
 
-## B1225 — after a seek the class portrait on the HUD is at another point of its idle motion than when played there (2026-12-28) — OPEN
+## B1225 — after a seek the class portrait on the HUD is at another point of its idle motion than when played there (2026-12-28) — NO FAULT 2026-12-29: TF2's own runs on the computer's clock
+
+*Read*: `GetAutoPlayTime` counts `Plat_MSTime` (`mdlpanel.cpp:39-56`), and the panel's time is that less the moment its sequence was last set (`:547`, `:638`). So two playings of one demo in TF2 stand him differently too, by how long the computer took between the two, and there is no one pose for a tick that a seek could restore (D270 asks for what
+playing there gives). As it was filed:
 
 *Seen* with B1216 (`koth_product`, tick 30000, the 3D portrait by the health): the man stands a little differently by each route. D270 wants them the same. *Likely*, not checked: his animation runs from when the panel was made or last changed, on the window's clock (`VguiMdlPanel.CycleStartTime`), as in TF2, and a seek starts it anew.
 
