@@ -230,6 +230,7 @@ public sealed class ClientEntityPackets(
 
                 entity.Building = SceneBuilding.IsBuilding(state.ClassName) ? new ClientBuilding() : null;
                 entity.Dispenser = ClientDispenser.Is(state.ClassName) ? new ClientDispenser() : null;
+                entity.Sentry = state.ClassName == SceneBuilding.SentrygunClass ? new ClientSentry() : null;
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -263,7 +264,7 @@ public sealed class ClientEntityPackets(
                     list.WindMade(entity);
                 }
 
-                entity.SniperDot = string.Equals(state.ClassName, ClientSniperDot.ClassName, StringComparison.Ordinal) ? new ClientSniperDot() : null;
+                entity.SniperDot = ClientSniperDot.For(state.ClassName);
 
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
                 // class's own `m_flSpawnTime` with curtime (`tf_weaponbase_rocket.cpp:144`, `tf_projectile_base.cpp:102`).
@@ -329,8 +330,13 @@ public sealed class ClientEntityPackets(
             if (held == entity.IsDormant)
             {
                 ClientEntityList.NotifyShouldTransmit(entity, transmit: held);
-                if (!held)
+                if (held)
                 {
+                    entity.Sentry?.Awake(list, entity);
+                }
+                else
+                {
+                    list.SentryShields.Unlink(entity);
                     entity.Minigun?.Dormant(list, entity);
                     entity.Flamethrower?.Dormant(list, entity);
                 }
@@ -538,6 +544,7 @@ public sealed class ClientEntityPackets(
         }
 
         entity.Dispenser?.Receive(state, table, sent.HealingTargets);
+        entity.Sentry?.Receive(state);
 
         if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {

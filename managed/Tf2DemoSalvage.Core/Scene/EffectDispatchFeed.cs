@@ -112,6 +112,9 @@ public readonly record struct SceneEffectDispatch(
     /// </summary>
     public bool EyeGlow { get; init; }
 
+    /// <summary>For a wrangled sentry's beam, `SetControlPoint( 2, … )`: its point 1 is its sentry's <see cref="ClientSentry.LaserEnd"/> (B1310); else null.</summary>
+    public (float X, float Y, float Z)? Laser { get; init; }
+
     /// <summary>Whether `StopEmissionAndDestroyImmediately` has taken it, particles and all.</summary>
     public bool Removed { get; init; }
 
@@ -300,6 +303,7 @@ public sealed class EffectDispatchFeed
     /// <param name="raised"><see cref="SceneEffectDispatch.Raised"/>.</param>
     /// <param name="color">`SetControlPoint( 1, … )`, or null for none.</param>
     /// <param name="pointsRaised"><see cref="SceneEffectDispatch.PointsRaised"/>.</param>
+    /// <param name="laser"><see cref="SceneEffectDispatch.Laser"/>.</param>
     /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
     internal int Create(
         int entity,
@@ -321,7 +325,8 @@ public sealed class EffectDispatchFeed
         bool eyeGlow = false,
         float raised = 0f,
         (float X, float Y, float Z)? color = null,
-        float pointsRaised = 0f)
+        float pointsRaised = 0f,
+        (float X, float Y, float Z)? laser = null)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0,
@@ -342,6 +347,7 @@ public sealed class EffectDispatchFeed
             InEyesOf = inEyesOf,
             EyeGlow = eyeGlow,
             Raised = raised,
+            Laser = laser,
         });
         int index = _created.Count - 1;
         Run(entity, created: true, index, system, tick);

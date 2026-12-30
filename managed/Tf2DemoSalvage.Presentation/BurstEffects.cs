@@ -3061,6 +3061,12 @@ public sealed class BurstEffects
                 colors[0] = (colors[0].Point, ParticleControlPoint.Unoriented(new Vector3(eyes.X, eyes.Y, eyes.Z)));
             }
 
+            // `C_ObjectSentrygun::ClientThink` moves the end of the beam it holds (B1310).
+            if (dispatch.Laser is not null && stopped is null && asked.Colours is { } beam && _frame.Entities?.Get(dispatch.Entity)?.Sentry is { } sentry)
+            {
+                beam[0] = (beam[0].Point, ParticleControlPoint.Unoriented(sentry.LaserEnd));
+            }
+
             AddParticleEffect(walk.Keys + index, dispatch, names, systems, stopped, asked);
         }
 
@@ -3323,13 +3329,24 @@ public sealed class BurstEffects
         Angles = (shell.Angles.X, shell.Angles.Y, shell.Angles.Z),
     });
 
-    /// <summary>`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2` (`effect_dispatch_data.h:37-38`, `c_particle_system.cpp:246-251`); null for none.</summary>
-    private static List<(int Point, ParticleControlPoint At)>? ColoursOf(SceneEffectDispatch dispatch) => dispatch.CustomColours
-        ? [
-            (9, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourOne.X, dispatch.ColourOne.Y, dispatch.ColourOne.Z))),
-            (10, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourTwo.X, dispatch.ColourTwo.Y, dispatch.ColourTwo.Z))),
-        ]
-        : null;
+    /// <summary>
+    /// `CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2` (`effect_dispatch_data.h:37-38`, `c_particle_system.cpp:246-251`), or a sentry's laser's end, which
+    /// moves, and color (`c_obj_sentrygun.cpp:285`, `:445`); null for none.
+    /// </summary>
+    private static List<(int Point, ParticleControlPoint At)>? ColoursOf(SceneEffectDispatch dispatch)
+    {
+        if (dispatch.Laser is { } laser)
+        {
+            return [(1, ParticleControlPoint.Unoriented(Vector3.Zero)), (2, ParticleControlPoint.Unoriented(new Vector3(laser.X, laser.Y, laser.Z)))];
+        }
+
+        return dispatch.CustomColours
+            ? [
+                (9, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourOne.X, dispatch.ColourOne.Y, dispatch.ColourOne.Z))),
+                (10, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourTwo.X, dispatch.ColourTwo.Y, dispatch.ColourTwo.Z))),
+            ]
+            : null;
+    }
 
     /// <summary>The further control points, each where its entity is now (`AddControlPoint`); one whose entity is gone is left out.</summary>
     private List<(int Point, ParticleControlPoint At)> PointsOf(SceneEffectDispatch dispatch)

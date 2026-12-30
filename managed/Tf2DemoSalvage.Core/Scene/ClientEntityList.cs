@@ -448,6 +448,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Medigun?.Removed(this);
             entity.Minigun?.Removed(this);
             entity.Dispenser?.Removed(this);
+            if (entity.Sentry is not null)
+            {
+                ClientSentry.Removed(this, entity);
+            }
+
             entity.Flamethrower?.Removed(this, entity);
             entity.FlameManager?.Removed(this, entity);
             CritBoostRemoved(entity);
@@ -676,6 +681,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Wind?.DataChanged();
             entity.Building?.DataChanged(this, entity);
             entity.Dispenser?.DataChanged(this, entity);
+            entity.Sentry?.DataChanged(this, entity);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
@@ -1220,13 +1226,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="resolve">`CHandle::Get` over the entities as the packets left them, for a think that reads a handle; null finds none.</param>
     /// <param name="interpolation">`GetInterpolationAmount( 0 )` this frame, which a fireball waits.</param>
     /// <param name="flames">What a flame flies through (<see cref="FlameTrace"/>), or null.</param>
+    /// <param name="lasers">Where a wrangled sentry's laser ends (<see cref="LaserEnds"/>), or null.</param>
     public void PerformThinkFunctions(
         float curtime,
         float frameTime = 0f,
         int tick = 0,
         Func<int?, int?>? resolve = null,
         float interpolation = 0f,
-        Func<Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>?>? flames = null)
+        Func<Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>?>? flames = null,
+        Func<ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>? lasers = null)
     {
         FlameWorld? world = null;
 
@@ -1269,6 +1277,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `OnDataChanged` keeps it there.
             entity.Medigun?.Think(this);
 
+            entity.Sentry?.Think(this, entity, frameTime, resolve ?? (static _ => null), lasers);
+
             // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:170-179`, `:223-229`).
             entity.FlameManager?.Think(this, entity, curtime, world ??= new FlameWorld(flames));
 
@@ -1299,6 +1309,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// to another, as `UTIL_TraceRay` under `MASK_SOLID` and `COLLISION_GROUP_DEBRIS`, which no player or building stops. Null for no map.
     /// </summary>
     public Func<DemoHost, Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>?>? FlameTrace { get; init; }
+
+    /// <summary>
+    /// On a host, where a wrangled sentry's laser ends (`c_obj_sentrygun.cpp:412-440`, B1310): the sentry, its enemy, and the player it aims itself
+    /// at or null. Null for no map, and for a sentry with no such muzzle.
+    /// </summary>
+    public Func<DemoHost, ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>? LaserEnds { get; init; }
 
     /// <summary>
     /// `C_BaseAnimating::GetAttachment( number, matrix )` (`c_baseanimating.cpp:2148-2158`) of an entity on a host: the attachment's
@@ -1345,6 +1361,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>The bubbles round players whom a resist keeps (B987), handed by the host.</summary>
     public ResistShields Shields { get; set; } = new();
+
+    /// <summary>The shields round wrangled sentries (B1310).</summary>
+    public SentryShields SentryShields { get; } = new();
 
     /// <summary>The words and numbers over those who are hit and healed (B1308).</summary>
     internal HitEffects Hits { get; } = new();

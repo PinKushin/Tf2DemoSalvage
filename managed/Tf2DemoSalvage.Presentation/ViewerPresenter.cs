@@ -1691,6 +1691,8 @@ public sealed partial class ViewerPresenter : IDisposable
 
                     FlameTrace = host => _loaded?.Shots is { } shots ? FlameTraces.Through(shots, host) : null,
 
+                    LaserEnds = (host, sentry, enemy, aimed) => DemoMoments.ShotsOf(host) is { } traced ? SentryLaser.EndOf(traced, host, sentry, enemy, aimed) : null,
+
                     KartGround = (list, kart) => _loaded?.Level is { } ground ? Scene.Prediction.MovementWorld.GroundUnder(list, ground, kart) : null,
 
                     // What a brush hung from a prop's attachment is carried by (B942), from the map's own models.

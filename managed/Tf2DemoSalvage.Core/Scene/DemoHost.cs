@@ -406,6 +406,10 @@ public sealed partial class DemoHost : IDisposable
     /// <summary>What a flame's points fly through now (<see cref="ClientEntityList.FlameTrace"/>).</summary>
     private Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>? Flames() => Entities?.FlameTrace?.Invoke(this);
 
+    /// <summary>Where a wrangled sentry's laser ends now (<see cref="ClientEntityList.LaserEnds"/>).</summary>
+    private System.Numerics.Vector3? Lasers(ClientEntity sentry, ClientEntity enemy, ClientEntity? aimed) =>
+        Entities?.LaserEnds?.Invoke(this, sentry, enemy, aimed);
+
     /// <summary>The recording as a weapon update on the host finds it: its model state is the host entity's (D295).</summary>
     private WeaponContext WeaponContextFor(IModelFacts install) => new(
         _table!, _precache, _state.NetworkProtocol, _playerSlot, _isSourceTv, _conVars.Lookup(), install, Props!.Weapons, Entities);
@@ -984,7 +988,7 @@ public sealed partial class DemoHost : IDisposable
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
         Entities?.PerformThinkFunctions(
-            frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames);
+            frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames, Lasers);
         foreach (NearMiss miss in Entities?.NearMisses ?? [])
         {
             Entities!.TempEntities?.NearMiss(this, miss);

@@ -76,13 +76,11 @@ public sealed class SniperDots
             Dot made = new(
                 entity.Index, dot.Team == Blue ? BlueMaterial : RedMaterial, place, place, 6f, Strength(dot, owner, entities, host.CurTime), null, false);
 
-            if (!owner.IsDormant && PlayerNow(host, sniper) is { } player && (line ??= lines()) is { } past)
+            if (!owner.IsDormant && PlayerNow(host, sniper) is { } player && LineOf(sniper, owner.Team, dot.IsWranglers) is { } trace)
             {
-                Func<Vector3, Vector3, Vector3> trace = past(sniper, owner.Team);
-
                 if (sniper == own)
                 {
-                    bool grows = owner.Conditions.Has(PlayerConditions.Aiming) && !owner.Conditions.Has(PlayerConditions.Zoomed);
+                    bool grows = !dot.IsWranglers && owner.Conditions.Has(PlayerConditions.Aiming) && !owner.Conditions.Has(PlayerConditions.Zoomed);
 
                     made = made with { Size = grows ? 4f : 2f, OwnView = trace, Grows = grows };
                 }
@@ -99,6 +97,9 @@ public sealed class SniperDots
 
             _dots.Add(made);
         }
+
+        Func<Vector3, Vector3, Vector3>? LineOf(int player, int team, bool wranglers) =>
+            wranglers ? DemoMoments.ShotsOf(host)?.OpposingLineOf(host, player, team) : (line ??= lines())?.Invoke(player, team);
     }
 
     /// <summary>One view's dots, two sprites each.</summary>
@@ -203,13 +204,14 @@ public sealed class SniperDots
 
     private static float Strength(ClientSniperDot dot, ClientEntity owner, ClientEntityList entities, float now)
     {
-        if (owner.ActiveWeapon is { } held && entities.Get(held) is { } weapon &&
+        // A Wrangler's by the clock alone, at the plain rate (`tf_weapon_laser_pointer.cpp:450-451`).
+        if (!dot.IsWranglers && owner.ActiveWeapon is { } held && entities.Get(held) is { } weapon &&
             weapon.ClassName?.StartsWith("CTFSniperRifle", StringComparison.Ordinal) == true)
         {
             return Math.Clamp(weapon.Weapon.ChargedDamage / FullCharge, 0.1f, 1f);
         }
 
-        float rate = ChargePerSecond * (owner.Conditions.Has(PlayerConditions.SniperChargeRageBuff) ? 1.25f : 1f);
+        float rate = ChargePerSecond * (!dot.IsWranglers && owner.Conditions.Has(PlayerConditions.SniperChargeRageBuff) ? 1.25f : 1f);
 
         // `RemapValClamped( flLifeTime, 0.0, 150 / flChargePerSec, 0.1f, 1.0f )`.
         return 0.1f + (0.9f * Math.Clamp((now - dot.ChargeStartTime) / (FullCharge / rate), 0f, 1f));

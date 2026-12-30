@@ -149,6 +149,86 @@ public sealed class SniperDotsConformanceTests
     public void Draw_WhileTheRecordersCameraIsOut_IsNothing(int conditions, int drawn) =>
         Drawn(Host(Red, conditions: conditions, pointOfView: true), AtHisEyes, own: null).Count.ShouldBe(drawn);
 
+    /// <summary>
+    /// A Wrangler's dot (`tf_weapon_laser_pointer.cpp:389-461`, B1310) stops at a man's box, 24 before him, not his hitbox; goes past one cloaked, one of
+    /// its owner's team, and debris; stops at a wall 384 at most from the watcher's own eyes; and is never bigger for his aiming.
+    /// </summary>
+    [TestCase(0, Blue, false, null, 272f, 6f)]
+    [TestCase(0, Blue, true, null, 272f, 6f)]
+    [TestCase(1 << PlayerConditions.Stealthed, Blue, false, null, 1000f, 6f)]
+    [TestCase(0, Red, false, null, 1000f, 6f)]
+    [TestCase(0, Blue, false, Sniper, 272f, 2f)]
+    [TestCase(0, Red, false, Sniper, 380f, 2f)]
+    public void Draw_AWranglersDot_StopsWhereItsTraceDoes(int manConditions, int manTeam, bool debris, int? own, float lands, float across)
+    {
+        DemoHost host = Host(Red, conditions: 1, holdsRifle: true, debris: debris, wranglers: true, manConditions: manConditions, manTeam: manTeam);
+        IReadOnlyList<ParticleBatch> drawn = Drawn(host, AtHisEyes, own);
+
+        Math.Min(drawn[0].Corners[0].X, 1000f).ShouldBe(lands, 0.01f);
+        Across(drawn[0]).Wide.ShouldBe(across, 0.01f);
+    }
+
+    /// <summary>
+    /// A wrangled sentry's laser (`c_obj_sentrygun.cpp:412-440`, B1310) goes from its level's muzzle to the dot, or to three quarters of the eyes of the man
+    /// it aims itself at, where his box or the other team's building stops it and its own team's does not; one with no level has none.
+    /// </summary>
+    [TestCase(1, false, null, 50f)]
+    [TestCase(3, false, null, 50f)]
+    [TestCase(1, true, null, 276f)]
+    [TestCase(1, true, Blue, 170f)]
+    [TestCase(1, true, Red, 276f)]
+    [TestCase(0, false, null, null)]
+    public void EndOf_AWrangledSentrysLine_StopsWhereItsTraceDoes(int level, bool aims, int? solidTeam, float? ends)
+    {
+        DemoHost host = Host(Red, wranglers: true, solidTeam: solidTeam);
+        ClientEntityList entities = host.Entities!;
+        List<string> asked = [];
+        ClientEntity sentry = entities.Create(80);
+        sentry.Builder = Sniper;
+        sentry.Sentry = new ClientSentry { Sent = new SentrySent(true, 1, level, DotEntity, null) };
+        sentry.Model = new ModelFacts([], StaticProp: false, SequenceLoops: null)
+        {
+            LookupAttachment = name =>
+            {
+                asked.Add(name);
+                return 2;
+            },
+            AttachmentCount = 2,
+        };
+
+        Vector3? end = SentryLaser.EndOf(DemoMoments.ShotsOf(host)!, host, sentry, entities.Get(DotEntity)!, aims ? entities.Get(Man) : null);
+
+        (end is { } at ? MathF.Round(at.X, 2) : (float?)null).ShouldBe(ends);
+        asked.ShouldBe(level switch { 1 => ["muzzle"], 3 => ["rocket_l"], _ => [] });
+
+        if (!aims && end is { } dot)
+        {
+            dot.ShouldBe(new Vector3(50f, 60f, 70f));
+        }
+    }
+
+    /// <summary>What a sentry aims at itself is its man's origin and three quarters of his class's eyes, by his size: a Sniper's 75 (:435).</summary>
+    [Test]
+    public void AimedAt_AMan_IsThreeQuartersOfHisEyes()
+    {
+        ClientEntityList list = new(static _ => false);
+        ClientEntity man = list.Create(Man);
+        (man.PlayerClass, man.ModelScale, man.Origin[2]) = (2, 2f, 10f);
+
+        SentryLaser.AimedAt(list.Create(DotEntity), man).ShouldBe(new Vector3(0f, 0f, 10f + (75f * 2f * 0.75f)));
+    }
+
+    /// <summary>It fills in three seconds by its own clock, whatever its owner holds or is under (`:450-451`).</summary>
+    [Test]
+    public void Draw_AWranglersDotHalfwayCharged_IsHalfwayFromATenth()
+    {
+        DemoHost host = Host(Red, chargeStart: Host(Red).CurTime - 1.5f, holdsRifle: true, wranglers: true);
+        host.Entities!.Get(Sniper)!.Conditions = new PlayerConditions(0, 1 << (PlayerConditions.SniperChargeRageBuff - 32), 0, 0, 0);
+        host.Entities.Get(Rifle)!.ClassName = "CTFSniperRifle";
+
+        Across(Drawn(host, AtHisEyes, own: null)[1]).Wide.ShouldBe(3.3f, 0.01f);
+    }
+
     private static (float Wide, float High) Across(ParticleBatch batch) => (
         MathF.Round(batch.Corners.Max(static corner => corner.Y) - batch.Corners.Min(static corner => corner.Y), 3),
         MathF.Round(batch.Corners.Max(static corner => corner.Z) - batch.Corners.Min(static corner => corner.Z), 3));
@@ -175,7 +255,7 @@ public sealed class SniperDotsConformanceTests
 
     private static DemoHost Host(
         int team, int conditions = 0, float chargeStart = 0f, int owner = Handle, int effects = 0, bool holdsRifle = false, bool ownerLeaves = false,
-        bool debris = false, int wall = 0, bool pointOfView = false)
+        bool debris = false, int wall = 0, bool pointOfView = false, bool wranglers = false, int manConditions = 0, int? manTeam = null, int? solidTeam = null)
     {
         MapLevel level = new(null, null, null, new Dictionary<int, string>(), wall == 0 ? null : Wall(wall), null, null, [], [], [], [], null, new VertexNormals([], []));
         PropModels.ModelFrames body = new(
@@ -188,22 +268,26 @@ public sealed class SniperDotsConformanceTests
         ShotWorld world = new(level, new HitscanTracers(static _ => null), []) { Bodies = new HostBodies(_ => body) };
         StubAppearance appearance = new();
 
+        // `COLLISION_GROUP_DEBRIS`, or none.
+        int group = debris ? 1 : 0;
+
         SyntheticEffects.Placed[] placed =
                 [
                     Of(Sniper, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, team), ("m_vecViewOffset[2]", PropertyValue.FromFloat(40f)),
                         ("m_nPlayerCond", PropertyValue.FromInt(conditions))),
-                    Of(Man, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(300f, 0f, 0f, 5 - team)),
+                    Of(Man, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(300f, 0f, 0f, manTeam ?? 5 - team), ("m_nPlayerCond", PropertyValue.FromInt(manConditions))),
                     Of(41, SyntheticEffects.ResourceClass, [], ("001", PropertyValue.FromInt(1)), ("002", PropertyValue.FromInt(1))),
-                    Of(DotEntity, ClientSniperDot.ClassName, [], ("m_vecOrigin", PropertyValue.FromVector(50f, 60f, 70f)), ("m_iTeamNum", PropertyValue.FromInt(team)),
+                    Of(DotEntity, wranglers ? ClientSniperDot.WranglerClassName : ClientSniperDot.ClassName, [], ("m_vecOrigin", PropertyValue.FromVector(50f, 60f, 70f)), ("m_iTeamNum", PropertyValue.FromInt(team)),
                         ("m_hOwnerEntity", PropertyValue.FromInt(owner)), ("m_fEffects", PropertyValue.FromInt(effects)),
                         ("m_flChargeStartTime", PropertyValue.FromFloat(chargeStart))),
                     Of(Rifle, SyntheticEffects.RifleClass, []),
-                    .. debris
+                    .. debris || solidTeam is not null
                         ? new[]
                         {
                             Of(55, SyntheticEffects.SolidClass, [], ("m_nModelIndex", PropertyValue.FromInt(2)), ("m_vecOrigin", PropertyValue.FromVector(200f, 0f, 0f)),
                                 ("m_vecMins", PropertyValue.FromVector(-30f, -30f, 0f)), ("m_vecMaxs", PropertyValue.FromVector(30f, 30f, 60f)),
-                                ("m_nSolidType", PropertyValue.FromInt(2)), ("m_CollisionGroup", PropertyValue.FromInt(1))),
+                                ("m_nSolidType", PropertyValue.FromInt(2)), ("m_CollisionGroup", PropertyValue.FromInt(group)),
+                                ("m_iTeamNum", PropertyValue.FromInt(solidTeam ?? 0))),
                         }
                         : [],
                 ];
@@ -213,7 +297,13 @@ public sealed class SniperDotsConformanceTests
 
         DemoHost host = SyntheticEffects.Played(
             pointOfView ? SyntheticEffects.PointOfViewDemo(placed, changes) : SyntheticEffects.Demo(placed, [], [], changes),
-            list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
+            list: () => new ClientEntityList(_ => false)
+            {
+                TempEntities = new ClientShots(() => world, () => appearance),
+
+                // Attachment n of anything is n units before the sniper's eyes.
+                AttachmentToWorld = static (_, _, number) => [1f, 0f, 0f, number, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 40f],
+            });
 
         if (holdsRifle)
         {

@@ -375,6 +375,34 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         };
     }
 
+    /// <summary>
+    /// `UTIL_TraceLine( …, MASK_SOLID, CTraceFilterIgnoreTeammatesAndTeamObjects( player, COLLISION_GROUP_NONE, team ) )` against the frame as the host
+    /// left it (`tf_player_shared.cpp:14540-14560`, B1310): past everything of the team, anyone who is disguised as one of it, and anyone cloaked.
+    /// </summary>
+    /// <param name="host">The host.</param>
+    /// <param name="player">The player the filter passes over.</param>
+    /// <param name="team">The team it passes over.</param>
+    /// <returns>A line's start and end to its `endpos`; null before a map.</returns>
+    internal Func<Vector3, Vector3, Vector3>? OpposingLineOf(DemoHost host, int player, int team)
+    {
+        if (world() is not { } at)
+        {
+            return null;
+        }
+
+        Stand stand = StandOf(host);
+        Stand opposed = stand with
+        {
+            Players = [.. stand.Players.Where(other =>
+                other.Team != team && !other.Conditions.IsStealthed && !(other.Conditions.Has(PlayerConditions.Disguised) && other.DisguiseTeam == team))],
+            Solids = [.. stand.Solids.Where(solid => solid.TeamNumber != team)],
+        };
+        Func<Vector3, Vector3, Vector3, MeleeHit?> boxes = BoxesOf(
+            at, DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing, TargetsOf(opposed, player), BulletSolids.Of(opposed.Solids, player, spared: null));
+
+        return (from, to) => boxes(from, to, Vector3.Zero)?.End ?? to;
+    }
+
     /// <summary>`trace.surface.flags &amp; SURF_SKY`.</summary>
     /// <param name="hit">What a line met.</param>
     /// <returns>True for the sky.</returns>
