@@ -48384,10 +48384,13 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
-## B1302 — nothing floats in water or is slowed by it (2026-12-30) — OPEN
+## B1302 — nothing floats in water or is slowed by it (2026-12-30) — FIXED, not compared with TF2 on screen
 
-*Read*, while B1074 was built: vphysics gives each water volume a fluid controller, which lifts and slows whatever of the client's own bodies is in it: corpses, gibs, thrown props. Here none has one, so in water each falls as in air. *Not
-looked at*: how far it shows beside TF2. The loose body's splash as it falls in is the rest of B1074.
+*Read*, while B1074 was built: vphysics gives each water volume a fluid controller, which lifts and slows whatever of the client's own bodies is in it: corpses, gibs, thrown props. Here none had one, so in water each fell as in air.
+
+**What was built**: a map's `fluid` blocks (`MapSurfaceTable.Fluids`), the phantom object behind one (`IvpPhantom`), and its buoyancy (`IvpFluid`), each as IVP holds and steps it. How it works, and the
+run beside `vphysics.dll`: `docs/findings/51`, "Water". *Left out, each by what is read*: a ball in water, which TF2's client never makes; the current, which `vbsp` always writes as zero; virtual terrain as a
+phantom. *Not looked at*: a corpse in a map's water beside TF2 itself. The loose body's splash as it falls in is the rest of B1074.
 
 ## B1266 — the "?" over koth_bagel_event's cauldron turns out of step with TF2's and changes in brightness (2026-12-30) — OPEN, low
 

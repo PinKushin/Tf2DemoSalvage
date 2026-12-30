@@ -98,24 +98,14 @@ public sealed class IvpMindistHullConformanceTests
         Should.Throw<InvalidOperationException>(() => new PassFixture(20f, flags: 0x100000).Run(-0.5f));
 
     /// <remarks>
-    /// **A phantom's pair, flags `0x3000` exactly `0x1000`, is handed to `FUN_180097940`**, which is not ported: refused
-    /// when it would be handed off, and filed again as any pair when it would not.
+    /// **A phantom's pair, flags `0x3000` exactly `0x1000`, is handed on as any pair**, to who makes it exact or files it inside
+    /// (`FUN_180097940`, B1302); and one inside, `0x10000`, is handed on at once, however far.
     /// </remarks>
-    [TestCase(2.1f, true)]
-    [TestCase(20f, false)]
-    public void HullPassed_APhantomsPair_IsRefusedOnlyAtTheHandoff(float length, bool refused)
-    {
-        PassFixture fixture = new(length, flags: IvpMindistHull.FiledState | 0x1000);
-
-        if (refused)
-        {
-            Should.Throw<NotSupportedException>(() => fixture.Run(-0.5f));
-        }
-        else
-        {
-            fixture.Run(-0.5f).ShouldBe(IvpHullPassOutcome.Refiled);
-        }
-    }
+    [TestCase(2.1f, 0x1000, IvpHullPassOutcome.HandedOff)]
+    [TestCase(20f, 0x1000, IvpHullPassOutcome.Refiled)]
+    [TestCase(20f, 0x11400, IvpHullPassOutcome.HandedOff)]
+    public void HullPassed_APhantomsPair_IsHandedOnAsAnyAndAtOnceFromInside(float length, int flags, IvpHullPassOutcome outcome) =>
+        new PassFixture(length, flags: IvpMindistHull.FiledState | flags).Run(-0.5f).ShouldBe(outcome);
 
     /// <remarks>
     /// **The pass speed floor is `1e-19`, `DAT_1800f4f20`** (<see cref="IvpMindistHull"/> remarks): with both cores

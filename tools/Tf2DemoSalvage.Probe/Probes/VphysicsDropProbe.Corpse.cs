@@ -358,7 +358,80 @@ public sealed partial class VphysicsDropProbe
                 environment, SolidOf(loaded, solid), Surface(surfaceProps, "default"), default, default, ref parameters);
         }
 
-        return solids.Count;
+        // Its water, `physics_shared.cpp:653-673`.
+        foreach (MapFluid fluid in table.Fluids)
+        {
+            nint volume = VCall<CreatePolyObjectDelegate>(environment, EnvironmentCreatePolyObjectStaticSlot)(
+                environment, SolidOf(loaded, fluid.Index), Surface(surfaceProps, fluid.SurfaceProp), default, default, ref parameters);
+            FluidParams water = new() { Plane = fluid.Plane, Damping = fluid.Damping, GameData = 1 };
+            VCall<CreateFluidDelegate>(environment, 11)(environment, volume, in water);
+        }
+
+        return solids.Count + table.Fluids.Count;
+    }
+
+    /// <summary><c>fluidparams_t</c>, <c>public/vphysics_interface.h:1014-1024</c>; x64 layout.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FluidParams
+    {
+        public Vector4 Plane;
+        public Vector3 Current;
+        public float Damping;
+        public float TorqueFactor;
+        public float ViscosityFactor;
+        public nint GameData;
+        public byte UseAerodynamics;
+        public int Contents;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate nint CreateFluidDelegate(nint environment, nint fluid, in FluidParams parameters);
+
+    /// <summary>
+    /// <c>floating</c> mode (B1302): a model's ragdoll in its bind pose, let go at a point of a map, as over or in its water — in the DLL beside the port.
+    /// </summary>
+    private static void RunFloating(TextWriter output, IReadOnlyList<string> arguments)
+    {
+        string model = arguments[2];
+
+        if (ProbeInstall.Map(arguments[1]) is not { } mapPath || ProbeInstall.Game(output) is not { Archives.IsEmpty: false } game ||
+            game.Archives.Read(model) is not { } modelBytes || game.Archives.Read(Path.ChangeExtension(model, ".phy")) is not { } physicsBytes ||
+            (RagdollBody.Build(PhysicsModel.Read(physicsBytes), StudioBones.Read(modelBytes)) ?? RagdollBody.BuildProp(PhysicsModel.Read(physicsBytes))) is not { } ragdoll ||
+            !VphysicsLibrary.TryLoad(output, out nint module))
+        {
+            output.WriteLine("No such map, model or game.");
+            return;
+        }
+
+        CreateInterfaceDelegate createInterface =
+            Marshal.GetDelegateForFunctionPointer<CreateInterfaceDelegate>(NativeLibrary.GetExport(module, "CreateInterface"));
+
+        if (!TryCreate(output, createInterface, PhysicsVersion, out nint physics) ||
+            !TryCreate(output, createInterface, CollisionVersion, out nint collision) ||
+            !TryCreate(output, createInterface, SurfacePropsVersion, out nint surfaceProps))
+        {
+            return;
+        }
+
+        ParseRealSurfaces(game, surfaceProps);
+        Vector3 at = new(Real(arguments[3]), Real(arguments[4]), Real(arguments[5]));
+        Seeded seeded = new(model, ragdoll, CorpseDropProbe.Pose(ragdoll, at), File.ReadAllBytes(mapPath), game);
+        MapPhysicsModel world = BspPhysicsCollision.Read(BspLumpData.Read(seeded.Map, BspHeader.Parse(seeded.Map).Lump(PhysCollideLump)))
+            .First(static made => made.ModelIndex == 0);
+
+        foreach (MapFluid fluid in MapSurfaceTable.Parse(world.Text).Fluids)
+        {
+            PhysicsLedgeTree? solid = world.Surfaces[fluid.Index];
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"water {fluid.Index} '{fluid.SurfaceProp}' damping {fluid.Damping} plane {fluid.Plane} round {IvpTransform.SourcePosition(solid?.MassCenter ?? default)} {solid?.Radius / IvpTransform.MetresPerInch:0}"));
+        }
+
+        int ticks = arguments.Count > 6 ? int.Parse(arguments[6], CultureInfo.InvariantCulture) : 66;
+        int every = arguments.Count > 7 ? int.Parse(arguments[7], CultureInfo.InvariantCulture) : 4;
+        Compare(output, new Libraries(physics, collision, surfaceProps), seeded, new Rig(ticks, every, InMap: true, static _ => true, arguments.Contains("bodies")));
+
+        static float Real(string text) => float.Parse(text, CultureInfo.InvariantCulture);
     }
 
     /// <summary>The corpse — <c>RagdollCreateObjects</c> then <c>RagdollActivate</c>, <c>ragdoll_shared.cpp:178-392</c>.</summary>

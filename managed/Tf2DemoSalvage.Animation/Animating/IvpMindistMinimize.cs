@@ -37,8 +37,6 @@ public readonly record struct IvpSynapse(IvpLedgeEdge Feature, IvpFeatureKind Ki
 /// </remarks>
 public class IvpMindist : IvpCollision, IIvpTimeEvent
 {
-    private const int PhantomBits = 0xc00;
-    private const int PhantomKeeps = unchecked((int)0xfffcf3ff);
     private const int InvalidState = 2;
     private const int ExactState = 3;
     private const int RecursiveState = 4;
@@ -161,7 +159,7 @@ public class IvpMindist : IvpCollision, IIvpTimeEvent
 
     /// <summary>Deletes the mindist — its slot 0, <c>FUN_180096250</c>, over the destructor <c>FUN_180095fb0</c>.</summary>
     /// <exception cref="InvalidOperationException">
-    /// A record has no object, the objects no environment, or a phantom must be told, which is not ported.
+    /// A record has no object, or the objects no environment.
     /// </exception>
     /// <remarks>
     /// <code>
@@ -179,15 +177,7 @@ public class IvpMindist : IvpCollision, IIvpTimeEvent
         environment.LiveMindists--;
         environment.DeletedMindists++;
 
-        if ((Flags & PhantomBits) != 0)
-        {
-            Flags &= PhantomKeeps;
-
-            if (first.HasPhantom || second.HasPhantom)
-            {
-                throw new InvalidOperationException("A deleted mindist tells its objects' phantoms through FUN_18008b0a0, which is not ported.");
-            }
-        }
+        IvpPhantom.Leave(this);
 
         switch ((Flags << 10) >> 28)
         {

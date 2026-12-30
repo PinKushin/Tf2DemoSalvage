@@ -63,8 +63,11 @@ public sealed class IvpCollisionObject
     /// <summary>The object's extra radius, <c>+0xe0</c>, which a mindist's own and the pair creation's reach add.</summary>
     public float ExtraRadius { get; set; }
 
-    /// <summary>Whether the object has a phantom, <c>+0x38</c>.</summary>
-    public bool HasPhantom { get; set; }
+    /// <summary>What makes it a phantom, <c>+0x38</c>, or null.</summary>
+    public IvpPhantom? Phantom { get; init; }
+
+    /// <summary>Whether it is one.</summary>
+    public bool HasPhantom => Phantom is not null;
 
     /// <summary>The object's cache, <c>+0x70</c>, or null before it is first asked for.</summary>
     public IvpObjectCache? Cache { get; set; }
@@ -450,7 +453,6 @@ public sealed class IvpMindistManager
     /// <param name="minimize">The minimize, <c>FUN_180095cb0</c>.</param>
     /// <param name="queue">The time manager's queue, handed to a frozen mindist's slot 7.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="NotSupportedException">A pair holds bits of <c>0x3000</c>, whose phantom path is not ported.</exception>
     /// <remarks>
     /// **Head first, each next link read before anything is called**, so a pair its slot 7 unfiles does not end the walk. A plain
     /// pair whose minimize left bits of `0xc000` goes to its own slot 7 (<see cref="IvpMindist.Freeze"/>) and nothing else happens
@@ -478,7 +480,7 @@ public sealed class IvpMindistManager
     /// <param name="queue">The time manager's queue, handed to a frozen mindist's slot 7.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="NotSupportedException">
-    /// A pair holds bits of <c>0x3000</c>, or is a ball against a triangle, whose resting contact <c>FUN_180096460</c> is not
+    /// A pair is a ball against a triangle, whose resting contact <c>FUN_180096460</c> is not
     /// ported.
     /// </exception>
     /// <exception cref="InvalidOperationException">The walk would read past the array's count.</exception>
@@ -541,8 +543,8 @@ public sealed class IvpMindistManager
 
         if ((flags & 0x3000) != 0)
         {
-            throw new NotSupportedException(
-                "A pair with bits of 0x3000 goes on to the phantom path, FUN_180098dd0 and FUN_180097d60, which is not ported.");
+            IvpPhantom.Recheck(mindist, queue);
+            return;
         }
 
         if ((flags & 0xC000) != 0)
@@ -636,7 +638,7 @@ public sealed class IvpHullPass
     /// <summary>Record 1's core's speed bounds.</summary>
     public required IvpCoreBounds SecondBounds { get; init; }
 
-    /// <summary><c>FUN_1800977f0</c> — <see cref="IvpMindistHull.BecomeExact"/> over the environment.</summary>
+    /// <summary><c>FUN_1800977f0</c> — <see cref="IvpMindistHull.BecomeExact"/> over the environment — or a phantom's pair's <c>FUN_180097940</c>, <see cref="IvpPhantom.Become"/>.</summary>
     public required Action<IvpMindist> HandOff { get; init; }
 
     /// <summary>The minimize with no step budget, <c>FUN_180095ad0</c>, which a larger mindist runs first when told.</summary>
@@ -715,8 +717,6 @@ public static class IvpMindistHull
 
     private const int UnmeasuredBits = 0x30000;
     private const int FrozenBits = 0xC000;
-    private const int ParkedMask = 0x3000;
-    private const int Parked = 0x1000;
     private const int RemovalStateLimit = 0x21;
 
     /// <summary>Splits a gap between two sides by speed — the split in <c>FUN_180099380</c> and <c>FUN_180097d60</c>.</summary>
@@ -846,7 +846,6 @@ public static class IvpMindistHull
     /// <exception cref="InvalidOperationException">
     /// The flags name a synapse record past the two, or a mindist in the recursive state is not a larger one.
     /// </exception>
-    /// <exception cref="NotSupportedException">A phantom's pair at its handoff.</exception>
     /// <remarks>
     /// **Unless the flags hold bits of `0x30000`, the pair is measured again from the cores and hulls at now**, synapse A
     /// first: `d` is `A − B` along the normal, each core placed at `+0x150 + +0x170·(float)(now − +0x1d0)` in double; each
@@ -913,11 +912,6 @@ public static class IvpMindistHull
                 objectB.Hull.Reinstall(mindist.HullRecord(recordOneIsA ? 0 : 1), now, share * speedB);
                 return IvpHullPassOutcome.Refiled;
             }
-        }
-
-        if ((mindist.Flags & ParkedMask) == Parked)
-        {
-            throw new NotSupportedException("A phantom's pair is handed to FUN_180097940, which is not ported.");
         }
 
         pass.First.Hull.Remove(mindist.HullRecord(0));

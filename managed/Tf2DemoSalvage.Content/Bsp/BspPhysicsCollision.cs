@@ -239,6 +239,9 @@ public sealed record MapSurfaceTable(
     IReadOnlyDictionary<int, string> Materials,
     bool HasVirtualTerrain)
 {
+    /// <summary>Each `fluid` block, the map's water volumes, in the text's order (B1302).</summary>
+    public IReadOnlyList<MapFluid> Fluids { get; init; } = [];
+
     /// <summary>Parses one brush model's collision text.</summary>
     /// <param name="text">The KeyValues half of a <see cref="MapPhysicsModel"/>.</param>
     /// <returns>What it declares.</returns>
@@ -254,6 +257,8 @@ public sealed record MapSurfaceTable(
         ArgumentNullException.ThrowIfNull(text);
 
         List<(int Index, int Contents)> solids = [];
+        List<MapFluid> fluids = [];
+        MapFluid fluid = MapFluid.Unsaid;
         Dictionary<int, string> materials = [];
 
         bool virtualTerrain = false;
@@ -271,6 +276,12 @@ public sealed record MapSurfaceTable(
                 solids.Add((index, contents));
             }
 
+            if (block.Equals("fluid", StringComparison.OrdinalIgnoreCase))
+            {
+                fluids.Add(fluid);
+            }
+
+            fluid = MapFluid.Unsaid;
             block = string.Empty;
             index = 0;
             contents = 0;
@@ -330,6 +341,10 @@ public sealed record MapSurfaceTable(
                     contents = mask;
                 }
             }
+            else if (block.Equals("fluid", StringComparison.OrdinalIgnoreCase))
+            {
+                fluid = fluid.With(key, value);
+            }
 
             return true;
         });
@@ -337,6 +352,48 @@ public sealed record MapSurfaceTable(
         // **The last block has no successor to close it**, the same trap a `.phy` has.
         Close();
 
-        return new MapSurfaceTable(solids, materials, virtualTerrain);
+        return new MapSurfaceTable(solids, materials, virtualTerrain) { Fluids = fluids };
+    }
+}
+
+/// <summary>A `fluid` block: a solid that is water — `fluid_t`, as `ParseFluid` reads it (`vphysics.dll`, `utils/vbsp/ivp.cpp:359-372`; B1302).</summary>
+/// <param name="Index">Its solid; −1 unsaid.</param>
+/// <param name="SurfaceProp">Its surface property.</param>
+/// <param name="Damping">`damping`.</param>
+/// <param name="Plane">`surfaceplane`: the way up from it, and how far along that it stands, in Source's inches.</param>
+/// <remarks>Its `contents` and its `currentvelocity`, which `vbsp` always writes as zero, are not read.</remarks>
+public readonly record struct MapFluid(int Index, string SurfaceProp, float Damping, System.Numerics.Vector4 Plane)
+{
+    /// <summary>One that says nothing.</summary>
+    internal static MapFluid Unsaid { get; } = new(-1, "water", 0f, default);
+
+    /// <summary>It with one more key read.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="value">Its value.</param>
+    /// <returns>It.</returns>
+    internal MapFluid With(string key, string value)
+    {
+        if (key.Equals("surfaceprop", StringComparison.OrdinalIgnoreCase))
+        {
+            return this with { SurfaceProp = value };
+        }
+
+        if (key.Equals("index", StringComparison.OrdinalIgnoreCase))
+        {
+            return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) ? this with { Index = index } : this;
+        }
+
+        float[] numbers = Array.ConvertAll(
+            value.Split(' ', StringSplitOptions.RemoveEmptyEntries),
+            static word => float.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) ? number : 0f);
+
+        if (key.Equals("damping", StringComparison.OrdinalIgnoreCase) && numbers.Length > 0)
+        {
+            return this with { Damping = numbers[0] };
+        }
+
+        return key.Equals("surfaceplane", StringComparison.OrdinalIgnoreCase) && numbers.Length >= 4
+            ? this with { Plane = new(numbers[0], numbers[1], numbers[2], numbers[3]) }
+            : this;
     }
 }
