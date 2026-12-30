@@ -150,6 +150,9 @@ public sealed class CorpseBody
     internal Vector3? Touched { get; set; }
 
     internal bool WasAwake { get; set; }
+
+    /// <summary>Its entity's `GetAbsOrigin()` during a step: where the last one left its root (`RagdollMoved`). Kept only where there is water to fall into.</summary>
+    internal Vector3 Stood { get; set; }
 }
 
 /// <summary>
@@ -550,11 +553,17 @@ public sealed class ClientCorpses
     }
 
     /// <summary>Before `Simulate( frametime )`: who is on the active list.</summary>
-    internal void BeforeStep()
+    /// <param name="wet">Whether the map has water, so that where each stood is asked for.</param>
+    internal void BeforeStep(bool wet)
     {
         foreach (CorpseBody body in _bodies.Values)
         {
             body.WasAwake = body.Ragdoll is { AnyAwake: true };
+
+            if (wet && body is { WasAwake: true, Gib: false, Ragdoll: { } ragdoll })
+            {
+                body.Stood = ragdoll.State()[0].Position;
+            }
         }
     }
 

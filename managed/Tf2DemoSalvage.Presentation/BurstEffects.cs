@@ -182,6 +182,9 @@ public sealed class BurstEffects
     /// <summary>What the client created on an entity itself sits above the glows' (B963).</summary>
     private const long CreatedKeys = 13L << 32;
 
+    /// <summary>A corpse's splashes in slime (B1074).</summary>
+    private const long SlimeKeys = 15L << 32;
+
     /// <summary>
     /// An econ item's attached effects sit above every other burst's, in a space wide enough for start, entry and entity
     /// whole (<see cref="EconKey"/>; B69 g, review F).
@@ -718,6 +721,7 @@ public sealed class BurstEffects
         AddBlood(tick, systems, viewing);
         partAt = Part("camera particles/bursts/blood", partAt);
         AddSplashes(tick, systems);
+        AddSlimeSplashes(tick, systems);
         partAt = Part("camera particles/bursts/splashes", partAt);
         AddSentryMuzzleFlashes(tick, systems);
         partAt = Part("camera particles/bursts/sentries", partAt);
@@ -1183,6 +1187,28 @@ public sealed class BurstEffects
                 Vector3 at = new(entry.X, entry.Y, entry.Z);
 
                 _burstsNow.Add(new ParticleBurst(SplashKeys + index, definition, ParticleControlPoint.Unoriented(at), impact.Tick));
+            }
+        }
+    }
+
+    /// <summary>What a corpse throws up as it falls into slime: `FX_GunshotSlimeSplash`, five in one place (B1074); water's are <see cref="ImpactParticles"/>'.</summary>
+    private void AddSlimeSplashes(int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if ((_frame.Entities?.Physics as ClientPhysics)?.Splashes.All is not { Count: > 0 } splashes ||
+            !systems.TryGetValue(ImpactEffects.SlimeSplashSystem, out ParticleSystem? definition))
+        {
+            return;
+        }
+
+        for (int index = splashes.Count - 1; index >= 0 && splashes[index].Tick >= tick - BloodWindowTicks; index--)
+        {
+            BodySplash splash = splashes[index];
+
+            for (int one = 0; splash is { Slime: true, Hard: true } && splash.Tick <= tick && one < BodySplash.HardSplashes; one++)
+            {
+                _burstsNow.Add(new ParticleBurst(
+                    SlimeKeys + ((long)index * BodySplash.HardSplashes) + one, definition, ParticleControlPoint.Unoriented(splash.Center), splash.Tick));
             }
         }
     }

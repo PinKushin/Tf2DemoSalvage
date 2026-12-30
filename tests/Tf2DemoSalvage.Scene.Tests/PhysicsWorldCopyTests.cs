@@ -7,7 +7,6 @@ using System.Runtime.CompilerServices;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
-using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -119,17 +118,7 @@ public sealed class PhysicsWorldCopyTests
             [.. new[] { ("default", 1250f), ("water", 2000f) }.Select(static of =>
                 new VphysicsSurface(of.Item1, new SurfacePhysicsParams(0.8f, 0.25f, of.Item2, 0f, 0f), hasSecondFriction: false))]));
         IvpRagdollWorld world = map.Environment(Step);
-        PhysicsLedgeTree far = Animation.Tests.IvpTestSurface.Boxes((new Vector3(0f, 500f, 0f), new Vector3(0.5f)));
-        PhysicsLedgeTree pool = Animation.Tests.IvpTestSurface.Boxes((new Vector3(0f, -1.25f, 0f), new Vector3(4f, 1.25f, 4f)));
-        world.AddMap(
-            [
-                new MapPhysicsModel(
-                    0, 2, [], string.Create(System.Globalization.CultureInfo.InvariantCulture, $"fluid {{ \"index\" \"1\" \"surfaceprop\" \"water\" \"damping\" \"0.01\" \"surfaceplane\" \"0 0 1 {Surface}\" }}"), [])
-                {
-                    Surfaces = [far, pool],
-                },
-            ],
-            new Dictionary<int, Vector3>());
+        world.AddMap([BodySplashConformanceTests.Water(Surface)], new Dictionary<int, Vector3>());
         (IvpRagdollWorld World, IvpRagdoll[] Bodies) original =
             (world, [IvpRagdoll.CreateLoose(world, map.Model(LoosePropFixture.Can)!.Body!, new Vector3(0f, 0f, Surface + 20f), Quaternion.Identity)]);
         for (int tick = 0; tick < copiedAt; tick++)
@@ -149,6 +138,7 @@ public sealed class PhysicsWorldCopyTests
             original.World.Simulate(Step);
             copy.World.Simulate(Step);
             Places(copy.Bodies).ShouldBe(Places(original.Bodies), $"{tick} ticks on");
+            copy.World.TakeFluidTouches().Count.ShouldBe(original.World.TakeFluidTouches().Count, "each hears of its own");
         }
 
         // The can is 7.87 inches high and 1250/2000 of it is under, bobbing; on the floor its middle is at 4.

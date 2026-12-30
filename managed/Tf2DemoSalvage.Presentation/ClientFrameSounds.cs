@@ -150,7 +150,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         Ramp(weapons);
         bool silent = weapons.Acts.Count == 0 && spark == _sparks && mapBlast == _mapBlasts && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
             list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0 &&
-            _scrapes.Playing == 0 && ClientPhysics.Of(host) is null or { Impacts.Count: 0, Frictions.Count: 0 };
+            _scrapes.Playing == 0 && ClientPhysics.Of(host) is null or { Impacts.Count: 0, Frictions.Count: 0, Splashes.Now: 0 };
         if (silent || world() is not { } at)
         {
             return;
@@ -218,6 +218,22 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         if (at.Surfaces is not { } surfaces || ClientPhysics.Of(host) is not { } physics)
         {
             return;
+        }
+
+        // `FX_GunshotSplash` and its slime twin end with a sound each, from the world (`fx_water.cpp:237-248`), and a hard splash is five of them (B1074).
+        for (int index = physics.Splashes.All.Count - physics.Splashes.Now; index < physics.Splashes.All.Count; index++)
+        {
+            BodySplash splash = physics.Splashes.All[index];
+
+            for (int one = 0; splash.Hard && one < BodySplash.HardSplashes; one++)
+            {
+                if (EntitySounds.Emit(
+                    host.PlaybackTick, ExplosionSounds.FromWorld, "Physics.WaterSplash", (splash.Center.X, splash.Center.Y, splash.Center.Z),
+                    at.Scripts, emitted: false, ClientSoundPhase.Physics) is { } heard)
+                {
+                    _frame.Add(heard);
+                }
+            }
         }
 
         IReadOnlyList<PhysicsImpactSound> struck = physics.Impacts;

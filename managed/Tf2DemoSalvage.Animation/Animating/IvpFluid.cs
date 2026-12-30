@@ -17,6 +17,7 @@ namespace Tf2DemoSalvage.Animation.Animating;
 public sealed class IvpFluid : IIvpPhantomListener
 {
     private readonly Dictionary<IvpRigidBody, IvpBuoyancyController> _controllers = [];
+    private readonly Action<IvpFluid, IvpRigidBody>? _entered;
 
     /// <summary>A water volume's effect.</summary>
     /// <param name="density">The density of its surface property, in kg/m³.</param>
@@ -24,8 +25,12 @@ public sealed class IvpFluid : IIvpPhantomListener
     /// <param name="down">Its surface's normal, into the water, in IVP's axes.</param>
     /// <param name="height">How far against that the surface stands from the world's origin, in metres.</param>
     /// <param name="gravity">The environment's gravity, IVP's axes and metres.</param>
-    public IvpFluid(float density, float damping, (float X, float Y, float Z) down, float height, (float X, float Y, float Z) gravity)
+    /// <param name="entered">`IPhysicsCollisionEvent::FluidStartTouch`, told of each core that comes in; null for nobody.</param>
+    public IvpFluid(
+        float density, float damping, (float X, float Y, float Z) down, float height, (float X, float Y, float Z) gravity,
+        Action<IvpFluid, IvpRigidBody>? entered = null)
     {
+        _entered = entered;
         Density = density;
         Damping = damping;
         Down = down;
@@ -80,6 +85,7 @@ public sealed class IvpFluid : IIvpPhantomListener
         IvpBuoyancyController controller = new(this, core);
         _controllers[core] = controller;
         IvpSimulationUnit.Register(core, controller);
+        _entered?.Invoke(this, core);
     }
 
     /// <inheritdoc/>

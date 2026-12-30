@@ -202,7 +202,24 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
 
         // `Simulate( frametime * cl_phys_timescale.GetFloat() )`.
         Simulate(frame with { FrameTime = frame.FrameTime * MapClientProps.Number("cl_phys_timescale", host.Entities?.ClientConVars) }, world);
+        Splash(host, frame, world);
         StartEffects(host);
+    }
+
+    /// <summary>What its dead splash as they fall into water (`CCollisionEvent::FluidStartTouch`, B1074).</summary>
+    public BodySplashes Splashes { get; } = new();
+
+    private void Splash(DemoHost host, PhysicsFrame frame, IvpRagdollWorld world)
+    {
+        Splashes.Begin(frame.CurTime);
+
+        foreach (PhysicsFluidTouch touch in world.TakeFluidTouches())
+        {
+            if (Corpses.EntityOf(touch.Ragdoll) is { } entity && Corpses.Bodies.GetValueOrDefault(entity) is { } body)
+            {
+                Splashes.Touch(body, touch, frame.Tick, frame.CurTime, host.Entities is { } entities ? entities.PointContents?.Invoke(entities) : null);
+            }
+        }
     }
 
     /// <summary>The pieces and loose props whose own model lists effects, by index, each with what follows it (B1026).</summary>
@@ -334,7 +351,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         }
 
         long from = Stopwatch.GetTimestamp();
-        Corpses.BeforeStep();
+        Corpses.BeforeStep(world.HasWater);
         world.Simulate(frame.FrameTime);
         Corpses.AfterStep(frame);
         Props.AfterStep();

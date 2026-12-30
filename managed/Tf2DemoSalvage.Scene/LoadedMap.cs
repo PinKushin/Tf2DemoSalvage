@@ -181,6 +181,7 @@ public sealed class LoadedMap
                 // systems the client makes with no message naming them (B905).
                 .. TableNames(precached, PrecacheArrivals.ParticleTableName),
                 .. BulletWater.Systems,
+                ImpactEffects.SlimeSplashSystem,
 
                 // Both teams' crit-boost glows (B903 part 5), which the server precaches (tf_player.cpp:3034-3035) and so are in
                 // the table above for any demo recorded with them. Kept for a table that lacks them, since the client makes

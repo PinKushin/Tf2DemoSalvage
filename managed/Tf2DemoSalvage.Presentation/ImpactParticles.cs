@@ -221,6 +221,7 @@ public sealed class ImpactParticles
         _impactEffects.Clear();
         _sparkEffects.Clear();
         _blastEffects.Clear();
+        _splashEffects.Clear();
         _tracerLines.Clear();
         _smokeCells.Clear();
         _steamLight.Clear();
@@ -336,6 +337,7 @@ public sealed class ImpactParticles
         StepImpactEffects(frame.Tick);
         StepSparks(frame.Tick);
         StepBlasts(frame.Tick);
+        StepSplashes(frame.Tick);
         StepSnow();
     }
 
@@ -551,6 +553,7 @@ public sealed class ImpactParticles
         _impactEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
         _sparkEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
         _blastEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
+        _splashEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
 
         // A map's own dust and smoke (B990), the host's: dormant or not, as the effect is in the leaf system and not the entity.
         if (_frame.Host?.Entities is { } entities)
@@ -903,6 +906,44 @@ public sealed class ImpactParticles
             demo.IntervalPerTick,
             (index, random) => BlastEffects.Create(blasts[index], trace, at => EffectEntities.LightAt(map.Lighting, at), random),
             trace,
+            _drawEffectsAt);
+    }
+
+    /// <summary>What the client's dead throw up as they fall into water (`PhysicsSplash`, B1074).</summary>
+    private readonly ImpactEffectRunner _splashEffects = new();
+
+    /// <summary>Every splash in the window this tick, reused.</summary>
+    private readonly List<(int Index, BodySplash Splash)> _splashesNow = [];
+
+    /// <summary>`MASK_WATER`: `CONTENTS_WATER | CONTENTS_MOVEABLE | CONTENTS_SLIME`.</summary>
+    private const int WaterMask = 0x4030;
+
+    private void StepSplashes(int tick)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_frame.Demo is not { } demo || _map is not { Level: { } level, Lighting: { } lighting } || ClientPhysics.Of(_frame.Host)?.Splashes.All is not { } splashes)
+        {
+            return;
+        }
+
+        TickWindow.Between(splashes, static splash => splash.Tick, tick - ImpactWindowTicks, tick, _splashesNow);
+        _sparkEvents.Clear();
+
+        foreach ((int index, BodySplash splash) in _splashesNow)
+        {
+            _sparkEvents.Add((index, splash.Tick, SeededDraw.Of(index, 0, salt: 6)));
+        }
+
+        _splashEffects.Advance(
+            _sparkEvents,
+            tick,
+            demo.IntervalPerTick,
+            (index, random) => ImpactEffects.BodySplash(
+                splashes[index],
+                at => EffectEntities.LightAt(lighting, at),
+                (from, to) => level.TraceBrushOnly((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f, WaterMask),
+                random),
+            WorldTrace(level),
             _drawEffectsAt);
     }
 
