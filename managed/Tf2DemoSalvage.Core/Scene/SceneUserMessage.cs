@@ -33,6 +33,9 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
     /// <summary>`MVMVictory`: whether the server kicks everyone, and in how many seconds (:91).</summary>
     public const string MvmVictory = "MVMVictory";
 
+    /// <summary>`MVMWaveFailed`, of no body (:57).</summary>
+    public const string MvmWaveFailed = "MVMWaveFailed";
+
     /// <summary>`MVMServerKickTimeUpdate`: in how many seconds, anew (:105).</summary>
     public const string MvmServerKickTimeUpdate = "MVMServerKickTimeUpdate";
 

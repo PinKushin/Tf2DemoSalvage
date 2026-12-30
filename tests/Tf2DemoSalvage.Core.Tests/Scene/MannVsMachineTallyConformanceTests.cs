@@ -50,6 +50,30 @@ public sealed class MannVsMachineTallyConformanceTests
     }
 
     /// <summary>
+    /// The team's is of this wave and all before it, of those still here (:924-1050, :1098). What the upgrades they have cost is told of wave 0, so past the
+    /// second wave it is not heard, and what was told before stands: TF2's own.
+    /// </summary>
+    [Test]
+    public void Spending_OfTheTeam_IsOfThoseStillHere()
+    {
+        const int Active = 6;
+        MannVsMachineTally tally = new();
+        EntityWorld first = Stats(wave: 0), third = Stats(wave: 2);
+        Tell(tally, first, Spent(Mine, 0, Upgrade, 400), Spent(Theirs, 0, Bottle, 9), Spent(Mine, 0, Active, 350), Spent(Theirs, 0, Active, 20));
+        Tell(tally, first, Of("MVMResetPlayerWaveSpendingStats", 2));
+        Tell(tally, third, Spent(Mine, 2, BuyBack, 5), Spent(Mine, 0, Active, 999));
+
+        SceneWaveSpending all = tally.Spending(Mine, 2, [0, Mine, Theirs]);
+        (all.Team, all.Active, all.TeamActive).ShouldBe((new SceneSpending(5, 9, 400), 350, 370));
+
+        SceneWaveSpending left = tally.Spending(Mine, 2, [Mine]);
+        (left.Team, left.TeamActive).ShouldBe((new SceneSpending(5, 0, 400), 350));
+
+        Tell(tally, third, Of("MVMStatsReset"));
+        tally.Spending(Mine, 2, [Mine, Theirs]).ShouldBe(new SceneWaveSpending(2, default, default, default));
+    }
+
+    /// <summary>
     /// Spending is told by its wave and its spender: this wave's and the last's are kept, any other's not (:878-921). A new wave has what was spent in
     /// the last and in all, and the same one begun again forgets it (:845-875).
     /// </summary>

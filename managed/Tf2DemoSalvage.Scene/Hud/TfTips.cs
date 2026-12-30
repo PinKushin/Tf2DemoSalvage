@@ -23,8 +23,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// *Interpolated, the third:* `g_TFTips` is a `CAutoGameSystem` that lives for the whole client process, so TF2's index
 /// carries over from every earlier map, demo and class menu the watcher saw, and moves only while the spectator bar is
 /// up. This one starts at 0 with the HUD that owns it, and also advances on the refresh this port adds after a seek back
-/// — so a tip is the right walk from a fresh start, not the tip TF2 showed. *Not ported:* `GetRandomMvMTip` and the
-/// Captain Canteen parts, which the spectator bar never asks for.
+/// — so a tip is the right walk from a fresh start, not the tip TF2 showed. *Not ported:* the Captain Canteen parts, which
+/// nothing in TF2 shows (`bShowCaptainCanteen` is false, tf_hud_mann_vs_machine_loss.cpp:204).
 /// </remarks>
 public sealed class TfTips(UniformRandomStream random, float hoursPlayed = 0f)
 {
@@ -79,6 +79,24 @@ public sealed class TfTips(UniformRandomStream random, float hoursPlayed = 0f)
 
         _currentClassTip++;
         return tip;
+    }
+
+    /// <summary>`GetRandomMvMTip` (:244): a class drawn, the next one if it was the last tip's, and one of its tips.</summary>
+    /// <param name="random">The stream it draws from.</param>
+    /// <param name="previous">`iPrevMvMClass`: the last tip's class, or -1.</param>
+    /// <param name="localize">`g_pVGuiLocalize->Find`, the `#` stripped.</param>
+    /// <param name="lookupBinding">`engine->Key_LookupBinding`, or null for none bound.</param>
+    /// <returns>The class, and the tip with its keys bound.</returns>
+    /// <remarks>**TF2's own, kept**: the class after the eighth is none (`% TF_LAST_NORMAL_CLASS`), which has no tip and no picture.</remarks>
+    internal static (int Class, string Tip) MvmTip(
+        UniformRandomStream random, int previous, Func<string, string?>? localize, Func<string, string?>? lookupBinding)
+    {
+        int playerClass = random.RandomInt(FirstClass, LastClass);
+        playerClass = playerClass == previous ? (playerClass + 1) % LastClass : playerClass;
+        int count = localize?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Tip_MvM_{playerClass}_Count")) is { } said ? CStdlib.Atoi(said) : 1;
+        int tip = random.RandomInt(1, count);
+
+        return (playerClass, Bound(localize?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Tip_MvM_{playerClass}_{tip}")), localize, lookupBinding));
     }
 
     /// <summary>`Init` (:31), once: each class's `Tip_%d_Count` and `Tip_arena_Count`, read as `_wtoi`.</summary>

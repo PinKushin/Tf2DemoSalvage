@@ -40,6 +40,15 @@ public record struct TfMannVsMachineHeard
     /// <summary>`m_flServerEndTime`.</summary>
     public float ServerEnds { get; private set; }
 
+    /// <summary>What the panel of a lost wave says, while it is up; else null.</summary>
+    public TfWaveLoss? Loss { get; private set; }
+
+    /// <summary>
+    /// What the panel of a mission won has counted, once it is up. **Ours**: it goes as the next wave begins. In TF2 it stands until its player closes it, over
+    /// the next mission too, and a recording does not say when he did.
+    /// </summary>
+    public TfVictoryCount? Victory { get; private set; }
+
     /// <summary>`FireGameEvent` (:1684).</summary>
     /// <param name="fired">The event.</param>
     /// <returns>What the announcer says of it, or null.</returns>
@@ -50,6 +59,7 @@ public record struct TfMannVsMachineHeard
         if (fired.Name == BeginWave)
         {
             _spies = 0;
+            Victory = null;
             return null;
         }
 
@@ -69,7 +79,7 @@ public record struct TfMannVsMachineHeard
         };
     }
 
-    /// <summary>`MVMAnnouncement`,`MVMVictory` and `MVMServerKickTimeUpdate`.</summary>
+    /// <summary>`MVMWaveFailed`, `MVMAnnouncement`, `MVMVictory` and `MVMServerKickTimeUpdate`.</summary>
     /// <param name="message">The message.</param>
     /// <param name="wave">The wave, whose stats a summary counts.</param>
     /// <param name="curTime">`gpGlobals->curtime`.</param>
@@ -79,6 +89,10 @@ public record struct TfMannVsMachineHeard
 
         switch (message.Name)
         {
+            case SceneUserMessage.MvmWaveFailed when wave?.Count > 1:
+                // `WaveFailed` (:1938): the first wave's loss has no panel.
+                Loss = new TfWaveLoss(wave.Count, message.Tick);
+                break;
             case SceneUserMessage.MvmAnnouncement when message.ByteAt(0) == WaveComplete:
                 TfWaveSummary shown = Summary;
                 shown.Show(message.ByteAt(1), wave?.Stats ?? default, curTime);
@@ -97,22 +111,111 @@ public record struct TfMannVsMachineHeard
         }
     }
 
-    /// <summary>What `OnTick` steps (:1786): the summary, and the end of the splash.</summary>
+    /// <summary>What `OnTick` steps (:1786): the victory's count, the summary, the end of the lost wave's panel, and that of the splash, which the victory's panel follows.</summary>
     /// <param name="state">The game state.</param>
     /// <returns>Whether the summary has just told of a respec.</returns>
     public bool Tick(HudState state)
     {
+        if (Victory is { } count)
+        {
+            count.Tick(state.CurTime);
+            Victory = count;
+        }
+
         TfWaveSummary summary = Summary;
         bool respec = summary.Tick(state);
         Summary = summary;
 
+        // "Close it if the mission starts" (tf_hud_mann_vs_machine_loss.cpp:88).
+        Loss = state.Wave is { BetweenWaves: false } ? null : Loss;
+
         if (state.CurTime > SplashUntil)
         {
             SplashUntil = null;
+            Victory = TfVictoryCount.Of(state.Wave, state.CurTime);
         }
 
         return respec;
     }
+}
+
+/// <summary>`CMvMWaveLossPanel::ShowPanel`'s (tf_hud_mann_vs_machine_loss.cpp:152): which wave was lost, and what its two hints are drawn from.</summary>
+/// <param name="Wave">`GetMannVsMachineWaveCount()` then.</param>
+/// <param name="Tick">When it came.</param>
+public readonly record struct TfWaveLoss(int Wave, int Tick);
+
+/// <summary>`CVictoryPanel`'s state (tf_hud_mann_vs_machine_victory.cpp:166-420): the game's credits counted up one after the other, and what they are rated.</summary>
+public record struct TfVictoryCount
+{
+    /// <summary>`CREDITS_COLLECTED_TIME`, `CREDITS_MISSED_TIME`, `CREDITS_BONUS_TIME`, `SHORT_TIME` three times, `RATING_LABEL_TIME` and `RATING_SCORE_TIME` (:27-41).</summary>
+    private static readonly float[] Times = [2f, 1f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f];
+
+    /// <summary>`RATING_LABEL`, before which each stage counts a number.</summary>
+    private const int RatingLabel = 6;
+
+    // `CaptureStats` (:338): as they were as it opened, "incase they reset while this screen is active".
+    private SceneWaveCredits _credits;
+    private SceneSpending _spent;
+
+    private int _stage;
+    private float _running;
+    private float _previous;
+
+    /// <summary>`RATING_LABEL`: whether "Rating:" shows.</summary>
+    public readonly bool Rated => _stage > RatingLabel || (_stage == RatingLabel && _running > 0f);
+
+    /// <summary>The letter, once it shows; else null.</summary>
+    public readonly string? Rating => _stage > RatingLabel + 1 || (_stage == RatingLabel + 1 && _running > 0f) ? TfWaveSummary.Score(_credits) : null;
+
+    /// <summary>Whether a number is on its way, which a sound goes with at each tick (:373-380).</summary>
+    public readonly bool Counting => _stage < RatingLabel && Shown(_stage) is { } shown && shown != Whole(_stage);
+
+    /// <summary>`ResetVictoryPanel` (:218).</summary>
+    /// <param name="wave">The wave, for its stats; null for none, which counts nothing.</param>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    /// <returns>A count at its start.</returns>
+    internal static TfVictoryCount Of(SceneWave? wave, float curTime) =>
+        new() { _credits = wave?.Stats.Of(-1) ?? default, _spent = wave?.Spending.Of(-1) ?? default, _previous = curTime };
+
+    /// <summary>A number as it shows: collected, missed, bonus, upgrades, buybacks, bottles; null while it is empty.</summary>
+    /// <param name="which">Which, from 0.</param>
+    /// <returns>It.</returns>
+    public readonly int? Shown(int which) => (which - _stage) switch
+    {
+        < 0 => Whole(which),
+        0 when _running > 0f => (int)(Whole(which) * Math.Min(_running / Times[which], 1f)),
+        _ => null,
+    };
+
+    /// <summary>`OnTick` (:166).</summary>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    internal void Tick(float curTime)
+    {
+        if (_stage >= Times.Length)
+        {
+            return;
+        }
+
+        // The stage before ended with the last tick, and showed whole for it.
+        if (_running >= Times[_stage])
+        {
+            _running = 0f;
+            _stage++;
+        }
+
+        _running += curTime - _previous;
+        _previous = curTime;
+    }
+
+    private readonly int Whole(int which) => which switch
+    {
+        0 => _credits.Acquired,
+        1 => _credits.Dropped - _credits.Acquired,
+        2 => _credits.Bonus,
+        3 => _spent.Upgrades,
+        4 => _spent.BuyBacks,
+        _ => _spent.Bottles,
+    };
 }
 
 /// <summary>`CWaveCompleteSummaryPanel`'s state (:1212-1575): what a wave's credits came to, counted up for two seconds and gone after sixteen.</summary>

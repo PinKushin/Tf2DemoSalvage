@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -130,6 +131,60 @@ public sealed class TfMannVsMachineHeardConformanceTests
         heard.Hear(Message(SceneUserMessage.MvmAnnouncement, 1, 1), null, 100f);
 
         heard.Summary.Visible.ShouldBeFalse();
+    }
+
+    /// <summary>A lost wave's panel (`WaveFailed`, :1938) is not for the first, and is up until the next starts (tf_hud_mann_vs_machine_loss.cpp:88).</summary>
+    [TestCase(1, false)]
+    [TestCase(2, true)]
+    public void Hear_ALostWave_IsUpUntilTheNextStarts(int wave, bool shown)
+    {
+        TfMannVsMachineHeard heard = default;
+        HudState state = State(Stats, 100f);
+        state = state with { Wave = state.Wave! with { Count = wave } };
+        heard.Hear(Message(SceneUserMessage.MvmWaveFailed), state.Wave, 100f);
+        heard.Tick(state);
+        heard.Loss.ShouldBe(shown ? new TfWaveLoss(wave, 1) : null);
+
+        heard.Tick(state with { Wave = state.Wave with { BetweenWaves = false } });
+        heard.Loss.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// A mission won (tf_hud_mann_vs_machine_victory.cpp:166-215): after the splash's second, what was collected in two seconds, missed in one, the bonus
+    /// and the three of what was spent in half a one each, then "Rating" and its letter; of the stats as they were as it opened.
+    /// </summary>
+    [TestCase(0.5f, "- - - - - -", false, null)]
+    [TestCase(2.1f, "~ - - - - -", false, null)]
+    [TestCase(3.6f, "900 ~ - - - -", false, null)]
+    [TestCase(4.4f, "900 100 ~ - - -", false, null)]
+    [TestCase(4.9f, "900 100 50 ~ - -", false, null)]
+    [TestCase(6.7f, "900 100 50 700 20 5", true, null)]
+    [TestCase(8.0f, "900 100 50 700 20 5", true, "B")]
+    [TestCase(60f, "900 100 50 700 20 5", true, "B")]
+    public void Tick_AfterAMissionWon_CountsItsCreditsUp(float after, string numbers, bool rated, string? rating)
+    {
+        TfMannVsMachineHeard heard = default;
+        SceneWaveStats stats = new(7, new SceneWaveCredits(400, 300, 50), new SceneWaveCredits(600, 600, 0), default, 0);
+        HudState state = State(stats, 100f);
+        state = state with { RoundState = 8, Wave = state.Wave! with { BetweenWaves = false, Spending = new SceneWaveSpending(7, default, default, new SceneSpending(20, 5, 700)) } };
+        heard.Hear(Message(SceneUserMessage.MvmVictory, 0, 20), state.Wave, 100f);
+
+        for (int tick = 1; tick * 0.1f <= after; tick++)
+        {
+            // What the server resets while it is up changes nothing.
+            heard.Tick(state with { CurTime = 100f + (tick * 0.1f), Wave = tick > 12 ? state.Wave with { Stats = default, Spending = default } : state.Wave });
+        }
+
+        TfVictoryCount count = heard.Victory ?? default;
+        int[] whole = [900, 100, 50, 700, 20, 5];
+        string shows = string.Join(' ', whole.Select((all, at) => count.Shown(at) switch
+        {
+            null => "-",
+            { } shown when shown == all => $"{shown}",
+            _ => "~",
+        }));
+        shows.ShouldBe(numbers);
+        (heard.Victory is not null, count.Rated, count.Rating, count.Counting).ShouldBe((after > 1f, rated, rating, shows.Contains('~', System.StringComparison.Ordinal)));
     }
 
     private static TfMannVsMachineHeard Ticked(SceneWaveStats stats, float after)

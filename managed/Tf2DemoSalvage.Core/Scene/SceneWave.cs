@@ -133,9 +133,11 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
     /// <param name="bosses">What <see cref="BossesOf"/> found; null for none.</param>
     /// <param name="tally">What the client counts itself, the spending among it; null for nothing.</param>
     /// <param name="account">The recorder's account; 0 for none.</param>
+    /// <param name="present">Everyone's account; null for nobody's.</param>
     /// <returns>The wave; null with no resource.</returns>
     internal static SceneWave? Read(
-        EntityState? resource, SceneWave? last, EntityState? stats = null, IReadOnlyList<SceneBoss>? bosses = null, MannVsMachineTally? tally = null, uint account = 0)
+        EntityState? resource, SceneWave? last, EntityState? stats = null, IReadOnlyList<SceneBoss>? bosses = null, MannVsMachineTally? tally = null, uint account = 0,
+        IEnumerable<uint>? present = null)
     {
         if (resource is null)
         {
@@ -178,7 +180,7 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
                 {
                     ForRespec = stats.Integer("DT_MannVsMachineStats.m_iCurrencyCollectedForRespec") ?? 0,
                 },
-            Spending = stats is null || tally is null ? default : tally.Spending(account, SceneWaveStats.CurrentOf(stats)),
+            Spending = stats is null || tally is null ? default : tally.Spending(account, SceneWaveStats.CurrentOf(stats), present),
             PopFile = resource.Text(Table + "m_iszMvMPopfileName") ?? string.Empty,
         };
 

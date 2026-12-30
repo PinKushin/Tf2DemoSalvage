@@ -2,6 +2,7 @@
 
 ## Changes in 0.1.0-beta.78
 
+- **Mann vs. Machine tells of a lost wave and of a mission won (B1235).** "Wave 3 Failed" with the credits found and spent and two tips, and "Mission Complete" with the credits counted up and their rating. No version had them. Compared with TF2 in two recordings made for it: the same words in the same places. The second goes as the next wave begins; in TF2 it stays until the player closes it, which a recording does not say. The loot of a Mann Up match is not there, since it is in no recording.
 - **A sentry under a Wrangler has its laser and its shield (B1310).** The beam goes from the gun to what it aims at, and the shield glows round it in his team's color and fades in a second when it goes. No version had any of it. It follows TF2's source and was not compared with TF2 on screen; seen in the viewer on a match of 2026.
 - **A SourceTV demo that lost what some weapons were is mended (B1320).** TF2 quits on such a demo with `GetClassBaseline failed`. The viewer played it but left those weapons out; now it works out what they were from the demo's other weapons, so a Spy has his knife again. File > Save mended copy, or `tf2demosalvage -m`, writes a repaired file. Whether TF2 plays that file is not known: today's TF2 refuses every demo from before July 2023, and the one at hand is older.
 
@@ -1574,7 +1575,6 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   the free camera starts where you last left it, where TF2's starts from the view before it (B1237).
 - **The world (beta.77), open:**
   naming the players of a mended demo by a server log was tried on made-up logs only, since no real one is at hand (B1298);
-  the panels after a lost wave and a won mission in Mann vs. Machine are missing (B1235);
   with outlines on, what Mannpower and a coach outline has none, and all go for a moment while a jump runs (B1228);
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   effects TF2's client makes by itself that are still missing: the light on a mini-sentry, the glow, charge and fuse of several weapons in hand, the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).

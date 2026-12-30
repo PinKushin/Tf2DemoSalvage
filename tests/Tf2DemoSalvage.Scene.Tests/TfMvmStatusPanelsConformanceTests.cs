@@ -299,6 +299,107 @@ public sealed class TfMvmStatusPanelsConformanceTests
         return bosses;
     }
 
+    /// <summary>
+    /// A lost wave's panel (tf_hud_mann_vs_machine_loss.cpp:84-253): which wave, the mission's name, what the waves came to, what he spent in those before
+    /// this and the team in all, less what of the upgrades is still worn, and two hints with a picture each.
+    /// </summary>
+    [Test]
+    public void OnTick_ALostWave_ShowsWhatItLeaves()
+    {
+        (TfHudMannVsMachineStatus status, HudState state) = Built();
+        HudState lost = state with
+        {
+            RoundState = BetweenRounds,
+            Wave = state.Wave! with
+            {
+                BetweenWaves = true,
+                PopFile = "scripts/population/mvm_nowhere_hard.pop",
+                Stats = new SceneWaveStats(4, new SceneWaveCredits(100, 60, 5), new SceneWaveCredits(200, 200, 0), default, 0),
+                Spending = new SceneWaveSpending(4, new SceneSpending(1, 2, 3), default, new SceneSpending(10, 20, 500))
+                {
+                    Active = 450, Team = new SceneSpending(70, 80, 900), TeamActive = 600,
+                },
+            },
+        };
+        ((HudViewport)status.Parent!).SetState(lost);
+        VguiPanel panel = status.FindChildByName("WaveLossPanel")!;
+        status.OnTick();
+        panel.Visible.ShouldBeFalse("the control");
+
+        status.HandleUserMessage(new SceneUserMessage(77, 60, default) { Name = SceneUserMessage.MvmWaveFailed }, lost);
+        status.OnTick();
+        panel.Visible.ShouldBeTrue();
+        (Text(panel, "waveheader"), Text(panel, "summaryheader")).ShouldBe(("Wave 5 Failed", "Mission: " + TfMapDisplayName.Of("mvm_nowhere_hard")));
+        VguiPanel collected = panel.FindChildByName("CollectionContainer")!, used = panel.FindChildByName("UsageContainer")!, hints = panel.FindChildByName("HintContainer")!;
+        (Text(collected, "creditscollected"), Text(collected, "creditsmissed"), Text(collected, "creditbonus")).ShouldBe(("260", "40", "5"));
+        (Text(used, "buybacksyou"), Text(used, "bottlesyou"), Text(used, "inactiveupgradesyou")).ShouldBe(("10", "20", "50"));
+        (Text(used, "buybacksteam"), Text(used, "bottlesteam"), Text(used, "inactiveupgradesteam")).ShouldBe(("70", "80", "300"));
+
+        string? first = Text(hints, "hint1"), second = Text(hints, "hint2");
+        first.ShouldNotBeNullOrEmpty();
+        second.ShouldNotBe(first);
+        ((VguiImagePanel)hints.FindChildByName("HintImage1")!).ImageName.ShouldBe(Picture(first));
+        ((VguiImagePanel)hints.FindChildByName("HintImage2")!).ImageName.ShouldBe(Picture(second.ShouldNotBeNull()));
+        status.ZPos.ShouldBe(TfHudMannVsMachineStatus.InFront, "a popup is over all of the HUD");
+
+        ((HudViewport)status.Parent).SetState(lost with { Wave = lost.Wave with { BetweenWaves = false } });
+        status.OnTick();
+        (panel.Visible, status.ZPos).ShouldBe((false, 0));
+
+        // In the class menu's order, as the hints are.
+        static string Picture(string hint) => hint is "hint 0" or ""
+            ? string.Empty
+            : "class_sel_sm_" + new[] { "", "scout", "soldier", "pyro", "demo", "heavy", "engineer", "medic", "sniper", "spy" }[hint[^1] - '0'] + "_inactive";
+    }
+
+    /// <summary>A mission won (tf_hud_mann_vs_machine_victory.cpp:166-420): after the splash the map and the mission, and the credits, with a sound at each tick that counts.</summary>
+    [Test]
+    public void OnTick_AMissionWon_CountsItsCreditsUp()
+    {
+        (TfHudMannVsMachineStatus status, HudState state) = Built();
+        HudViewport viewport = (HudViewport)status.Parent!;
+        HudState over = state with
+        {
+            RoundState = GameOver,
+            CurTime = 100f,
+            Wave = state.Wave! with { PopFile = "mvm_nowhere_hard", Stats = new SceneWaveStats(4, new SceneWaveCredits(100, 100, 0), default, default, 0) },
+        };
+        status.HandleUserMessage(new SceneUserMessage(1, 60, new byte[] { 0, 20 }) { Name = SceneUserMessage.MvmVictory }, over);
+        VguiPanel panel = status.FindChildByName("VictoryPanelContainer")!;
+        VguiPanel stats = panel.FindChildByName("StatsContainer", recurseDown: true)!;
+
+        At(100.5f);
+        panel.Visible.ShouldBeFalse();
+        At(101.5f);
+        (panel.Visible, _said.Count).ShouldBe((true, 0));
+        At(102.5f);
+        (Text(stats.FindChildByName("CreditContainer")!, "creditscollected"), string.Join(' ', _said)).ShouldBe(("50", "Credits.Updated"));
+        At(104f);
+        (Text(stats.FindChildByName("CreditContainer")!, "creditscollected"), _said.Count).ShouldBe(("100", 1));
+        (Text(stats.FindChildByName("CreditContainer")!, "header"), Text(stats.FindChildByName("CreditContainer")!, "ratingshadow")).ShouldBe((string.Empty, string.Empty), "unset it reads [unknown]");
+        Text(stats.FindChildByName("HeaderContainer")!, "header").ShouldEndWith(" : " + TfMapDisplayName.Of("mvm_nowhere_hard"));
+
+        for (int tick = 1; tick < 12; tick++)
+        {
+            At(104f + tick);
+        }
+
+        (Text(stats.FindChildByName("RatingContainer")!, "ratinglabel"), Text(stats.FindChildByName("RatingContainer")!, "ratingscore")).ShouldBe(("Rating:", "A+"));
+
+        // Ours: its player has closed it once he plays on.
+        status.HandleGameEvent(new SceneGameEvent(1, "mvm_begin_wave", new Dictionary<string, object?>(), new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 1 }, over);
+        At(120f);
+        panel.Visible.ShouldBeFalse();
+
+        void At(float now)
+        {
+            viewport.SetState(over with { CurTime = now });
+            status.OnTick();
+        }
+    }
+
+    private static string? Text(VguiPanel panel, string variable) => ((VguiEditablePanel)panel).DialogVariable(variable);
+
     private (TfCurrencyStatusPanel Panel, HudViewport Viewport, HudState State) Purse(int holds)
     {
         (TfHudMannVsMachineStatus status, HudState state) = Built();
@@ -343,6 +444,31 @@ public sealed class TfMvmStatusPanelsConformanceTests
             ["resource/UI/MvMInWorldCurrency.res"] = Encoding.UTF8.GetBytes(
                 "R { \"CurrencyGood\" { \"ControlName\" \"CExLabel\" \"visible\" \"1\" } \"CurrencyBad\" { \"ControlName\" \"CExLabel\" \"visible\" \"1\" } }"),
             ["resource/UI/MvMBombCarrierProgressPanel.res"] = Encoding.UTF8.GetBytes("R { \"FillContainer\" { \"ControlName\" \"EditablePanel\" \"wide\" \"20\" \"tall\" \"30\" } }"),
+            ["resource/UI/MvMWaveLossPanel.res"] = Encoding.UTF8.GetBytes("""
+                R
+                {
+                    "CollectionContainer" { "ControlName" "EditablePanel" }
+                    "UsageContainer" { "ControlName" "EditablePanel" }
+                    "HintContainer"
+                    {
+                        "ControlName" "EditablePanel"
+                        "HintImage1" { "ControlName" "ImagePanel" "fieldName" "HintImage1" }
+                        "HintImage2" { "ControlName" "ImagePanel" "fieldName" "HintImage2" }
+                    }
+                }
+                """),
+            ["resource/UI/MvMVictoryPanel.res"] = Encoding.UTF8.GetBytes("""
+                R
+                {
+                    "StatsContainer"
+                    {
+                        "ControlName" "EditablePanel"
+                        "HeaderContainer" { "ControlName" "EditablePanel" "fieldName" "HeaderContainer" }
+                        "CreditContainer" { "ControlName" "EditablePanel" "fieldName" "CreditContainer" }
+                        "RatingContainer" { "ControlName" "EditablePanel" "fieldName" "RatingContainer" }
+                    }
+                }
+                """),
             ["resource/UI/WaveCompleteSummaryPanel.res"] = Encoding.UTF8.GetBytes("""
                 R
                 {
@@ -364,6 +490,10 @@ public sealed class TfMvmStatusPanelsConformanceTests
                 "TF_PVE_Server_Message_ResetNoS" => "Reset at %s1",
                 "TF_PVE_Server_Message_Kick" => "Kick in %s1",
                 "TF_PVE_WaveComplete" => "Over!",
+                "TF_PVE_WaveCountFail" => "Wave %s1 Failed",
+                "TF_PVE_MissionSummaryDefault" => "Mission: %s1",
+                "TF_PVE_CreditRating" => "Rating:",
+                _ when token.StartsWith("Tip_MvM_", System.StringComparison.Ordinal) && !token.EndsWith("_Count", System.StringComparison.Ordinal) => "hint " + token[8],
                 _ => null,
             },
         };

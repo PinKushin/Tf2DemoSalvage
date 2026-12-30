@@ -443,7 +443,7 @@ internal static partial class ClientReads
         UserMessage
         {
             Name: SceneUserMessage.PlayerPickupWeapon or SceneUserMessage.MvmAnnouncement or SceneUserMessage.MvmVictory or
-                SceneUserMessage.MvmServerKickTimeUpdate or SceneUserMessage.VoiceSubtitle
+                SceneUserMessage.MvmWaveFailed or SceneUserMessage.MvmServerKickTimeUpdate or SceneUserMessage.VoiceSubtitle
         } named => new SceneUserMessage(tick, named.UserMessageType, named.Body) { Name = named.Name },
         _ => null,
     };
@@ -487,10 +487,12 @@ internal static partial class ClientReads
     /// <param name="now">The frame's time, in seconds.</param>
     /// <param name="tally">What the client counts of Mann vs. Machine's waves.</param>
     /// <param name="account">The local player's Steam account; 0 for none.</param>
+    /// <param name="roster">`userinfo` as read so far; null for nobody.</param>
     /// <returns>The frame.</returns>
     internal static HostFrame ReadFrame(
         int tick, EntityStateTable entities, HostFrame? last, int? recorderTeam,
-        Func<int, bool> isDormant, Func<int, string?> modelPath, NameTable materials, float now, MannVsMachineTally tally, uint account)
+        Func<int, bool> isDormant, Func<int, string?> modelPath, NameTable materials, float now, MannVsMachineTally tally, uint account,
+        IReadOnlyDictionary<int, PlayerInfo>? roster = null)
     {
             // **The round, from the game rules entity there is exactly one of.** `m_iRoundState`
             // is declared in `DT_TeamplayRoundBasedRules` and reaches `CTFGameRulesProxy` through
@@ -564,7 +566,7 @@ internal static partial class ClientReads
                 Wave = rules.MannVsMachine
                     ? SceneWave.Read(
                         entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Wave, entities.OfClass("CMannVsMachineStats").FirstOrDefault(),
-                        SceneWave.BossesOf(entities, ResourceOf(entities), last?.Wave, isDormant), tally, account)
+                        SceneWave.BossesOf(entities, ResourceOf(entities), last?.Wave, isDormant), tally, account, roster?.Values.Select(static player => player.FriendsId))
                     : null,
             };
     }
