@@ -197,6 +197,32 @@ public sealed class FaceFlexDemoRenderTests
         best.ShouldBeGreaterThan(20, "the face the scene makes is on screen");
     }
 
+    /// <remarks>
+    /// **A device's first draw is its later ones** (B1268), to the bit, which every test that compares two pictures of an <see cref="OffscreenTarget"/>
+    /// takes for granted. On a graphics card five pixels at the eyes were rounded otherwise by up to two steps, on the first draw or some later one; the
+    /// driver is taken to put better shaders in the place of its first ones from a thread of its own. WARP never did, so without a card this always passes.
+    /// </remarks>
+    [Test]
+    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
+    public void DrawModelPose_OnFreshDevices_DrawsOnePictureFromTheFirstDrawOn()
+    {
+        (MapAssets assets, EntityModelSet models, ModelInstance soldier) = Posed(TauntStart + 130);
+        List<int[]> pictures = [];
+
+        for (int device = 0; device < 3; device++)
+        {
+            using OffscreenTarget fresh = Skip.Unless(OffscreenTarget.TryCreate(Size, Size), "no Direct3D on this machine");
+
+            for (int draw = 0; draw < 3; draw++)
+            {
+                pictures.Add(Picture(fresh, assets, models, soldier, soldier.Flex, 0f));
+            }
+        }
+
+        pictures[^1].Count(sum => sum > 0).ShouldBeGreaterThan(500, "the control: a head is drawn");
+        pictures.Select(picture => picture.Zip(pictures[^1]).Count(pair => pair.First != pair.Second)).ShouldAllBe(differing => differing == 0);
+    }
+
     /// <summary>The soldier's instance at a tick, built by the scene from the written-down moment with the production loader.</summary>
     private static (MapAssets Assets, EntityModelSet Models, ModelInstance Soldier) Posed(int tick)
     {

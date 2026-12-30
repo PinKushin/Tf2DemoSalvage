@@ -48421,6 +48421,18 @@ demo's tick and 200. It has the constant now, and the highest it has reached wit
 run beside `vphysics.dll`: `docs/findings/51`, "Water". *Left out, each by what is read*: a ball in water, which TF2's client never makes; the current, which `vbsp` always writes as zero; virtual terrain as a
 phantom. *Seen* beside TF2 with the splash of B1074: a medic's corpse goes under in 2fort's moat, comes up and floats in both.
 
+## B1268 — a render test's picture differed from itself (2026-12-30) — FIXED (branch `fix/b1268-repeatable-draw`)
+
+*Measured*: `FaceFlexDemoRenderTests` failed its control, one draw repeated, in 5 of 7 runs: 5 pixels at the soldier's eyes, by at most 2 steps of
+the summed colors. It was no state of ours. On five fresh devices, three draws each, it was nearly always a device's **first** draw that differed,
+once a later one; WARP never differed; and with `D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS` all fifteen draws were equal, and the
+tests passed in five runs of five. *Taken to be* a better build of a shader, which the driver puts in its first one's place from a thread of its own; what
+it changes was not read.
+
+**What was done**: the tests' device (`OffscreenTarget`) is made with that flag on a card, and not on WARP, which would rasterize on one thread for it.
+The viewer's is not, nor that of the tests that draw through `Device3D`: there the flag would cost the driver's threads (*not measured*), and nobody is
+taken to see two steps in five pixels. `DrawModelPose_OnFreshDevices_DrawsOnePictureFromTheFirstDrawOn` holds it on a machine with such a card alone.
+
 ## B1266 — a capture point's hologram pulses, where TF2's shines all along (2026-12-30) — FIXED (branch `fix/b1266-model-proxies`)
 
 *Seen* in two films of the same demo (`bagel.dem`, recorded for B1074, frag-max in both): the "?" over `koth_bagel_event`'s cauldron, which is the
