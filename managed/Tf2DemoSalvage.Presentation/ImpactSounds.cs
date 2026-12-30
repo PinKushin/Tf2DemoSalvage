@@ -131,6 +131,58 @@ public static class ImpactSounds
     /// <summary>Where the ricochets' draws start, clear of the landings' seeds.</summary>
     private const int RicochetSeed = 1 << 28;
 
+    /// <summary>And the blasts'.</summary>
+    private const int BlastSeed = 1 << 29;
+
+    /// <summary>What water makes as something comes through it (`fx_explosion.cpp:1318`).</summary>
+    public const string WaterSplash = "Physics.WaterSplash";
+
+    /// <summary>A blast more than 128 under water (`fx_explosion.cpp:1322`).</summary>
+    public const string UnderWater = "WaterExplosionEffect.Sound";
+
+    /// <summary>
+    /// The sounds of every `env_explosion` a frame fired: `C_BaseExplosionEffect::PlaySound` (`fx_explosion.cpp:722-729`), and in water
+    /// `C_WaterExplosionEffect`'s (`:1312-1328`), a splash at the surface and then the blast, muffled where it is deep (B1074).
+    /// </summary>
+    /// <param name="blasts">The client's blasts.</param>
+    /// <param name="from">The first not yet sounded.</param>
+    /// <param name="scripts">Every soundscript entry the game loaded, by name.</param>
+    /// <returns>The sounds.</returns>
+    internal static IEnumerable<SceneSound> OfBlasts(
+        IReadOnlyList<SceneBlast> blasts, int from, IReadOnlyDictionary<string, SoundScriptEntry> scripts)
+    {
+        for (int index = from; index < blasts.Count; index++)
+        {
+            SceneBlast blast = blasts[index];
+
+            if ((blast.Flags & BlastLimits.NoSound) != 0)
+            {
+                continue;
+            }
+
+            UniformRandomStream random = new();
+            random.SetSeed(BlastSeed + index);
+
+            if (blast.Water is { } water && Sound(WaterSplash, water.Surface, 0) is { } splash)
+            {
+                yield return splash;
+            }
+
+            if (Sound(blast.Water is { Depth: > 128f } ? UnderWater : ExplosionEffects.DefaultSound, blast.Position, 1) is { } bang)
+            {
+                yield return bang;
+            }
+
+            SceneSound? Sound(string name, (float X, float Y, float Z) at, int within) =>
+                scripts.TryGetValue(name, out SoundScriptEntry entry) && entry.Waves.Count > 0
+                    ? ExplosionSounds.FromWorldAt(entry, random, blast.Tick, at, emitted: true) with
+                    {
+                        Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, blast.TempEntity, within),
+                    }
+                    : null;
+        }
+    }
+
     /// <summary>A bullet's landing on the world, or null where `UTIL_ImpactTrace` refuses it (sky, nodraw).</summary>
     /// <param name="impact">The bullet.</param>
     /// <param name="decals">The map's surfaces.</param>

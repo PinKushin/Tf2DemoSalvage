@@ -42,6 +42,9 @@ public sealed class ClientFrameSoundsEffectTests
         Entry(FleshScript, "flesh1.wav", "flesh2.wav", "flesh3.wav"),
         Entry(BlastScript, "blast1.wav", "blast2.wav", "blast3.wav"),
         Entry(ImpactSounds.RicochetScript, "ricochet.wav"),
+        Entry(ExplosionEffects.DefaultSound, "bang.wav"),
+        Entry(ImpactSounds.WaterSplash, "splash.wav"),
+        Entry(ImpactSounds.UnderWater, "muffled.wav"),
         Entry(DecapitationSounds.Name, "head.wav"),
         Entry("WeaponMedigun.HealingWorld", "heal.wav"),
         Entry("WeaponMedigun.HealingDetachWorld", "detach.wav"),
@@ -319,6 +322,29 @@ public sealed class ClientFrameSoundsEffectTests
         SceneSound sound = SoundsOf(host).Made.ShouldHaveSingleItem();
         (sound.WaveDraw!.Script, sound.OriginX, sound.OriginY, sound.OriginZ).ShouldBe((ImpactSounds.RicochetScript, 1f, 2f, 3f));
         sound.AudibleWithin.ShouldBe(0f, "no camera gate");
+    }
+
+    /// <remarks>
+    /// `PlaySound` of a map's explosion (`fx_explosion.cpp:722-729`, `:1312-1328`): one bang where it is; in water a splash at the surface first,
+    /// and the bang the muffled one more than 128 deep; none with `TE_EXPLFLAG_NOSOUND` (B1074).
+    /// </remarks>
+    [TestCase(0, 0f, "BaseExplosionEffect.Sound@0")]
+    [TestCase(0, 60f, "Physics.WaterSplash@60 BaseExplosionEffect.Sound@0")]
+    [TestCase(0, 200f, "Physics.WaterSplash@200 WaterExplosionEffect.Sound@0")]
+    [TestCase(4, 200f, "")]
+    public void Frame_AMapsExplosion_SoundsByTheWaterOverIt(int flags, float water, string expected)
+    {
+        using DemoHost host = SyntheticEffects.Played(
+            ShotDemo(Red, new SyntheticEffects.Effect(100, "CTEExplosion", Values(("m_nFlags", PropertyValue.FromInt(flags))))),
+            list: () => new ClientEntityList(static _ => false)
+            {
+                PointContents = _ => (_, _, z) => z < water ? 0x20 : 0,
+                ClientSounds = new ClientFrameSounds(static () => World),
+            });
+
+        host.Effects.Blasts.All.Count.ShouldBe(1, "the control");
+        string.Join(' ', SoundsOf(host).Made.Select(static sound => $"{sound.WaveDraw.ShouldNotBeNull().Script}@{MathF.Round(sound.OriginZ)}"))
+            .ShouldBe(expected);
     }
 
     /// <remarks>

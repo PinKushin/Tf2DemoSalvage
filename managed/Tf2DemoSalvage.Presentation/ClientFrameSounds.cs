@@ -81,6 +81,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     private int _impacts;
     private int _dispatches;
     private int _sparks;
+    private int _mapBlasts;
 
     /// <inheritdoc />
     public IReadOnlyList<SceneSound> Made => _made;
@@ -139,12 +140,15 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         IReadOnlyList<SceneSpark> sparks = host.Effects.Sparks.All;
         int spark = _sparks;
         _sparks = sparks.Count;
+        IReadOnlyList<SceneBlast> mapBlasts = host.Effects.Blasts.All;
+        int mapBlast = _mapBlasts;
+        _mapBlasts = mapBlasts.Count;
 
         // A silent frame, the usual one, asks nothing and allocates nothing.
         SoundPatches weapons = list.WeaponSounds;
         CountProgress(host.PlaybackTick);
         Ramp(weapons);
-        bool silent = weapons.Acts.Count == 0 && spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
+        bool silent = weapons.Acts.Count == 0 && spark == _sparks && mapBlast == _mapBlasts && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
             list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0 &&
             _scrapes.Playing == 0 && ClientPhysics.Of(host) is null or { Impacts.Count: 0, Frictions.Count: 0 };
         if (silent || world() is not { } at)
@@ -164,6 +168,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         Tumbled(host, at);
         Landed(host, list, at, impacts, impact, dispatches, dispatch);
         _frame.AddRange(ImpactSounds.OfRicochets(sparks, spark, at.Scripts));
+        _frame.AddRange(ImpactSounds.OfBlasts(mapBlasts, mapBlast, at.Scripts));
 
         // The order the frame makes them in: its phases, then — for the packets a long frame read — the tick, and for the temp
         // entities the queue's own order, which no tick of theirs outranks. Stable, so a tie keeps the order above.

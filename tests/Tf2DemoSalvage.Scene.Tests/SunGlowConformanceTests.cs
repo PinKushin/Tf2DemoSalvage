@@ -146,6 +146,9 @@ public sealed class SunGlowConformanceTests
         core.X.ShouldBe(100f, 1e-3f);
         System.Math.Abs(core.Y).ShouldBe(32f, 1e-3f);
         System.Math.Abs(glow.Y).ShouldBe(192f, 1e-3f);
+
+        // Texture (0, 1) at the upper left and (1, 0) at the lower right (`glow_overlay.cpp:412-434`): the picture stands on its head. Left is +y.
+        batches[0].Corners.ShouldAllBe(static corner => (corner.V > 0.5f) == (corner.Z > 0f) && (corner.U > 0.5f) == (corner.Y < 0f));
     }
 
     /// <remarks><c>if( m_flGlowObstructionScale == 0 ) return;</c></remarks>

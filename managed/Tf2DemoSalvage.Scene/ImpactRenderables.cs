@@ -127,6 +127,7 @@ public sealed class ImpactRenderables
         if (clientEffects)
         {
             ImpactDraw.Quads(effect, _quads);
+            ImpactDraw.Lines(effect, eye, _quads);
         }
     }
 

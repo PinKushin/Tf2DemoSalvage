@@ -20,6 +20,15 @@ public enum ImpactEmitterKind
 
     /// <summary>`CTrailParticles`: a streak along its velocity, gravity and lateral damping, drawn as a tracer.</summary>
     Trail,
+
+    /// <summary>`CExplosionParticle` (`fx_explosion.cpp:44-120`): dust's flight and roll, and a color and an alpha that both fade by the square.</summary>
+    Fire,
+
+    /// <summary>`CWaterExplosionParticle` (`fx_explosion.cpp:836-903`): dust with a speed floor of 8 and a roll floor of a quarter.</summary>
+    Bubble,
+
+    /// <summary>`CSplashParticle` (`fx_water.cpp:498-603`): thrown up and falling back, gone under its clip height.</summary>
+    Splash,
 }
 
 /// <summary>One legacy particle — `SimpleParticle`, `FleckParticle` and `TrailParticle` in one.</summary>
@@ -61,6 +70,9 @@ public record struct ImpactParticle(string Material, Vector3 Position, Vector3 V
 
     /// <summary>A trail's `m_flLength`, in seconds of velocity.</summary>
     public float Length { get; set; }
+
+    /// <summary>A trail's `m_color.a`; null for 255.</summary>
+    public byte? TrailAlpha { get; set; }
 }
 
 /// <summary>`CParticleCollision` (`particle_collision.cpp`): the few planes a burst of particles can bounce off (B415).</summary>

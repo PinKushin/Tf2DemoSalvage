@@ -186,6 +186,36 @@ public sealed class FrameParticlesTests
             .ShouldHaveSingleItem().Corners[0].Red.ShouldBe(bright, 0.0001f);
     }
 
+    /// <summary>
+    /// A map's explosion flashes over the view while a tenth of a second has not passed (`warp_overlay.cpp:23-96`; B1074), 100 units before the
+    /// eye and behind nothing.
+    /// </summary>
+    [TestCase(1, true)]
+    [TestCase(10, false)]
+    public void BuildOver_AMapsExplosion_FlashesOverTheView(int after, bool flashes)
+    {
+        byte[] demo = SyntheticEffects.Demo(
+            [], [], [], [],
+            new SyntheticEffects.Effect(100, "CTEExplosion", new Dictionary<string, Core.Schema.PropertyValue>(StringComparer.Ordinal)),
+
+            // Only so the demo goes on.
+            new SyntheticEffects.Effect(200, "CTETFBlood", new Dictionary<string, Core.Schema.PropertyValue>(StringComparer.Ordinal)));
+        Hosted.Walk walk = new(demo);
+        int fired = Enumerable.Range(100, 50).First(tick => walk.To(tick).Effects.Blasts.All.Count > 0);
+        DemoHost host = walk.To(fired + after - 1);
+        FrameParticles frame = new(new ParticleEffects(), new RecordingLogger());
+        ParticleMap map = Map(sprite: true) with { SpriteMaterials = Map(sprite: true).SpriteMaterials!.ToDictionary(_ => BlastFlashes.Material, one => one.Value) };
+        FreeCamera level = new() { Origin = (-500f, 0f, 0f), Angles = (0f, 0f, 0f) };
+
+        frame.LevelInit(doPixelVisibility: false);
+        IReadOnlyList<ParticleBatch> drawn = frame.BuildOver(
+            Frame(host.PlaybackTick, viewing: level) with { Host = host }, map, new FakeFrameDevice(), NoStrips);
+
+        drawn.Count.ShouldBe(flashes ? 1 : 0);
+        drawn.SelectMany(static batch => batch.Corners).Select(static corner => MathF.Round(corner.X, 2)).Distinct().ShouldBe(flashes ? [-400f] : []);
+        drawn.ShouldAllBe(static batch => batch.Material.Depth == SpriteDepth.Off);
+    }
+
     [Test]
     public void BuildOver_AGlowAskedOfTheGate_IsCountedByTheDeviceAndFadesInOverTheFramesDuration()
     {
