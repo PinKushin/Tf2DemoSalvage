@@ -71,7 +71,7 @@ public sealed partial class EntityDecoder
         {
             return Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
         }
-        catch (InvalidDataException failure) when (_cameSince is not null)
+        catch (InvalidDataException failure) when (_cameSince is not null && snapshot.IsDelta)
         {
             Diagnostics.DecodeLog.Lost("entities", "decoding a snapshot behind a join", failure);
             _removed.Clear();

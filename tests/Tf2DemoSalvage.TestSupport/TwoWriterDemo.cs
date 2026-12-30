@@ -58,27 +58,31 @@ public static class TwoWriterDemo
 
     /// <summary>A recording of so many packets, all of one size, each saying whose it is and which.</summary>
     /// <param name="server">The server's name.</param>
-    /// <param name="player">Whom its player list has.</param>
+    /// <param name="player">Whom its player list has; null for a recording without the list.</param>
     /// <param name="packets">How many.</param>
     /// <param name="first">The first one's tick; four lie between two.</param>
     /// <returns>Its bytes: some 230 to a packet.</returns>
-    public static byte[] Match(string server, string player, int packets, int first)
+    public static byte[] Match(string server, string? player, int packets, int first)
     {
-        ArgumentNullException.ThrowIfNull(player);
-
-        byte[] person = [.. System.Text.Encoding.ASCII.GetBytes(player.PadRight(PlayerInfo.RecordBytes, '\0'))];
+        byte[] person = [.. System.Text.Encoding.ASCII.GetBytes((player ?? string.Empty).PadRight(PlayerInfo.RecordBytes, '\0'))];
         byte[] television = [.. System.Text.Encoding.ASCII.GetBytes("SourceTV".PadRight(PlayerInfo.RecordBytes, '\0'))];
         television[109] = 1;
 
-        return SyntheticDemo.AsRecorded(
+        byte[] recording = SyntheticDemo.AsRecorded(
             SyntheticDemo.DefaultProtocol,
             [
                 SyntheticDemo.SignonFull() with { Type = DemoCommandType.Signon },
-                SyntheticDemo.StringTables(0, ("downloadables", [("a", null)]), (RosterBuilder.TableName, [("0", television), ("1", person)])),
+                player is null
+                    ? SyntheticDemo.StringTables(0, ("downloadables", [("a", null)]))
+                    : SyntheticDemo.StringTables(0, ("downloadables", [("a", null)]), (RosterBuilder.TableName, [("0", television), ("1", person)])),
                 Print(server, 0) with { Type = DemoCommandType.Signon },
                 new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty),
                 .. Enumerable.Range(0, packets).Select(packet => Print(Said(server, packet), first + (packet * 4))),
             ]);
+
+        // `dem_stop` has the tick the recording ended at, in three bytes.
+        BitConverter.GetBytes(first + (packets * 4)).AsSpan(0, 3).CopyTo(recording.AsSpan(recording.Length - 3));
+        return recording;
     }
 
     /// <summary>What a packet of <see cref="Match"/> says.</summary>

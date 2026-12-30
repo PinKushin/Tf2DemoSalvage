@@ -1672,6 +1672,7 @@ public sealed partial class DemoHost : IDisposable
         if (command.Type == DemoCommandType.StringTables)
         {
             _decoder?.TablesReplaced();
+            _table?.TablesReplaced();
         }
 
         foreach (INetMessage message in DemoStringTables.MessagesOf(command, _state) ?? [])

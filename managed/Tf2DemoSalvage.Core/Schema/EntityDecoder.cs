@@ -325,7 +325,8 @@ public sealed partial class EntityDecoder : IEntityBaselines
             entities.Add(entity);
             _entityEndBits.Add(reader.BitsRead);
 
-            if (header.IsDelta && entity.UpdateType == EntityUpdateType.Enter)
+            // What was found to be another thing did not come in play, and is no more likely for it.
+            if (header.IsDelta && entity.UpdateType == EntityUpdateType.Enter && _cameSince?.Contains(entityIndex) != false)
             {
                 _madeInPlay.Add(entity.ClassId);
             }

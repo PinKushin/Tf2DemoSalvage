@@ -250,6 +250,7 @@ public static class ItemLookAhead
             if (command.Type == DemoCommandType.StringTables)
             {
                 decoder?.TablesReplaced();
+                table?.TablesReplaced();
             }
 
             foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])

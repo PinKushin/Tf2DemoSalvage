@@ -32,6 +32,15 @@ internal static class DemoJoins
     /// <summary>How far behind a break the next command is looked for. The farthest measured is 2,529 bytes.</summary>
     private const int Reach = 1 << 20;
 
+    /// <summary>The part of its tick `dem_stop` has in these files, three bytes; the fourth is of what stood there before.</summary>
+    private const int StopTick = 0xFFFFFF;
+
+    /// <summary>More ticks than a recording goes on for behind its last packet; 397 is the most measured.</summary>
+    private const int BeforeStop = 4000;
+
+    /// <summary>More joins than two recordings have: each has a copy of the player list.</summary>
+    private const int MostJoins = 64;
+
     /// <summary>`playback_time`, `playback_ticks` and `playback_frames` in the header.</summary>
     private const int TimeOffset = 1056, TicksOffset = 1060, FramesOffset = 1064;
 
@@ -40,7 +49,7 @@ internal static class DemoJoins
     /// <param name="start">What comes before <paramref name="resume"/>: the header at least.</param>
     /// <param name="resume">Where in the file its own bytes go on.</param>
     /// <param name="at">Where its first command behind the load data stands, or one before that.</param>
-    /// <param name="roster">A block of tables that takes the first's players away; empty for none.</param>
+    /// <param name="roster">A block of tables that takes the first's players away; empty where there is none to be had.</param>
     /// <returns>It, and how often one goes over into the other; null for a file that is of one recording.</returns>
     public static (DemoPieces Pieces, int Joins)? After(Stream file, byte[] start, long resume, long at, byte[] roster)
     {
@@ -52,16 +61,16 @@ internal static class DemoJoins
         int joins = 0, frames = 0, shift = 0, last = 0;
 
         // The commands of the block being walked, and the one that reaches into it.
-        List<(long At, long Next, int Last, bool Packet)> walked = [];
+        List<(long At, long Next, int Last, bool Packet, bool GoesOn)> walked = [];
 
         while (at < file.Length)
         {
-            if (DemoMend.Command(file, at) is { } command)
+            if (DemoMend.Command(file, at) is { } command && !IsChanceStop(command.Type, command.Tick))
             {
                 if (command.Type == DemoCommandType.Stop)
                 {
                     end = joins > 0 ? Math.Min(command.Next, file.Length) : file.Length;
-                    Shift(at, command.Tick);
+                    Shift(at, joins > 0 ? command.Tick & StopTick : command.Tick);
                     break;
                 }
 
@@ -72,7 +81,7 @@ internal static class DemoJoins
                     walked.Clear();
                 }
 
-                walked.Add((at, command.Next, last, packet));
+                walked.Add((at, command.Next, last, packet, packet && (long)command.Tick + shift - last is >= 0 and <= MostApart));
 
                 if (!DemoMend.IsLoadData(command.Type))
                 {
@@ -86,18 +95,19 @@ internal static class DemoJoins
             }
 
             // From the seam and not from where the damage shows: what stands behind it can pass for a command or two, and those reach over whole ones.
-            // A recording that is damaged without another in it has its own commands there, and goes on behind the damage.
+            // Where this side of the seam is the last join's own, the search goes on behind the damage.
             long seam = Seam(at);
-            (long At, int Tick, int Apart)? found = Next(file, seam);
-            bool own = found is { } first && walked.Exists(command => command.At == first.At);
+            bool again = seam < began;
 
-            if ((own || seam < began ? Next(file, at + 1) : found) is not { } next)
+            // A recording that is damaged without another in it has no seam before the damage, or packets of its own behind it, their ticks going on: it ends at the
+            // damage, as in TF2 (B1293). So does one damaged before its first packet, whose load data is not whole.
+            if (frames == 0 || (again && joins == 0) || joins == MostJoins ||(!again && walked.Exists(command => command.At >= seam && command.GoesOn)) || Next(file, again ? at + 1 : seam) is not { } next)
             {
                 break;
             }
 
             // The command that reaches across the seam is of both.
-            int across = own || seam < began ? -1 : walked.FindIndex(command => command.Next > seam);
+            int across = again ? -1 : walked.FindIndex(command => command.Next > seam);
 
             if (across >= 0)
             {
@@ -116,11 +126,9 @@ internal static class DemoJoins
             output += at;
             shift = last + next.Apart - next.Tick;
 
-            if (roster.Length > 0)
-            {
-                pieces.Add(new DemoPiece(Tables(roster, last)));
-                output += pieces[^1].Length;
-            }
+            // Without a player list a block of no tables, which says all the same that another recording goes on.
+            pieces.Add(new DemoPiece(Tables(roster.Length > 0 ? roster : [0], last)));
+            output += pieces[^1].Length;
 
             output -= next.At;
             (began, at) = (next.At, next.At);
@@ -143,6 +151,10 @@ internal static class DemoJoins
 
         return (new DemoPieces([.. pieces], [.. tickAt], [.. ticks]), joins);
 
+        // A byte behind a seam can pass for `dem_stop`, which has nothing but a tick to tell it by.
+        bool IsChanceStop(DemoCommandType type, int tick) =>
+            type == DemoCommandType.Stop && Math.Abs((long)(tick & StopTick) + shift - last) > BeforeStop;
+
         void Shift(long place, int tick)
         {
             if (shift != 0)
@@ -162,6 +174,12 @@ internal static class DemoJoins
     /// <summary>The next place a recording goes on from, its first tick and how far apart its packets are; null where none does.</summary>
     private static (long At, int Tick, int Apart)? Next(Stream file, long from)
     {
+        // The next seam of a file cut just before it.
+        if (from >= file.Length)
+        {
+            return null;
+        }
+
         byte[] bytes = DemoMend.BytesAt(file, from, (int)Math.Min(Reach, file.Length - from));
 
         for (int at = 0; at < bytes.Length; at++)
