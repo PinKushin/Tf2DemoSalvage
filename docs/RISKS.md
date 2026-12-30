@@ -48435,6 +48435,18 @@ the same for all five. So it is five times one splash, louder than TF2's five. T
 - A wearer of the Bombinomicon (`bombinomicon_effect_on_death`) blows up in 1.2 seconds, where his corpse then is, with `bombinomicon_burningdebris`, its
   Halloween twin and `Bombinomicon.Explode` (`:947-950`, `:1088-1101`, `:1427-1475`), dissolving or not.
 
+## B1304 — those who were dead before a demo begins are thrown about at its start (2026-12-30) — NOT A FAULT: TF2 does the same
+
+*Seen first* in a film of TF2 where four bots killed before the recording left no pieces, smoke or ash, while ours had them all. That film was begun
+after a `demo_gototick`, and TF2 makes no body of one that arrives while it skips (`c_tf_player.cpp:583`, `:1190-1193`, B710).
+
+- *Filmed*, the same demo played straight from its first packet, frag-max: TF2 throws the four about in the first frames, pieces, smoke and ash, as
+  ours does. No code was changed.
+- *Read* (engine.dll stamped `0x6AC41507`): nothing starts a skip by itself. The demo player's constructor sets `m_nSkipToTick` to -1
+  (`0x1800728df`), and neither `StartPlayback` (`0x180074ed0`) nor `ReadPacket` (`0x1800741e0`) sets another target.
+- *A trap for the next film*: `playdemo` and `demo_gototick 5` in one console line made the bodies too, so that is no test of a skip.
+- After a jump of ours they stay, above Valve (D250).
+
 ## B1268 — a render test's picture differed from itself (2026-12-30) — FIXED (branch `fix/b1268-repeatable-draw`)
 
 *Measured*: `FaceFlexDemoRenderTests` failed its control, one draw repeated, in 5 of 7 runs: 5 pixels at the soldier's eyes, by at most 2 steps of
