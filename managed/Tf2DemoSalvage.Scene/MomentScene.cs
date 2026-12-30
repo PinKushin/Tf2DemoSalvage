@@ -1096,11 +1096,11 @@ public sealed class MomentScene : IGameSystemPerFrame
 
     /// <summary>
     /// A move parent the props lack: what the client holds and does not draw. Null for a dormant one, which has let its
-    /// children go (`UnlinkFromHierarchy`, `c_baseentity.cpp:2113-2119`).
+    /// children go (`UnlinkFromHierarchy`, `c_baseentity.cpp:2116-2119`, `:2460-2488`).
     /// </summary>
     private SceneProp? UndrawnParent(int entity)
     {
-        if (_entityDormant?.Invoke(entity) == true || HeldUndrawn(entity) is not { } parent)
+        if (_entityDormant?.Invoke(entity) == true || Undrawn(entity) is not { } parent)
         {
             return null;
         }
@@ -1117,14 +1117,27 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary><see cref="HeldUndrawn"/>, made once.</summary>
     private Func<int, SceneProp?>? _heldUndrawn;
 
-    /// <summary>This build's players, for <see cref="HeldUndrawn"/>.</summary>
+    /// <summary>This build's players, for <see cref="Undrawn"/>.</summary>
     private IReadOnlyList<ScenePlayer> _playersNow = [];
+
+    /// <summary>
+    /// <see cref="Undrawn"/>, a dormant one hung from nothing: going dormant took it off its parent as it took its children off it
+    /// (`UnlinkFromHierarchy`, `c_baseentity.cpp:2116-2119`, `:2460-2488`; B1259).
+    /// </summary>
+    private SceneProp? HeldUndrawn(int entity)
+    {
+        SceneProp? held = Undrawn(entity);
+
+        return held is { AttachedTo: not null } && _entityDormant?.Invoke(entity) == true
+            ? held with { AttachedTo = null, AttachmentPoint = null, BoneMerged = false, Follows = false }
+            : held;
+    }
 
     /// <summary>
     /// What the client holds and no view is handed, dormant or not: a weapon put away, a player who is dead or watching (B1259), or any
     /// other entity. Null for one it does not hold. *Not here*: a dormant player, who carries nothing.
     /// </summary>
-    private SceneProp? HeldUndrawn(int entity)
+    private SceneProp? Undrawn(int entity)
     {
         foreach (SceneProp weapon in _holstered)
         {

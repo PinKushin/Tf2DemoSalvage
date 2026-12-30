@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -378,14 +379,19 @@ public sealed class MoveChildPlacementConformanceTests
     /// **An attachment and a hitbox of an entity nobody draws and nothing hangs from** (B1259): `GetAttachment` sets up the bones of
     /// whatever is asked (`c_baseanimating.cpp:2088-2134`), a dormant entity too, and so does a beam's end on a hitbox
     /// (`view_beams.cpp:233-257`). It hangs from another such entity, 100 along, and its model was never read: 100 + 99 and one more
-    /// for the muzzle; its box is 2 to 3 along, and the viewer stands past it. The control: an effect that asks what a pass posed
-    /// is told of none.
+    /// for the muzzle; its box is 2 to 3 along, and the viewer stands past it. **A dormant one hangs from nothing**, and one whose
+    /// parent is dormant neither (`UnlinkFromHierarchy`, `c_baseentity.cpp:2116-2119`, `:2460-2488`), so both stay as the parent moves.
+    /// The control: an effect that asks what a pass posed is told of none.
     /// </summary>
-    [TestCase(false)]
-    [TestCase(true)]
-    public void AttachmentPositionOnDemand_OfAnEntityNobodyDraws_IsItsAttachment(bool dormant)
+    [TestCase(0, 100f)]
+    [TestCase(0, 500f)]
+    [TestCase(3, 100f)]
+    [TestCase(3, 500f)]
+    [TestCase(1, 100f)]
+    public void AttachmentPositionOnDemand_OfAnEntityNobodyDraws_IsItsAttachment(int dormant, float parentAt)
     {
-        SceneProp train = new(1, "*7", SceneModelKind.Brush, new ScenePose { X = 100f, RenderMode = RenderModes.None });
+        float at = 99f + (dormant == 0 ? parentAt : 0f);
+        SceneProp train = new(1, "*7", SceneModelKind.Brush, new ScenePose { X = parentAt, RenderMode = RenderModes.None });
         SceneProp gun = new(3, ParentModel, SceneModelKind.Studio, new ScenePose { X = 99f, RenderMode = RenderModes.None }, AttachedTo: 1);
 
         EntityModelSet models = new()
@@ -396,19 +402,117 @@ public sealed class MoveChildPlacementConformanceTests
         MomentInfo info = Info() with
         {
             HiddenPropAt = entity => entity switch { 1 => train, 3 => gun, _ => null },
-            EntityDormant = entity => dormant && entity == 3,
+            EntityDormant = entity => entity == dormant,
         };
 
         scene.Build([], [], info);
         scene.Pose(info);
 
         models.AttachmentPosition(3, 1).ShouldBeNull();
-        models.HitboxPointNearest(3, 1, new(900f, 0f, 0f)).ShouldBe(new System.Numerics.Vector3(202f, 0f, 0f));
-        models.AttachmentPositionOnDemand(3, 1).ShouldBe((200f, 0f, 0f));
+        models.HitboxPointNearest(3, 1, new(900f, 0f, 0f)).ShouldBe(new System.Numerics.Vector3(at + 3f, 0f, 0f));
+        models.AttachmentPositionOnDemand(3, 1).ShouldBe((at + 1f, 0f, 0f));
         models.AttachmentPositionOnDemand(3, 2).ShouldBeNull("it has no such attachment");
         models.AttachmentPositionOnDemand(1, 1).ShouldBeNull("a brush has none");
         models.AttachmentPositionOnDemand(8, 1).ShouldBeNull("the client holds no such entity");
+
         models.AttachmentPosition(3, 1).ShouldBeNull();
+        (models.IsPosed(3), models.AttachmentIndex(3, "muzzle"), models.AbsOrigin(3), models.AbsOrigin(1), models.HeadBone(1))
+            .ShouldBe((false, 0, null, null, null), "what asks for the entities of the frame is told as before");
+    }
+
+    /// <summary>
+    /// **What it hangs from has its bones set up likewise** (`GetParentToWorldTransform`, `c_baseentity.cpp:4330-4339`): the parent's
+    /// muzzle is at 101 and the asked one hangs 2 past it, its own muzzle one more. Nothing had read either model.
+    /// </summary>
+    [Test]
+    public void AttachmentPositionOnDemand_OfOneHungFromAnUndrawnModelsAttachment_ComposesBoth()
+    {
+        SceneProp stand = new(1, ParentModel, SceneModelKind.Studio, new ScenePose { X = 100f, RenderMode = RenderModes.None });
+        SceneProp gun = new(
+            3, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f, RenderMode = RenderModes.None }, AttachedTo: 1, AttachmentPoint: 1);
+
+        EntityModelSet models = new() { Geometry = _ => WithMuzzle() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        MomentInfo info = Info() with { HiddenPropAt = entity => entity switch { 1 => stand, 3 => gun, _ => null } };
+
+        scene.Build([], [], info);
+        scene.Pose(info);
+
+        models.AttachmentPositionOnDemand(3, 1).ShouldBe((104f, 0f, 0f));
+        models.IsPosed(1).ShouldBeFalse();
+    }
+
+    /// <summary>An effect on a dead player with nothing hung from him: his muzzle is one ahead of where he stands, turned 90.</summary>
+    [Test]
+    public void AttachmentPositionOnDemand_OfADeadPlayer_IsHisAttachment()
+    {
+        ScenePlayer player = new(1, 100f, 200f, 300f, SceneTeams.Red, Health: 0, PlayerClass: 1, Yaw: 90f, Drawn: false);
+
+        EntityModelSet models = new() { Geometry = _ => WithMuzzle() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Appearance = new StubAppearance() };
+
+        scene.Build([player], [], Info());
+        scene.Pose(Info());
+
+        (float x, float y, float z) = models.AttachmentPositionOnDemand(1, 1).ShouldNotBeNull();
+        (MathF.Round(x, 3), y, z).ShouldBe((100f, 201f, 300f));
+    }
+
+    /// <summary>**Attachment 0 is none, and is refused before any bone** (`number &lt; 1`, `c_baseanimating.cpp:2129`; `view_beams.cpp:240`).</summary>
+    [Test]
+    public void AttachmentPositionOnDemand_OfNoNumber_PosesNothing()
+    {
+        List<string> read = [];
+        SceneProp gun = new(3, ParentModel, SceneModelKind.Studio, new ScenePose { RenderMode = RenderModes.None });
+        EntityModelSet models = new()
+        {
+            Geometry = path =>
+            {
+                read.Add(path);
+                return WithMuzzle();
+            },
+        };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        MomentInfo info = Info() with { HiddenPropAt = entity => entity == 3 ? gun : null };
+
+        scene.Build([], [], info);
+        scene.Pose(info);
+
+        models.AttachmentPositionOnDemand(3, 0).ShouldBeNull();
+        models.HitboxPointNearest(3, 0, default).ShouldBeNull();
+        read.ShouldBeEmpty();
+        models.AttachmentPositionOnDemand(3, 1).ShouldNotBeNull("the control");
+        read.ShouldBe([ParentModel]);
+    }
+
+    /// <summary>
+    /// **A holstered weapon that went dormant has let go of what hung from it** (`c_baseentity.cpp:2116-2119`, `:2460-2488`), as any
+    /// other parent has; awake it carries it: 199 + 2.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Pose_AModelHungFromADormantHolsteredWeapon_IsNotCarried(bool dormant)
+    {
+        ScenePlayer player = new(1, 0f, 0f, 0f, SceneTeams.Red, Health: 100, PlayerClass: 1)
+        {
+            Items = [new SceneItem(3, "CTFRocketLauncher", 18, new EconAttributeWire([], [], false), IsWeapon: true)],
+        };
+        SceneProp weapon = new(3, ParentModel, SceneModelKind.Studio, new ScenePose { X = 199f, Hidden = true });
+        SceneProp child = new(2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: 3);
+
+        EntityModelSet models = new() { Geometry = _ => Baked() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        MomentInfo info = Info() with
+        {
+            HiddenPropAt = entity => entity == 3 ? weapon : null,
+            EntityDormant = entity => dormant && entity == 3,
+        };
+
+        scene.Build([player], [child], info);
+        scene.Pose(info);
+
+        List<float> at = [.. scene.Instances.Where(model => model.ModelPath == ChildModel).Select(model => model.Matrix[12])];
+        at.ShouldBe(dormant ? [] : [201f]);
     }
 
     /// <summary>Each parent the frame lacks is asked for once, whether it is got or not, however many hang from it.</summary>

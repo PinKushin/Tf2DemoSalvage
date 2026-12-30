@@ -117,7 +117,7 @@ public sealed partial class EntityModelSet
             return known;
         }
 
-        _parentOf ??= ParentOf;
+        _parentOf ??= Above;
         _attachmentOf ??= (entity, number) =>
             PosedAttachmentMatrix(entity, AttachmentPick.Numbered(number));
 
@@ -159,7 +159,7 @@ public sealed partial class EntityModelSet
     /// </remarks>
     private float[]? MergedBoneLocal(int entity, int bone)
     {
-        if (ParentOf(entity) is not { BoneMerged: true, BoneMergeFastCull: false } prop ||
+        if ((Above(entity) ?? _onDemand.GetValueOrDefault(entity)) is not { BoneMerged: true, BoneMergeFastCull: false } prop ||
             ResolvedFor(prop).Frames?.Skinned is not { } skinned ||
             bone < 0 || bone >= skinned.Bones.Count)
         {
@@ -245,7 +245,9 @@ public sealed partial class EntityModelSet
         _frameProps.Clear();
         _frameLacks.Clear();
         _onDemand.Clear();
+        _onDemandParents.Clear();
         _absolute.Clear();
+        _undrawn = undrawn;
 
         // Indexed: a `foreach` over the interface boxes an enumerator every frame.
         for (int at = 0; at < props.Count; at++)
@@ -255,15 +257,19 @@ public sealed partial class EntityModelSet
 
         for (int at = 0; undrawn is not null && at < props.Count; at++)
         {
-            HoldParents(props[at], undrawn);
+            HoldParents(props[at], _frameProps);
         }
     }
 
-    /// <summary>Asks for each entity a prop hangs from, up its chain, that the frame does not hold.</summary>
-    private void HoldParents(SceneProp? below, Func<int, SceneProp?>? undrawn)
+    /// <summary>What <see cref="PlaceFrame"/> was told to ask for a parent the frame's props lack.</summary>
+    private Func<int, SceneProp?>? _undrawn;
+
+    /// <summary>Asks for each entity a prop hangs from, up its chain, that is not held yet, by the one rule whoever asks (B1259).</summary>
+    private void HoldParents(SceneProp? below, Dictionary<int, SceneProp> into)
     {
-        // Each turn adds an entity or a miss, or ends, so a chain that loops ends too.
-        while (undrawn is not null && below?.AttachedTo is { } parent && !_frameProps.ContainsKey(parent) && !_frameLacks.Contains(parent))
+        // Each turn adds an entity or a miss, or ends, so a chain that loops ends too. Not `Above`, which has the last pass's too.
+        while (_undrawn is { } undrawn && below?.AttachedTo is { } parent &&
+            !_frameProps.ContainsKey(parent) && !_onDemandParents.ContainsKey(parent) && !_frameLacks.Contains(parent))
         {
             below = undrawn(parent);
 
@@ -273,10 +279,19 @@ public sealed partial class EntityModelSet
             }
             else
             {
-                _frameProps[parent] = below;
+                into[parent] = below;
             }
         }
     }
+
+    /// <summary>
+    /// What an entity asked for alone hangs from, which the frame does not hold (B1259). Apart from the frame's, so what asks for the
+    /// frame's entities (<see cref="ParentOf"/>) is not told of them.
+    /// </summary>
+    private readonly Dictionary<int, SceneProp> _onDemandParents = [];
+
+    /// <summary>A move parent: <see cref="ParentOf"/>, or one held for an entity asked for alone.</summary>
+    private SceneProp? Above(int entity) => ParentOf(entity) ?? _onDemandParents.GetValueOrDefault(entity);
 
     /// <summary>The parents <see cref="PlaceFrame"/> asked for and did not get, so that each is asked for once a frame.</summary>
     private readonly HashSet<int> _frameLacks = [];

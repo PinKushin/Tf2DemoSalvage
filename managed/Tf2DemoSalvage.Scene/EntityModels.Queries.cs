@@ -190,7 +190,13 @@ public sealed partial class EntityModelSet
 
         string? model = entity == ViewmodelScene.ArmsEntityIndex && ViewModelModel is { } viewModel
             ? viewModel
-            : _entityModels.GetValueOrDefault(entity);
+            : null;
+
+        // One only asked for on demand is no more here than before it was (B1259).
+        if (model is null && !_askedAlone.Contains(entity))
+        {
+            model = _entityModels.GetValueOrDefault(entity);
+        }
 
         if (_frameProps.TryGetValue(entity, out SceneProp? prop))
         {
@@ -435,11 +441,12 @@ public sealed partial class EntityModelSet
 
     /// <inheritdoc/>
     public (float X, float Y, float Z)? AttachmentPositionOnDemand(int entity, int number) =>
-        MatrixOn(InScene(entity) ?? OnDemand(entity), AttachmentPick.Numbered(number)) is { } at ? (at[3], at[7], at[11]) : null;
+        // `if ( number < 1 || … )` before `CalcAttachments` (`c_baseanimating.cpp:2129`): no attachment poses nothing.
+        number >= 1 && MatrixOn(InScene(entity) ?? OnDemand(entity), AttachmentPick.Numbered(number)) is { } at ? (at[3], at[7], at[11]) : null;
 
     /// <summary>
     /// An entity by its index, whether or not the frame draws it or a view was handed it, dormant or not; null for one the client does
-    /// not hold. <see cref="MomentScene"/> sets it each frame (B1259).
+    /// not hold. A dormant one hangs from nothing. <see cref="MomentScene"/> sets it each frame (B1259).
     /// </summary>
     internal Func<int, SceneProp?>? Held { get; set; }
 
@@ -458,21 +465,33 @@ public sealed partial class EntityModelSet
         {
             prop = Held?.Invoke(entity);
             _onDemand[entity] = prop;
-            HoldParents(prop, Held);
+            HoldParents(prop, _onDemandParents);
         }
 
-        if (prop is not { Kind: SceneModelKind.Studio, ModelPath.Length: > 0 } || LoadMdl(prop.ModelPath) is null)
+        if (prop is null || !Reads(prop))
         {
             return null;
         }
 
         if (!StateIsCurrent(entity))
         {
+            // It may hang from an attachment of what is above it, whose bones are set up likewise (`c_baseentity.cpp:4330-4339`).
+            SceneProp below = prop;
+
+            for (int depth = 0; depth < MaxChainDepth && below.AttachedTo is { } parent && Above(parent) is { } above; depth++)
+            {
+                _ = Reads(above);
+                below = above;
+            }
+
             SimulateAhead(prop);
         }
 
         return prop;
     }
+
+    /// <summary>Whether a prop is a studio model that can be read, reading it if nothing has yet.</summary>
+    private bool Reads(SceneProp prop) => prop is { Kind: SceneModelKind.Studio, ModelPath.Length: > 0 } && LoadMdl(prop.ModelPath) is not null;
 
     /// <summary>
     /// The same on a model baked in its one pose, a rocket's: the engine poses it like any other, so its attachment rides its
@@ -834,11 +853,12 @@ public sealed partial class EntityModelSet
     /// </remarks>
     public System.Numerics.Vector3? HitboxPointNearest(int entity, int number, System.Numerics.Vector3 viewer)
     {
-        if ((InScene(entity) ?? OnDemand(entity)) is null ||
+        if (number < 1 ||
+            (InScene(entity) ?? OnDemand(entity)) is null ||
             !_entities.TryGetValue(entity, out AnimatingEntity? animating) ||
             !_entityModels.TryGetValue(entity, out string? model) ||
             !_frames.TryGetValue(model, out PropModels.ModelFrames? frames) ||
-            frames.Hitboxes is not { Count: > 0 } sets || number < 1 || number > sets[0].Count ||
+            frames.Hitboxes is not { Count: > 0 } sets || number > sets[0].Count ||
             !animating.SetupBones(StudioBoneFlags.UsedByAnything, _simulatedSeconds))
         {
             return null;
@@ -899,7 +919,7 @@ public sealed partial class EntityModelSet
     /// <summary>Whether an entity has been posed by a pass here, so a question about its attachments has an answer.</summary>
     /// <param name="entity">The entity index.</param>
     /// <returns><c>true</c> once a pass has built its skeleton.</returns>
-    public bool IsPosed(int entity) => _entities.ContainsKey(entity);
+    public bool IsPosed(int entity) => _entities.ContainsKey(entity) && !_askedAlone.Contains(entity);
 
     /// <summary>
     /// An entity's model, skinning matrices and body as the last pass drew it — the pose `CModelRender::AddDecal` sets up
@@ -1038,6 +1058,7 @@ public sealed partial class EntityModelSet
     private void Forget(int entity)
     {
         _entities.Remove(entity);
+        _askedAlone.Remove(entity);
         _entityModels.Remove(entity);
         _pendingBlends.Remove(entity);
         _transitions.Remove(entity);

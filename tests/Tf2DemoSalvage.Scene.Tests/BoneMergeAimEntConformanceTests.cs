@@ -184,21 +184,9 @@ public sealed class BoneMergeAimEntConformanceTests
     {
         SceneProp player = Player(flags: 0);
         SceneProp item = Item(fastCull: false);
-        PropModels.SkinnedModel skeleton = SyntheticSkinnedModel.WithBones("bip_pelvis", "mvm");
 
         EntityModelSet models = new();
-        models.Add(
-            [player, item],
-            path => path == ItemModel
-                ? Baked() with
-                {
-                    Skinned = skeleton with
-                    {
-                        Bones = [skeleton.Bones[0] with { Position = (0f, 0f, 10f) }, skeleton.Bones[1] with { Parent = -1 }],
-                    },
-                    Attachments = [Muzzle(1)],
-                }
-                : Baked() with { Skinned = SyntheticSkinnedModel.WithBones("bip_pelvis") });
+        models.Add([player, item], Aligning);
         models.Instances([player, item], [], seconds: 0d);
 
         (float X, float Y, float Z) muzzle = models.AttachmentPosition(2, "muzzle").ShouldNotBeNull();
@@ -212,6 +200,46 @@ public sealed class BoneMergeAimEntConformanceTests
         origin.At.X.ShouldBe(100f, 1e-3f, $"{origin.At}");
         origin.At.Y.ShouldBe(200f, 1e-3f, $"{origin.At}");
         origin.At.Z.ShouldBe(290f, 1e-3f, $"{origin.At}");
+    }
+
+    /// <summary>**And of an item asked for alone, which no pass ever settled** (B1259): nobody draws it nor its wearer, and it aligns all the same.</summary>
+    [Test]
+    public void AttachmentPositionOnDemand_OfAnUndrawnItemMergedWithoutFastCull_AlignsItsFirstBone()
+    {
+        SceneProp player = Player(flags: 0);
+        SceneProp item = Item(fastCull: false);
+        EntityModelSet models = new() { Geometry = Aligning };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        MomentInfo info = new(
+            Tick: 1d, CurrentTick: 1, FirstPerson: false, Followed: null, EyeCamera: null, IntervalPerTick: 0.015f, ViewmodelFieldOfView: 54f)
+        {
+            HiddenPropAt = entity => entity switch { 1 => player, 2 => item, _ => null },
+        };
+
+        scene.Build([], [], info);
+        scene.Pose(info);
+
+        (float X, float Y, float Z) muzzle = models.AttachmentPositionOnDemand(2, 1).ShouldNotBeNull();
+        muzzle.X.ShouldBe(100f, 1e-3f, $"{muzzle}");
+        muzzle.Y.ShouldBe(201f, 1e-3f, $"{muzzle}");
+        muzzle.Z.ShouldBe(290f, 1e-3f, $"{muzzle}");
+    }
+
+    /// <summary>A wearer's pelvis at his origin, and an item whose own is 10 up and whose muzzle is on a bone he has not.</summary>
+    private static PropModels.ModelFrames Aligning(string path)
+    {
+        PropModels.SkinnedModel skeleton = SyntheticSkinnedModel.WithBones("bip_pelvis", "mvm");
+
+        return path == ItemModel
+            ? Baked() with
+            {
+                Skinned = skeleton with
+                {
+                    Bones = [skeleton.Bones[0] with { Position = (0f, 0f, 10f) }, skeleton.Bones[1] with { Parent = -1 }],
+                },
+                Attachments = [Muzzle(1)],
+            }
+            : Baked() with { Skinned = SyntheticSkinnedModel.WithBones("bip_pelvis") };
     }
 
     /// <summary>

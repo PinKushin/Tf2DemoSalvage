@@ -30,8 +30,8 @@ public interface IPosedEntities
     public (float X, float Y, float Z)? AttachmentPosition(int entity, int number);
 
     /// <summary>
-    /// The same of an entity no pass posed too, whose bones are set up as it is asked: `GetAttachment` asks whether neither it is
-    /// drawn nor whether it is dormant (`c_baseanimating.cpp:2088-2134`; B1259).
+    /// The same, and of an entity no pass posed too, whose bones are set up as it is asked: `GetAttachment` does not ask whether it is
+    /// drawn, nor whether it is dormant (`c_baseanimating.cpp:2088-2134`; B1259).
     /// </summary>
     /// <param name="entity">The entity.</param>
     /// <param name="number">The attachment's number; 0 is none.</param>
