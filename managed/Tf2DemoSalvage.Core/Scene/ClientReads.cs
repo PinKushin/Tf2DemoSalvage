@@ -203,6 +203,10 @@ internal static partial class ClientReads
                 SolidFlags = building.Integer("DT_CollisionProperty.m_usSolidFlags") ?? 0,
                 Position = building.Origin(),
                 Hangs = entities.Resolve(building.MoveParent()) is not null,
+                Parent = entities.Resolve(building.MoveParent()),
+                Kills = building.Integer("DT_SentrygunLocalData.m_iKills") ?? 0,
+                Assists = building.Integer("DT_SentrygunLocalData.m_iAssists") ?? 0,
+                TimesUsed = building.Integer("DT_ObjectTeleporter.m_iTimesUsed") ?? 0,
             });
         }
 

@@ -512,6 +512,9 @@ public static class EngineConVars
         new("replay_rendersetting_renderglow", "0", Replicated: false, Cheat: false),          // replay/vgui/replaybrowserrenderdialog.cpp:44
         new("glow_outline_effect_enable", "1", Replicated: false, Cheat: false),               // glow_outline_effect.cpp:20
 
+        // How often a building's new alarm sounds, tf/tf_hud_building_status.cpp:40 (B1309).
+        new("tf_hud_num_building_alert_beeps", "2", Replicated: false, Cheat: false),
+
         // Damage numbers and the sounds of a hit and of a kill, tf/tf_hud_account.cpp:79-100, :173-174 (B1309).
         new("hud_combattext", "1", Replicated: false, Cheat: false),
         new("hud_combattext_healing", "1", Replicated: false, Cheat: false),

@@ -410,6 +410,9 @@ public static class HudVisibility
     /// <summary>`HIDEHUD_CROSSHAIR`.</summary>
     public const int HideCrosshair = 1 << 8;
 
+    /// <summary>`HIDEHUD_BUILDING_STATUS` (shareddefs.h:220).</summary>
+    public const int HideBuildingStatus = 1 << 12;
+
     /// <summary>`HIDEHUD_PIPES_AND_CHARGE` (shareddefs.h:222).</summary>
     public const int HidePipesAndCharge = 1 << 14;
 

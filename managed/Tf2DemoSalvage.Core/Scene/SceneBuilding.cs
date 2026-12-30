@@ -158,4 +158,16 @@ public readonly record struct SceneBuilding(int EntityIndex)
 
     /// <summary>Whether it has a move parent: a sapper on its building, a building on a train.</summary>
     public bool Hangs { get; init; }
+
+    /// <summary>`GetParentObject()`'s slot: the building a sapper is on (B1309).</summary>
+    public int? Parent { get; init; }
+
+    /// <summary>`m_iKills`, which the server sends a sentry's owner alone (tf_obj_sentrygun.cpp, `DT_SentrygunLocalData`, B1309).</summary>
+    public int Kills { get; init; }
+
+    /// <summary>`m_iAssists`, the same.</summary>
+    public int Assists { get; init; }
+
+    /// <summary>`DT_ObjectTeleporter.m_iTimesUsed` (B1309).</summary>
+    public int TimesUsed { get; init; }
 }

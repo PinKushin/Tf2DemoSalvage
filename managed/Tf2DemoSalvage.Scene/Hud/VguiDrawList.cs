@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <param name="AlphaBottomLeft">Alpha at the bottom-left corner.</param>
 /// <param name="Additive">Whether it blends additively whatever its texture's material says — an additive font's glyph.</param>
 /// <param name="Triangle">Set for one triangle of a polygon's fan: its three corners replace the rectangle, at <paramref name="AlphaTopLeft"/>.</param>
-/// <param name="SeparateDetailUvs">Whether the detail's coordinate spans the quad 0 to 1 while the base's is the one given (`$separatedetailuvs`).</param>
+/// <param name="DetailUvs">The detail's own coordinates, left, top, right and bottom, where they are not the base's (`$separatedetailuvs`).</param>
 /// <param name="BaseTransform">`$basetexturetransform` where a proxy moved it, for the base's coordinate and not the second's; null for none.</param>
 public readonly record struct VguiQuad(
     string? Texture,
@@ -43,7 +43,7 @@ public readonly record struct VguiQuad(
     byte AlphaBottomLeft,
     bool Additive = false,
     (VguiVertex A, VguiVertex B, VguiVertex C)? Triangle = null,
-    bool SeparateDetailUvs = false,
+    (float S0, float T0, float S1, float T1)? DetailUvs = null,
     TextureTransform? BaseTransform = null);
 
 /// <summary>
@@ -242,8 +242,9 @@ public sealed class VguiDrawList(Func<string, (int Wide, int Tall)> textureSize,
     }
 
     /// <inheritdoc/>
-    /// <remarks>Unclipped coordinates: the one caller, the capture arrow, stays inside its icon.</remarks>
-    public void DrawTexturedQuadSeparateDetail(float x0, float y0, float x1, float y1, float s0, float t0, float s1, float t1)
+    /// <remarks>Unclipped detail coordinates: the callers, the capture arrow and a building's alarm, stay inside what holds them.</remarks>
+    public void DrawTexturedQuadSeparateDetail(
+        float x0, float y0, float x1, float y1, float s0, float t0, float s1, float t1, (float S0, float T0, float S1, float T1) detail)
     {
         int before = _quads.Count;
 
@@ -251,7 +252,7 @@ public sealed class VguiDrawList(Func<string, (int Wide, int Tall)> textureSize,
 
         if (_quads.Count > before)
         {
-            _quads[^1] = _quads[^1] with { SeparateDetailUvs = true };
+            _quads[^1] = _quads[^1] with { DetailUvs = detail };
         }
     }
 

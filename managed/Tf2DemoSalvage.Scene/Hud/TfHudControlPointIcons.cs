@@ -1105,7 +1105,7 @@ public sealed class TfControlPointCapArrow(VguiPanel parent, string name) : Vgui
 
         surface.DrawSetColor((255, 255, 255, 255));
         surface.DrawSetTexture(Material);
-        surface.DrawTexturedQuadSeparateDetail(0f, 0f, Wide, Tall, s0, t0, s1, t1);
+        surface.DrawTexturedQuadSeparateDetail(0f, 0f, Wide, Tall, s0, t0, s1, t1, (0f, 0f, 1f, 1f));
     }
 
     /// <summary>The arrow's texture coordinates at a capture's share (:1684-1731).</summary>

@@ -58,7 +58,22 @@ public sealed class SceneBuildingTests
         IReadOnlyList<SceneBuilding> buildings =
             ClientReads.ReadFrame(1, table, null, null, static _ => false, static _ => null, new NameTable(), 0f).Buildings.ShouldNotBeNull();
 
-        buildings.Select(static building => (building.EntityIndex, building.ObjectType, building.Health, building.Hangs)).ShouldBe([(55, 2, 0, false), (56, 3, 60, true)]);
+        buildings.Select(static building => (building.EntityIndex, building.ObjectType, building.Health, building.Hangs, building.Parent))
+            .ShouldBe([(55, 2, 0, false, null), (56, 3, 60, true, 55)]);
+    }
+
+    /// <summary>What the owner alone is sent of his sentry (tf_obj_sentrygun.cpp:112-114), and how often a teleporter was used (tf_obj_teleporter.cpp:53), B1309.</summary>
+    [Test]
+    public void ReadFrame_KillsAndUses_AreRead()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        Put(
+            table, 55, 1, "CObjectSentrygun", Int("DT_BaseObject", "m_iObjectType", 2), Int("DT_SentrygunLocalData", "m_iKills", 5),
+            Int("DT_SentrygunLocalData", "m_iAssists", 2));
+        Put(table, 56, 2, "CObjectTeleporter", Int("DT_BaseObject", "m_iObjectType", 1), Int("DT_ObjectTeleporter", "m_iTimesUsed", 7));
+
+        ClientReads.ReadFrame(1, table, null, null, static _ => false, static _ => null, new NameTable(), 0f).Buildings.ShouldNotBeNull()
+            .Select(static building => (building.Kills, building.Assists, building.TimesUsed)).ShouldBe([(5, 2, 0), (0, 0, 7)]);
     }
 
     private static DecodedProperty Int(string table, string name, int value) =>

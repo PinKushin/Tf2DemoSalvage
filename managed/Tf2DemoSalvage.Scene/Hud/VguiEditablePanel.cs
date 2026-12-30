@@ -333,6 +333,8 @@ public static class VguiControlFactory
         ["CEmbeddedItemModelPanel"] = () => new TfEmbeddedItemModelPanel(null, null),
         ["CItemMaterialCustomizationIconPanel"] = () => new TfPaintIconPanel(null, null),
         ["CMvMBossStatusPanel"] = () => new TfMvmBossStatusPanel(null, null),
+        ["CBuildingHealthBar"] = () => new TfBuildingHealthBar(null, null),
+        ["CBuildingStatusAlertTray"] = () => new TfBuildingAlertTray(null, null),
         ["CInWorldCurrencyStatus"] = () => new TfInWorldCurrencyStatus(null, null),
         ["CMvMBombCarrierProgress"] = () => new TfResFilePanel(null, null, "CMvMBombCarrierProgress", "resource/UI/MvMBombCarrierProgressPanel.res"),
     };
