@@ -137,6 +137,13 @@ public sealed class SpecularAndEnvMapMaskRenderTests
         {
             ((double)Draw(target, assets, specular).G).ShouldBe(128, 1, what);
         }
+
+        // As such a material resolves: its own cube's shading and the mask alone beside it.
+        MapAssets cubeOfItsOwn = MapAssets.ForMaterials(
+            Material(glow).Textures, ["VertexLitGeneric"], cubemaps: Material(glow).Cubemaps, localReflections: [glow with { MaskAlone = true }]);
+
+        Draw(target, cubeOfItsOwn, specular: true).ShouldBe(reflecting, "a cube of its own and the glow");
+        ((double)Draw(target, cubeOfItsOwn, specular: false).G).ShouldBe(128, 1, "the glow alone under mat_specular 0");
     }
 
     /// <summary>A loaded mask the setting does not sample masks nothing.</summary>

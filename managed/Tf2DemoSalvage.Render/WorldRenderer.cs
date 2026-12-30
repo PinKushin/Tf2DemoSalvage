@@ -580,7 +580,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         Texture2D    bumpMap2 : register(t16);
 
         // **`$envmapmask`** (B720 part 5): its colour multiplies the reflection, at the base texture's coordinate, read raw
-        // (`vertexlit_and_unlit_generic_ps2x.fxc:333-337`). Read only where envmapControl.z is 2. Slot 20, after the eye and
+        // (`vertexlit_and_unlit_generic_ps2x.fxc:333-337`). Read only where envmapControl.z is 2, 3, 4 or -4. Slot 20, after the eye and
         // shadow passes' 17-19.
         Texture2D    envmapMaskMap : register(t20);
 
@@ -3191,7 +3191,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Where the reflection's eight constants (tint, contrast, saturation, mask, presence, Fresnel) start.</summary>
     private const int EnvmapSlot = 40;
 
-    /// <summary>Where <c>envmapControl.z</c>, the reflection's presence, sits: 0 none, 1 drawn, 2 drawn and masked by <c>$envmapmask</c>.</summary>
+    /// <summary>Where <c>envmapControl.z</c>, the reflection's presence, sits: <see cref="Presence"/>, <see cref="WithoutTheCube"/>, or 0 for none.</summary>
     private const int EnvmapPresenceSlot = 46;
 
     /// <summary>The texture slot <c>$envmapmask</c> is bound to (B720 part 5); 17-19 belong to the eye and shadow passes.</summary>
@@ -7845,7 +7845,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         // Bound only for a draw that reads it (presence 2 and past it, or -4): the shader samples t20 nowhere else, so a stale
-        // view in the slot is never read, and the 122 shipped materials that sample one are all that pay the call.
+        // view in the slot is never read, and the 123 shipped materials that sample one are all that pay the call.
         if (MathF.Abs(contents[EnvmapPresenceSlot]) > 1.5f && materialIndex >= 0 && materialIndex < _envmapMasks.Count)
         {
             BindTexture(context, EnvmapMaskTextureSlot, _envmapMasks[materialIndex]);

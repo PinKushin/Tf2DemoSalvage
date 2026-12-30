@@ -1551,7 +1551,7 @@ public sealed class MapAssets
     public IReadOnlyList<MapCubemap?> Cubemaps { get; private set; }
 
     /// <summary>
-    /// How each material shades the map's own cubemap, null for those that do not ask for it.
+    /// How each material shades the map's own cubemap, or is lit by its mask alone (<see cref="MapEnvmapShading.MaskAlone"/>); null for the rest.
     /// </summary>
     /// <remarks>
     /// **The model half of <c>$envmap</c>, and it is a different question from
@@ -4389,9 +4389,10 @@ public sealed class MapAssets
             return LitByItsMask() ? Shading() with { MaskAlone = true } : null;
         }
 
-        // `GetFloatValue() != 0.0` on a parameter only the model shader declares (`vertexlitgeneric_dx9.cpp:39`).
+        // `GetFloatValue() != 0.0` on a parameter VertexLitGeneric declares (`vertexlitgeneric_dx9.cpp:39`, `:191`) and UnlitGeneric, which runs
+        // the same helper, has as -1 (`unlitgeneric_dx9.cpp:122`).
         bool LitByItsMask() =>
-            ModelShader() && EnvMapMaskSampled(phongOn: true) && material.Number("$selfillum_envmapmask_alpha", 0f) != 0f;
+            VertexLitGeneric() && EnvMapMaskSampled(phongOn: true) && material.Number("$selfillum_envmapmask_alpha", 0f) != 0f;
 
         // **LightmappedGeneric_Decal has no envmap** (B720 part 5 review): it declares no parameter of its own
         // (`lightmappedgeneric_decal.cpp:21-22`), so `$envmap` is no shader param, and `DrawDecal` binds the base and the

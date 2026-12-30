@@ -48499,6 +48499,11 @@ They are `props_gameplay/door_grate002_top.mdl` and `_bottom.mdl`, `prop_dynamic
 
 **Fixed** in `MapAssets` (`MapEnvmapShading.MaskAlone`) and the model shader. *Seen* beside TF2 at that camera: the same green, 127 124 98 in TF2 and 129 126 100 in ours; why ours is that much lighter was not looked into. The other four maps were not compared. Tests: `Resolve_SelfIllumEnvMapMaskAlphaWithNoEnvmap_LightsFromTheMaskAlone`, `DrawModelPose_SelfIllumFromTheMaskWithoutACube_IsTheAlbedo`.
 
+## B1261 — off the skin shader a `$phong` material's glowing envmap mask does not glow (2026-12-29) — OPEN, low
+
+*Found* in the review of B1255. A `$phong` material with `$basemapalphaphongmask 1` leaves the skin shader under `mat_phong 0`, and the generic shader then lights it by `$selfillum_envmapmask_alpha` (`vertexlitgeneric_dx9_helper.cpp:466-472`, `:812`). What ours keeps for that setting, `MapGenericReflection`, carries no such glow.
+*Measured*: none of TF2's own files names the three together with an `$envmapmask`; only a map's or a player's own material could. `mat_phong` is 1 unless a config turns it off.
+
 ## B1256 — the wire of a far wooden fence is not drawn (2026-12-29) — OPEN
 
 *Seen* beside TF2 on `pl_upward` (camera -64 -2784 512, 6 43, right of the middle): the frames are there and the wire in them is gone, where TF2 (Direct3D 9) has it as dots. The same fence near by is equal. It is no level of detail: both draw the first. *Not known*: the model, and what its texture's alpha comes to at that distance on either side.

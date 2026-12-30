@@ -138,6 +138,7 @@ public sealed class SpecularAndEnvMapMaskConformanceTests
     [TestCase("VertexLitGeneric", Mask, false)]
     [TestCase("VertexLitGeneric", "\"$selfillum_envmapmask_alpha\" 1\n", false)]
     [TestCase("LightmappedGeneric", Mask + "\"$selfillum_envmapmask_alpha\" 1\n", false)]
+    [TestCase("UnlitGeneric", Mask + "\"$selfillum_envmapmask_alpha\" 1\n", false, Description = "the same helper, given -1 for the parameter (`unlitgeneric_dx9.cpp:122`)")]
     public void Resolve_SelfIllumEnvMapMaskAlphaWithNoEnvmap_LightsFromTheMaskAlone(string shader, string body, bool expected)
     {
         MapEnvmapShading? shading = SkinShaderFallbackConformanceTests.Resolve(Base + body, shader).LocalReflection;
@@ -145,6 +146,18 @@ public sealed class SpecularAndEnvMapMaskConformanceTests
         (shading is { MaskAlone: true, SelfIllumFromMaskAlpha: true, MaskTexture: not null }).ShouldBe(expected);
         (shading is null).ShouldBe(!expected, "nothing else is carried for a material that reflects nothing");
         Shading(Base + Envmap + Mask + "\"$selfillum_envmapmask_alpha\" 1\n").MaskAlone.ShouldBeFalse("with an envmap it reflects");
+    }
+
+    /// <remarks>A cube the material names itself carries the glowing mask in its own shading, which the renderer takes before the other.</remarks>
+    [Test]
+    public void Resolve_SelfIllumEnvMapMaskAlphaWithACubeOfItsOwn_ReflectsAndGlows()
+    {
+        ResolvedMaterial resolved = SkinShaderFallbackConformanceTests.Resolve(
+            Base + Mask + "\"$envmap\" \"test/cube\"\n\"$selfillum_envmapmask_alpha\" 1\n");
+
+        MapEnvmapShading own = resolved.Cubemap.ShouldNotBeNull().Shading;
+        (own.SelfIllumFromMaskAlpha, own.MaskAlone, own.MaskTexture is not null).ShouldBe((true, false, true));
+        (resolved.LocalReflection is null or { MaskAlone: true }).ShouldBeTrue("the map's own cube is not asked for");
     }
 
     /// <remarks>
