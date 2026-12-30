@@ -2210,6 +2210,7 @@ public sealed partial class DemoHost : IDisposable
             players.Add(list.Placed(received) with
             {
                 HostPose = pose,
+                AbsAngles = entity.AbsAngles,
                 Yaw = pose?.RenderAngles.Yaw ?? received.Yaw,
                 BurningFor = entity.BurnStartSeconds is { } since ? (float)(CurTime - since) : null,
                 Speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)),

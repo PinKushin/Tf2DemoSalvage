@@ -253,6 +253,24 @@ public sealed class SyntheticCustomModelTests
         player.Yaw.ShouldNotBe(90f);
     }
 
+    /// <remarks>
+    /// **His entity does not turn** (B1265): `DT_TFPlayer` leaves `m_angRotation` out (`tf_player.cpp:773`), so `GetAbsAngles()` stays zero while his
+    /// anim state's angles go round.
+    /// </remarks>
+    [Test]
+    public void PlayersAt_APlayerDrawnTurned_HasAnEntityThatIsNot()
+    {
+        ScenePlayer player = Single(new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround)
+        {
+            CustomModel = Robot,
+            CustomModelRotationSet = true,
+            CustomModelRotation = (10f, 90f, 5f),
+        });
+
+        Angles(player).ShouldBe((10f, 90f, 5f), "the control: he is drawn turned");
+        player.AbsAngles.ShouldBe((0f, 0f, 0f));
+    }
+
     /// <summary>`m_angRender` as the host drew him.</summary>
     private static (float Pitch, float Yaw, float Roll) Angles(ScenePlayer player) => player.HostPose.ShouldNotBeNull().RenderAngles;
 
