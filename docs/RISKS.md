@@ -48529,8 +48529,8 @@ demo carries these lines: the client writes them itself on a game event, in `Cli
 `ClientModeTFNormal::FireGameEvent` (`tf/clientmode_tf.cpp:665-1442`), and neither was ever read here. In that demo of twenty minutes there are 12 who
 join, 37 changes of team, 7 who leave and 2 items found; `z1800.dem` has 11 changed server settings.
 
-**What was done**: `TfHudChat.ClientMode.cs`: joining, leaving, teams, server settings, achievements, items found, buybacks and canteens, each under its
-bit of `cl_chatfilters`; an achievement also has its flourish and its sound (`HitEffects`). TF2 numbers its achievements in code alone, so
+**What was done**: `TfHudChat.ClientMode.cs`: joining, leaving, teams, server settings, achievements, items found, each under its
+bit of `cl_chatfilters`, and buybacks and canteens under none; an achievement also has its flourish and its sound (`HitEffects`). TF2 numbers its achievements in code alone, so
 `Data/achievements.txt` holds the 520 of the SDK. An older demo's names, `player_connect` and a change of team without a name, are read as its client did.
 
 *Left, so open as B1310*: the lines and notices of Halloween's bosses, a duel's, and an arena's; `IsInTraining`'s filter; the green of an achievement's name (`SourceScheme`).

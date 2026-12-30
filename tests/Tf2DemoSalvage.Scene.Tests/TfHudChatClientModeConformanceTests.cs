@@ -50,6 +50,7 @@ public sealed class TfHudChatClientModeConformanceTests
         ["ItemNameFormat"] = "%s1%s2%s3%s4%s5%s6",
         ["TF_Natascha"] = "Natascha",
         ["TF_Pistol"] = "Pistol",
+        ["TF_Hat"] = "Hat",
         ["TF_PVE_Player_BuyBack"] = "\u0003%player%\u0001 has bought back for '%credits%' credits!",
         ["TF_PVE_Player_UsedUberBottle"] = "\u0003%player%\u0001 has used their \u0004UBERCHARGE\u0001 Power Up Canteen!",
     };
@@ -64,6 +65,7 @@ public sealed class TfHudChatClientModeConformanceTests
                 "41" { "name" "natascha" "item_name" "#TF_Natascha" "item_slot" "primary" }
                 "42" { "name" "secret" "item_name" "#TF_Natascha" "hidden" "1" }
                 "43" { "name" "pistol" "item_name" "#TF_Pistol" "item_slot" "secondary" "item_rarity" "rare" }
+                "44" { "name" "hat" "item_name" "#TF_Hat" "item_slot" "head" "item_rarity" "rare" }
             }
         }
         """));
@@ -95,7 +97,9 @@ public sealed class TfHudChatClientModeConformanceTests
     }
 
     [TestCase("")]
+    [TestCase("NULLNAME")]
     [TestCase("unconnected")]
+    [TestCase("unconnected player")]
     public void HandleGameEvent_APlayerWithNoNameYet_IsNotWritten(string name)
     {
         TfHudChat chat = Built();
@@ -116,9 +120,51 @@ public sealed class TfHudChatClientModeConformanceTests
         Said(chat).ShouldBe("Blue joined team BLU");
     }
 
-    /// <summary>In matchmaking with a party on each side a team has its leader's name, and the line other words (`c_tf_team.cpp:111-160`).</summary>
+    /// <summary>What is said fits the engine's buffers: 63 characters of a value (`clientmode_shared.cpp:1239-1243`), and a line in as many BYTES as characters.</summary>
     [Test]
-    public void HandleGameEvent_ATeamLedByAPlayer_IsNamedAfterHim()
+    public void HandleGameEvent_ALongValueOrName_IsCutAsTheBuffersAre()
+    {
+        TfHudChat value = Built();
+        TfHudChat reason = Built();
+        TfHudChat name = Built();
+
+        value.HandleGameEvent(Event("server_cvar", ["cvarname", "sv_tags", "cvarvalue", new string('x', 90)]), TfHudChatConformanceTests.State());
+        reason.HandleGameEvent(Event("player_disconnect", ["name", "Me", "reason", new string('x', 90)]), TfHudChatConformanceTests.State());
+        name.HandleGameEvent(Event("player_connect_client", ["name", new string('\u00e9', 60)]), TfHudChatConformanceTests.State());
+
+        Said(value).ShouldBe($"Server cvar 'sv_tags' changed to {new string('x', 63)}");
+        Said(reason).ShouldBe($"Me left the game ({new string('x', 63)})");
+        Said(name).ShouldBe(new string('\u00e9', 49), "two bytes each, of 99");
+    }
+
+    /// <summary>Whoever leaves changes team too, and a silent change is unsaid: neither takes a place among the lines a seek puts back.</summary>
+    [TestCase("player_team", "team", true)]
+    [TestCase("player_team", "silent", false)]
+    [TestCase("player_team", "disconnect", false)]
+    [TestCase("teamplay_broadcast_audio", "team", false)]
+    [TestCase("item_found", "team", true)]
+    public void Prints_AnEvent_IsWhetherItWritesALine(string name, string field, bool prints) =>
+        TfHudChat.Prints(Event(name, [field, 1])).ShouldBe(prints);
+
+    /// <summary>What was said before a seek is put back, and nothing of it is heard (D270).</summary>
+    [Test]
+    public void Restore_TheClientsOwnLines_AreBackInSilence()
+    {
+        List<string> heard = [];
+        TfHudChat chat = Built();
+        chat.SoundEmitter = heard.Add;
+
+        chat.Restore([], [Event("player_connect_client", ["name", "Blue"]), Event("player_buyback", ["player", 2, "cost", 5])], TfHudChatConformanceTests.State());
+
+        chat.History.Text.ShouldBe("\nBlue has joined the game\nBlue has bought back for '5' credits!");
+        heard.ShouldBeEmpty();
+    }
+
+    /// <summary>In matchmaking with a party on each side a team has its leader's name, and the line other words (`c_tf_team.cpp:111-160`).</summary>
+    [TestCase(true, "1", "Me joined Team Blue")]
+    [TestCase(false, "1", "Me joined team BLU")]
+    [TestCase(true, "0", "Me joined team BLU")]
+    public void HandleGameEvent_ATeamLedByAPlayer_IsNamedAfterHim(bool leaderIsThere, string tournament, string line)
     {
         HudState state = TfHudChatConformanceTests.State();
         TfHudChat chat = Built();
@@ -126,11 +172,11 @@ public sealed class TfHudChatClientModeConformanceTests
         chat.HandleGameEvent(Event("player_team", ["name", "Me", "team", 3]), state with
         {
             Rules = new SceneGameRules(true, 0, false) { MatchGroup = 7, PartyLeaderRed = 1, PartyLeaderBlue = 2 },
-            ConVars = new HudConVars(static conVar => conVar == "mp_tournament" ? "1" : null),
-            ScoreboardPlayers = [new SceneScoreboardPlayer(2) { Connected = true }],
+            ConVars = new HudConVars(conVar => conVar == "mp_tournament" ? tournament : null),
+            ScoreboardPlayers = [new SceneScoreboardPlayer(2) { Connected = leaderIsThere }],
         });
 
-        Said(chat).ShouldBe("Me joined Team Blue");
+        Said(chat).ShouldBe(line);
     }
 
     /// <summary>`cl_chatfilters`, a bit a kind (`hud_basechat.h:52-63`).</summary>
@@ -157,6 +203,8 @@ public sealed class TfHudChatClientModeConformanceTests
     /// <summary>Mann vs. Machine's robots come and go unsaid, and so does the server's count of them (`tf/clientmode_tf.cpp:709-729`).</summary>
     [TestCase("player_connect_client", "bot", true, true)]
     [TestCase("player_connect_client", "bot", false, false)]
+    [TestCase("player_connect", "bot", true, true)]
+    [TestCase("player_disconnect", "bot", true, true)]
     [TestCase("server_cvar", "cvarname", "tf_bot_count", true)]
     [TestCase("server_cvar", "cvarname", "sv_gravity", false)]
     public void HandleGameEvent_OfARobot_IsNotWrittenInMannVsMachine(string name, string field, object value, bool unsaid)
@@ -185,6 +233,8 @@ public sealed class TfHudChatClientModeConformanceTests
     [TestCase(41, 0, "Blue has found: Natascha  ", "1 2 3 255")]
     [TestCase(41, 2, "Blue has traded for: Natascha  ", "1 2 3 255")]
     [TestCase(43, 0, "Blue has found: Pistol Mercenary (Well-Worn)  ", "4 5 6 255")]
+    [TestCase(44, 0, "Blue has found: Hat Mercenary  ", "4 5 6 255")]
+    [TestCase(41, 77, "Blue has found: Natascha  ", "1 2 3 255")]
     [TestCase(42, 0, "", null)]
     [TestCase(99, 0, "", null)]
     [TestCase(41, 3, "", null)]
@@ -216,6 +266,22 @@ public sealed class TfHudChatClientModeConformanceTests
             Event("item_found", ["player", 2, "quality", 6, "itemdef", 41, "isstrange", true, "isunusual", true]), TfHudChatConformanceTests.State());
 
         Said(chat).ShouldContain("Strange Unusual Natascha");
+    }
+
+    /// <summary>A bottle of a kind nobody knows is heard and unsaid; nobody hears either with no player of his own (`tf/clientmode_tf.cpp:820-847`).</summary>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void HandleGameEvent_AnUnknownBottle_IsHeardByTheRecorderAlone(bool recorded, int heard)
+    {
+        List<string> sounds = [];
+        TfHudChat chat = Built();
+        chat.SoundEmitter = sounds.Add;
+
+        chat.HandleGameEvent(
+            Event("player_used_powerup_bottle", ["player", 2, "type", 0]), TfHudChatConformanceTests.State() with { HasLocalPlayer = recorded });
+
+        sounds.Count.ShouldBe(heard);
+        Said(chat).ShouldBe(string.Empty);
     }
 
     [Test]
@@ -263,7 +329,10 @@ public sealed class TfHudChatClientModeConformanceTests
     [TestCase(false, true, 2, 0, false, "Announcer.YourTeamWiped|Announcer.TeamWipeRed")]
     [TestCase(false, true, 3, 0, false, "Announcer.TheirTeamWiped|Announcer.TeamWipeBlu")]
     [TestCase(false, false, 2, 0, false, null)]
-    public void HandleGameEvent_TheLastOfASideDies_IsTheAnnouncers(bool machines, bool matched, int side, int flags, bool another, string? says)
+    [TestCase(false, true, 2, 0, false, "Announcer.TeamWipeRed", 1)]
+    [TestCase(true, false, 2, 0, false, null, 2, 5)]
+    public void HandleGameEvent_TheLastOfASideDies_IsTheAnnouncers(
+        bool machines, bool matched, int side, int flags, bool another, string? says, int own = 2, int round = 4)
     {
         HashSet<string> heard = [];
         TfHudChat chat = Built();
@@ -271,7 +340,8 @@ public sealed class TfHudChatClientModeConformanceTests
         HudState state = TfHudChatConformanceTests.State() with
         {
             Rules = new SceneGameRules(true, 0, false) { MannVsMachine = machines, MatchGroup = matched ? 7 : -1 },
-            RoundState = 4,
+            Team = own,
+            RoundState = round,
             ScoreboardPlayers =
             [
                 new SceneScoreboardPlayer(5) { Connected = true, Team = side, Alive = true },

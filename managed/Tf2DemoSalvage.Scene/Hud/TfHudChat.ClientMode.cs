@@ -26,7 +26,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// player_death               the last of a team, in Mann vs. Machine and in matchmaking: the announcer
 /// </code>
 /// `player_changename` is TF's to refuse: "server sends a colorized text string for this" (`:673`).
-/// *Not built*: the bosses' lines and notices of Halloween, a duel's, `localplayer_changeclass`' own `.cfg`, the filter of training, and what a
+/// An older client said who left only while his entity was there still, "most of the time" not (`clientmode_shared.cpp:1039-1044`); this always does.
+/// *Not built*: a broadcast's `additional_flags`, which no server of the SDK sets; the bosses' lines and notices of Halloween, a duel's, `localplayer_changeclass`' own `.cfg`, the filter of training, and what a
 /// broadcast's `player` does to its pitch (`ClientAdjustVOPitch`: Pyroland's glasses, a voice spell).
 /// </remarks>
 public sealed partial class TfHudChat
@@ -81,14 +82,15 @@ public sealed partial class TfHudChat
     {
         ArgumentNullException.ThrowIfNull(fired);
 
-        return Printing.Contains(fired.Name);
+        // One who leaves changes team too, unsaid.
+        return Printing.Contains(fired.Name) && !(fired.Name == ChangedTeam && (fired.GetInt("disconnect") != 0 || fired.GetInt("silent") != 0));
     }
 
     private void ClientModeEvent(SceneGameEvent fired, HudState state)
     {
         switch (fired.Name)
         {
-            case Joined or Left when state.Rules.MannVsMachine && fired.GetInt("bot") != 0:
+            case Joined or JoinedThen or Left when state.Rules.MannVsMachine && fired.GetInt("bot") != 0:
                 break;
 
             case Joined or JoinedThen:
@@ -103,19 +105,19 @@ public sealed partial class TfHudChat
                 break;
 
             case ChangedTeam when fired.GetInt("disconnect") == 0 && fired.GetInt("silent") == 0:
-                bool ledByAPlayer = state.Rules.IsCompetitiveMode && (state.Rules.HasPremadeParties || state.Rules.EventTeamStatus != 0) &&
-                    fired.GetInt("team") is TeamRed or TeamBlue;
                 string format = fired.GetInt("autoteam") != 0 ? "#game_player_joined_autoteam" : "#game_player_joined_team";
 
                 // An older server leaves the name to the client, which asked its player resource.
                 string name = fired.Values.ContainsKey("name") ? fired.GetString("name") : NameOf(fired.PlayerForUserId(fired.GetInt("userid")), state);
                 Line(
-                    ChatFilterTeamChange, ledByAPlayer ? format + "_party_leader" : format, 100, name,
+                    ChatFilterTeamChange, TfTeamNames.IsCustom(fired.GetInt("team"), state) ? format + "_party_leader" : format, 100, name,
                     TfTeamNames.Localized(fired.GetInt("team"), state, Find), state);
                 break;
 
             case CvarChanged when !(state.Rules.MannVsMachine && fired.GetString("cvarname") == "tf_bot_count"):
-                Write(0, ChatFilterServerMessage, "#game_server_cvar_changed", 256, state, fired.GetString("cvarname"), fired.GetString("cvarvalue"));
+                Write(
+                    0, ChatFilterServerMessage, "#game_server_cvar_changed", 256, state, Cut(fired.GetString("cvarname"), 63),
+                    Cut(fired.GetString("cvarvalue"), 63));
                 break;
 
             case Achieved when TfAchievements.NameOf(fired.GetInt("achievement")) is { } achievement && Find($"#{achievement}_NAME") is { } title &&
@@ -168,7 +170,8 @@ public sealed partial class TfHudChat
     /// <summary>A line of the console's about a player, none before he has a name (`PlayerNameNotSetYet`, `:993-1008`).</summary>
     private void Line(int filter, string token, int room, string player, string? second, HudState state)
     {
-        if (player.Length == 0 || player.Equals("unconnected", StringComparison.OrdinalIgnoreCase) ||
+        // `Q_strnicmp( …, 11 )`, which is all of the one and past the end of the other.
+        if (player.Length == 0 || player.StartsWith("unconnected", StringComparison.OrdinalIgnoreCase) ||
             player.Equals("NULLNAME", StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -180,12 +183,7 @@ public sealed partial class TfHudChat
     /// <summary>`ConstructString_safe` into <paramref name="room"/> characters, `ConvertUnicodeToANSI` into as many bytes, `ChatPrintf`.</summary>
     private void Write(int player, int filter, string token, int room, HudState state, params string?[] parameters)
     {
-        string line = VguiLocalize.ConstructString(Find(token), room, parameters);
-
-        while (Encoding.UTF8.GetByteCount(line) >= room)
-        {
-            line = line[..^1];
-        }
+        string line = Bytes(VguiLocalize.ConstructString(Find(token), room, parameters), room);
 
         if (line.Length > 0)
         {
@@ -245,9 +243,12 @@ public sealed partial class TfHudChat
         string grade = rarity is { } graded ? Part("TFUI_InvTooltip_ItemFound_Rarity", Find(graded.LocKey)) : string.Empty;
         string unusual = fired.GetInt("isunusual") != 0 ? Part("TFUI_InvTooltip_ItemFound_Unusual", Find("rarity4")) : string.Empty;
         string strange = fired.GetInt("isstrange") != 0 ? Part("TFUI_InvTooltip_ItemFound_Strange", Find("strange")) : string.Empty;
-        string whole = VguiLocalize.ConstructString(Find("TFUI_InvTooltip_ItemFound"), 256, strange, unusual, item, grade, wear);
 
-        ChatPrintf(player, ChatFilterServerMessage, VguiLocalize.ConstructString(format, 256, NameOf(player, state), whole, string.Empty), state);
+        // `tempName[ MAX_ITEM_NAME_LENGTH ]`, 128.
+        string whole = VguiLocalize.ConstructString(Find("TFUI_InvTooltip_ItemFound"), 128, strange, unusual, item, grade, wear);
+
+        ChatPrintf(
+            player, ChatFilterServerMessage, Bytes(VguiLocalize.ConstructString(format, 256, NameOf(player, state), whole, string.Empty), 256), state);
 
         // Each in 64 characters of its own.
         string Part(string part, string? value) => VguiLocalize.ConstructString(Find(part), 64, value);
@@ -314,6 +315,17 @@ public sealed partial class TfHudChat
     }
 
     private static string NameOf(int player, HudState state) => state.Names?.GetValueOrDefault(player) ?? string.Empty;
+
+    /// <summary>`ConvertUnicodeToANSI` into a buffer of <paramref name="room"/> bytes.</summary>
+    private static string Bytes(string text, int room)
+    {
+        while (Encoding.UTF8.GetByteCount(text) >= room)
+        {
+            text = text[..^1];
+        }
+
+        return text;
+    }
 
     private static string Cut(string text, int most) => text.Length > most ? text[..most] : text;
 }

@@ -93,7 +93,7 @@ public sealed class HitEffects
             case "achievement_earned" when list.PlayerAt(heard.GetInt("player")) is { IsDormant: false } proud:
                 float now = heard.World?.CurTime ?? 0f;
 
-                // `ShouldAnnounceAchievement`: ten seconds since his last (`clientmode_shared.cpp:1272-1283`, `c_tf_player.cpp:9983`).
+                // `ShouldAnnounceAchievement`: ten seconds since his last (`clientmode_shared.cpp:1272-1283`, `c_baseplayer.h:387`).
                 if (!_nextAchievement.TryGetValue(proud.Index, out float after) || after < now)
                 {
                     _nextAchievement[proud.Index] = now + 10f;

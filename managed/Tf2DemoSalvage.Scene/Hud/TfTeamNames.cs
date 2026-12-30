@@ -21,38 +21,28 @@ public static class TfTeamNames
     {
         ArgumentNullException.ThrowIfNull(find);
 
-        if (state.ConVars.GetBool("mp_tournament") && teamNumber is TeamRed or TeamBlue)
+        if (IsCustom(teamNumber, state))
         {
-            if (state.Rules.IsCompetitiveMode)
+            string format = find("#TF_Team_PartyLeader") ?? "%s";
+
+            if (state.Rules.EventTeamStatus != 0)
             {
-                if (state.Rules.HasPremadeParties || state.Rules.EventTeamStatus != 0)
-                {
-                    string format = find("#TF_Team_PartyLeader") ?? "%s";
+                // "INVADERS_ARE_PYRO = 1; INVADERS_ARE_HEAVY = 2;" (:131-137).
+                bool pyro = (teamNumber == TeamBlue) == (state.Rules.EventTeamStatus == 1);
 
-                    if (state.Rules.EventTeamStatus != 0)
-                    {
-                        // "INVADERS_ARE_PYRO = 1; INVADERS_ARE_HEAVY = 2;" (:131-137).
-                        bool pyro = (teamNumber == TeamBlue) == (state.Rules.EventTeamStatus == 1);
-
-                        return Printf(format, find(pyro ? "#TF_Pyro" : "#TF_HWGuy") ?? string.Empty);
-                    }
-
-                    int leader = teamNumber == TeamRed ? state.Rules.PartyLeaderRed : state.Rules.PartyLeaderBlue;
-
-                    if (state.ScoreboardPlayers is { } resource && resource.Any(slot => slot.EntityIndex == leader && slot.Connected))
-                    {
-                        return Printf(format, SafeName(state.Names?.GetValueOrDefault(leader) ?? string.Empty));
-                    }
-                }
+                return Printf(format, find(pyro ? "#TF_Pyro" : "#TF_HWGuy") ?? string.Empty);
             }
-            else
-            {
-                string name = state.ConVars.GetString(teamNumber == TeamBlue ? "mp_tournament_blueteamname" : "mp_tournament_redteamname");
 
-                if (name.Length > 0)
-                {
-                    return name;
-                }
+            return Printf(format, SafeName(state.Names?.GetValueOrDefault(LeaderOf(teamNumber, state)) ?? string.Empty));
+        }
+
+        if (!state.Rules.IsCompetitiveMode && state.ConVars.GetBool("mp_tournament") && teamNumber is TeamRed or TeamBlue)
+        {
+            string name = state.ConVars.GetString(teamNumber == TeamBlue ? "mp_tournament_blueteamname" : "mp_tournament_redteamname");
+
+            if (name.Length > 0)
+            {
+                return name;
             }
         }
 
@@ -65,6 +55,18 @@ public static class TfTeamNames
             _ => string.Empty,
         };
     }
+
+    /// <summary>`IsUsingCustomTeamName()`: in matchmaking, an event's team or that of a party whose leader is there (:116-156).</summary>
+    /// <param name="teamNumber">The team.</param>
+    /// <param name="state">The game state.</param>
+    /// <returns>Whether it is named after somebody.</returns>
+    public static bool IsCustom(int teamNumber, HudState state) =>
+        teamNumber is TeamRed or TeamBlue && state.Rules.IsCompetitiveMode && state.ConVars.GetBool("mp_tournament") &&
+        (state.Rules.EventTeamStatus != 0 ||
+            (state.Rules.HasPremadeParties &&
+                (state.ScoreboardPlayers ?? []).Any(slot => slot.EntityIndex == LeaderOf(teamNumber, state) && slot.Connected)));
+
+    private static int LeaderOf(int teamNumber, HudState state) => teamNumber == TeamRed ? state.Rules.PartyLeaderRed : state.Rules.PartyLeaderBlue;
 
     /// <summary>`UTIL_MakeSafeName` (cdll_util.cpp:801): a leading '#' and every '%' become '*', and '&amp;' doubles.</summary>
     /// <param name="name">The player's name.</param>
