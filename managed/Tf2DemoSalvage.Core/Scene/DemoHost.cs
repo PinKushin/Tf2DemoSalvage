@@ -2072,7 +2072,7 @@ public sealed partial class DemoHost : IDisposable
         Frame = ClientReads.ReadFrame(
             read, table, Frame, ClientReads.LocalTeam(table, _playerSlot),
             index => received?.Get(index) is { IsDormant: true }, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)),
-            _materials, stamp, _tally, AccountOf(LocalPlayer ?? 0));
+            _materials, stamp, _tally, AccountOf(LocalPlayer ?? 0), _roster);
 
         // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
         _escort.Note(table, stamp);

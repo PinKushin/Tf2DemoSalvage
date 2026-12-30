@@ -26,6 +26,9 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
 
     private const string TournamentGui = "cl_use_tournament_specgui";
 
+    /// <summary>A little under the tenth of a second between two ticks of Mann vs. Machine's panel, for two times as `float`s can be apart by less than that.</summary>
+    private const float PanelPace = 0.095f;
+
     // The walks not of a named player: of nobody (a free camera), and of whom the spectator follows by itself — on
     // SourceTV `SpectatorTarget.Choose`'s, on a point-of-view demo the recorder's own observer target.
     private const int Nobody = 0;
@@ -176,8 +179,12 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
 
         HearMessages(host.HudHeard.Messages, state, ref mannVsMachine);
 
-        if (state.Rules.MannVsMachine)
+        // Only Mann vs. Machine's rules have a wave (`ClientReads.ReadFrame`).
+        mannVsMachine.On(state.Wave);
+
+        if (state.Wave is not null)
         {
+            mannVsMachine.Count(state.CurTime, PanelPace);
             mannVsMachine.Tick(state);
         }
 

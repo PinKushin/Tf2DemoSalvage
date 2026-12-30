@@ -117,11 +117,14 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
     /// <summary>`ITFMvMBossProgressUserAutoList` without the dormant and those that name no image.</summary>
     public IReadOnlyList<SceneBoss> Bosses { get; init; } = [];
 
+    /// <summary>Which of the recording's levels it is of (<see cref="MannVsMachineTally.Level"/>).</summary>
+    public int Level { get; init; }
+
     /// <inheritdoc/>
     public bool Equals(SceneWave? other) =>
         other is not null && Count == other.Count && MaxCount == other.MaxCount && EnemyCount == other.EnemyCount && BetweenWaves == other.BetweenWaves &&
         EventPopfileType == other.EventPopfileType && WorldMoney == other.WorldMoney && Times == other.Times && BombLevel == other.BombLevel &&
-        Stats == other.Stats && Spending == other.Spending && PopFile == other.PopFile && Bosses.SequenceEqual(other.Bosses) && Classes.SequenceEqual(other.Classes);
+        Stats == other.Stats && Spending == other.Spending && PopFile == other.PopFile && Level == other.Level && Bosses.SequenceEqual(other.Bosses) && Classes.SequenceEqual(other.Classes);
 
     /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(Count, MaxCount, EnemyCount, BetweenWaves);
@@ -133,9 +136,11 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
     /// <param name="bosses">What <see cref="BossesOf"/> found; null for none.</param>
     /// <param name="tally">What the client counts itself, the spending among it; null for nothing.</param>
     /// <param name="account">The recorder's account; 0 for none.</param>
+    /// <param name="present">Everyone's account; null for nobody's.</param>
     /// <returns>The wave; null with no resource.</returns>
     internal static SceneWave? Read(
-        EntityState? resource, SceneWave? last, EntityState? stats = null, IReadOnlyList<SceneBoss>? bosses = null, MannVsMachineTally? tally = null, uint account = 0)
+        EntityState? resource, SceneWave? last, EntityState? stats = null, IReadOnlyList<SceneBoss>? bosses = null, MannVsMachineTally? tally = null, uint account = 0,
+        IEnumerable<uint>? present = null)
     {
         if (resource is null)
         {
@@ -178,7 +183,8 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
                 {
                     ForRespec = stats.Integer("DT_MannVsMachineStats.m_iCurrencyCollectedForRespec") ?? 0,
                 },
-            Spending = stats is null || tally is null ? default : tally.Spending(account, SceneWaveStats.CurrentOf(stats)),
+            Spending = stats is null || tally is null ? default : tally.Spending(account, SceneWaveStats.CurrentOf(stats), present),
+            Level = tally?.Level ?? 0,
             PopFile = resource.Text(Table + "m_iszMvMPopfileName") ?? string.Empty,
         };
 

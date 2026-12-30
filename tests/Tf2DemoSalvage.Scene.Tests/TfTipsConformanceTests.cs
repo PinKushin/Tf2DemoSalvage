@@ -139,13 +139,15 @@ public sealed class TfTipsConformanceTests
     }
 
     [Test]
-    public void NextClassTip_AClassAboveNine_IsARandomTip()
+    public void NextClassTip_AClassAboveTheLast_IsARandomTip()
     {
         // `iClass > TF_LAST_NORMAL_CLASS` (:148) is `GetRandomTip`: with twenty hours the default stream's 17 is no abuse
-        // tip and its next draw, 3, is the soldier's second — as for no class at all.
+        // tip and its next draw, 3, is the soldier's second — as for no class at all. The last is the civilian, 10
+        // (tf_shareddefs.h:199), who has no tips here (:157-160); `TF_CLASS_RANDOM` is 12.
         TfTips tips = new(new UniformRandomStream(), hoursPlayed: 20f);
 
-        Next(tips, 10).ShouldBe("soldier two");
+        Next(tips, 10).ShouldBeEmpty();
+        Next(tips, 12).ShouldBe("soldier two");
     }
 
     [Test]
@@ -192,6 +194,41 @@ public sealed class TfTipsConformanceTests
 
         Next(tips, 0);
         Next(tips, Soldier).ShouldBe("soldier one");
+    }
+
+    /// <summary>
+    /// `GetRandomMvMTip` (:244): any of ten classes, the civilian's hints being everyone's; never the last one's twice but the one after it, and none after the
+    /// ninth (`% TF_LAST_NORMAL_CLASS`); any of the class' hints, or the first where the strings do not say how many.
+    /// </summary>
+    [Test]
+    public void MvmTip_OfManyDraws_IsOfTenClassesAndNeverTheSameTwice()
+    {
+        UniformRandomStream random = new();
+        Dictionary<string, string> strings = new() { ["Tip_MvM_10_Count"] = "3" };
+        HashSet<int> classes = [];
+        HashSet<string> general = [];
+        int last = -1;
+
+        for (int draw = 0; draw < 500; draw++)
+        {
+            int before = last;
+            (last, string tip) = TfTips.MvmTip(random, last, token => strings.GetValueOrDefault(token) ?? (token.EndsWith("_Count", System.StringComparison.Ordinal) ? null : token), null);
+            last.ShouldNotBe(before);
+            (last == 0 && before != 9).ShouldBeFalse("none comes after the ninth alone");
+            classes.Add(last);
+
+            if (last == 10)
+            {
+                general.Add(tip);
+            }
+            else
+            {
+                tip.ShouldBe($"Tip_MvM_{last}_1");
+            }
+        }
+
+        classes.ShouldBe([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], ignoreOrder: true);
+        general.ShouldBe(["Tip_MvM_10_1", "Tip_MvM_10_2", "Tip_MvM_10_3"], ignoreOrder: true);
     }
 
     private static string Next(TfTips tips, int playerClass, bool arena = false) =>

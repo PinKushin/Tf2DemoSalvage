@@ -50,6 +50,30 @@ public sealed class MannVsMachineTallyConformanceTests
     }
 
     /// <summary>
+    /// The team's is of this wave and all before it, of those still here (:924-1050, :1098). What the upgrades they have cost is told of wave 0, so past the
+    /// second wave it is not heard, and what was told before stands: TF2's own.
+    /// </summary>
+    [Test]
+    public void Spending_OfTheTeam_IsOfThoseStillHere()
+    {
+        const int Active = 6;
+        MannVsMachineTally tally = new();
+        EntityWorld first = Stats(wave: 0), third = Stats(wave: 2);
+        Tell(tally, first, Spent(Mine, 0, Upgrade, 400), Spent(Theirs, 0, Bottle, 9), Spent(Mine, 0, Active, 350), Spent(Theirs, 0, Active, 20));
+        Tell(tally, first, Of("MVMResetPlayerWaveSpendingStats", 2));
+        Tell(tally, third, Spent(Mine, 2, BuyBack, 5), Spent(Mine, 0, Active, 999));
+
+        SceneWaveSpending all = tally.Spending(Mine, 2, [0, Mine, Theirs]);
+        (all.Team, all.Active, all.TeamActive).ShouldBe((new SceneSpending(5, 9, 400), 350, 370));
+
+        SceneWaveSpending left = tally.Spending(Mine, 2, [Mine]);
+        (left.Team, left.TeamActive).ShouldBe((new SceneSpending(5, 0, 400), 350));
+
+        Tell(tally, third, Of("MVMStatsReset"));
+        tally.Spending(Mine, 2, [Mine, Theirs]).ShouldBe(new SceneWaveSpending(2, default, default, default));
+    }
+
+    /// <summary>
     /// Spending is told by its wave and its spender: this wave's and the last's are kept, any other's not (:878-921). A new wave has what was spent in
     /// the last and in all, and the same one begun again forgets it (:845-875).
     /// </summary>
@@ -91,6 +115,40 @@ public sealed class MannVsMachineTallyConformanceTests
         Tell(tally, stats, Of("MVMStatsReset"));
         tally.Spending(Theirs, 1).Current.ShouldBe(default);
     }
+
+    /// <summary>Those here are whom the resource has as connected, each once: `userinfo` keeps one who left (4), and a bot (5) has no account.</summary>
+    [Test]
+    public void AccountsHere_AfterOneLeft_AreTheOthers()
+    {
+        EntityWorld world = new();
+        world.Add("CTFPlayerResource", 1, 1, Int("m_bConnected.003", 1), Int("m_bConnected.004", 0), Int("m_bConnected.005", 1), Int("m_bConnected.006", 1));
+        Dictionary<int, PlayerInfo> roster = new() { [3] = Player(3, Mine), [4] = Player(4, Theirs), [5] = Player(5, 0), [6] = Player(6, Mine) };
+
+        ClientReads.AccountsHere(ClientReads.ResourceOf(world.Table), roster).ShouldBe([Mine]);
+        ClientReads.AccountsHere(null, roster).ShouldBeEmpty();
+
+        static PlayerInfo Player(int entity, uint account) =>
+            new("p", UserId: 100 + entity, SteamId: "a", EntityIndex: entity, IsBot: account == 0, IsSourceTv: false) { FriendsId = account };
+    }
+
+    /// <summary>Another level has an objective resource of its own, so its wave is not the last one's, alike as the two may be.</summary>
+    [Test]
+    public void Clear_ForAnotherLevel_MakesItsWaveAnother()
+    {
+        MannVsMachineTally tally = new();
+        EntityState resource = Resource(damage: 0).Table.OfClass("CTFPlayerResource").Single();
+        SceneWave first = SceneWave.Read(resource, null, tally: tally).ShouldNotBeNull();
+        SceneWave.Read(resource, first, tally: tally).ShouldBeSameAs(first, "the control");
+
+        tally.Clear();
+
+        SceneWave.Read(resource, first, tally: tally).ShouldNotBeNull().Level.ShouldBe(first.Level + 1);
+    }
+
+    /// <summary>The lost wave's message, of no body, reaches the HUD.</summary>
+    [Test]
+    public void HudMessageOf_ALostWave_IsKeptByItsName() =>
+        ClientReads.HudMessageOf(Of(SceneUserMessage.MvmWaveFailed), 7).ShouldNotBeNull().Name.ShouldBe("MVMWaveFailed");
 
     /// <summary>Before the server's stats are there, no message counts (`if ( !g_pMVMStats ) return`).</summary>
     [Test]

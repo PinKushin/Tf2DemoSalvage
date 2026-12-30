@@ -347,6 +347,28 @@ internal static partial class ClientReads
         return mannVsMachine && (team ?? 0) == SceneTeams.Unassigned ? SceneTeams.Red : team;
     }
 
+    /// <summary>
+    /// The accounts `GetPlayerBySteamID` finds, each once: of those the player resource has as connected, since <paramref name="roster"/> keeps whoever left
+    /// until another takes his slot. A bot has none.
+    /// </summary>
+    /// <param name="resource">`g_PR`; null for none.</param>
+    /// <param name="roster">`userinfo` as read so far; null for nobody.</param>
+    /// <returns>Them.</returns>
+    internal static HashSet<uint> AccountsHere(EntityState? resource, IReadOnlyDictionary<int, PlayerInfo>? roster)
+    {
+        HashSet<uint> here = [];
+
+        for (int slot = 1; resource is not null && roster is not null && slot <= MaxPlayerSlots; slot++)
+        {
+            if (roster.TryGetValue(slot, out PlayerInfo player) && player.FriendsId != 0 && resource.Integer(ResourceKey.Connected[slot]) is > 0)
+            {
+                here.Add(player.FriendsId);
+            }
+        }
+
+        return here;
+    }
+
     /// <summary>`g_TF_PR`.</summary>
     /// <param name="entities">The entities received so far; null before any.</param>
     /// <returns>The player resource, or null for none.</returns>
@@ -443,7 +465,7 @@ internal static partial class ClientReads
         UserMessage
         {
             Name: SceneUserMessage.PlayerPickupWeapon or SceneUserMessage.MvmAnnouncement or SceneUserMessage.MvmVictory or
-                SceneUserMessage.MvmServerKickTimeUpdate or SceneUserMessage.VoiceSubtitle
+                SceneUserMessage.MvmWaveFailed or SceneUserMessage.MvmServerKickTimeUpdate or SceneUserMessage.VoiceSubtitle
         } named => new SceneUserMessage(tick, named.UserMessageType, named.Body) { Name = named.Name },
         _ => null,
     };
@@ -487,10 +509,12 @@ internal static partial class ClientReads
     /// <param name="now">The frame's time, in seconds.</param>
     /// <param name="tally">What the client counts of Mann vs. Machine's waves.</param>
     /// <param name="account">The local player's Steam account; 0 for none.</param>
+    /// <param name="roster">`userinfo` as read so far; null for nobody.</param>
     /// <returns>The frame.</returns>
     internal static HostFrame ReadFrame(
         int tick, EntityStateTable entities, HostFrame? last, int? recorderTeam,
-        Func<int, bool> isDormant, Func<int, string?> modelPath, NameTable materials, float now, MannVsMachineTally tally, uint account)
+        Func<int, bool> isDormant, Func<int, string?> modelPath, NameTable materials, float now, MannVsMachineTally tally, uint account,
+        IReadOnlyDictionary<int, PlayerInfo>? roster = null)
     {
             // **The round, from the game rules entity there is exactly one of.** `m_iRoundState`
             // is declared in `DT_TeamplayRoundBasedRules` and reaches `CTFGameRulesProxy` through
@@ -564,7 +588,7 @@ internal static partial class ClientReads
                 Wave = rules.MannVsMachine
                     ? SceneWave.Read(
                         entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Wave, entities.OfClass("CMannVsMachineStats").FirstOrDefault(),
-                        SceneWave.BossesOf(entities, ResourceOf(entities), last?.Wave, isDormant), tally, account)
+                        SceneWave.BossesOf(entities, ResourceOf(entities), last?.Wave, isDormant), tally, account, AccountsHere(ResourceOf(entities), roster))
                     : null,
             };
     }
