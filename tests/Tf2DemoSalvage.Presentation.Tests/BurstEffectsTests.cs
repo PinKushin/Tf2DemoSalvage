@@ -1094,6 +1094,31 @@ public sealed class BurstEffectsTests
         bursts.Bursts[0].At.At.ShouldBe(new Vector3(200f, 0f, 0f) + OverheadIcons.Offset(0, 2, 75f, new Vector2(0f, 100f)));
     }
 
+    /// <summary>Paused, an icon has the axes of his entity as a playing frame had them on that tick, and not those of now (B1265).</summary>
+    [Test]
+    public void AddOverheadIcons_WhilePaused_HasThatTicksAxes()
+    {
+        (BurstEffects bursts, _) = Drawn();
+
+        bursts.AddOverheadIcons(Marked, NobodyDormant, null, _ => Played, paused: true, inEyes: null, Vector3.Zero, 1000, Icons);
+
+        bursts.Bursts[0].At.Forward.ShouldBe(ParticleControlPoint.Facing(default, 10f).Forward);
+    }
+
+    /// <summary>The recorder's own angles are his view's, pitch and all: `GetVectors` turns his pluses by it (`c_baseplayer.cpp:706-710`).</summary>
+    [Test]
+    public void AddOverheals_OnOneLookingDown_IsPitchedWithHim()
+    {
+        (BurstEffects bursts, _) = Overhealing();
+
+        bursts.DrawnPlayers([PatientDrawn with { AbsAngles = (30f, 0f, 0f) }]);
+        bursts.AddOverheals(Overhealed, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
+
+        ParticleControlPoint at = bursts.Bursts.ShouldHaveSingleItem().At;
+        at.Forward.Z.ShouldBe(-0.5f, 0.0001f);
+        at.Up.X.ShouldBe(0.5f, 0.0001f);
+    }
+
     /// <remarks>With no local player the icon keeps the offset it was made with, straight up (`:11626-11628`).</remarks>
     [Test]
     public void AddOverheadIcons_WithNoRecorder_StandsStraightAboveHim()

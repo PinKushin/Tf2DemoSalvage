@@ -48469,11 +48469,12 @@ One at an attachment goes by his bones, as before. *Left, by reading*: a bone-me
 the parent's abs angles too (`c_baseentity.cpp:3156-3163`); here it has those he is drawn at. One with that flag is put at his middle from where he is
 drawn, and so a custom model's offset too high; a trail or a sprite hung on a player likewise.
 
-**And an effect that follows a player's origin** (`PATTACH_ABSORIGIN_FOLLOW`) has the axes of his entity too, so the map's (`GetVectors`,
-`c_baseentity.cpp:1348-1370`). Ours turned it with him: what his conditions put on him (`EntityModelSet.AbsOrigin`), and by a second road the heal beam's
-far end, the overheal's pluses and the icons over a head (`BurstEffects`), whose comment said a player's abs angles are his yaw. All of them go by
-`BurstEffects.OnPlayer` now. What is merged onto him, a weapon's crit glow, still goes by what he is drawn at (`GetAimEntOrigin`). The beam's far end is
-where it shows: its trail lays a lopsided sphere by those axes (B529). *Not seen beside TF2.*
+**And an effect that follows a player's origin** (`PATTACH_ABSORIGIN_FOLLOW`) has the axes of his entity too, so the map's, or for the recorder his view's
+(`GetVectors`, `c_baseentity.cpp:1348-1370`). Ours turned it with him: what his conditions put on him (`EntityModelSet.AbsOrigin`), and by a second road the heal beam's
+far end, the overheal's pluses and the icons over a head (`BurstEffects`), whose comment said a player's abs angles are his yaw. What is
+merged onto him, a weapon's crit glow, still has the angles he is drawn at (`GetAimEntOrigin`). *Left, by reading*: its place is his middle in TF2 and his
+feet here; its particles are born on the weapon's hitboxes, so nothing is known to show it. The beam's far end is where the axes show: its trail lays a
+lopsided sphere by them (B529). *Not seen beside TF2.*
 
 *Looked for* in nine demos (`move-parent`, 40 or 60 moments of each), among them Mann vs. Machine, robot destruction, Pass Time, capture the flag and public
 play. Only flags and the robots' bomb hang from players, each at an attachment. So nothing seen changes. *Not looked for*: a map that hangs its own model
