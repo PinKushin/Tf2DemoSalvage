@@ -5,8 +5,8 @@ namespace Tf2DemoSalvage.Scene;
 
 /// <summary>`d_lightstylevalue`: each light style's current brightness, animated from its pattern (B415, world lighting).</summary>
 /// <remarks>
-/// **Read from `engine.dll` `0x1800d3ec0`, `R_AnimateLight`.** For each of the 64 styles it reads the pattern the
-/// `lightstyles` string table holds; an empty one gives 256, and otherwise the value is
+/// **Read from `engine.dll`, `R_AnimateLight`** (`0x1800d50c0` in the x64 build stamped <c>0x6AC41507</c>, `0x1800d3ec0` in an earlier one). For each
+/// of the 64 styles it reads the pattern the `lightstyles` string table holds; an empty one gives 256, and otherwise the value is
 /// `( pattern[ (int)( time · 10 ) % length ] − 'a' ) · 22` — `'m'` is 264, the value a lightmap is stored at, so a scale
 /// of one. A value that changed stamps the style, which is what sends its faces' lightmaps to be rebuilt.
 /// </remarks>

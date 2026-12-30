@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Animation.Tests;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
@@ -76,13 +77,22 @@ internal static class LoosePropFixture
     /// <param name="speed">How fast it goes along x.</param>
     /// <param name="gib">`m_bGib`.</param>
     /// <param name="effects">What the server sends in it.</param>
-    public static byte[] DemoOfADeath(float height, float speed, bool gib, params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+    public static byte[] DemoOfADeath(float height, float speed, bool gib, params SyntheticEffects.Effect[] effects) =>
+        DemoOfADeath(height, speed, gib, [], effects);
+
+    /// <summary>The same, with more said of the corpse.</summary>
+    /// <param name="height">How high.</param>
+    /// <param name="speed">How fast it goes along x.</param>
+    /// <param name="gib">`m_bGib`.</param>
+    /// <param name="more">Its other numbers, by name.</param>
+    /// <param name="effects">What the server sends in it.</param>
+    public static byte[] DemoOfADeath(float height, float speed, bool gib, (string Name, int Value)[] more, params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [
             new SyntheticEffects.Placed(Swinger, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9000f, 0f, Red)),
             new SyntheticEffects.Placed(Runner, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9500f, 0f, Red)),
             new SyntheticEffects.Placed(
                 Corpse, SyntheticEffects.RagdollClass,
-                new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                new Dictionary<string, PropertyValue>(more.Select(static one => KeyValuePair.Create(one.Name, PropertyValue.FromInt(one.Value))), StringComparer.Ordinal)
                 {
                     ["m_iClass"] = PropertyValue.FromInt(3),
                     ["m_iTeam"] = PropertyValue.FromInt(Red),
@@ -225,4 +235,19 @@ internal static class LoosePropFixture
             .. Encoding.ASCII.GetBytes(solids + more + "\0"),
         ];
     }
+
+    /// <summary>The world model of a map with a solid far off and a pool eight metres across, two and a half deep.</summary>
+    /// <param name="surface">Where its water stands, in inches.</param>
+    /// <param name="stuff">Its surface property.</param>
+    public static MapPhysicsModel Water(float surface, string stuff = "water") => new(
+        0, 2, [], string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"fluid {{ \"index\" \"1\" \"surfaceprop\" \"{stuff}\" \"damping\" \"0.01\" \"surfaceplane\" \"0 0 1 {surface}\" }}"), [])
+    {
+        Surfaces =
+        [
+            IvpTestSurface.Boxes((new Vector3(0f, 500f, 0f), new Vector3(0.5f))),
+            IvpTestSurface.Boxes((new Vector3(0f, -1.25f, 0f), new Vector3(4f, 1.25f, 4f))),
+        ],
+    };
 }

@@ -214,6 +214,31 @@ public readonly record struct MapTexture(
     /// </summary>
     public uint Flags { get; init; }
 
+    /// <summary>The size the VTF asks to be held to (<see cref="VtfTexture.SizeLimit"/>, B1262); none for a texture no file states.</summary>
+    public (byte Width, byte Height) SizeLimit { get; init; }
+
+    /// <summary>How many of its largest levels stay off the device at a `mat_picmip` (<see cref="VtfTexture.LevelsLeftOut"/>, B1262).</summary>
+    /// <param name="picmip">`mat_picmip`, or null where nobody states it: none stays off, whatever the file asks.</param>
+    /// <returns>The count, less what the viewer's own texture quality left in the file.</returns>
+    public int LevelsLeftOut(int? picmip)
+    {
+        if (picmip is not { } stated)
+        {
+            return 0;
+        }
+
+        // By the larger side, which no level has clamped to 1 before its last.
+        int held = Math.Max(Width, Height);
+        int unread = 0;
+
+        while (held > 0 && held << (unread + 1) <= Math.Max(MappingWidth, MappingHeight))
+        {
+            unread++;
+        }
+
+        return Math.Max(0, VtfTexture.LevelsLeftOut(MappingWidth, MappingHeight, SizeLimit, Flags, stated) - unread);
+    }
+
     /// <summary>The render target <c>CTFRenderTargets</c> creates for monitors (`baseclientrendertargets.cpp:37-46`).</summary>
     public const string CameraTargetName = "_rt_Camera";
 
@@ -240,6 +265,7 @@ public readonly record struct MapTexture(
             IsErrorTexture: decoded.IsError)
         {
             Flags = decoded.Flags,
+            SizeLimit = decoded.SizeLimit,
         };
     }
 }
@@ -1464,10 +1490,52 @@ public sealed class MapAssets
         }
     }
 
+    /// <summary>
+    /// Puts every texture up again, each read from its file anew, and lets them go as before: what TF2's own re-download does to them
+    /// when a setting of theirs changes (`materialsystem.dll` `0x1800192d0`, B1262).
+    /// </summary>
+    /// <param name="upload">Takes the lists to the device.</param>
+    public void Reupload(Action upload)
+    {
+        ArgumentNullException.ThrowIfNull(upload);
+
+        lock (_lateGate)
+        {
+            // Nothing let go yet, and the lists are still the table's own, which a late model grows.
+            if (!Released)
+            {
+                upload();
+                return;
+            }
+
+            EachImage(static image => image.TakenBack());
+
+            try
+            {
+                upload();
+            }
+            finally
+            {
+                ReleaseUnderGate();
+            }
+        }
+    }
+
     /// <summary><see cref="ReleaseUploaded"/>, under the late load's gate.</summary>
     private void ReleaseUnderGate()
     {
-        EachImage(static _ => TextureImage.None);
+        // Materials that name one file go on sharing one image, by which the device shares the texture (`WorldRenderer.Sharing`).
+        Dictionary<object, TextureImage> let = new(ReferenceEqualityComparer.Instance);
+
+        EachImage(image =>
+        {
+            if (!let.TryGetValue(image.Levels, out TextureImage gone))
+            {
+                let[image.Levels] = gone = image.LetGo();
+            }
+
+            return gone;
+        });
 
         // The table and the animated frames a later model appends to hold the same images (D283 group D); the device has
         // them too, and a later load uploads only a file not already in AnimatedDetails.
@@ -3518,9 +3586,7 @@ public sealed class MapAssets
     /// material is: the first jarate of a match must not hitch.</summary>
     /// <remarks>
     /// **Every one is recorded, drawable or not**, because the slot is history: an overlay this port does not draw still
-    /// displaces the one before it. <c>effects/imcookin</c> is UnlitTwoTexture, additive, with <c>$color</c> written by
-    /// <c>BurnLevel</c> — and <c>PerformScreenOverlay</c> binds it with no entity, so <c>CProxyBurnLevel</c> answers 0
-    /// (`c_tf_player.cpp`, its <c>!pEntity</c> branch) and the overlay adds black: it draws nothing, faithfully.
+    /// displaces the one before it.
     /// </remarks>
     /// <param name="assets">The asset log.</param>
     /// <param name="pak">The map's pakfile, read first.</param>
@@ -3573,6 +3639,13 @@ public sealed class MapAssets
                     !vmt.IsAdditive && vmt.Value("$basetexture") is { } basetexture &&
                     LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + basetexture + ".vtf") is { } fade
                     ? Held(fade)
+                    : null,
+
+                // The same branch's `UnlitTwoTexture` that adds (B1312).
+                Product = vmt.IsTwoTexture && vmt.IsAdditive &&
+                    AllFrames(assets, archives, pak, maximumTextureSize, vmt.Value("$basetexture")) is { Count: > 0 } first &&
+                    AllFrames(assets, archives, pak, maximumTextureSize, vmt.SecondTexture) is { Count: > 0 } second
+                    ? (first, second)
                     : null,
 
                 // `DrawUnderwaterOverlay`'s plain rectangle (B660), decoded only for the under-water slot that draws it.
@@ -3628,6 +3701,23 @@ public sealed class MapAssets
             IsTranslucent = vmt.IsTranslucentOver(texture?.HasAlpha ?? ErrorTexture.HasAlpha),
             IsAdditive = vmt.IsAdditive,
         };
+    }
+
+    /// <summary>Every frame of an overlay's texture by its name in the material, with or without <c>.vtf</c>; empty for one that will not load.</summary>
+    private static List<MapTexture> AllFrames(ILogger assets, GameArchives archives, PakFile pak, int maximumTextureSize, string? named)
+    {
+        const string Extension = ".vtf";
+
+        if (named is null)
+        {
+            return [];
+        }
+
+        string name = named.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ? named[..^Extension.Length] : named;
+
+        return LoadPackedTexture(assets, archives, pak, maximumTextureSize, $"materials/{name}.vtf") is { IsErrorTexture: false } first
+            ? OverlayNormalFrames(assets, archives, pak, maximumTextureSize, name, Held(first))
+            : [];
     }
 
     /// <summary>Every frame of an overlay's <c>$normalmap</c>, frame 0 the one already read.</summary>
@@ -5051,6 +5141,7 @@ public sealed class MapAssets
                 IsSkinShader: material.UsesSkinShader)
             {
                 Flags = decoded.Flags,
+                SizeLimit = decoded.SizeLimit,
                 IsNoFog = material.NoFog,
                 SecondColourFactor = material.SecondColourFactor,
                 SelfIllumFresnel = VertexLitGeneric() && material.HasSelfIllumFresnel ? material.SelfIllumFresnelMinMaxExp : null,

@@ -173,6 +173,13 @@ public readonly record struct ScenePlayer(
     /// </summary>
     public HostPlayerPose? HostPose { get => D.HostPose; init => _detail = ScenePlayerDetail.Normal(D with { HostPose = value }); }
 
+    /// <summary>
+    /// `GetAbsAngles()`, which what hangs from him turns by and he himself is not drawn at (`GetRenderAngles` is his anim state's, B1265). His send table
+    /// leaves `m_angRotation` out (`tf_player.cpp:773`), so they are zero for everyone but the local player, whose own are the view's
+    /// (`c_baseplayer.cpp:867-883`).
+    /// </summary>
+    public (float Pitch, float Yaw, float Roll) AbsAngles { get => D.AbsAngles; init => _detail = ScenePlayerDetail.Normal(D with { AbsAngles = value }); }
+
     /// <summary>`GetMaxHealth()` — the player resource's `m_iMaxHealth`, which `C_TFPlayer` reads; null when not sent.</summary>
     /// <remarks>A full heal to it clears the player's model decals (`C_TFPlayer::OnDataChanged`, B415).</remarks>
     public int? MaxHealth { get => D.MaxHealth; init => _detail = ScenePlayerDetail.Normal(D with { MaxHealth = value }); }
@@ -402,8 +409,18 @@ public readonly record struct ScenePlayer(
     /// </summary>
     /// <param name="index">The other player's entity index.</param>
     /// <returns>Whether he dominates this player.</returns>
-    public readonly bool IsDominatedBy(int index) =>
-        index is >= 0 and < 128 && DominatingMe is { } bits && ((bits >> index) & UInt128.One) != UInt128.Zero;
+    public readonly bool IsDominatedBy(int index) => HasBit(DominatingMe, index);
+
+    /// <summary>`m_Shared.m_bPlayerDominated[ i ]` (:522) as bits, likewise the recorder's alone (B1319).</summary>
+    public UInt128? Dominated { get => D.Dominated; init => _detail = ScenePlayerDetail.Normal(D with { Dominated = value }); }
+
+    /// <summary>The recorder's own `IsPlayerDominated( index )` (tf_player_shared.cpp:7748): whether he dominates that player.</summary>
+    /// <param name="index">The other player's entity index.</param>
+    /// <returns>Whether this player dominates him.</returns>
+    public readonly bool Dominates(int index) => HasBit(Dominated, index);
+
+    private static bool HasBit(UInt128? of, int index) =>
+        index is >= 0 and < 128 && of is { } bits && ((bits >> index) & UInt128.One) != UInt128.Zero;
 
     /// <summary>`m_Shared.m_flHypeMeter` (:570): `GetScoutHypeMeter()`, 0..100.</summary>
     public float? HypeMeter { get => D.HypeMeter; init => _detail = ScenePlayerDetail.Normal(D with { HypeMeter = value }); }
@@ -698,6 +715,19 @@ public static class ObserverModes
 
     /// <summary>Free roaming — where TF2 puts a player who goes to spectator.</summary>
     public const int Roaming = 7;
+
+    /// <summary>
+    /// Whether a demo is older than Pass Time, whose point of interest took the 6 that roaming had (B1301): its schema has no `CPasstimeBall`.
+    /// </summary>
+    /// <remarks>*Measured*: demos of 2009 and 2010 have a 6 and never a 7. *Interpolated*: that both came with one update.</remarks>
+    /// <param name="schema">Its schema.</param>
+    /// <returns>Whether 6 is roaming in it.</returns>
+    public static bool AreOld(DemoSchema schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+
+        return !schema.ServerClasses.Any(static serverClass => serverClass.ClassName == "CPasstimeBall");
+    }
 }
 
 /// <summary>What prediction moved the local player to this frame (D205): `m_vecVelocity`, and whether `m_hGroundEntity` is set (B768).</summary>

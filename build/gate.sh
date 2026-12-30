@@ -588,12 +588,12 @@ pwsh -NoProfile -File "$here/reap-dotnet.ps1" -SkipBuildServers || echo "reap-do
 # B1020 on top of those: core +21, audio to its 1119, presentation to its 2978, viewer +7.
 # beta.75's own run, 2026-12-27 (eb5b5ae64): core, scene, audio, presentation, content and rendering set to what it counted.
 # beta.76's own run, 2026-12-28 (4fc4ae326): all twelve set to what it counted.
-# beta.77's own run, 2026-12-29 (612972a8c): the same.
-run Tf2DemoSalvage.Core.Tests     core     5384
+# beta.77's own runs, 2026-12-29 (612972a8c) and 2026-12-30 (e0ca1ebd7): the same.
+run Tf2DemoSalvage.Core.Tests     core     5556
 
 # Raised to 74: UndeclaredHeaderReportingTests, six cases covering each clause of the CLI's
 # "did the header state a length" check plus the finalised-header control.
-run Tf2DemoSalvage.Cli.Tests      cli        83
+run Tf2DemoSalvage.Cli.Tests      cli        85
 
 # 16: the file logging provider (9) plus FileRetention (7), which moved here with the type it covers.
 # Every case is a regression test before it is a unit test — each guarantee in the sink was paid for
@@ -794,7 +794,7 @@ run Tf2DemoSalvage.Fonts.Tests    fonts       7
 # FUN_180097440 (B369). Synthetic.
 # 567 -> 572 on 2026-09-13: IvpExactPhasesConformanceTests (5), the PSI's walks over the exact mindists FUN_1800983e0,
 # FUN_180098610 and FUN_1800985a0 (B369). Synthetic.
-run Tf2DemoSalvage.Animation.Tests animation 5514
+run Tf2DemoSalvage.Animation.Tests animation 5532
 
 # 23: the scene layer's first test project of its own, and the reason it exists is B184 — Scene is
 # plain net10.0 and holds the densest behaviour in the renderer, but every test of it lived in the
@@ -1170,7 +1170,7 @@ run Tf2DemoSalvage.Animation.Tests animation 5514
 # 736 -> 737 on 2026-09-12: DemoModelsTests, a loose .phy too short for its header costs BreakPiecesOf its gib
 # list instead of escaping its catch (B405) — the output-level case beside Content's two, with a well-formed
 # .phy in the same folder as the control that the folder is read at all.
-run Tf2DemoSalvage.Scene.Tests    scene    7717
+run Tf2DemoSalvage.Scene.Tests    scene    8230
 # Raised 28 -> 68 on 2026-08-22: RiffConformance (8), SoundScriptConformance (9),
 # SoundScriptCatalogConformance (10), SoundScriptProbe (1) moved in from Content.Tests, and
 # SoundAttenuationConformance (7) from Core.Tests — 40 in total, against -33 and -7 there. Sound
@@ -1342,7 +1342,7 @@ run Tf2DemoSalvage.Audio.Tests    audio    1158
 # assertion that had the defect written down as an expectation.
 # 2996 -> 2997 on 2026-12-27: a first frame with a switched lamp on rebuilds the one face it lights (B514).
 # 3016 -> 3019 on 2026-12-27: mat_filterlightmaps by a key, a shot's setting at its declared default, a config's toggle (B1084's review).
-run Tf2DemoSalvage.Presentation.Tests presentation 3180
+run Tf2DemoSalvage.Presentation.Tests presentation 3241
 # Raised from 606 on 2026-08-21: OverlayLumpConformanceTests adds five (the overlay lump's packed
 # field, each constant compared against Valve's own #define) and OverlayRenderOrderProbe one.
 # 613: SoundFormatProbe, [Explicit], which measured the shipped audio formats before a decoder existed.
@@ -1620,7 +1620,7 @@ run Tf2DemoSalvage.Presentation.Tests presentation 3180
 # header size of 20 both refuse with InvalidDataException, the type every Scene caller catches (B405).
 # 1188 -> 1189 on 2026-09-12: PhysicsHullConformanceTests, a triangle header's bits 12-23 (B369). Synthetic.
 # 2501 -> 2511 on 2026-12-27: nine LdrLightmapConformanceTests, the lightmap page with HDR off, and a map short of one HDR lump (B514).
-run Tf2DemoSalvage.Content.Tests  content   2675
+run Tf2DemoSalvage.Content.Tests  content   2705
 # 96: SoundCharProbe, [Explicit], which measured the prefix population before SoundName was written.
 # 97: SoundResolutionProbe, [Explicit]. It harvests the precached names real demos carry so the fast
 # synthetic suite can be built from them, and it is a probe rather than a test because it needs a TF2
@@ -1711,7 +1711,7 @@ run Tf2DemoSalvage.Content.Tests  content   2675
 # 211 -> 212 on 2026-10-29: MEASURED (212 total, 143 passed, 69 skipped, 0 failed, gcor only). Review of this swap split
 # the Damage sweep from its lcor witness into its own test, so the sweep reports what it asserted on CI and the witness
 # reads as a skip: +1.
-run Tf2DemoSalvage.Corpus.Tests   corpus     247
+run Tf2DemoSalvage.Corpus.Tests   corpus     249
 # Lowered from 523 on 2026-08-21, and the arithmetic is the justification: FIVE stale gap markers
 # were deleted (Cubemaps_AreNotRead, EnvironmentMaps_AreNotImplemented, AttachmentPoints_AreNot-
 # Implemented, Attachments_AreNotRead, ViewModels_AreNotDrawn — every one claiming a feature that
@@ -2008,7 +2008,7 @@ run Tf2DemoSalvage.Corpus.Tests   corpus     247
 # 2095 -> 2097 on 2026-12-27: a lightmap's border, as packed and as lit again (B1084).
 # 2097 -> 2104 on 2026-12-27: seven AlphaTestReferenceRenderTests, the 0.7 a cut-out without a reference takes (B514).
 # 2104 -> 2111 on 2026-12-27: six LightmapFilterRenderTests and an atlas too high for one texture (B1084's review).
-run Tf2DemoSalvage.Rendering.Tests rendering 2303
+run Tf2DemoSalvage.Rendering.Tests rendering 2347
 # 101 -> 103 on 2026-08-29: LaunchOptionWiringTests (B223, D118). Two tests, and they cost about
 # seventeen seconds EACH, because each builds a real MainForm and loads a corpus demo — which reads
 # cp_badlands.bsp when Team Fortress 2 is installed. That is the most expensive pair in this file
@@ -2030,7 +2030,7 @@ run Tf2DemoSalvage.Rendering.Tests rendering 2303
 # 109 -> 135 on 2026-10-13: closed DRIFT. The floor sat 26 below the suite, so a run that lost the three
 # ThinViewConformanceTests (D214) would have passed. Measured: 135 locally and 135 in CI's viewer.trx (run
 # 38416241601). The same number is in .github/workflows/test.yml.
-run Tf2DemoSalvage.Viewer3D.Tests viewer    247
+run Tf2DemoSalvage.Viewer3D.Tests viewer    252
 
 # What finished worktrees left on the disk, in the background: none that anything was built or tested in for a day, and not this one.
 pwsh -NoProfile -File "$here/clean-worktrees.ps1" -Go > "$logs/clean-worktrees.log" 2>&1 &

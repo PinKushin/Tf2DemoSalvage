@@ -474,6 +474,30 @@ public sealed class DemoHostConformanceTests
         (host.CheatsSetAt > 0).ShouldBe(server is not null);
     }
 
+    /// <summary>An event reaches what the client makes of it by itself (B1308), as its packet is read: here the number over what was healed.</summary>
+    [Test]
+    public void RunFrame_ABuildingHealed_IsHeardByTheClientsOwnEffects()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            102,
+            new GameEventListMessage([new GameEventDefinition(1, "building_healed", [new GameEventField("building", GameEventValueType.Short)])]),
+            new GameEventMessage(1, "building_healed", new Dictionary<string, object?> { ["building"] = (short)1 })));
+        using DemoHost host = Host(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]), TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.Entities.ShouldNotBeNull().Particles.Created.Select(static made => made.System).ShouldContain("healthgained_red_large");
+    }
+
     /// <summary>
     /// The HUD's streams are delivered as they are read (D283 group C): `CClientState::ProcessGameEvent` (engine.dll x64
     /// `0x1801f9510`) fires each event and `ProcessUserMessage` (`0x1801fa010`) dispatches each message, neither with a skip
@@ -1827,6 +1851,46 @@ public sealed class DemoHostConformanceTests
         }
 
         (seen.SequenceEqual(expected), expected.Distinct().Count() > 10).ShouldBe((true, true), string.Join(' ', seen));
+    }
+
+    /// <summary>
+    /// A player's `GetAbsAngles()` reach the scene (B1265): the recorder's are the frame's view angles, which `C_BasePlayer::SetViewAngles` writes as
+    /// his local ones (`c_baseplayer.cpp:706-710`), and the bystander's stay zero, since no `m_angRotation` is sent for a player (`tf_player.cpp:773`).
+    /// </summary>
+    [Test]
+    public void PlayersInto_APovDemo_CarriesTheRecordersViewAsHisAnglesAndNobodyElses()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, localYawPerTick: 2f);
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            Viewpoints(demo));
+        List<ScenePlayer> players = [];
+        HashSet<float> views = [];
+
+        for (int frame = 0; frame < 180; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick * 2f / 3f);
+            host.PlayersInto(players);
+            foreach (ScenePlayer player in players)
+            {
+                bool recorder = player.EntityIndex == 1;
+                if (recorder && host.Viewpoint is { } view)
+                {
+                    views.Add(view.Angles.Yaw);
+                    player.AbsAngles.ShouldBe(view.Angles);
+                }
+                else if (!recorder)
+                {
+                    player.AbsAngles.ShouldBe((0f, 0f, 0f));
+                }
+            }
+        }
+
+        views.ShouldContain(yaw => MathF.Abs(yaw) > 1f, "the control: he looks somewhere");
     }
 
     /// <summary>

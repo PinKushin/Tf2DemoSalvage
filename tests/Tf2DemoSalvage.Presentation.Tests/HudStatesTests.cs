@@ -59,8 +59,18 @@ public sealed class HudStatesTests
     // goes with the `maps/`, and only `.bsp` is cut, so `.ugc12345` stays (tf_spectatorgui.cpp:692).
     [TestCase("cp_process_f12", "cp_process_f12")]
     [TestCase("workshop/cp_example.ugc12345", "cp_example.ugc12345")]
-    public void For_ADemosServerInfoMap_IsTheLevelsFileBase(string map, string expected) =>
-        HudStates.For(Hosted.At(Demo(map), 0)).LevelBaseName.ShouldBe(expected);
+    public void For_ADemosServerInfoMap_IsTheLevelsFileBase(string map, string expected)
+    {
+        HudState state = HudStates.For(Hosted.At(Demo(map), 0));
+
+        state.LevelBaseName.ShouldBe(expected);
+        (state.LevelName, state.ServerName).ShouldBe((map, "synthetic"), "the scoreboard's, as written (B1235)");
+    }
+
+    /// <summary>The scoreboard's strip has the recorder's `m_ScoreData` as the host has it (B1235).</summary>
+    [Test]
+    public void For_ARecordersScore_IsTheHosts() =>
+        HudStates.For(Hosted.At(SyntheticPlayer.DemoOfAWave(1234, spentMessage: 66), 105)).Score.ShouldBe(default(SceneLocalScore) with { Captures = 3, KillAssists = 11 });
 
     [Test]
     public void For_NoHost_IsTheDefaultState() => HudStates.For(null).ShouldBe(default(HudState));
@@ -249,6 +259,78 @@ public sealed class HudStatesTests
         HudState state = default(HudState) with { Players = [Player() with { X = 100f }] };
 
         HudStates.WithDrawnPositions(state, null).Players.ShouldBeSameAs(state.Players);
+    }
+
+    /// <summary>A sapper's `GetAbsOrigin()` is its building's build point's, not the zeros it is sent at; one standing is where it is sent (B1228).</summary>
+    [Test]
+    public void WithHungBuildings_ASapperAndASentry_MovesTheSapperAlone()
+    {
+        SceneBuilding sentry = new(55) { Position = (10f, 20f, 30f) };
+        SceneBuilding sapper = new(56) { Position = (0f, 0f, 0f), Hangs = true };
+        SceneBuilding lost = new(57) { Position = (0f, 0f, 0f), Hangs = true };
+
+        FakePosedEntities posed = new();
+        posed.Origins[56] = Content.Assets.ParticleControlPoint.Unoriented(new System.Numerics.Vector3(11f, 20f, 64f));
+
+        HudState placed = HudStates.WithHungBuildings(default(HudState) with { Buildings = [sentry, sapper, lost] }, posed, null);
+
+        placed.Buildings.ShouldBe([sentry, sapper with { Position = (11f, 20f, 64f) }, lost with { Position = null }]);
+    }
+
+    /// <summary>`GetNumActivePipebombs` is a Demoman's, by his launcher (tf_player_shared.cpp:13065), and `IsShieldEquipped` as the server says (B1309).</summary>
+    [TestCase(5, 4, true, 5)]
+    [TestCase(5, 3, false, 0)]
+    public void For_ARecordersSticky_IsCounted(int pipebombs, int playerClass, bool shield, int counted)
+    {
+        HudState state = HudStates.For(Hosted.At(SyntheticPlayer.DemoOfASticky(pipebombs, playerClass, shield), 100));
+
+        (state.Pipebombs, state.ShieldEquipped).ShouldBe((counted, shield));
+    }
+
+    /// <summary>
+    /// An Engineer's `m_aObjects` is `player_object_array`, sent to him alone (tf_player.cpp:723), less what the client has dormant or no more
+    /// (c_tf_player.cpp:7678-7686); where it was never sent there is none, which is not the same as an empty one (B1309).
+    /// </summary>
+    [Test]
+    public void For_AnEngineersObjects_AreHisListsInItsOrder()
+    {
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoWithBuilding(own: [1999, 55]), 100);
+        HudStates.For(host).OwnObjects.ShouldBe([55]);
+        host.Entities.ShouldNotBeNull().Get(55).ShouldNotBeNull().IsDormant = true;
+        HudStates.For(host).OwnObjects.ShouldNotBeNull().ShouldBeEmpty();
+
+        HudStates.For(Hosted.At(SyntheticPlayer.DemoWithBuilding(own: []), 100)).OwnObjects.ShouldNotBeNull().ShouldBeEmpty();
+        Hosted.At(SyntheticPlayer.DemoWithBuilding(), 100).LocalObjects().ShouldBeNull();
+        HudStates.For(Hosted.At(SyntheticPlayer.DemoOfASticky(1, playerClass: 4, shield: false), 100)).OwnObjects.ShouldBeNull("a Demoman has none");
+    }
+
+    /// <summary>A damage number asks of an entity its `GetAbsOrigin()` and `WorldSpaceCenter()` (tf_hud_account.cpp:624-630, B1309); there is none of no entity.</summary>
+    [Test]
+    public void PlaceOf_AnEntity_IsWhereTheClientHasIt()
+    {
+        HudState state = HudStates.For(Hosted.At(SyntheticPlayer.DemoWithBuilding(), 100));
+        HudEntityPlace place = state.PlaceOf.ShouldNotBeNull()(55).ShouldNotBeNull();
+
+        (place.Origin, place.Scale, place.FeignDeathReady).ShouldBe((new System.Numerics.Vector3(128.5f, -64.25f, 32.75f), 1f, false));
+        place.Player.ShouldBeNull("a building");
+        state.PlaceOf(1999).ShouldBeNull();
+
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoOfASticky(1, playerClass: 4, shield: false), 100);
+        ClientEntity spy = host.Entities.ShouldNotBeNull().Get(1).ShouldNotBeNull();
+        (spy.PlayerClass, spy.Team, spy.DisguiseTeam) = (8, 3, 2);
+        spy.Conditions = new PlayerConditions(1 << PlayerConditions.Stealthed, 0, 0, 0, 0);
+        HudStates.For(host).PlaceOf.ShouldNotBeNull()(1).ShouldNotBeNull().Player.ShouldBe(new HudHeldPlayer(8, 3, 2, true));
+    }
+
+    /// <summary>One the frame does not hold, as where its model would not load, stands where the client has it: the engine asks no draw for `GetAbsOrigin()`.</summary>
+    [Test]
+    public void WithHungBuildings_OneTheFrameDoesNotHold_IsWhereTheClientHasIt()
+    {
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoWithBuilding(), 100);
+        SceneBuilding hung = new(55) { Position = (0f, 0f, 0f), Hangs = true };
+
+        HudStates.WithHungBuildings(default(HudState) with { Buildings = [hung] }, new FakePosedEntities(), host).Buildings
+            .ShouldBe([hung with { Position = (128.5f, -64.25f, 32.75f) }]);
     }
 
     private static DemoHost SourceTv => Hosted.At(SyntheticPlayer.DemoWithMessagesAt((100, [])), 100);

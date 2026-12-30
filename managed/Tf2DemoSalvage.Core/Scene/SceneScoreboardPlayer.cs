@@ -53,6 +53,9 @@ public readonly record struct SceneScoreboardPlayer(int EntityIndex)
     /// <summary>`GetActiveDominations` — `m_iActiveDominations` (`:30`), raw (see remarks).</summary>
     public int ActiveDominations { get; init; }
 
+    /// <summary>`GetStreak( kTFStreak_Kills )` — `m_iStreaks`, the first of his four (`c_tf_playerresource.cpp:133`).</summary>
+    public int KillStreak { get; init; }
+
     /// <summary>`C_PlayerResource::GetHealth` — the resource's `m_iHealth`, which the tournament player panel reads.</summary>
     public int Health { get; init; }
 
@@ -70,4 +73,13 @@ public readonly record struct SceneScoreboardPlayer(int EntityIndex)
 
     /// <summary>`C_TFPlayerResource::GetPlayerClassWhenKilled` — `m_iPlayerClassWhenKilled`, 0 unsent.</summary>
     public int PlayerClassWhenKilled { get; init; }
+
+    /// <summary>`IsArenaSpectator` — `m_bArenaSpectator`: watches an arena match by choice rather than for a place in it.</summary>
+    public bool ArenaSpectator { get; init; }
+
+    /// <summary>`GetDamage` and its like, in Mann vs. Machine all waves together (B1235).</summary>
+    public SceneScoreStats Stats { get; init; }
+
+    /// <summary>`CTFGameRules::CalcPlayerSupportScore` (tf_gamerules.cpp:17056).</summary>
+    public int Support => Stats.DamageAssist + Stats.HealingAssist + Stats.DamageBlocked + (Stats.BonusPoints * 25);
 }

@@ -484,6 +484,9 @@ public sealed class IvpRigidBody
     /// <summary>The angular drag coefficient — <c>CPhysicsObject+0x5c</c>, the same parameter.</summary>
     public float AngularDragCoefficient { get; set; }
 
+    /// <summary>How heavy it is for its stuff, by which water lifts it — <c>CPhysicsObject+0x54</c>, <c>GetBuoyancyRatio</c> (<see cref="IvpFluid.Ratio"/>).</summary>
+    public float BuoyancyRatio { get; set; } = 1f;
+
     /// <summary>The union-find link a friction system's split check writes — <c>core+0x258</c>, null at a set's root.</summary>
     /// <remarks>Scratch for <see cref="IvpFrictionSystem.DetachedRoot"/> only: cleared for every core of the system on each call.</remarks>
     internal IvpRigidBody? UnionParent { get; set; }

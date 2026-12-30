@@ -41,6 +41,30 @@ public sealed class EntityStateTable
         _baselines = baselines;
     }
 
+    /// <summary>The table of a demo, which knows what TF2 of its time numbered otherwise.</summary>
+    /// <param name="baselines">As the constructor's.</param>
+    /// <param name="schema">Its schema.</param>
+    /// <param name="protocol">Its network protocol.</param>
+    internal static EntityStateTable Of(IEntityBaselines baselines, DemoSchema schema, int protocol) => new(baselines)
+    {
+        HasOldObjectNumbers = ObjectNumbers.AreOld(schema),
+        HealedCondition = ConditionNumbers.HealedOf(schema),
+        HasOldObserverModes = ObserverModes.AreOld(schema),
+        Weapons = WeaponNumbers.Of(schema, protocol),
+    };
+
+    /// <summary>Whether the demo has the old numbers of what an engineer builds (<see cref="ObjectNumbers.AreOld"/>).</summary>
+    public bool HasOldObjectNumbers { get; init; }
+
+    /// <summary>The demo's number of `TF_COND_HEALTH_BUFF` (<see cref="ConditionNumbers.HealedOf"/>, B1301).</summary>
+    public int HealedCondition { get; init; } = ConditionNumbers.Healed;
+
+    /// <summary>Whether in the demo an observer who roams has mode 6 (<see cref="ObserverModes.AreOld"/>, B1301).</summary>
+    public bool HasOldObserverModes { get; init; }
+
+    /// <summary>The demo's numbers of weapons (B1300).</summary>
+    public WeaponNumbers Weapons { get; init; } = WeaponNumbers.Todays;
+
     /// <summary>Dereferences an entity handle, checking its serial as the engine does.</summary>
     /// <param name="handle">The handle as the wire carried it, or <c>null</c> when absent.</param>
     /// <returns>The entity's slot, or <c>null</c> when the handle names nothing live.</returns>
@@ -74,9 +98,24 @@ public sealed class EntityStateTable
 
         // Absent, and a slot nothing occupies, are the same answer: nothing to point at.
         return _entities.TryGetValue(slot, out EntityState? occupant)
-            && occupant.SerialNumber == raw >> EntityState.EdictBitCount
+            && (occupant.SerialNumber == raw >> EntityState.EdictBitCount || _withoutSerial?.Contains(slot) == true)
                 ? slot
                 : null;
+    }
+
+    /// <summary>
+    /// The entities held as one recording went over into another, until they enter anew: the second's handles have serials of its own, which its lost beginning
+    /// gave out (B1294, above Valve). Null for a demo of one recording.
+    /// </summary>
+    private HashSet<int>? _withoutSerial;
+
+    /// <summary>Says that another block of string tables came: <see cref="EntityDecoder.TablesReplaced"/>.</summary>
+    public void TablesReplaced()
+    {
+        if (_entities.Count > 0)
+        {
+            _withoutSerial = [.. _entities.Keys];
+        }
     }
 
     /// <summary>
@@ -125,14 +164,6 @@ public sealed class EntityStateTable
     /// that has not started reading a demo.
     /// </remarks>
     public int PacketTick { get; set; }
-
-    /// <summary>
-    /// The first <c>net_Tick</c>'s demo-minus-server offset: the ONE offset every tick-encoded time is carried by (B880
-    /// review 10, <see cref="ClientClock"/>), or null before one (stamps on the server's axis).
-    /// </summary>
-    /// <remarks>The first <c>net_Tick</c>, not the first entity packet (B880 review 11): until then the engine's
-    /// <c>clientTick + simTicksThisFrame − 1</c> is 0, which <c>SetServerTick</c> slams on, so that packet sets it.</remarks>
-    public int? StampOffset => Clock.FirstOffset;
 
     /// <summary>The engine's playback clock against the demo's, run at every <c>net_Tick</c> (<see cref="NoteNetTick"/>).</summary>
     public ClientClock Clock { get; } = new();
@@ -429,8 +460,15 @@ public sealed class EntityStateTable
         bool statesSerial = entity.UpdateType == EntityUpdateType.Enter;
         bool created = false;
 
+        // One the decoder found out to be another thing has no serial to state, and says so by 0.
+        if (statesSerial && _withoutSerial is { } without)
+        {
+            _ = entity.SerialNumber == 0 ? without.Add(entity.EntityIndex) : without.Remove(entity.EntityIndex);
+        }
+
+        // The class as well: two such, one after the other in one slot, have the same serial.
         if (!_entities.TryGetValue(entity.EntityIndex, out EntityState? state) ||
-            (statesSerial && state.SerialNumber != entity.SerialNumber))
+            (statesSerial && (state.SerialNumber != entity.SerialNumber || state.ClassId != entity.ClassId)))
         {
             created = true;
 
@@ -447,7 +485,12 @@ public sealed class EntityStateTable
                 entity.EntityIndex,
                 entity.ClassId,
                 entity.SerialNumber,
-                _classNames.GetValueOrDefault(entity.ClassId));
+                _classNames.GetValueOrDefault(entity.ClassId))
+            {
+                HasOldObjectNumbers = HasOldObjectNumbers,
+                HealedCondition = HealedCondition,
+                HasOldObserverModes = HasOldObserverModes,
+            };
 
             _entities[entity.EntityIndex] = state;
 

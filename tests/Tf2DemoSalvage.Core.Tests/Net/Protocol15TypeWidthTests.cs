@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -107,19 +108,19 @@ public sealed class Protocol15TypeWidthTests
         state.MessageTypeBits.ShouldBe(NetMessage.OldTypeBits);
     }
 
-    [TestCase((ushort)14, NetMessage.OldTypeBits)]
-    [TestCase((ushort)16, NetMessage.TypeBits)]
-    public void MessageTypeBits_AtAProtocolWithOneWidth_IsThatWidthWhateverThePacketSays(
-        ushort protocol, int expected)
+    /// <remarks>
+    /// **Above 15 the packet is not asked**: every build there wrote six, measured, so one at five is no other build's. **Below it is** (B1297): no build wrote
+    /// six there either, but a demo made to play in today's TF2 is written at six under its old number. The control is the build's own, at five.
+    /// </remarks>
+    [TestCase((ushort)14, true, NetMessage.TypeBits)]
+    [TestCase((ushort)14, false, NetMessage.OldTypeBits)]
+    [TestCase((ushort)11, true, NetMessage.TypeBits)]
+    [TestCase((ushort)16, false, NetMessage.TypeBits)]
+    public void MessageTypeBits_AtAnotherProtocol_IsThePacketsOnlyBelow16(ushort protocol, bool sixBits, int expected)
     {
-        // **Only 15 is asked.** Every build at 14 and below wrote five bits and every build at 16
-        // and above six, both measured; a packet at the other width there is not another build, so
-        // it must not move the width. Each packet here restates its protocol at the width it was
-        // written at — the thing that decides 15 — and is written at the width its protocol never
-        // had.
-        DemoCommand first = protocol > Protocol
-            ? SyntheticDemo.Packet(Protocol, 0, Info(protocol))
-            : SyntheticDemo.SixBitPacket(null, 0, Info(protocol));
+        DemoCommand first = sixBits
+            ? SyntheticDemo.SixBitPacket(null, 0, Info(protocol))
+            : SyntheticDemo.Packet(Math.Min(protocol, Protocol), 0, Info(protocol));
 
         NetDecodeState state = new() { NetworkProtocol = protocol };
         _ = NetMessageReader.Read(first.Payload.Span, state);

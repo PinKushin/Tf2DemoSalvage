@@ -173,10 +173,14 @@ public sealed class PhongLocalLightRenderTests
     /// `common_vertexlitgeneric_dx9.h:259-264`), and none of these three materials asks for it — scout_red says
     /// `$halflambert 0` outright. At this grazing sun the wrapped term is larger than the clamped one: scout_red was
     /// 36 25 26 and bottle001 207 204 199; TV001 moved by one, inside the tolerance.
+    ///
+    /// **Re-pinned 2026-12-30 (B1256), measured and not predicted:** a texture's mips end at 32, as TF2's do, and the whole texture is a few pixels across here, so what
+    /// is read is that level and no longer the average of the texture: scout_red was 70 30 30, TV001 41 40 40 and bottle001 216 212 206. With the whole chain
+    /// given back those return.
     /// </remarks>
-    [TestCase("models/player/scout/scout_red", 70, 30, 30)]
-    [TestCase("models/props_spytech/TV001", 41, 40, 40)]
-    [TestCase("models/props_gameplay/bottle001", 216, 212, 206)]
+    [TestCase("models/player/scout/scout_red", 78, 29, 30)]
+    [TestCase("models/props_spytech/TV001", 32, 31, 30)]
+    [TestCase("models/props_gameplay/bottle001", 224, 222, 212)]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void PhongRender_TheSunAlone_DrawsWhatItDrewBefore(string name, int red, int green, int blue)
     {

@@ -104,6 +104,11 @@ public sealed partial class EntityModelSet
             // child the previous occupant's skeleton first. The map's static props never pass here; they are no slot.
             Occupy(prop);
             _propsByEntity[prop.EntityIndex] = prop;
+
+            if (_askedAlone.Count > 0)
+            {
+                _askedAlone.Remove(prop.EntityIndex);
+            }
         }
 
         BringHiddenWearerAhead(props);
@@ -372,12 +377,19 @@ public sealed partial class EntityModelSet
     private void SimulateAhead(SceneProp later, int depth = 0)
     {
         if (depth < MaxChainDepth && later.AttachedTo is { } above && !_propsByEntity.ContainsKey(above) &&
-            _frameProps.TryGetValue(above, out SceneProp? parent) && !StateIsCurrent(above))
+            Above(above) is { } parent && !StateIsCurrent(above))
         {
             SimulateAhead(parent, depth + 1);
         }
 
         Occupy(later);
+
+        // Outside a pass it is for a question alone, and no pass has posed it (B1259).
+        if (!_simulating && !_entities.ContainsKey(later.EntityIndex))
+        {
+            _askedAlone.Add(later.EntityIndex);
+        }
+
         _ahead.Clear();
         _ahead.Add(later);
         SimulateEach(_ahead, _simulatedSeconds, counted: false);
@@ -385,11 +397,14 @@ public sealed partial class EntityModelSet
 
         if (_entities.TryGetValue(later.EntityIndex, out AnimatingEntity? animating))
         {
-            animating.Follows = FollowOf(later);
+            Follow(later, animating);
         }
 
         PlaceChain(later);
     }
+
+    /// <summary>The entities only ever posed for a question (<see cref="OnDemand"/>), which <see cref="IsPosed"/> does not count (B1259).</summary>
+    private readonly HashSet<int> _askedAlone = [];
 
     /// <summary>
     /// The one entity the hidden pass poses whose cosmetics are drawn in this one, or null: the recorder a custom model hides
@@ -533,19 +548,25 @@ public sealed partial class EntityModelSet
                 continue;
             }
 
-            // **Followed only when bone-merged** — `IsFollowingEntity` is `EF_BONEMERGE && MOVETYPE_NONE && GetMoveParent()`
-            // (the `IsFollowingEntity` note further down this file). A plain move child following its parent merged any bone it
-            // shared by name and stood at the parent's attachment, not attachment × local (B551).
-            // **No attachment step for a merged entity** (B69): `CalcAbsolutePosition` returns through `MoveToAimEnt`
-            // (`c_baseentity.cpp:4387-4391`) before `GetParentToWorldTransform` (`:4330-4342`), the only reader of
-            // `m_iParentAttachment`, so its placement is `ParentChain`'s aim-ent origin and nothing else.
-            animating.Follows = FollowOf(prop);
-
-            // A merge without fast-cull aligns its first merged bone at its own bone setup (B69); the provider answers null
-            // for every other entity, so it is attached once per entity and asks the frame's prop each time.
-            animating.MergeWithoutFastCull = prop is { BoneMerged: true, BoneMergeFastCull: false };
-            animating.MergedBoneLocal ??= MergedBoneOf(prop.EntityIndex);
+            Follow(prop, animating);
         }
+    }
+
+    /// <summary>Whose bones an entity takes, and how its merge is placed.</summary>
+    private void Follow(SceneProp prop, AnimatingEntity animating)
+    {
+        // **Followed only when bone-merged** — `IsFollowingEntity` is `EF_BONEMERGE && MOVETYPE_NONE && GetMoveParent()`
+        // (the `IsFollowingEntity` note further down this file). A plain move child following its parent merged any bone it
+        // shared by name and stood at the parent's attachment, not attachment × local (B551).
+        // **No attachment step for a merged entity** (B69): `CalcAbsolutePosition` returns through `MoveToAimEnt`
+        // (`c_baseentity.cpp:4387-4391`) before `GetParentToWorldTransform` (`:4330-4342`), the only reader of
+        // `m_iParentAttachment`, so its placement is `ParentChain`'s aim-ent origin and nothing else.
+        animating.Follows = FollowOf(prop);
+
+        // A merge without fast-cull aligns its first merged bone at its own bone setup (B69); the provider answers null
+        // for every other entity, so it is attached once per entity and asks the frame's prop each time.
+        animating.MergeWithoutFastCull = prop is { BoneMerged: true, BoneMergeFastCull: false };
+        animating.MergedBoneLocal ??= MergedBoneOf(prop.EntityIndex);
     }
 
     /// <summary>An entity's merged-bone provider. Apart from the loop, whose every pass would make its closure.</summary>

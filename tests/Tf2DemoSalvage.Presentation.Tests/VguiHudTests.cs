@@ -206,7 +206,7 @@ public sealed class VguiHudTests
     /// <summary>
     /// The helper list runs from the greatest depth down (hud_element_helper.cpp:23-49), which at one z-position is the paint
     /// order: the scope and its charge at 100, a plain `DECLARE_HUDELEMENT` at 50 (hud_element_helper.h:51), the freeze panel
-    /// at 1 (B998).
+    /// and the one after a round (tf_hud_winpanel.cpp:34) at 1 (B998).
     /// </summary>
     [Test]
     public void VguiHud_ElementsOfUnequalDepth_AreMadeFromTheGreatestDown()
@@ -215,7 +215,7 @@ public sealed class VguiHudTests
         VguiPanel[] level = [.. System.Linq.Enumerable.Where(hud.Viewport.Children, static child => child.ZPos == 0 && child is not VguiAnimationController)];
 
         (level[0], level[1]).ShouldBe((hud.Scope, hud.ScopeCharge));
-        System.Array.IndexOf(level, hud.FreezePanel).ShouldBe(System.Array.FindLastIndex(level, static panel => panel is IHudElement));
+        System.Linq.Enumerable.TakeLast(System.Linq.Enumerable.Where(level, static panel => panel is IHudElement), 2).ShouldBe([hud.FreezePanel, hud.WinPanel]);
         level.Length.ShouldBeGreaterThan(10, "the control: the rest are there");
     }
 
@@ -313,7 +313,14 @@ public sealed class VguiHudTests
     }
 
     /// <summary>A host whose `ClientScheme.res` exists and is empty, and which holds no other file: the HUD runs on defaults.</summary>
+    /// <param name="winPanel">What `WinPanel.res` says; null for no such file.</param>
     /// <returns>The host.</returns>
-    internal static VguiSurfaceHost EmptySchemeHost() =>
-        new(path => path == "resource/ClientScheme.res" ? [] : null, _ => null, new FpsPanelTests.SolidGdi(), _ => (0, 0));
+    internal static VguiSurfaceHost EmptySchemeHost(string? winPanel = null) => new(
+        path => path switch
+        {
+            "resource/ClientScheme.res" => [],
+            "resource/UI/WinPanel.res" when winPanel is not null => System.Text.Encoding.UTF8.GetBytes(winPanel),
+            _ => null,
+        },
+        _ => null, new FpsPanelTests.SolidGdi(), _ => (0, 0));
 }

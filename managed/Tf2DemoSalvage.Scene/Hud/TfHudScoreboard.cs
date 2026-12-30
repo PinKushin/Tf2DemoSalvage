@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
@@ -17,36 +18,23 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// **Not modelled:**
 /// <list type="bullet">
 /// <item><description>
-/// Avatars, the medal column's images, killstreak icons, the dominating/nemesis icons, and the class and ping
-/// images — every `COLUMN_IMAGE` column is declared with its own width so the layout matches Valve's, but
-/// <see cref="VguiSectionedListPanel"/> itself draws nothing for an image cell (see its own remarks), and this
-/// element does not have a `CTFClientScoreBoardDialog`'s image list to select an index from.
-/// </description></item>
-/// <item><description>
-/// A player's kill streak (`m_Shared.m_nStreaks`) — off the weapon/attacker state this project does not carry
-/// into <see cref="SceneScoreboardPlayer"/> — and dominations beyond the raw count (`ActiveDominations`); the
-/// icon `GetActiveDominations` picks (`tf_clientscoreboard.cpp:1335-1372`) needs the image list above.
+/// Avatars, which are Steam's, and the medal beside a name, a matchmaking rank's (`UpdateBadgePanels`): each cell is blank.
 /// </description></item>
 /// <item><description>
 /// `MM_PlayerConnectionState_t` (looking-for-player, connecting, disconnected, :1302-1333, :1582-1619) — a
 /// matchmaking notion a demo does not carry; every listed slot is treated as `connected == 2` here.
 /// </description></item>
 /// <item><description>
-/// `IsFakePlayer` (bots) is not read off <see cref="SceneScoreboardPlayer"/> at all — see its own remarks — so
-/// the bot ping icon branch (:1398-1409) is not modelled; ping is always a plain number.
-/// </description></item>
-/// <item><description>
-/// The premade-party leader avatars, whose pictures are Steam's.
-/// </description></item>
-/// <item><description>
-/// `m_nExtraSpace` (:907), which widens the name column to fill whatever space avatars and a hidden scrollbar
-/// leave at the dialog's actual screen width — this port's name column is always exactly `name_width`.
+/// The premade-party leaders' pictures, which are Steam's; their frames are here.
 /// </description></item>
 /// </list>
 /// </remarks>
-public sealed class TfClientScoreBoardDialog : VguiEditablePanel
+public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
 {
     private const string ResFile = "resource/UI/Scoreboard.res";
+
+    /// <summary>`PANEL_SCOREBOARD`, by which the `.res` has the board's own place and column widths in the block of that name.</summary>
+    private const string PanelName = "scores";
 
     /// <summary>`TF_TEAM_RED` (tf_shareddefs.h).</summary>
     public const int TeamRed = SceneTeams.Red;
@@ -54,35 +42,14 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
     /// <summary>`TF_TEAM_BLUE`.</summary>
     public const int TeamBlue = SceneTeams.Blu;
 
-    /// <summary>`name_width` (`clientscoreboarddialog.h:113`).</summary>
-    public const int NameWidthDefault = 136;
+    /// <summary>`SectionedListPanel::COLUMN_DATA_INDENT`, by which the list indents its columns at either end.</summary>
+    private const int ColumnDataIndent = 6;
 
-    /// <summary>`class_width` (`:114`).</summary>
-    public const int ClassWidthDefault = 35;
+    // `m_bIsPVEMode`, of which the `.res` was loaded.
+    private bool _mannVsMachine;
 
-    /// <summary>`score_width` (`:115`).</summary>
-    public const int ScoreWidthDefault = 35;
-
-    /// <summary>`ping_width` (`:117`).</summary>
-    public const int PingWidthDefault = 23;
-
-    /// <summary>`avatar_width` (`:112`).</summary>
-    public const int AvatarWidthDefault = 18;
-
-    /// <summary>`spacer` (`tf_clientscoreboard.cpp:152`).</summary>
-    public const int SpacerWidthDefault = 5;
-
-    /// <summary>`nemesis_width` (`:153`).</summary>
-    public const int NemesisWidthDefault = 20;
-
-    /// <summary>`medal_column_width` (`:155`).</summary>
-    public const int MedalColumnWidthDefault = 15;
-
-    /// <summary>`killstreak_width` (`:156`).</summary>
-    public const int KillstreakWidthDefault = 20;
-
-    /// <summary>`killstreak_image_width` (`:157`).</summary>
-    public const int KillstreakImageWidthDefault = 20;
+    /// <summary>`m_pMvMScoreboard` (B1235).</summary>
+    public TfHudMannVsMachineScoreboard MannVsMachine { get; }
 
     /// <summary>`m_pPlayerListBlue`.</summary>
     public VguiSectionedListPanel PlayerListBlue { get; }
@@ -99,12 +66,31 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
     /// <summary>`CTFClientScoreBoardDialog( IViewPort *pViewPort )`: both lists made up front, so the `.res` finds them by name.</summary>
     /// <param name="parent">The parent.</param>
     public TfClientScoreBoardDialog(VguiPanel? parent)
-        : base(parent, "Scoreboard")
+        : base(parent, PanelName)
     {
         PlayerListBlue = new VguiSectionedListPanel(this, "BluePlayerList");
         PlayerListRed = new VguiSectionedListPanel(this, "RedPlayerList");
+        _playerName = new TfExLabel(this, "PlayerNameLabel");
+        _horizontalLine = new VguiImagePanel(this, "HorizontalLine");
+        ClassImage = new TfClassImage(this, "ClassImage");
+        PlayerModelPanel = (parent as HudViewport)?.MdlCache is { } models ? new TfPlayerModelPanel(this, "classmodelpanel", models) : null;
+        LocalPlayerStats = new VguiEditablePanel(this, "LocalPlayerStatsPanel");
+        LocalPlayerDuelStats = new VguiEditablePanel(this, "LocalPlayerDuelStatsPanel");
         RedTeamName = new TfExLabel(this, "RedTeamLabel");
         BlueTeamName = new TfExLabel(this, "BlueTeamLabel");
+        MannVsMachine = new TfHudMannVsMachineScoreboard(this) { Visible = false };
+
+        // clientscoreboarddialog.h:112-117 and tf_clientscoreboard.h:152-157.
+        DeclareAnimationVar("avatar_width", VguiPanelVarType.ProportionalInt, "18");
+        DeclareAnimationVar("name_width", VguiPanelVarType.ProportionalInt, "136");
+        DeclareAnimationVar("class_width", VguiPanelVarType.ProportionalInt, "35");
+        DeclareAnimationVar("score_width", VguiPanelVarType.ProportionalInt, "35");
+        DeclareAnimationVar("ping_width", VguiPanelVarType.ProportionalInt, "23");
+        DeclareAnimationVar("spacer", VguiPanelVarType.ProportionalInt, "5");
+        DeclareAnimationVar("nemesis_width", VguiPanelVarType.ProportionalInt, "20");
+        DeclareAnimationVar("medal_column_width", VguiPanelVarType.ProportionalInt, "15");
+        DeclareAnimationVar("killstreak_width", VguiPanelVarType.ProportionalInt, "20");
+        DeclareAnimationVar("killstreak_image_width", VguiPanelVarType.ProportionalInt, "20");
     }
 
     /// <inheritdoc/>
@@ -127,45 +113,157 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
     {
         base.ApplySchemeSettings(context);
 
-        LoadControlSettings(ResFile, context);
+        LoadControlSettings(ResFile, context, _mannVsMachine ? ["if_mvm"] : null);
 
         InitPlayerList(PlayerListBlue);
         InitPlayerList(PlayerListRed);
+        PlayerListBlue.ImageList = PlayerListRed.ImageList = [.. Pictures(context.Scale(13))];
 
         ScoreFontDefault = context.GetFont("Default", proportional: true);
+
+        // `SetVisible( false )` (:363), over the `.res`; whoever holds the key has it back at the next `ShowPanel`, which every frame calls after its layout.
+        Visible = false;
     }
 
     /// <summary>`InitPlayerList` (:886-925): the section, its sort func, and every column in Valve's order.</summary>
     /// <param name="list">The list to init.</param>
-    public static void InitPlayerList(VguiSectionedListPanel list)
+    public void InitPlayerList(VguiSectionedListPanel list)
     {
         ArgumentNullException.ThrowIfNull(list);
+
+        int avatar = GetInt("avatar_width"), spacer = GetInt("spacer"), nemesis = GetInt("nemesis_width"), medal = GetInt("medal_column_width");
+        int streak = GetInt("killstreak_width"), streakImage = GetInt("killstreak_image_width");
+        int score = GetInt("score_width"), playerClass = GetInt("class_width"), ping = GetInt("ping_width");
+
+        // `m_nExtraSpace` (:907): the name has whatever the others leave.
+        int name = list.Wide - medal - avatar - spacer - streak - streakImage - (2 * nemesis) - score - playerClass - ping - spacer - (2 * ColumnDataIndent);
 
         list.RemoveAllSections();
         list.AddSection(0, "Players", TfPlayerSortFunc);
         list.SetSectionAlwaysVisible(0, true);
         list.SetSectionFgColor(0, (255, 255, 255, 255));
 
-        list.AddColumnToSection(0, "medal", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, MedalColumnWidthDefault);
+        list.AddColumnToSection(0, "medal", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, medal);
 
         if (ShowAvatars)
         {
-            list.AddColumnToSection(0, "avatar", string.Empty, SectionedListColumn.ColumnImage, AvatarWidthDefault);
-            list.AddColumnToSection(0, "spacer", string.Empty, SectionedListColumn.None, SpacerWidthDefault);
+            list.AddColumnToSection(0, "avatar", string.Empty, SectionedListColumn.ColumnImage, avatar);
+            list.AddColumnToSection(0, "spacer", string.Empty, SectionedListColumn.None, spacer);
         }
 
-        list.AddColumnToSection(0, "name", "#TF_Scoreboard_Name", SectionedListColumn.None, NameWidthDefault);
-        list.AddColumnToSection(0, "killstreak", string.Empty, SectionedListColumn.ColumnRight, KillstreakWidthDefault);
-        list.AddColumnToSection(0, "killstreak_image", string.Empty, SectionedListColumn.ColumnImage, KillstreakImageWidthDefault);
-        list.AddColumnToSection(0, "dominating", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, NemesisWidthDefault);
-        list.AddColumnToSection(0, "nemesis", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, NemesisWidthDefault);
-        list.AddColumnToSection(0, "score", "#TF_Scoreboard_Score", SectionedListColumn.ColumnRight, ScoreWidthDefault);
-        list.AddColumnToSection(0, "class", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnRight, ClassWidthDefault);
+        list.AddColumnToSection(0, "name", "#TF_Scoreboard_Name", SectionedListColumn.None, name);
+        list.AddColumnToSection(0, "killstreak", string.Empty, SectionedListColumn.ColumnRight, streak);
+        list.AddColumnToSection(0, "killstreak_image", string.Empty, SectionedListColumn.ColumnImage, streakImage);
+        list.AddColumnToSection(0, "dominating", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, nemesis);
+        list.AddColumnToSection(0, "nemesis", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, nemesis);
+        list.AddColumnToSection(0, "score", "#TF_Scoreboard_Score", SectionedListColumn.ColumnRight, score);
+        list.AddColumnToSection(0, "class", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnRight, playerClass);
 
-        // `tf_scoreboard_ping_as_text` is 0 by default (:919-924): the image branch, which here is
-        // just the numeric fallback since no image list resolves an icon (see remarks).
-        list.AddColumnToSection(0, "ping", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnRight, PingWidthDefault);
+        list.AddColumnToSection(
+            0, "ping", _pingAsText ? "#TF_Scoreboard_Ping" : string.Empty,
+            SectionedListColumn.ColumnRight | (_pingAsText ? SectionedListColumn.None : SectionedListColumn.ColumnImage), ping);
     }
+
+    /// <summary>`tf_scoreboard_ping_as_text` as the columns were last made for.</summary>
+    private bool _pingAsText;
+
+    /// <summary>The first of each kind in <see cref="Pictures"/>; the dead's follow the living's.</summary>
+    private const int ImageDominated = 1, ImageNemesis = 3, ImageStreak = 5, ImageDominations = 7, ImageClass = 39, ImageClassAlternate = 57, ImagePing = 75;
+
+    /// <summary>`SCOREBOARD_DOMINATION_ICONS` less the blank first, the classes, and `SCOREBOARD_PING_ICONS`.</summary>
+    private const int DominationPictures = 16, Classes = 9, PingPictures = 6;
+
+    /// <summary>`PING_LOW` and on, in `pszPingIcons`' order (:90-108).</summary>
+    private static readonly string[] PingNames = ["low", "med", "high", "very_high", "bot_red", "bot_blue"];
+
+    /// <summary>`TF_CLASS_RANDOM`, and `TF_CLASS_UNDEFINED`, a demo's that sends no choice.</summary>
+    private const int ClassUnsent = 0, ClassRandom = 12;
+
+    /// <summary>`m_pImageList` (:325-356), the blank one first.</summary>
+    /// <param name="size">How wide and high each is.</param>
+    private static IEnumerable<VguiBitmap> Pictures(int size)
+    {
+        string[] states = ["", "_d"];
+
+        IEnumerable<string> names =
+        [
+            .. states.Select(static dead => "leaderboard_dominated" + dead), .. states.Select(static dead => "leaderboard_nemesis" + dead),
+            .. states.Select(static dead => "scoreboard_streak" + dead),
+            .. states.SelectMany(static dead => Enumerable.Range(1, DominationPictures).Select(
+                number => string.Create(CultureInfo.InvariantCulture, $"leaderboard_dom{number}{dead}"))),
+        ];
+
+        return
+        [
+            TfHudMannVsMachineScoreboard.Picture(string.Empty, 0), .. names.Select(name => TfHudMannVsMachineScoreboard.Picture("../hud/" + name, size)),
+            .. TfHudMannVsMachineScoreboard.ClassImages(size, alternate: false), .. TfHudMannVsMachineScoreboard.ClassImages(size, alternate: true),
+            .. states.SelectMany(dead => PingNames.Select(name => TfHudMannVsMachineScoreboard.Picture($"../hud/scoreboard_ping_{name}{dead}", size))),
+        ];
+    }
+
+    /// <summary>The "ping" cell (:1398-1451): a bot's own picture or word, or one of four by how long it takes.</summary>
+    private static string PingOf(SceneScoreboardPlayer player, bool bot, bool asText)
+    {
+        if (!bot && player.Ping < 1)
+        {
+            return asText ? string.Empty : "0";
+        }
+
+        if (asText)
+        {
+            return bot ? "#TF_Scoreboard_Bot" : Text(player.Ping);
+        }
+
+        int picture = (bot, player.Team, player.Ping) switch
+        {
+            (true, TeamRed, _) => 4,
+            (true, _, _) => 5,
+            (_, _, < 125) => 0,
+            (_, _, < 200) => 1,
+            (_, _, < 275) => 2,
+            _ => 3,
+        };
+
+        return Text(ImagePing + picture + (player.Alive ? 0 : PingPictures));
+    }
+
+    /// <summary>The "class" cell (:1468-1505): a dead recorder's is the class he will be next, unless that is left to chance.</summary>
+    private static int ClassPicture(HudState state, SceneScoreboardPlayer player, bool alive)
+    {
+        int playerClass = !alive && player.EntityIndex == state.LocalIndex && state.DesiredPlayerClass is not (ClassUnsent or ClassRandom)
+            ? state.DesiredPlayerClass
+            : player.PlayerClass ?? 0;
+
+        if (!player.Connected || playerClass is < 1 or > Classes)
+        {
+            return 0;
+        }
+
+        return (state.ConVars.GetBool("tf_scoreboard_alt_class_icons") ? ImageClassAlternate : ImageClass) + playerClass - 1 + (alive ? 0 : Classes);
+    }
+
+    /// <summary>The "nemesis" cell (:1507-1519), of the recorder's enemies alone: who dominates him, or else whom he dominates.</summary>
+    private static int NemesisPicture(HudState state, int index, bool alive)
+    {
+        if (state.Player(state.LocalIndex) is not { } local)
+        {
+            return 0;
+        }
+
+        int dead = alive ? 0 : 1;
+
+        if (local.IsDominatedBy(index))
+        {
+            return ImageNemesis + dead;
+        }
+
+        return local.Dominates(index) ? ImageDominated + dead : 0;
+    }
+
+    /// <summary>`AreEnemyTeams` (:1067).</summary>
+    private static bool AreEnemies(int? one, int two) => (one, two) is (TeamRed, TeamBlue) or (TeamBlue, TeamRed);
+
+    private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>`TFPlayerSortFunc` (:2186-2210): score descending, then fully-connected first, then player index descending.</summary>
     /// <param name="list">The list — read through, as Valve's callback does.</param>
@@ -246,6 +344,43 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
 
         RedTeamName.Visible = showTournamentName;
         BlueTeamName.Visible = showTournamentName;
+
+        // With premade parties their leaders stand where the teams' emblems do; Mann vs. Machine has neither (:1046-1061).
+        bool parties = state.ScoreboardPlayers is not null && state.Rules.HasPremadeParties;
+
+        foreach ((string name, bool visible) in ((string, bool)[])
+            [("LeaderAvatar", parties), ("LeaderAvatarBG", parties), ("TeamImage", !parties && !mannVsMachine)])
+        {
+            foreach (string team in (string[])["Red", "Blue"])
+            {
+                if (FindChildByName(team + name) is { } child)
+                {
+                    child.Visible = visible;
+                }
+            }
+        }
+    }
+
+    /// <summary>`ShowPanel`'s reload (:415-421): the `.res` of the mode, loaded anew when that changes.</summary>
+    /// <remarks>
+    /// **Asked each frame, shown or not, and done at once**, where the engine asks as it opens the board: a `.res` makes panels that load theirs on the next
+    /// pass, three deep here, so the first frame of an open board would be half laid out. One frame at 1,000 a second is not seen; a picture of that frame is.
+    /// </remarks>
+    /// <param name="state">The frame.</param>
+    private void UpdateMode(HudState state)
+    {
+        if (_mannVsMachine == state.Rules.MannVsMachine || HudViewport.Of(this)?.Context is not { } context)
+        {
+            return;
+        }
+
+        _mannVsMachine = state.Rules.MannVsMachine;
+        InvalidateLayout(reloadScheme: true);
+
+        for (int pass = 0; pass < 3; pass++)
+        {
+            VguiLayout.SolveTraverse(this, context, forceApplySchemeSettings: true);
+        }
     }
 
     /// <summary>`C_TFTeam::Get_Localized_Name` — <see cref="TfTeamNames.Localized"/>.</summary>
@@ -259,17 +394,29 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
         HudViewport.Of(this)?.Context?.Localize?.Invoke(token.StartsWith('#') ? token[1..] : token);
 
     /// <summary>`UpdatePlayerList` (:1244-1641): rebuilds both lists from this tick's scoreboard slots.</summary>
-    /// <param name="players">Every scoreboard slot this tick.</param>
-    /// <param name="names">`GetPlayerName` by entity index — the roster.</param>
-    /// <param name="localPlayerIndex">`GetLocalPlayerIndex()`.</param>
-    public void UpdatePlayerList(IReadOnlyList<SceneScoreboardPlayer>? players, IReadOnlyDictionary<int, string>? names, int localPlayerIndex)
+    /// <param name="state">The frame.</param>
+    public void UpdatePlayerList(HudState state)
     {
+        int localPlayerIndex = state.LocalIndex;
+
+        // `cc_scoreboard_convar_changed` (:71-78): `Reset`, which makes the columns anew.
+        if (_pingAsText != state.ConVars.GetBool("tf_scoreboard_ping_as_text"))
+        {
+            _pingAsText = !_pingAsText;
+            InitPlayerList(PlayerListBlue);
+            InitPlayerList(PlayerListRed);
+        }
+
         PlayerListBlue.ClearSelection();
         PlayerListRed.ClearSelection();
         PlayerListBlue.ClearItems();
         PlayerListRed.ClearItems();
 
-        foreach (SceneScoreboardPlayer player in players ?? [])
+        // SourceTV's own client is a spectator, and a coach is of his student's team.
+        int? student = state.Coaching ? state.Player(state.Student)?.Team : null;
+        int localTeam = state.IsHltv ? SceneTeams.Spectator : student ?? state.Team;
+
+        foreach (SceneScoreboardPlayer player in state.ScoreboardPlayers ?? [])
         {
             if (!player.Connected && !player.Valid)
             {
@@ -288,27 +435,35 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
                 continue;
             }
 
-            string name = names is not null && names.TryGetValue(player.EntityIndex, out string? found) ? found : string.Empty;
+            // "Limit based on the number of images we have" (:1335-1371).
+            int dominations = Math.Clamp(player.ActiveDominations, 0, DominationPictures);
+            int resourceDead = player.Alive ? 0 : 1;
+            ScenePlayer? entity = state.Player(player.EntityIndex);
+
+            // `pTFPlayer->GetActiveTFWeapon()` (:1382). Of one this frame does not have, as a dormant one, TF2 still holds the weapon.
+            int streak = entity is { ActiveWeapon: null } ? 0 : player.KillStreak;
+
+            // What the class, the nemesis and the row's color go by, a feigning spy dead among them (:1453-1465).
+            bool alive = TfTeamStatusPlayerPanel.LifeState(state, entity, player.PlayerClass ?? 0, player.Alive).Alive;
+            bool enemy = AreEnemies(player.Team, localTeam) || localTeam == SceneTeams.Unassigned;
 
             Dictionary<string, string> data = new(StringComparer.Ordinal)
             {
-                ["playerIndex"] = player.EntityIndex.ToString(CultureInfo.InvariantCulture),
-                ["name"] = name,
+                ["playerIndex"] = Text(player.EntityIndex),
+                ["name"] = state.Names?.GetValueOrDefault(player.EntityIndex) ?? string.Empty,
 
                 // GetTotalScore (:1377), the scoreboard's own "score" column — not GetPlayerScore.
-                ["score"] = player.TotalScore.ToString(CultureInfo.InvariantCulture),
+                ["score"] = Text(player.TotalScore),
 
                 // Every listed slot is treated as fully connected — see remarks.
                 ["connected"] = "2",
-                ["ping"] = player.Ping.ToString(CultureInfo.InvariantCulture),
-                ["class"] = (player.PlayerClass ?? 0).ToString(CultureInfo.InvariantCulture),
-
-                // Placeholders for the image columns this port does not draw (see remarks).
+                ["ping"] = PingOf(player, state.IsFakePlayer(player.EntityIndex), _pingAsText),
+                ["class"] = Text(enemy ? 0 : ClassPicture(state, player, alive)),
                 ["medal"] = "0",
-                ["killstreak"] = string.Empty,
-                ["killstreak_image"] = "0",
-                ["dominating"] = "0",
-                ["nemesis"] = "0",
+                ["killstreak"] = streak != 0 ? Text(streak) : string.Empty,
+                ["killstreak_image"] = Text(streak != 0 ? ImageStreak + resourceDead : 0),
+                ["dominating"] = Text(dominations > 0 ? ImageDominations + dominations - 1 + (resourceDead * DominationPictures) : 0),
+                ["nemesis"] = Text(enemy ? NemesisPicture(state, player.EntityIndex, alive) : 0),
             };
 
             int itemId = list.AddItem(0, data);
@@ -318,7 +473,7 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
             // literals, changed by team and by whether this is the local player.
             (byte, byte, byte, byte) colour = player.Team == TeamRed ? ((byte)255, (byte)64, (byte)64, (byte)255) : ((byte)153, (byte)204, (byte)255, (byte)255);
 
-            if (!player.Alive)
+            if (!alive)
             {
                 colour = player.Team switch
                 {

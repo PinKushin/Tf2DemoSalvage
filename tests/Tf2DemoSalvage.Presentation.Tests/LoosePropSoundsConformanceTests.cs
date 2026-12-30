@@ -119,6 +119,66 @@ public sealed class LoosePropSoundsConformanceTests
         host.Entities!.ClientSounds.ShouldBeOfType<ClientFrameSounds>().Deck.Fingerprint().ShouldBe(untouched.Fingerprint(), "only the scrape was dealt");
     }
 
+    /// <summary>A corpse that falls hard into water is five splashes, each with a sound of its own pitch and volume (`fx_water.cpp:237-248`, B1074, B1306).</summary>
+    [Test]
+    public void Frame_ACorpseThatFallsIntoWater_SplashesFiveTimesEachItsOwn()
+    {
+        const float Surface = 100f;
+        ClientPhysicsLevel dry = LoosePropFixture.World(LoosePropFixture.Silent());
+        ClientPhysicsLevel level = dry with
+        {
+            Corpses = LoosePropFixture.Bodies(),
+            Environment = (step, gravity) =>
+            {
+                Animation.Animating.IvpRagdollWorld made = dry.Environment(step, gravity);
+                made.AddMap([LoosePropFixture.Water(Surface, "default")], new Dictionary<int, Vector3>());
+                return made;
+            },
+        };
+        SoundScriptEntry splash = new(
+            ImpactSounds.WaterSplash, 1, new SoundRange(0.5f, 1f), new SoundRange(50f, 150f), new SoundRange(75f, 75f), ["splash.wav"]);
+        ClientSoundWorld sounding = new(
+            new Dictionary<string, SoundScriptEntry>(StringComparer.OrdinalIgnoreCase) { [splash.Name] = splash }, null, null, LoosePropFixture.Silent());
+
+        using DemoHost host = SyntheticEffects.Played(
+            LoosePropFixture.DemoOfADeath(Surface + 100f, 0f),
+            static _ => { },
+            () => new ClientEntityList(static _ => false)
+            {
+                Physics = new ClientPhysics(() => level),
+                ClientSounds = new ClientFrameSounds(() => sounding),
+            });
+
+        List<SceneSound> first = [.. Made(host).Where(sound => sound.Tick == Made(host)[0].Tick)];
+        first.Count.ShouldBe(5);
+        first.Select(static sound => (sound.Pitch, sound.Volume)).ShouldBeUnique();
+        first.ShouldAllBe(static sound => sound.OriginZ > 99.9f && sound.OriginZ < 100.1f);
+    }
+
+    /// <summary>`EmitSound( "TFPlayer.Dissolve" )` (`c_tf_player.cpp:1412`, B1303): one a plasma weapon killed, once, in the frame it dies, from where it lies.</summary>
+    [TestCase(SceneRagdoll.PlasmaDamage, 1)]
+    [TestCase(SceneRagdoll.ChargedPlasmaDamage, 0)]
+    [TestCase(0, 0)]
+    public void Frame_ACorpseThatDissolves_IsHeardOnce(int damage, int times)
+    {
+        ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent()) with { Corpses = LoosePropFixture.Bodies() };
+        ClientSoundWorld sounding = new(
+            new Dictionary<string, SoundScriptEntry>(StringComparer.OrdinalIgnoreCase) { [DissolveSounds.Name] = Entry(DissolveSounds.Name, "gone.wav") },
+            null, null, LoosePropFixture.Silent());
+
+        using DemoHost host = SyntheticEffects.Played(
+            LoosePropFixture.DemoOfADeath(60f, 0f, gib: false, [("m_iDamageCustom", damage)]),
+            static _ => { },
+            () => new ClientEntityList(static _ => false)
+            {
+                Physics = new ClientPhysics(() => level),
+                ClientSounds = new ClientFrameSounds(() => sounding),
+            });
+
+        Made(host).Select(static sound => (sound.Name, sound.EntityIndex, sound.Tick, sound.OriginZ)).ShouldBe(
+            Enumerable.Repeat(("gone.wav", LoosePropFixture.Corpse, LoosePropFixture.Death, 60f), times));
+    }
+
     /// <summary>
     /// `PhysFrictionSound` turns a scrape's volume every half second (`physics.cpp:976-1022`) and does not start it again, so a landing (B1023) finds
     /// the loop as far in as it has played since it started, at the volume it has now.

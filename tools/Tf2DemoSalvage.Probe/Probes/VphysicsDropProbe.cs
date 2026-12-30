@@ -281,7 +281,8 @@ public sealed partial class VphysicsDropProbe : IProbe
         "drives the shipped vphysics.dll through CreateInterface/IPhysics/IPhysicsCollision/IPhysicsSurfaceProps as the " +
         "engine does, drops an 8x8x8 box on a static slab and prints its trajectory: vphysics-drop " +
         "| vphysics-drop phy <dynamicModel.mdl> <staticModel.mdl> [z] [every]  -- the same rig, using each model's own .phy solid 0 " +
-        "| vphysics-drop corpse <demo> <deathTick> [ticks] [every]  -- a demo's own corpse as a whole ragdoll on the map's brushes, in the DLL beside the port";
+        "| vphysics-drop corpse <demo> <deathTick> [ticks] [every]  -- a demo's own corpse as a whole ragdoll on the map's brushes, in the DLL beside the port " +
+        "| vphysics-drop floating <map> <model.mdl> <x> <y> <z> [ticks] [every] [bodies]  -- a model's ragdoll let go at a point, the map's water included, the same";
 
     /// <inheritdoc />
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -296,6 +297,10 @@ public sealed partial class VphysicsDropProbe : IProbe
         else if (arguments.Count > 2 && string.Equals(arguments[0], "corpse", StringComparison.OrdinalIgnoreCase))
         {
             RunCorpse(output, arguments);
+        }
+        else if (arguments.Count > 5 && string.Equals(arguments[0], "floating", StringComparison.OrdinalIgnoreCase))
+        {
+            RunFloating(output, arguments);
         }
         else
         {

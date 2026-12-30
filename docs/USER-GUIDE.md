@@ -93,7 +93,14 @@ Gamer 2008 tournament demos): TF2 plays it as SourceTV, because the server info 
 
 **Names and outlines through walls.** In a SourceTV demo every player and building has a name and a health bar over it, walls or no walls, but for
 the player you watch; a dead recorder has them over his own team. `tf_spec_xray_disable 1` in your config turns them off.
-`replay_rendersetting_renderglow 1` adds TF2's colored outlines, round players, buildings, the payload cart and the flag; it is off by default, as in TF2.
+`replay_rendersetting_renderglow 1` adds TF2's colored outlines, round players, buildings, the payload cart, the flag and weapons the recorder can pick up; it is off by default, as in TF2.
+
+**Damage numbers and hit sounds.** In a demo a player recorded, the damage they do rises over whom they hit. Your TF2 config decides, as in the game:
+`hud_combattext 0` turns the numbers off, `tf_dingalingaling 1` turns on a sound for each hit and `tf_dingalingaling_lasthit 1` one for each kill. A
+SourceTV demo has neither, as in TF2.
+
+**The chat.** Beside what players say it tells who joins and leaves, changes team, finds an item or earns an achievement, and which server settings
+change. TF2's `cl_chatfilters` picks among them, and the voice menu's lines ("(Voice) name: MEDIC!") stand there too.
 
 ## Use your own TF2 config
 
@@ -269,9 +276,14 @@ and `CTRL+w` do not.
 
 `r_3dsky`, `cl_detaildist` and `cl_detailfade` take effect the moment they are set, from your config, the console, an
 exec'd cfg or a key, as do `r_lightmap_bicubic`, `mat_filterlightmaps`, `mat_disable_bloom`, `r_shader_srgb`, `cl_drawmonitors`,
-`mat_colorcorrection` (a map's own coloring of the picture; `0` turns it off), `mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
+`mat_colorcorrection` (a map's own coloring of the picture; `0` turns it off), `mat_picmip`, `mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
 A live `cl_detaildist` or `cl_detailfade` stays under a map's own detail cap and lasts until the next level load, where
 TF2's overrides the cap and reverts at the next level (B800).
+
+`mat_picmip` sets how sharp textures are near by, from `-10` to `4`, as in TF2: each step up halves them, and below 0 those that ask to
+be shown smaller than they are get their size back, save 67 of TF2's own that `-10` leaves at half. A config that has it is followed; keep it in your TF2 config, since the
+viewer's own `settings.cfg` is written anew without it. With nothing said, every texture is at its full size here, where TF2's own default is `0`. Changing it while a demo plays reloads the textures at once, which takes a moment. On the command line write
+`+exec` with a file that has it for a value below 0: `+mat_picmip -1` sets nothing, in TF2 neither.
 
 Sound settings are read from your TF2 config, or from `settings.cfg`, or for one run from the command line
 (`tf2demoview <demo> +cl_voice_filter bob`). `snd_surround_speakers` defaults to `-1`, TF2's headphone panning; `2`
@@ -454,9 +466,11 @@ viewer plays up to that place and ends there, as TF2 does. Another copy of the f
 and the log says why.
 
 **The status bar says *mended*.** The file is damaged in a way the viewer can put right: two servers recorded into it at once, so that a few bytes near its
-start are lost or doubled. It plays whole. A lost byte is stood in for, so a few of the game's own names may have a wrong letter, and the list of players near the start of the file is left
-out, since it is the other server's: whoever joined after the recording began has his name, and one who was there before has none. File > Save mended copy writes
-the mended demo to a new file, which other programs can read. The damaged file is never changed.
+start are lost or doubled, or one recording breaks off in the middle of the file and the other goes on. It plays whole, one behind the other. A lost byte is stood in for, so a few of the
+game's own names may have a wrong letter, and the list of players is left out, since it is the other server's: whoever joined after the recording began has his name, and one who was there before is *Unknown* and a number.
+If you have the match's server log (its lines begin `L 08/25/2012 - 20:18:10:`), put it beside the demo under the demo's name, `match.log` for `match.dem`, and open the demo again: it names them. The viewer knows the match by its kills, so a log of another one names nobody, and part of the right one is enough.
+Where the second recording goes on, its beginning is lost, so a few things are not known until they change: for the first moments a player can have the wrong class or weapon, and the match clock can be missing. File > Save mended copy writes
+the mended demo to a new file, which other programs can read up to where the second recording goes on; from there most will stop, since they do not work out what the viewer does. The damaged file is never changed.
 
 **The map is missing.** If your install lacks the map, the viewer downloads it to
 `%LOCALAPPDATA%\Tf2DemoSalvage\maps`. It also downloads the older version of a map when your demo was recorded on

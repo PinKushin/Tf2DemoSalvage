@@ -32,6 +32,9 @@ public readonly record struct SceneIdEntity(int EntityIndex, SceneIdEntityKind K
     /// <summary>A dropped weapon's `m_Item.m_iAccountID`: who owned it.</summary>
     public uint AccountId { get; init; }
 
+    /// <summary>A dropped weapon's `m_Item.GetItemID()`.</summary>
+    public ulong ItemId { get; init; } = SceneItem.InvalidItemId;
+
     /// <summary>A dropped weapon's `m_flChargeLevel`: a medigun's banked charge, 0 to 1.</summary>
     public float ChargeLevel { get; init; }
 

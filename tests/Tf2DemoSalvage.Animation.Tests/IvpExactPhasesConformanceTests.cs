@@ -65,16 +65,32 @@ public sealed class IvpExactPhasesConformanceTests
     }
 
     /// <remarks>
-    /// **A pair with bits of `0x3000` goes on to the phantom path** — `FUN_180098dd0` and `FUN_180097d60` through the phantom
-    /// listeners — which is not ported: refused.
+    /// **A pair with bits of `0x3000` goes on to the phantom path** (<see cref="IvpPhantom.Recheck"/>, B1302): one that is clear stays exact, and one that was
+    /// inside is so no longer.
     /// </remarks>
     [Test]
-    public void MinimizeExact_APhantomsPair_IsRefused()
+    public void MinimizeExact_APhantomsClearPair_StaysExactAndIsInsideNoLonger()
+    {
+        Phases phases = new(1);
+        phases.Pairs[0].Flags |= 0x1000 | 0x10400;
+        phases.Pairs[0].Length = 1f;
+
+        phases.Manager.MinimizeExact(phases.Minimize, phases.Queue);
+
+        phases.Manager.Exact.ShouldBe([phases.Pairs[0]]);
+        (phases.Pairs[0].Flags & 0x30c00).ShouldBe(0);
+        (phases.Pairs[0].Flags & 0x1000).ShouldBe(0x1000, "a phantom's pair it stays");
+    }
+
+    /// <remarks>A phantom's pair that its minimize froze is inside, and not invalid; with no phantom there is nobody to tell.</remarks>
+    [Test]
+    public void MinimizeExact_AFrozenPairWithNoPhantom_Throws()
     {
         Phases phases = new(1);
         phases.Pairs[0].Flags |= 0x1000;
+        phases.FreezeOnMinimize.Add(phases.Pairs[0]);
 
-        Should.Throw<NotSupportedException>(() => phases.Manager.MinimizeExact(phases.Minimize, phases.Queue));
+        Should.Throw<InvalidOperationException>(() => phases.Manager.MinimizeExact(phases.Minimize, phases.Queue));
     }
 
     /// <remarks>

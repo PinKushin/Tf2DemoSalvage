@@ -29,7 +29,20 @@ public sealed class Device3DSkyRoomTests
     [TestCase(1, false, true)]
     [TestCase(1, true, true)]
     [TestCase(0, false, false)]
-    public void DrawScene_ASkyRoomOfAModelAndNoFace_IsDrawn(int r3dSky, bool translucent, bool drawn)
+    public void DrawScene_ASkyRoomOfAModelAndNoFace_IsDrawn(int r3dSky, bool translucent, bool drawn) => Draw(r3dSky, translucent, drawn);
+
+    /// <summary>
+    /// `mat_queue_mode` decides whether a model wears what its proxies write of `$color` (B1266): this one's `Sine` writes black, which its draw writes
+    /// over where the materials are threaded. The mode is taken by a renderer made after it is set, and by one that stands.
+    /// </summary>
+    [TestCase(2, false, true)]
+    [TestCase(2, true, true)]
+    [TestCase(0, false, false)]
+    [TestCase(0, true, false)]
+    public void DrawScene_AModelWhoseProxyWritesItsColor_IsWhiteWhereTheMaterialsAreThreaded(int queueMode, bool set, bool white) =>
+        Draw(r3dSky: 1, translucent: false, white, (queueMode, set));
+
+    private static void Draw(int r3dSky, bool translucent, bool drawn, (int Mode, bool WhereOneStands)? queue = null)
     {
         if (!OperatingSystem.IsWindows() || !Direct3DApi.IsAvailable)
         {
@@ -43,7 +56,14 @@ public sealed class Device3DSkyRoomTests
         try
         {
             using Device3D device = Device3D.Create(window, Side, Side, NullLoggerFactory.Instance);
-            MapAssets assets = MapAssets.ForMaterials([ModulateToneMapConformanceTests.Grey(255, translucent: translucent)], ["VertexLitGeneric"]);
+            MapAssets assets = MapAssets.ForMaterials(
+                [ModulateToneMapConformanceTests.Grey(255, translucent: translucent)], ["VertexLitGeneric"], proxies: [queue is null ? [] : Blackening()]);
+
+            if (queue is { WhereOneStands: false } early)
+            {
+                device.QueueMode = early.Mode;
+            }
+
             WorldCulling culling = TwoFaceMap.Culling(skyArea: 1, sky: true, roomOfModels: true);
             EntityModelSet models = new();
             byte red = 0;
@@ -56,13 +76,20 @@ public sealed class Device3DSkyRoomTests
             device.UploadWorld(new MapWorld(SceneDepthInAlphaConformanceTests.Wall(-4000f), [new WorldBatch(0, 0, 6)], [], []), assets);
             device.UploadWorldTextures(assets);
             device.UploadModels(models);
+
+            if (queue is { WhereOneStands: true } late)
+            {
+                device.QueueMode = 2 - late.Mode;
+                device.QueueMode = late.Mode;
+            }
+
             device.SetWorldCulling(culling);
             device.SetSkyCamera(((0f, 0f, Room), 16f));
             device.Draw3dSky = r3dSky;
             device.SetCamera(new FreeCamera { Origin = (0f, 0f, 16f), Angles = (0f, 0f, 0f), FieldOfView = 90f, Aspect = 1f });
 
             // The premise: what is asked of the room's faces comes back empty while its leaf is seen, so the scene files its models there.
-            (device.Views.SkyLeaves?.Count ?? 0).ShouldBe(drawn ? 1 : 0);
+            (device.Views.SkyLeaves?.Count ?? 0).ShouldBe(r3dSky);
             culling.SkySurfaces.Count.ShouldBe(0);
 
             device.CaptureNextFrame(
@@ -80,6 +107,11 @@ public sealed class Device3DSkyRoomTests
             Device3DSoftParticleTests.DestroyWindow(window);
         }
     }
+
+    private static IReadOnlyList<MaterialProxy> Blackening() => VmtMaterial.Parse(System.Text.Encoding.ASCII.GetBytes(
+        """
+        "VertexLitGeneric" { "Proxies" { "Sine" { "resultVar" "$color" "sineMin" "0" "sineMax" "0" } } }
+        """)).Proxies;
 
     /// <summary>A card across the view, a hundred units along x from the sky's eye, both ways round.</summary>
     private static PropVertex[] Card()

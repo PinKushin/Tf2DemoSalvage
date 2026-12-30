@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
@@ -93,7 +94,7 @@ public sealed class ImpactParticlesTests
                 new(Victim, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(300f, 0f, 0f, Blue)),
                 .. more,
             ],
-            [string.Empty, "Tracer"],
+            [string.Empty, "Tracer", "watersplash", "waterripple"],
             [],
             changes,
             effects));
@@ -225,6 +226,55 @@ public sealed class ImpactParticlesTests
         drawn.Max(static corner => corner.X).ShouldBeInRange(550f, 620f);
         (drawn[0].Red, drawn[0].Green, drawn[0].Blue).ShouldSatisfyAllConditions(
             color => color.Red.ShouldBe(1f, 0.01f), color => color.Green.ShouldBe(0.5f, 0.01f), color => color.Blue.ShouldBe(0.25f, 0.01f));
+    }
+
+    /// <summary>
+    /// A spy's watch through a frame's own path (B1318): its face among the view models, at the attachment of the view model in his other hand, for whom
+    /// the view follows and nobody else.
+    /// </summary>
+    [TestCase(Shooter, true)]
+    [TestCase(Victim, false)]
+    public void WithOver_ASpysWatch_IsDrawnInTheHandOfWhomTheViewFollows(int followed, bool shown)
+    {
+        static PropertyValue Handle(int entity) => PropertyValue.FromInt((entity << 11) | entity);
+        static Dictionary<string, PropertyValue> With(params (string Name, PropertyValue Value)[] values) =>
+            values.ToDictionary(static value => value.Name, static value => value.Value, StringComparer.Ordinal);
+
+        DemoMoments played = Timeline(
+            [
+                new(50, SyntheticEffects.ViewmodelClass, With(
+                    ("DT_BaseViewModel.m_hWeapon", Handle(51)), ("DT_BaseViewModel.m_hOwner", Handle(Shooter)))),
+                new(51, SyntheticEffects.WatchClass, With()),
+                new(52, ClientVguiScreen.ClassName, With(
+                    ("DT_BaseEntity.moveparent", Handle(50)), ("DT_VGuiScreen.m_fScreenFlags", PropertyValue.FromInt(5)),
+                    ("DT_VGuiScreen.m_nAttachmentIndex", PropertyValue.FromInt(2)), ("DT_VGuiScreen.m_flWidth", PropertyValue.FromFloat(2.8f)),
+                    ("DT_VGuiScreen.m_flHeight", PropertyValue.FromFloat(1f)))),
+            ],
+            [],
+            Effect(600, "CTETFBlood"));
+        DemoHost host = new Hosted.Walk(Hosted.DemoOf(played)!).To(400);
+        (ImpactParticles impacts, FakePosedEntities models) = Presenter();
+        ImpactMap map = new Map().Data();
+        ImpactFrame frame = Frame(played, 400) with { Host = host, Followed = followed };
+
+        host.Entities!.Get(Shooter)!.CloakMeter = 50f;
+        host.Entities.Get(52)!.Screen!.On.ShouldBe(50, "the control");
+        host.Entities.PerformThinkFunctions(host.CurTime + 0.015f, 0.015f, 401);
+
+        // Before the eye, facing it.
+        Vector3 at = new(500f, -290f, 64f);
+        models.Numbered[(ViewmodelScene.OffHandEntityIndex, 2)] = new ParticleControlPoint(at, Vector3.UnitX, -Vector3.UnitZ, -Vector3.UnitY);
+
+        impacts.StepOver(frame, map);
+        IReadOnlyList<ParticleBatch> drawn = impacts.WithOver([], frame, map);
+
+        drawn.Select(static batch => batch.Pass).ShouldBe(shown ? [ParticlePass.ViewModel] : []);
+
+        if (shown)
+        {
+            drawn[0].Corners.Count.ShouldBe(10 * 6, "half of 21 bars");
+            drawn[0].Corners.ShouldAllBe(corner => corner.X >= at.X && corner.X <= at.X + 1.5f && corner.Z >= at.Z && corner.Z <= at.Z + 1f);
+        }
     }
 
     /// <summary>
@@ -749,6 +799,102 @@ public sealed class ImpactParticlesTests
 
         impacts.Running.ShouldBe((0, 1));
         Quads(impacts.WithOver([], Frame(played, tick), map.Data())).ShouldBe(SparkQuads(played, tick, metal));
+    }
+
+    /// <summary>
+    /// A map's `env_explosion` through a frame's own path (B1074): its fireball in front of the camera on the tick after, its smoke in the map's
+    /// light (black where there is none), and all of it gone four seconds later.
+    /// </summary>
+    [Test]
+    public void StepOver_AMapsExplosion_BurnsInTheMapsLightAndGoes()
+    {
+        DemoMoments played = Timeline(
+            Effect(
+                100,
+                "CTEExplosion",
+                ("m_vecOrigin[0]", PropertyValue.FromFloat(500f)),
+                ("m_vecOrigin[2]", PropertyValue.FromFloat(64f)),
+                ("m_nMagnitude", PropertyValue.FromInt(50)),
+                ("m_fScale", PropertyValue.FromFloat(1f))),
+
+            // Only so the demo is this long.
+            Effect(600, "CTETFBlood"));
+        int fired = Hosted.Fired(played).ShouldNotBeNull().Blasts.All.ShouldHaveSingleItem().Tick;
+        ImpactMap dark = new Map().Data();
+        ImpactMap bright = dark with { Lighting = Bright() };
+
+        List<DetailSpriteVertex> At(int tick, ImpactMap map)
+        {
+            (ImpactParticles impacts, _) = Presenter();
+            impacts.StepOver(Frame(played, tick), map);
+            return Quads(impacts.WithOver([], Frame(played, tick), map));
+        }
+
+        At(fired - 1, bright).ShouldBeEmpty();
+        List<DetailSpriteVertex> burning = At(fired + 1, bright);
+        (burning.Count / 6).ShouldBeGreaterThan(4 + 8 + 32 + 16 + 32);
+        burning.Average(static corner => corner.X).ShouldBe(500f, 60f);
+
+        static int Black(List<DetailSpriteVertex> drawn) => drawn.Count(static corner => corner.Red <= 0f) / 6;
+        Black(burning).ShouldBe(0);
+        Black(At(fired + 1, dark)).ShouldBe(4 + 8 + 32);
+        At(fired + 270, bright).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// What the server saw fall into water (`SplashCallback`, `fx_water.cpp:415`; B1074): sixteen drops and eight gouts, and no ring where the map has no
+    /// water; in slime they are a particle system and not these, and a `waterripple` is a ring alone.
+    /// </summary>
+    [TestCase(2, 0, 24)]
+    [TestCase(2, 1, 0)]
+    [TestCase(3, 0, 0)]
+    public void StepOver_ASplashTheServerSent_ThrowsUpItsDropsAndGouts(int effect, int flags, int quads)
+    {
+        DemoMoments played = Timeline(Effect(
+            100,
+            "CTEEffectDispatch",
+            ("m_iEffectName", PropertyValue.FromInt(effect)),
+            ("m_vOrigin[0]", PropertyValue.FromFloat(500f)),
+            ("m_vOrigin[2]", PropertyValue.FromFloat(64f)),
+            ("m_fFlags", PropertyValue.FromInt(flags)),
+            ("m_flScale", PropertyValue.FromFloat(8f))));
+        int tick = Hosted.Fired(played).ShouldNotBeNull().Dispatches.All.ShouldHaveSingleItem().Tick + 2;
+        (ImpactParticles impacts, _) = Presenter();
+        Map map = new();
+
+        impacts.StepOver(Frame(played, tick), map.Data());
+
+        impacts.RunningSplashes.ShouldBe(1, "heard as one, whatever it makes");
+        Quads(impacts.WithOver([], Frame(played, tick), map.Data())).Count.ShouldBe(quads * 6);
+    }
+
+    /// <summary>
+    /// A corpse that dissolves throws off its sparks and glows in each frame it is drawn (`C_EntityDissolve::DrawModel`, B1303), here half a second in: the
+    /// glows of the last tenth of a second and the sparks of the last half to one, as its host kept them.
+    /// </summary>
+    [Test]
+    public void StepOver_ACorpseThatDissolves_ThrowsOffWhatItsHostDrew()
+    {
+        byte[] demo = Scene.Tests.LoosePropFixture.DemoOfADeath(60f, 0f, gib: false, [("m_iDamageCustom", SceneRagdoll.PlasmaDamage)]);
+        ClientPhysicsLevel level = Scene.Tests.LoosePropFixture.World(Scene.Tests.LoosePropFixture.Silent()) with { Corpses = Scene.Tests.LoosePropFixture.JointedBodies() };
+        DemoMoments played = Hosted.On(demo, new DemoPlayback(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level) }, 0.25));
+        const int Halfway = Scene.Tests.LoosePropFixture.Death + 34;
+
+        for (int tick = Scene.Tests.LoosePropFixture.Death - 2; tick <= Halfway; tick++)
+        {
+            played.Run(tick, playing: true);
+            played.Playback.Render(ViewGates.Drawn);
+        }
+
+        (ImpactParticles impacts, _) = Presenter();
+        Map map = new();
+        ImpactFrame frame = Frame(played, Halfway) with { Host = played.Host, Effects = played.Host!.Effects };
+        impacts.StepOver(frame, map.Data());
+
+        impacts.RunningDissolves.ShouldBe(35);
+        Quads(impacts.WithOver([], frame, map.Data())).Count.ShouldBeGreaterThan(35 * 6, "three boxes, two tries each, two in three");
     }
 
     [TestCase(660, 1, TestName = "StepOver_ASparkTenSecondsOld_IsStillOffered")]

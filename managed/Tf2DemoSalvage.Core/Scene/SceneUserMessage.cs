@@ -24,6 +24,9 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
     /// </summary>
     public const string PlayerPickupWeapon = "PlayerPickupWeapon";
 
+    /// <summary>`VoiceSubtitle`: a player, a voice menu and its line, a byte each (`multiplay_gamerules.cpp:1780-1784`), B1307.</summary>
+    public const string VoiceSubtitle = "VoiceSubtitle";
+
     /// <summary>`MVMAnnouncement`: a byte of what, and one of which wave (tf_hud_mann_vs_machine_status.cpp:67), B1235.</summary>
     public const string MvmAnnouncement = "MVMAnnouncement";
 
@@ -32,6 +35,12 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
 
     /// <summary>`MVMServerKickTimeUpdate`: in how many seconds, anew (:105).</summary>
     public const string MvmServerKickTimeUpdate = "MVMServerKickTimeUpdate";
+
+    /// <summary>`Damage`: how much the recorder lost and from where (tf_hud_damageindicator.cpp:281), B1309.</summary>
+    public const string DamageName = "Damage";
+
+    /// <summary>What a `Damage` says; null for any other.</summary>
+    public SceneDamage? Damage { get; init; }
 
     /// <summary>A byte of the body, as `msg.ReadByte()` answers past the end of one too short.</summary>
     /// <param name="at">Which, from 0.</param>

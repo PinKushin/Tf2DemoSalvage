@@ -569,7 +569,7 @@ public sealed class SettingsPresenter
         device.VerticalSync = _settings.VerticalSync;
 
         // `mat_queue_mode` (B581, D228): which thread draws. -1 (TF2's default, D229) unless the config or `+mat_queue_mode` says otherwise.
-        device.QueueMode = _settings.MaterialQueueMode;
+        Hand(device, ViewerSettings.MaterialQueueModeCommand);
 
         // **`mat_phong` from the config, applied where `mat_vsync` is and for the same reason.**
         // `SetRenderToggle` no-ops while there is no device, so a config read before this point
@@ -582,6 +582,7 @@ public sealed class SettingsPresenter
         // takes (`ApplyLive`, B790), in the window's order. `cl_drawmonitors` (B511); the golden comparison's switches
         // (B161); `r_lightmap_bicubic` (B679), which TF2 turns on at its first start (B1084).
         Hand(device, ViewerSettings.DrawMonitorsCommand);
+        Hand(device, ViewerSettings.PicMipCommand);
         Hand(device, ViewerSettings.DisableBloomCommand);
         Hand(device, ViewerSettings.ColorCorrectsCommand);
         Hand(device, ViewerSettings.BicubicLightmapCommand);
@@ -638,12 +639,17 @@ public sealed class SettingsPresenter
     /// (`viewrender.cpp:2075`, `:4845-4849`), `cl_drawhud` each frame (`clientmode_shared.cpp:620-622`), `cl_detaildist` and
     /// `cl_detailfade` in the detail props' frame (`detailobjectsystem.cpp:2057-2060`, `:2821-2822`; their level-load
     /// rewrite is B800). `r_shader_srgb`'s read point (`shaderapidx9.dll`) is not read; it is taken as read at use like the
-    /// rest (interpolated). Not here: `mat_vsync` and `mat_queue_mode`, which a device takes at its creation (their read
-    /// points are in the closed material system, not read).
+    /// rest (interpolated). `mat_queue_mode` is read at each frame's end (`EndFrame`, `materialsystem.dll` `0x180014bc0`; B1266). Not here:
+    /// `mat_vsync`, which a device takes at its creation (its read point is in the closed material system, not read).
     /// </remarks>
     private static readonly (string Name, Action<IViewerDevice, ViewerSettings> Apply)[] LiveDeviceConVars =
     [
+        // Its setter waits for the frame in flight, so the mode never changes under a draw.
+        (ViewerSettings.MaterialQueueModeCommand, static (device, settings) => device.QueueMode = settings.MaterialQueueMode),
         (ViewerSettings.DrawMonitorsCommand, static (device, settings) => device.DrawMonitors = settings.DrawMonitors),
+
+        // The material system compares its config with the last frame's and downloads every texture again (`materialsystem.dll` `0x1800192d0`, B1262).
+        (ViewerSettings.PicMipCommand, static (device, settings) => device.PicMip = settings.PicMip),
         (ViewerSettings.DisableBloomCommand, static (device, settings) => device.DisableBloom = settings.DisableBloom),
         (ViewerSettings.ColorCorrectsCommand, static (device, settings) => device.ColorCorrects = settings.ColorCorrects),
         (ViewerSettings.BicubicLightmapCommand, static (device, settings) => device.BicubicLightmap = settings.BicubicLightmap),

@@ -24,6 +24,9 @@ internal sealed class StagedMatch(IReadOnlyList<StagedScene> scenes, IReadOnlyLi
     /// <summary>The tick the moment stands at (<see cref="SyntheticMatch.Info"/>).</summary>
     public int Tick { get; set; }
 
+    /// <summary>The client's clock over the recording.</summary>
+    public ClientClock Clock { get; init; } = ClientClock.None;
+
     /// <summary>What the faces are given (<see cref="FaceFeed.Of"/> for a demo).</summary>
     /// <param name="plans">Resolves a scene file.</param>
     /// <returns>The feed.</returns>
@@ -39,7 +42,7 @@ internal sealed class StagedMatch(IReadOnlyList<StagedScene> scenes, IReadOnlyLi
                select new FaceScene(plan, now, Math.Max(0f, now - SyntheticMatch.IntervalPerTick)),
         ];
 
-        return new FaceFeed(Scenes, () => (sounds, ClientClock.None), SyntheticMatch.IntervalPerTick);
+        return new FaceFeed(Scenes, () => (sounds, Clock), SyntheticMatch.IntervalPerTick);
     }
 }
 
@@ -109,6 +112,7 @@ internal static class SyntheticMatch
             Recorder: recorder)
         {
             ServerTime = serverTime ?? (tick * IntervalPerTick),
+            Clock = match?.Clock ?? ClientClock.None,
         };
     }
 }

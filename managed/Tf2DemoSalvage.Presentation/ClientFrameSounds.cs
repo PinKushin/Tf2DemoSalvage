@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
 
@@ -81,6 +82,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     private int _impacts;
     private int _dispatches;
     private int _sparks;
+    private int _mapBlasts;
 
     /// <inheritdoc />
     public IReadOnlyList<SceneSound> Made => _made;
@@ -139,14 +141,17 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         IReadOnlyList<SceneSpark> sparks = host.Effects.Sparks.All;
         int spark = _sparks;
         _sparks = sparks.Count;
+        IReadOnlyList<SceneBlast> mapBlasts = host.Effects.Blasts.All;
+        int mapBlast = _mapBlasts;
+        _mapBlasts = mapBlasts.Count;
 
         // A silent frame, the usual one, asks nothing and allocates nothing.
         SoundPatches weapons = list.WeaponSounds;
         CountProgress(host.PlaybackTick);
         Ramp(weapons);
-        bool silent = weapons.Acts.Count == 0 && spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
+        bool silent = weapons.Acts.Count == 0 && spark == _sparks && mapBlast == _mapBlasts && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
             list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0 &&
-            _scrapes.Playing == 0 && ClientPhysics.Of(host) is null or { Impacts.Count: 0, Frictions.Count: 0 };
+            _scrapes.Playing == 0 && ClientPhysics.Of(host) is null or { Impacts.Count: 0, Frictions.Count: 0, Splashes.Now: 0 };
         if (silent || world() is not { } at)
         {
             return;
@@ -160,10 +165,17 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         _frame.AddRange(MedigunSounds.For(acts, at.Scripts, at.MedigunMode, act));
         Weapons(host, list, weapons.Acts, at);
         _frame.AddRange(DecapitationSounds.For(corpses, at.Scripts, corpse));
+
+        if (ClientPhysics.Of(host) is { } physics)
+        {
+            _frame.AddRange(DissolveSounds.For(host.PlaybackTick, corpses, physics.Dissolves.Begun, at.Scripts));
+        }
+
         Simulated(host, list, at);
         Tumbled(host, at);
         Landed(host, list, at, impacts, impact, dispatches, dispatch);
         _frame.AddRange(ImpactSounds.OfRicochets(sparks, spark, at.Scripts));
+        _frame.AddRange(ImpactSounds.OfBlasts(mapBlasts, mapBlast, at.Scripts));
 
         // The order the frame makes them in: its phases, then — for the packets a long frame read — the tick, and for the temp
         // entities the queue's own order, which no tick of theirs outranks. Stable, so a tie keeps the order above.
@@ -213,6 +225,27 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         if (at.Surfaces is not { } surfaces || ClientPhysics.Of(host) is not { } physics)
         {
             return;
+        }
+
+        // `FX_GunshotSplash` and its slime twin end with a sound each, from the world (`fx_water.cpp:237-248`), and a hard splash is five of them (B1074).
+        UniformRandomStream? splashing = null;
+
+        for (int index = physics.Splashes.All.Count - physics.Splashes.Now; index < physics.Splashes.All.Count; index++)
+        {
+            BodySplash splash = physics.Splashes.All[index];
+
+            for (int one = 0; splash.Hard && ImpactEffects.ShowSplashes(host.Entities) && one < BodySplash.HardSplashes; one++)
+            {
+                if (EntitySounds.Emit(
+                    host.PlaybackTick, ExplosionSounds.FromWorld, ImpactSounds.WaterSplash, (splash.Center.X, splash.Center.Y, splash.Center.Z),
+                    at.Scripts, emitted: false, ClientSoundPhase.Physics,
+
+                    // Each draws its own volume and pitch, one after another (B1306).
+                    splashing ??= EntitySounds.Stream(host.PlaybackTick, ExplosionSounds.FromWorld)) is { } heard)
+                {
+                    _frame.Add(heard);
+                }
+            }
         }
 
         IReadOnlyList<PhysicsImpactSound> struck = physics.Impacts;
@@ -457,6 +490,15 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         for (int index = firstDispatch; index < dispatches.All.Count; index++)
         {
             SceneEffectDispatch missed = dispatches.All[index];
+
+            // `SplashCallback`: what the server saw fall into water, a weapon say (B1074).
+            if (ImpactEffects.IsSplash(dispatches.Names.Name(missed.Name)) && ImpactEffects.ShowSplashes(host.Entities) &&
+                EntitySounds.Emit(
+                    missed.Tick, ExplosionSounds.FromWorld, ImpactSounds.WaterSplash, missed.Origin, at.Scripts, emitted: false, ClientSoundPhase.TempEntities) is { } splash)
+            {
+                _frame.Add(splash with { Order = BulletStrikes.ShotOrder(missed.TempEntity, 0) });
+                continue;
+            }
 
             if (missed.Entity == 0 && string.Equals(dispatches.Names.Name(missed.Name), ServerImpacts.ImpactEffect, StringComparison.Ordinal) &&
                 !MetTheWorld(impacts, firstImpact, missed.TempEntity))

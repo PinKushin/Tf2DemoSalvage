@@ -71,7 +71,9 @@ public static class SendTableParser
     /// corpus that parses ends within seven bits, and a VectorXY-numbered one read the old way comes
     /// back as one table and 26,207 classes, which is the number B440 was filed with.
     ///
-    /// Every other protocol has one numbering, measured on both sides of 15, and gets only that.
+    /// **Below 15 as well, though no build wrote the later layout there** (B1297): a demo of 2008 somebody made play in today's TF2 has its tables written again the
+    /// way that TF2 reads them, seven bits to a bit count and with <c>DPT_VectorXY</c>, under the protocol it had. A schema below 15 that neither reads to
+    /// its last byte is taken as its protocol says, where that gets to its class list. Above 15 there is one layout, measured, and only that is tried.
     /// </remarks>
     public static DemoSchema Parse(ReadOnlySpan<byte> payload, ushort networkProtocol = CurrentProtocol) =>
         ParseWhole(KnownSchema.Complete(payload), networkProtocol);
@@ -85,21 +87,27 @@ public static class SendTableParser
     /// </summary>
     private static DemoSchema ParseWhole(ReadOnlySpan<byte> payload, ushort networkProtocol)
     {
-        if (networkProtocol != VectorXyProtocol)
+        if (networkProtocol > VectorXyProtocol)
         {
-            return ReadWhole(payload, networkProtocol, networkProtocol > VectorXyProtocol, out _);
+            return ReadWhole(payload, BitCountBits, vectorXy: true, out _);
         }
 
-        Reading june2009 = Attempt(payload, vectorXy: false);
-        if (june2009 is { Schema: { } asBuild3862, BitsLeft: < BitsPerByte })
+        Reading asWritten = Attempt(
+            payload, networkProtocol > SixBitBitCountProtocol ? BitCountBits : OldBitCountBits, vectorXy: false);
+        if (asWritten is { Schema: { } first, BitsLeft: < BitsPerByte })
         {
-            return asBuild3862;
+            return first;
         }
 
-        Reading later = Attempt(payload, vectorXy: true);
+        Reading later = Attempt(payload, BitCountBits, vectorXy: true);
         if (later is { Schema: { } asTheBuildsAfter, BitsLeft: < BitsPerByte })
         {
             return asTheBuildsAfter;
+        }
+
+        if (networkProtocol < VectorXyProtocol && asWritten.Schema is { } withBitsLeft)
+        {
+            return withBitsLeft;
         }
 
         // Stryker disable all : the String mutator wraps the interpolated literal in a ternary that
@@ -108,15 +116,15 @@ public static class SendTableParser
         throw new InvalidDataException(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"Neither numbering protocol 15 was written in reads this dem_datatables to its end " +
-                $"(B440). Without DPT_VectorXY, as build 3862 wrote it: {Describe(june2009)} " +
+                $"Neither way protocol {networkProtocol} is written in reads this dem_datatables to its end " +
+                $"(B440). Without DPT_VectorXY, as TF2 wrote it up to June 2009: {Describe(asWritten)} " +
                 $"With DPT_VectorXY, as the builds after it wrote it: {Describe(later)}"),
-            june2009.Failure ?? later.Failure);
+            asWritten.Failure ?? later.Failure);
 
         // Stryker restore all
     }
 
-    /// <summary>One way of reading a protocol-15 schema, and how it went.</summary>
+    /// <summary>One way of reading a schema of protocol 15 or below, and how it went.</summary>
     /// <param name="Schema">The schema, when the reading got to the end of its class list.</param>
     /// <param name="BitsLeft">What that left unread after the class list.</param>
     /// <param name="Failure">Why it did not get there, otherwise.</param>
@@ -126,17 +134,17 @@ public static class SendTableParser
     /// <summary>Bits in a byte: a payload is padded to one, so a whole reading leaves fewer.</summary>
     private const int BitsPerByte = 8;
 
-    /// <summary>Reads a protocol-15 schema in one numbering, keeping a failure rather than throwing it.</summary>
+    /// <summary>Reads a schema one way, keeping a failure rather than throwing it.</summary>
     /// <remarks>
     /// A failure here is an answer, not an error: it is the evidence that this numbering is not
     /// the one the payload was written in, and <see cref="Parse"/> reports it if the other numbering
     /// fails as well.
     /// </remarks>
-    private static Reading Attempt(ReadOnlySpan<byte> payload, bool vectorXy)
+    private static Reading Attempt(ReadOnlySpan<byte> payload, int bitCountBits, bool vectorXy)
     {
         try
         {
-            DemoSchema schema = ReadWhole(payload, VectorXyProtocol, vectorXy, out int bitsLeft);
+            DemoSchema schema = ReadWhole(payload, bitCountBits, vectorXy, out int bitsLeft);
             return new Reading(schema, bitsLeft, null);
         }
         catch (InvalidDataException failure)
@@ -145,7 +153,7 @@ public static class SendTableParser
         }
     }
 
-    /// <summary>What one reading of a protocol-15 schema came to, for the refusal.</summary>
+    /// <summary>What one reading of a schema came to, for the refusal.</summary>
     private static string Describe(Reading reading) =>
         reading.Failure?.Message ?? string.Create(
             CultureInfo.InvariantCulture,
@@ -153,11 +161,11 @@ public static class SendTableParser
 
     /// <summary>Reads a schema in the numbering given, running off the end as a refusal.</summary>
     private static DemoSchema ReadWhole(
-        ReadOnlySpan<byte> payload, ushort networkProtocol, bool vectorXy, out int bitsLeft)
+        ReadOnlySpan<byte> payload, int bitCountBits, bool vectorXy, out int bitsLeft)
     {
         try
         {
-            return ReadSchema(payload, networkProtocol, vectorXy, out bitsLeft);
+            return ReadSchema(payload, bitCountBits, vectorXy, out bitsLeft);
         }
         catch (EndOfStreamException exhausted)
         {
@@ -181,7 +189,7 @@ public static class SendTableParser
     }
 
     private static DemoSchema ReadSchema(
-        ReadOnlySpan<byte> payload, ushort networkProtocol, bool vectorXy, out int bitsLeft)
+        ReadOnlySpan<byte> payload, int bitCountBits, bool vectorXy, out int bitsLeft)
     {
         BitReader reader = new(payload);
         List<SendTable> tables = [];
@@ -196,7 +204,7 @@ public static class SendTableParser
             List<SendProperty> properties = new(propertyCount);
             for (int i = 0; i < propertyCount; i++)
             {
-                properties.Add(ReadProperty(ref reader, networkProtocol, vectorXy));
+                properties.Add(ReadProperty(ref reader, bitCountBits, vectorXy));
             }
 
             tables.Add(new SendTable(name, needsDecoder, properties));
@@ -277,7 +285,7 @@ public static class SendTableParser
             : (SendPropType)(wireType + 1);
     }
 
-    private static SendProperty ReadProperty(ref BitReader reader, ushort networkProtocol, bool vectorXy)
+    private static SendProperty ReadProperty(ref BitReader reader, int bitCountBits, bool vectorXy)
     {
         SendPropType type = Numbered(reader.ReadUInt32(TypeBits), vectorXy);
         string name = NetBitReading.ReadString(ref reader);
@@ -300,8 +308,7 @@ public static class SendTableParser
 
         float low = BitConverter.Int32BitsToSingle((int)reader.ReadUInt32(32));
         float high = BitConverter.Int32BitsToSingle((int)reader.ReadUInt32(32));
-        int bitCount = (int)reader.ReadUInt32(
-            networkProtocol > SixBitBitCountProtocol ? BitCountBits : OldBitCountBits);
+        int bitCount = (int)reader.ReadUInt32(bitCountBits);
 
         return new SendProperty(type, name, flags, string.Empty, low, high, bitCount, 0);
     }

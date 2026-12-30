@@ -17,6 +17,10 @@ internal sealed class FileLevels(int count, Func<Func<int, byte[]>?, IReadOnlyLi
 {
     private readonly WeakReference<IReadOnlyList<ReadOnlyMemory<byte>>?> _last = new(null);
 
+    /// <summary>The same levels with nothing read, to take the place of these once the device has them (B1262).</summary>
+    /// <returns>A new one.</returns>
+    public FileLevels Unread() => new(count, read);
+
     /// <inheritdoc/>
     public int Count => count;
 

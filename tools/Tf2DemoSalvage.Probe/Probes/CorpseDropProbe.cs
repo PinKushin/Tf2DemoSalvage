@@ -339,7 +339,7 @@ public sealed class CorpseDropProbe : IProbe
     }
 
     /// <summary>Each element placed at its parent's position plus its offset, the root at the drop point.</summary>
-    private static (Vector3, Quaternion)[] Pose(RagdollBody ragdoll, Vector3 at)
+    internal static (Vector3, Quaternion)[] Pose(RagdollBody ragdoll, Vector3 at)
     {
         (Vector3, Quaternion)[] start = new (Vector3, Quaternion)[ragdoll.Elements.Count];
 

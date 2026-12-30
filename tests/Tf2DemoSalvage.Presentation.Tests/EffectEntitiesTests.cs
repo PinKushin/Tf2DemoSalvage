@@ -622,6 +622,19 @@ public sealed class EffectEntitiesTests
         effects.BeamEnd(Handle(Rocket), 1, hitboxes: true).ShouldBe(new Vector3(7f, 8f, 9f));
     }
 
+    /// <remarks>**And of one no pass posed**, whose bones `GetAttachment` sets up as it is asked (`c_baseanimating.cpp:2088-2134`; B1259).</remarks>
+    [Test]
+    public void AttachedEffects_OnAnEntityNoPassPosed_AreAtItsAttachment()
+    {
+        (EffectEntities effects, FakePosedEntities models) = Built(Spotlight());
+        models.OnDemand[(Rocket, 1)] = ParticleControlPoint.Unoriented(new Vector3(1f, 2f, 3f));
+
+        effects.SpritePlace(Glowing(Handle(Rocket), 1)).ShouldBe(new SpritePlace(new Vector3(1f, 2f, 3f), OnViewModel: false));
+        effects.TrailOrigin(Trail(Handle(Rocket), 1)).ShouldBe(new Vector3(1f, 2f, 3f));
+        effects.BeamEnd(Handle(Rocket), 1, hitboxes: false).ShouldBe(new Vector3(1f, 2f, 3f));
+        effects.RopeEnd(Handle(Rocket), 1, playerWeapon: false).ShouldNotBeNull().Position.ShouldBe(new Vector3(1f, 2f, 3f));
+    }
+
     /// <remarks>
     /// **A prop hung from a player the scene does not hold is where the client has it** (B1254): he stands at (10, 20, 30), and it
     /// 100 ahead of him. One whose parent the client lacks too has none, so its own pose is its place (`c_baseentity.cpp:4376-4385`).

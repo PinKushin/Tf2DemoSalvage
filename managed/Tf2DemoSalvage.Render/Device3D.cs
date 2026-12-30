@@ -71,6 +71,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             int cores = MaterialQueueMode.PhysicalCores();
             Queue.Mode = MaterialQueueMode.Resolve(value, cores);
 
+            if (_world is not null)
+            {
+                _world.SingleThreaded = Queue.Mode == MaterialThreadMode.SingleThreaded;
+            }
+
             // The mode USED, and the core count it was resolved from: what a UI or CI run actually drew in (D229).
             _render.LogInformation("mat_queue_mode {Value}: {Mode} on {Cores} physical cores", value, Queue.Mode, cores);
         }
@@ -1578,6 +1583,55 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
     /// <summary>Valve's <c>mat_colorcorrection</c>: whether a map's color tables are applied (B1253).</summary>
     public bool ColorCorrects { get; set { Lock(); field = value; } } = true;
+
+    /// <summary>The size a material's base texture is read from, for a test.</summary>
+    internal (int Width, int Height, int Levels) SizeOnDevice(int material) => _world?.SizeOnDevice(material) ?? default;
+
+    /// <summary>Valve's <c>mat_picmip</c> (B1262): a change puts every texture up again at once, as TF2's re-download does (`materialsystem.dll` `0x1800192d0`).</summary>
+    /// <remarks>A texture that cannot be made leaves no world rather than half of one, as at the load (`WorldPresenter.Project`), and the map is read again.</remarks>
+    public int? PicMip
+    {
+        get;
+        set
+        {
+            Lock();
+
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            Picmip.Set(_device, value);
+
+            // The HUD's go up again at its next draw.
+            _vgui?.Dispose();
+            _vgui = null;
+
+            try
+            {
+                if (_worldAssets is { } assets && HasWorldTextures)
+                {
+                    PutUpWorldTextures(assets, again: true);
+                }
+
+                SetSkyFaces(_skyFaces);
+                UploadDetailSheet();
+            }
+            catch (Exception failure) when (failure is System.Runtime.InteropServices.ExternalException or InvalidOperationException or System.IO.IOException or System.IO.InvalidDataException)
+            {
+                _render.LogWarning(failure, "putting the textures up again for mat_picmip");
+                ClearWorld();
+            }
+        }
+    }
+
+    /// <summary>What holds a texture made before the last <see cref="PicMip"/>, or would: for a test.</summary>
+    internal (int Sky, int Grass, bool Hud, int Sheets) SizesOnDevice() =>
+        (_skyTextures.Count == 0 ? 0 : WorldRenderer.SizeOf(_skyTextures[0]).Width,
+            _detailSheet.Handle is null ? 0 : WorldRenderer.SizeOf(_detailSheet).Width,
+            _vgui is not null,
+            _particleSheets.Count + _storedSheets.Count + _refractNormals.Count);
 
     /// <summary>Valve's <c>r_glint_alwaysdraw</c> and <c>r_glint_procedural</c>, default 0: handed to the eyes (B725).</summary>
     public Scene.GlintSwitches EyeGlint
@@ -3522,7 +3576,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>Uploads a map's textures, without touching its geometry.</summary>
     /// <param name="assets">The map's textures and lightmap atlas.</param>
     /// <exception cref="ObjectDisposedException">The device has been disposed.</exception>
-    public void UploadWorldTextures(MapAssets assets)
+    public void UploadWorldTextures(MapAssets assets) => PutUpWorldTextures(assets, again: false);
+
+    private void PutUpWorldTextures(MapAssets assets, bool again)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(assets);
@@ -3530,7 +3586,15 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         EnsureWorld();
         ReleaseSheets();
-        _world.UploadTextures(_device, _context, assets);
+
+        if (again)
+        {
+            _world.ReuploadTextures(_device, _context, assets);
+        }
+        else
+        {
+            _world.UploadTextures(_device, _context, assets);
+        }
 
         // Each effect's texture goes up at its first draw, which reads its file: usually from Windows' memory after this (B968).
         _ = System.Threading.Tasks.Task.Run(assets.ReadSheetsAhead).ContinueWith(
@@ -4139,6 +4203,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         Lock();
 
         ReleaseSkyFaces();
+        _skyFaces = faces;
 
         if (faces.Count != SkyboxGeometry.Faces)
         {
@@ -4149,6 +4214,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _skybox ??= SkyboxRenderer.Create(_device);
         _skybox.UploadFaces(_device, _context, faces, _skyTextures);
     }
+
+    /// <summary>The faces last given, to put up again (<see cref="PicMip"/>).</summary>
+    private IReadOnlyList<MapTexture?> _skyFaces = [];
 
     private readonly List<ComPtr<ID3D11ShaderResourceView>> _skyTextures = [];
 
@@ -4199,8 +4267,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         ObjectDisposedException.ThrowIf(_disposed, this);
         Lock();
 
-        _detailSheet.Dispose();
-        _detailSheet = default;
+        _detailTexture = props.Count == 0 || rectangles.Count == 0 ? null : sheet;
 
         _detailProps = props;
         _detailRectangles = rectangles;
@@ -4211,6 +4278,18 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // has a controller, and the next map's props would otherwise be drawn at this one's
         // distance — the stale-pairing fault `SetWorldCulling` documents.
         _detailController = controller;
+
+        UploadDetailSheet();
+    }
+
+    /// <summary>The grass's texture as last given, to put up again (<see cref="PicMip"/>); null for a map with none.</summary>
+    private MapTexture? _detailTexture;
+
+    /// <summary>Puts the grass's texture up, and has every view build its grass anew.</summary>
+    private void UploadDetailSheet()
+    {
+        _detailSheet.Dispose();
+        _detailSheet = default;
 
         // Both halves: either could draw next.
         foreach (ViewHalf half in _views.Both)
@@ -4230,7 +4309,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             reflection.Forget();
         }
 
-        if (props.Count == 0 || rectangles.Count == 0 || sheet is null)
+        if (_detailTexture is not { } sheet)
         {
             _detailSprites?.SetSheet(default);
             return;
@@ -5484,17 +5563,18 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 // has no vertex lighting to be lit by. What it has is `m_Lighting` out of the lump,
                 // which `CDetailModel::Init` keeps as `m_Color`, and vrad baked per instance.
                 //
-                // **Carried as a cube with all six faces equal**, which is what a single colour
-                // means: the model is lit the same from every direction, exactly as an unlit
-                // material modulated by one colour would be. Drawn without it every detail model
-                // was full-bright white-yellow against grass vrad had shaded.
+                // **It is the draw's color modulation** (`DrawOpaqueRenderable`, `viewrender.cpp`), in gamma, below: an unlit
+                // material reads no light, so carried as a cube alone it was lost and every one was as bright as its texture (B1317).
                 Light: DetailModelLight(placed.Lighting),
                 Sun: null,
                 Alpha: placed.Alpha,
 
                 // The same point the fade measured from, so lighting and reflection would agree
                 // with it if either is added.
-                Origin: placed.Origin));
+                Origin: placed.Origin)
+            {
+                RenderColor = DetailModels.Modulation(placed.Lighting),
+            });
         }
 
         if (report)
@@ -6384,6 +6464,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         _world = WorldRenderer.Create(_device, _loggers);
         _world.DepthToAlpha = true;
+        _world.SingleThreaded = Queue.Mode == MaterialThreadMode.SingleThreaded;
         _world.Wireframe = _wireframe;
         _world.DrawWorld = _drawWorld;
         _world.ShaderSrgb = ShaderSrgb;

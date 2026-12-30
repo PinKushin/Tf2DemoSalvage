@@ -210,6 +210,32 @@ public sealed class FramePresenterTests
             "light styles first, because the decals and the particles are lit by them; the particles last, with the impacts joined");
     }
 
+    /// <summary>The lamps count by the drawn host's own `curtime` (B1267), not by the frame's tick, 4,321 here, whose step is another letter.</summary>
+    [Test]
+    public void DrawOver_WithAMapLoaded_StepsTheLightStylesAtTheHostsCurTime()
+    {
+        LoadedMap map = SyntheticMap.Read(Hosted.OnePlayer().Precached);
+        const string Letters = "abcdefghijklmnopqrstuvwxyz";
+        byte[] demo = SyntheticEffects.DemoWithLightStyles(
+            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))], [], [], [Letters], []);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => DecalEffectsTests.Client(map.DecalFaces), 0.25);
+
+        while (playback.Host.PlaybackTick < 40 && !playback.Host.Stopped)
+        {
+            playback.Host.RunFrame(playback.Host.IntervalPerTick);
+        }
+
+        FramePresenter frames = Presenter(Hosted.On(demo, playback));
+        frames.LevelInit(map, doPixelVisibility: true);
+
+        frames.DrawOver(Frame() with { Loaded = map, Game = SyntheticMap.NoInstall() }, AlongX, new FakeFrameDevice());
+
+        int step = (int)(playback.Host.CurTime * 10f) % Letters.Length;
+        step.ShouldNotBe((int)(4321 * playback.Host.IntervalPerTick * 10f) % Letters.Length, "the control: the frame's tick is at another");
+        map.Lighting.StyleScale.ShouldNotBeNull()(0).ShouldBe(step * 22 / 264f);
+    }
+
     /// <remarks>
     /// **The seek is the frame's one decision, and a frame that runs no effects keeps it** (D221): with no trail
     /// definition — every CI run — no burst steps, and the seek waits for the frame that does.

@@ -33,8 +33,8 @@ public sealed class EntityStateTableTests
         table.NoteNetTick(130, Core.Container.DemoCommandType.Packet, 0);
         table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 0);
 
-        table.StampOffset.ShouldBe(-100);
-        table.Clock.CurTickAt(0).ShouldBe(30d, "30 ahead: lag -30");
+        table.Clock.FirstOffset.ShouldBe(-100);
+        table.Clock.CurTickAt(0).ShouldBe(130d, "30 ahead: lag -30");
         table.ReadAt(Core.Container.DemoCommandType.Signon, 9000).ShouldBe(1, "after the last packet read, at 0");
         table.NotePacket(7);
         table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7);
@@ -136,7 +136,7 @@ public sealed class EntityStateTableTests
         table.NoteClock(FullSnapshot, Packet, 6);
         table.NoteClock(new Core.Net.NetTickMessage(1300, 0, 0), Packet, 6);
 
-        (table.Clock.CurTickAt(0), table.ReadAt(Packet, 6)).ShouldBe((300d, 0));
+        (table.Clock.CurTickAt(0), table.ReadAt(Packet, 6)).ShouldBe((1300d, 0));
     }
 
     /// <summary>
@@ -208,7 +208,7 @@ public sealed class EntityStateTableTests
         table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 6);
         table.NoteNetTick(1301, Core.Container.DemoCommandType.Packet, 7);
 
-        (table.Clock.CurTickAt(0), table.Clock.CurTickAt(7)).ShouldBe((300d, 307d));
+        (table.Clock.CurTickAt(0), table.Clock.CurTickAt(7)).ShouldBe((1300d, 1307d));
         table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7, "the control: a later packet at its own tick");
     }
 
@@ -234,7 +234,7 @@ public sealed class EntityStateTableTests
         table.NoteClock(new Core.Net.NetTickMessage(110, 0, 0), Packet, 40).ShouldBeTrue();
         table.NoteClock(new Core.Net.SetPauseMessage(false), Packet, 40).ShouldBeTrue();
 
-        (table.Clock.CurTickAt(25), table.Clock.CurTickAt(40), table.Clock.CurTickAt(60)).ShouldBe((10d, 10d, 30d));
+        (table.Clock.CurTickAt(25), table.Clock.CurTickAt(40), table.Clock.CurTickAt(60)).ShouldBe((110d, 110d, 130d));
         table.NoteClock(new Core.Net.SetConVarMessage([]), Packet, 41).ShouldBeFalse("the control: not a clock message");
     }
 
@@ -723,6 +723,30 @@ public sealed class EntityStateTableTests
         table.Apply(Entity(13, EntityUpdateType.Delete, classId: 3));
         table.OfClass("CD").FirstOrDefault().ShouldNotBeNull().EntityIndex.ShouldBe(14);
         (table.OfClass("CD").Any(), table.OfClass("CC").Any(), table.OfClass("never").Any()).ShouldBe((true, false, false));
+    }
+
+    /// <summary>
+    /// Behind a join a handle has the second recording's serial (B1294), so it names what stands in its slot until that enters anew; before one, and after that, its serial counts.
+    /// One found to be another thing has no serial, and the second such in a slot is another thing again.
+    /// </summary>
+    [Test]
+    public void Resolve_AHandleOfTheSecondRecording_NamesItsSlotUntilThatEntersAnew()
+    {
+        const int Slot = 30, Theirs = (9 << EntityState.EdictBitCount) | Slot;
+        EntityStateTable table = new(EntityBaselines.None);
+        table.Apply(Entity(Slot, EntityUpdateType.Enter, classId: 3));
+        table.Resolve(Theirs).ShouldBeNull("one recording");
+
+        table.TablesReplaced();
+        table.Resolve(Theirs).ShouldBe(Slot);
+
+        table.Apply(new DecodedEntity(Slot, 4, SerialNumber: 0, EntityUpdateType.Enter, []));
+        table.Apply(new DecodedEntity(Slot, 5, SerialNumber: 0, EntityUpdateType.Enter, []));
+        table.All.ShouldHaveSingleItem().ClassId.ShouldBe(5);
+        table.Resolve(Theirs).ShouldBe(Slot);
+
+        table.Apply(new DecodedEntity(Slot, 5, SerialNumber: 8, EntityUpdateType.Enter, []));
+        table.Resolve(Theirs).ShouldBeNull("entered anew, with another serial");
     }
 
     private static DecodedEntity Entity(

@@ -113,6 +113,23 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     public IReadOnlyDictionary<int, PlayerInfo> Roster => _roster;
 
+    /// <summary>What the client counts of Mann vs. Machine's waves.</summary>
+    private readonly MannVsMachineTally _tally = new();
+
+    /// <summary>`GetSteamID`'s account of a player by his entity, as `userinfo` has him; 0 for a bot or for none.</summary>
+    private uint AccountOf(int entity)
+    {
+        foreach (PlayerInfo player in _roster.Values)
+        {
+            if (player.EntityIndex == entity)
+            {
+                return player.FriendsId;
+            }
+        }
+
+        return 0;
+    }
+
     /// <summary>`engine->GetLocalPlayer()`: `svc_ServerInfo`'s player slot plus one, or null before one is read.</summary>
     public int? LocalPlayer { get; private set; }
 
@@ -121,6 +138,9 @@ public sealed partial class DemoHost : IDisposable
 
     /// <summary>`svc_ServerInfo`'s map name as written, which `engine->GetLevelName()` answers as `maps/NAME.bsp`; null before one.</summary>
     public string? LevelName { get; private set; }
+
+    /// <summary>`svc_ServerInfo`'s host name, which the client's `server_spawn` tells the scoreboard (B1235); null before one.</summary>
+    public string? ServerName { get; private set; }
 
     /// <summary>The roster events read since its last change carry, shared between them.</summary>
     private Dictionary<int, PlayerInfo>? _rosterAtEvent;
@@ -190,6 +210,40 @@ public sealed partial class DemoHost : IDisposable
     /// no local player or none sent.
     /// </summary>
     public int LocalDesiredClass => TryLocal(out EntityState? local) ? local!.Integer(ClientReads.DesiredClassProperty) ?? 0 : 0;
+
+    /// <summary>The local player's `m_Shared.m_ScoreData`; nothing with none.</summary>
+    public SceneLocalScore LocalScore => TryLocal(out EntityState? local) ? SceneLocalScore.Read(local!) : default;
+
+    /// <summary>The local player's `m_Shared.IsShieldEquipped()` (tf_player_shared.cpp:555, B1309).</summary>
+    public bool LocalShieldEquipped => TryLocal(out EntityState? local) && local!.Integer("DT_TFPlayerShared.m_bShieldEquipped") is > 0;
+
+    /// <summary>
+    /// The local player's `m_aObjects` in its order, less what the client has dormant, as `GetObjectOfType` goes through it (c_tf_player.cpp:7674): what he
+    /// built or carries, and his sappers. The server sends it to him alone (tf_player.cpp:723). Null where the demo has none (B1309).
+    /// </summary>
+    /// <returns>The entities' indices.</returns>
+    public IReadOnlyList<int>? LocalObjects()
+    {
+        if (!TryLocal(out EntityState? local) || !local!.HasElements(OwnObjectsProperty))
+        {
+            return null;
+        }
+
+        List<int> objects = [];
+
+        foreach (int handle in local.WholeElements(OwnObjectsProperty))
+        {
+            if (_table!.Resolve(handle) is { } index && Entities!.Get(index) is { IsDormant: false })
+            {
+                objects.Add(index);
+            }
+        }
+
+        return objects;
+    }
+
+    // `SendPropArray2`'s name has quotation marks, as `player_array`'s.
+    private const string OwnObjectsProperty = "DT_TFLocalPlayerExclusive.\"player_object_array\"";
 
     /// <summary>`host_state.interval_per_tick`, from `svc_ServerInfo`.</summary>
     public float IntervalPerTick { get; private set; } = (float)SceneMath.Tf2TickInterval;
@@ -780,6 +834,7 @@ public sealed partial class DemoHost : IDisposable
         _interpolation = InterpolationAmountNow();
         // `Host_FilterTime` (`0x1801a1920`) holds `host_frametime` as a float; `_Host_RunFrame` (`0x1801a5eb0`) widens it
         // into the double remainder. Its cap is the viewer clock's (`PlaybackPresenter.MaximumFrameSeconds`, B931).
+        _drawnBefore = DrawnTick;
         _remainder += (float)frameTime;
 
         int ticks = 0;
@@ -1261,6 +1316,7 @@ public sealed partial class DemoHost : IDisposable
 
         FiredTick = tick;
         EntityStateTable table = _table;
+        effect = table.Weapons.Now(effect);
         ClientEntityList entities = Entities;
         Effects.Record(
             name,
@@ -1271,9 +1327,15 @@ public sealed partial class DemoHost : IDisposable
             Frame?.RecorderTeam,
             PlaybackTick,
             entities.Get,
-            (x, y, z) => ((entities.PointContents?.Invoke(entities)?.Invoke(x, y, z) ?? 0) & ContentsWater) != 0);
+            (x, y, z) => ((entities.PointContents?.Invoke(entities)?.Invoke(x, y, z) ?? 0) & ContentsWater) != 0,
+
+            // A skip's long frame shows nothing, so it counts from the tick alone.
+            (_reader.IsSkipping ? Math.Max(_drawnBefore, tick) : _drawnBefore, DrawnTick));
         Entities.TempEntities?.Receive(this, name, effect);
     }
+
+    /// <summary><see cref="DrawnTick"/> of the frame before the one that runs.</summary>
+    private double _drawnBefore;
 
     /// <summary>`CONTENTS_WATER` (`bspflags.h`).</summary>
     private const int ContentsWater = 0x20;
@@ -1669,6 +1731,12 @@ public sealed partial class DemoHost : IDisposable
             _commandAck = acknowledged;
         }
 
+        if (command.Type == DemoCommandType.StringTables)
+        {
+            _decoder?.TablesReplaced();
+            _table?.TablesReplaced();
+        }
+
         foreach (INetMessage message in DemoStringTables.MessagesOf(command, _state) ?? [])
         {
             Process(message, command);
@@ -1733,6 +1801,8 @@ public sealed partial class DemoHost : IDisposable
                 _isSourceTv = info.IsSourceTv;
                 LocalPlayer = info.PlayerSlot + 1;
                 LevelName = info.Map;
+                ServerName = info.ServerName;
+                _tally.Clear();
 
                 // A new level: his entity is another, and `CViewEffects::LevelInit` ends the shakes (`view_effects.cpp:192-196`).
                 _eyes = new RecorderEyes();
@@ -1826,6 +1896,11 @@ public sealed partial class DemoHost : IDisposable
             // `CL_QueueEvent` for each, on the whole tick: the client is in simulation while it reads packets.
             case TempEntitiesMessage effects when effects.BodyBits > 0 && _decoder is not null:
                 QueueEvents(effects);
+                break;
+
+            // `ProcessBSPDecal` shoots it as it is read, not as an event (B1263).
+            case BspDecalMessage placed:
+                Effects.Decals.Record(placed, _precache.Path(placed.ModelIndex), PlaybackTick, Effects.Offered);
                 break;
 
             // The model each `m_nModelIndex` names, in both tables (`ModelPrecache.Path`).
@@ -1926,7 +2001,7 @@ public sealed partial class DemoHost : IDisposable
             return;
         }
 
-        IReadOnlyList<DecodedEntity> wire = _decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+        IReadOnlyList<DecodedEntity> wire = _decoder.DecodePlayed(snapshot);
 
         // A full packet destroys every client object first, and with each its provision (`CEconEntity::UpdateOnRemove`,
         // `econ_entity.cpp:274-280`).
@@ -1997,7 +2072,7 @@ public sealed partial class DemoHost : IDisposable
         Frame = ClientReads.ReadFrame(
             read, table, Frame, ClientReads.LocalTeam(table, _playerSlot),
             index => received?.Get(index) is { IsDormant: true }, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)),
-            _materials, stamp);
+            _materials, stamp, _tally, AccountOf(LocalPlayer ?? 0));
 
         // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
         _escort.Note(table, stamp);
@@ -2191,6 +2266,7 @@ public sealed partial class DemoHost : IDisposable
             players.Add(list.Placed(received) with
             {
                 HostPose = pose,
+                AbsAngles = entity.AbsAngles,
                 Yaw = pose?.RenderAngles.Yaw ?? received.Yaw,
                 BurningFor = entity.BurnStartSeconds is { } since ? (float)(CurTime - since) : null,
                 Speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)),
@@ -2719,6 +2795,11 @@ public sealed partial class DemoHost : IDisposable
             HudHeard.Add(_precacheArrivals.Read(updatedName, updated.Entries, replace: false, tick, signon));
         }
 
+        if (message is UserMessage counted)
+        {
+            _tally.Hear(counted, _table, AccountOf);
+        }
+
         switch (message)
         {
             case CreateStringTableMessage { Name: RosterBuilder.TableName } roster:
@@ -2733,14 +2814,16 @@ public sealed partial class DemoHost : IDisposable
 
             case GameEventMessage { Name: { } eventName } fired:
                 _rosterAtEvent ??= new Dictionary<int, PlayerInfo>(_roster);
-                SceneGameEvent heard = new(tick, eventName, fired.Values, _rosterAtEvent)
+                SceneGameEvent heard = new(tick, eventName, Today(fired.Values), _rosterAtEvent)
                 {
                     Read = _reads,
                     Vision = RenderVision.Vision,
                     World = _worldAtEvent ??= WorldNow(),
                 };
                 HudHeard.Add(heard);
+                _tally.Hear(eventName, heard.GetInt("index"), _table);
                 Entities?.BodiesHear(heard);
+                Entities?.Hits.Hear(Entities, heard);
                 if (string.Equals(eventName, "recalculate_holidays", StringComparison.Ordinal))
                 {
                     Entities?.RecalculateHolidays();
@@ -2750,6 +2833,13 @@ public sealed partial class DemoHost : IDisposable
 
             case ChatMessage or UserMessage when ClientReads.HudMessageOf(message, tick) is { } kept:
                 HudHeard.Add(kept);
+                break;
+
+            case UserMessage { Name: SceneUserMessage.DamageName, Fields: { } fields } hurt:
+                HudHeard.Add(new SceneUserMessage(tick, hurt.UserMessageType, hurt.Body)
+                {
+                    Name = hurt.Name, Damage = SceneDamage.Of(fields, hurt.BodyBits, _state.NetworkProtocol, LastTimeStamp),
+                });
                 break;
 
             case CreateStringTableMessage { Name: SoundNames.TableName } soundTable:
@@ -2874,12 +2964,25 @@ public sealed partial class DemoHost : IDisposable
         }
     }
 
+    /// <summary>What an event says, with what it names by a number as TF2 numbers it now (B1299, B1300).</summary>
+    private IReadOnlyDictionary<string, object?> Today(IReadOnlyDictionary<string, object?> said)
+    {
+        if (_table is not { } table)
+        {
+            return said;
+        }
+
+        said = table.Weapons.Now(said);
+
+        return table.HasOldObjectNumbers ? ObjectNumbers.Now(said) : said;
+    }
+
     /// <summary>`dem_datatables`: the schema, the decoder, the table and the client entities, then any early baselines.</summary>
     private void ReadDataTables(DemoCommand command)
     {
         DemoSchema schema = SendTableParser.Parse(command.Payload.Span, _state.NetworkProtocol);
         _decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
-        _table = new EntityStateTable(_decoder);
+        _table = EntityStateTable.Of(_decoder, schema, _state.NetworkProtocol);
         _cameras = new PointCameraFeed();
         _occluders = new OccluderFeed();
         _table.Clock.IntervalPerTick = IntervalPerTick;

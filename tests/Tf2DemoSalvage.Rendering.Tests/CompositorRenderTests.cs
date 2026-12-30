@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
 
@@ -160,6 +161,50 @@ public sealed class CompositorRenderTests
         {
             Flags = flags | 1u,
         };
+    }
+
+    /// <summary>A composite has its whole chain of mips, unlike a file's texture (B1256), and `mat_picmip` makes what it is composed into smaller, once (B1262).</summary>
+    /// <remarks>
+    /// `materialsystem.dll` of 2026-12-16: `CompleteAsyncRead` (`0x1800541d0`) adds <c>ALL_MIPS</c> and 0x240000 to the compositor's flags, and 0x200000 keeps a procedural texture
+    /// out of `mat_picmip` (`0x18003cf50`); its render target alone is of the mode that is cut (`0x18003d340`, finding 111 §4.1). No file says a size, so below 0 changes nothing.
+    /// </remarks>
+    [TestCase(256, null, 256, 9)]
+    [TestCase(32, null, 32, 6)]
+    [TestCase(256, -10, 256, 9)]
+    [TestCase(256, 1, 128, 8)]
+    [TestCase(256, 2, 64, 7)]
+    public void Composite_OfASizeAtAPicmip_HasTheEnginesSizeAndMips(int size, int? picmip, int expected, int mips)
+    {
+        using OffscreenTarget target = SdkReference.Skip.Unless(OffscreenTarget.TryCreate(8, 8), "no Direct3D");
+        CompositorPlan plan = TextureCompositor.Create(Recipe(Multiply(Lookup("a"))), size, size, 2, 0ul).ShouldNotBeNull().Plan().ShouldNotBeNull();
+
+        target.SetPicmip(picmip);
+        byte[] made = target.Composite(plan, _ => AsMap(Grey(128)), out int levels).ShouldNotBeNull();
+
+        (made.Length, levels).ShouldBe((expected * expected * 4, mips));
+        made[^4].ShouldBe((byte)128, "the control: composed to its last corner");
+    }
+
+    /// <summary>The mips of what it is composed from end at 32 (B1256).</summary>
+    /// <remarks>
+    /// 64 by 64 read into 2 by 2 asks for level 5. The blocks' own first two levels are black and the rest white. The widened texture has
+    /// bars four texels wide, read at the middle of a light one: still there at 32 by 32, one gray below it. How gray is the driver's.
+    /// </remarks>
+    [TestCase(false, 0u, 0, 0)]
+    [TestCase(false, VtfTexture.AllMips, 255, 255)]
+    [TestCase(true, 0u, 250, 255)]
+    [TestCase(true, VtfTexture.AllMips, 100, 230)]
+    public void Composite_ASourceReadFarSmaller_EndsAtItsLevelOf32UnlessItHasAllMips(bool widened, uint flags, int least, int most)
+    {
+        const int Edge = 64;
+        using OffscreenTarget target = SdkReference.Skip.Unless(OffscreenTarget.TryCreate(8, 8), "no Direct3D");
+        byte[] bars = [.. Enumerable.Range(0, Edge * Edge * 4).Select(static at => at % 4 == 3 || ((at / 4) + 2) % 8 < 4 ? (byte)255 : (byte)0)];
+        MapTexture source = widened
+            ? new MapTexture(Edge, Edge, Edge, Edge, TextureImage.Rgba(bars), IsTransparent: false) { Flags = flags }
+            : TextureSamplersRenderTests.BlackThenWhite(Edge, black: 2, flags);
+        CompositorPlan plan = TextureCompositor.Create(Recipe(Multiply(Lookup("a"))), 2, 2, 2, 0ul).ShouldNotBeNull().Plan().ShouldNotBeNull();
+
+        ((int)target.Composite(plan, _ => source).ShouldNotBeNull()[0]).ShouldBeInRange(least, most);
     }
 
     [Test]

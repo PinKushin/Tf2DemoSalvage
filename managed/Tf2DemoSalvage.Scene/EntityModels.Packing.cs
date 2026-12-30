@@ -122,6 +122,9 @@ public sealed partial class EntityModelSet
         _entityModels.Clear();
         // The level's end destroys every entity: none of its props is the next level's frame (B69 review 7).
         _frameProps.Clear();
+        _onDemand.Clear();
+        _onDemandParents.Clear();
+        _askedAlone.Clear();
         _scenes.Clear();
         _filedBoxes.Clear();
         _placements.Clear();

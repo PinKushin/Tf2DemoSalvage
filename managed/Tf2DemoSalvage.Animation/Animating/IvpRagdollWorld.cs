@@ -59,6 +59,9 @@ public sealed class IvpRagdollWorld
 
     private readonly VphysicsAnomalyManager _anomalies;
 
+    /// <summary>Gravity in IVP's axes and metres.</summary>
+    private readonly (float X, float Y, float Z) _gravity;
+
     /// <summary>The fixed-step byte <c>+0xcf</c>, set by the constructor and cleared by the first frame of another length.</summary>
     private bool _fixedStep = true;
     private readonly Dictionary<IvpRigidBody, (IvpRagdoll Ragdoll, int Element)> _owners = [];
@@ -74,6 +77,7 @@ public sealed class IvpRagdollWorld
         Surfaces = surfaces ?? throw new ArgumentNullException(nameof(surfaces));
 
         (float X, float Y, float Z) ivpGravity = IvpTransform.Position(gravity.X, gravity.Y, gravity.Z);
+        _gravity = ivpGravity;
 
         // `physenv->SetCollisionSolver( &g_Collisions )` (`game/client/physics.cpp:182`). *Null until B979*, which froze the same
         // things and would have thrown on a friction system over its contact limit, where vphysics asks without checking.
@@ -280,7 +284,39 @@ public sealed class IvpRagdollWorld
             (crXcp * cy) + (srXsp * sy));
     }
 
-    private IvpCollisionObject AddStatic(PhysicsLedgeTree surface, Vector3 origin, Quaternion angles, IIvpMaterial material, int contents)
+    /// <summary>
+    /// Adds a water volume — a `fluid` block's half of <c>PhysCreateWorld_Shared</c> (`physics_shared.cpp:653-673`): `CreatePolyObjectStatic`, then
+    /// `CreateFluidController` (B1302).
+    /// </summary>
+    /// <param name="surface">Its solid.</param>
+    /// <param name="fluid">Its block.</param>
+    /// <returns>Its object, or null where the game has no surfaces.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="surface"/> is null.</exception>
+    /// <remarks>
+    /// The plane is turned over and into IVP's axes and metres (`FUN_180017640`); its density is the surface property's. Nobody sets its contents, so they are
+    /// `CONTENTS_SOLID`, and every body meets it.
+    /// </remarks>
+    public IvpCollisionObject? AddFluid(PhysicsLedgeTree surface, MapFluid fluid)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+
+        // Stryker disable once : a mutant that empties the guard body leaves 'material'
+        // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
+        if (Surfaces.ObjectMaterial(fluid.SurfaceProp) is not { } material)
+        {
+            return null;
+        }
+
+        (float height, _, _) = IvpTransform.Position(fluid.Plane.W, 0f, 0f);
+        IvpFluid water = new(
+            material.Physics.Density, fluid.Damping, (-fluid.Plane.X, fluid.Plane.Z, -fluid.Plane.Y), height, _gravity, FluidStartTouch);
+        HasWater = true;
+
+        return AddStatic(surface, Vector3.Zero, Quaternion.Identity, material, ContentsSolid, water.Phantom);
+    }
+
+    private IvpCollisionObject AddStatic(
+        PhysicsLedgeTree surface, Vector3 origin, Quaternion angles, IIvpMaterial material, int contents, IvpPhantom? phantom = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
 
@@ -301,7 +337,7 @@ public sealed class IvpRagdollWorld
             InverseInertia = (0f, 0f, 0f),
         };
 
-        IvpCollisionObject made = Simulation.Collide(core, surface, material);
+        IvpCollisionObject made = Simulation.Collide(core, surface, material, phantom);
 
         _contents[made] = contents;
 
@@ -315,8 +351,8 @@ public sealed class IvpRagdollWorld
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **The world is solid 0, then every `solid`/`staticsolid` block but index 0** (`game/shared/physics_shared.cpp:588-667`),
-    /// each with its block's contents and the surface `default`. A solid no such block names — a `fluid`'s — is not a solid.
-    /// *Fluid controllers and virtual terrain are not carried.* **A brush entity's model** is every solid at the entity's origin,
+    /// each with its block's contents and the surface `default`; a `fluid`'s is water (<see cref="AddFluid"/>, B1302).
+    /// *Virtual terrain is not carried here.* **A brush entity's model** is every solid at the entity's origin,
     /// with the contents its text declares or `CONTENTS_SOLID` — the rule the drawn map's collision already follows, carried rather
     /// than read: *which client entities put a brush model into the client's environment is not read*.
     /// </remarks>
@@ -364,6 +400,15 @@ public sealed class IvpRagdollWorld
                     if (index != 0)
                     {
                         AddSolid(made, model, index, Vector3.Zero, material, contents);
+                    }
+                }
+
+                // "fluid.index > 0 && fluid.index < solidCount". *After the solids, where the text has them between*: no pair of the map's own is made.
+                foreach (MapFluid fluid in table.Fluids)
+                {
+                    if (fluid.Index > 0 && fluid.Index < model.Surfaces.Count && model.Surfaces[fluid.Index] is { } water && AddFluid(water, fluid) is { } volume)
+                    {
+                        made.Add(volume);
                     }
                 }
 
@@ -603,6 +648,41 @@ public sealed class IvpRagdollWorld
             of.Core is { } core && _owners.TryGetValue(core, out (IvpRagdoll Ragdoll, int Element) owner) ? owner.Ragdoll : null;
     }
 
+    /// <summary>Whether it has water (<see cref="AddFluid"/>).</summary>
+    public bool HasWater { get; private set; }
+
+    /// <summary>What came into water since it was last taken, in order.</summary>
+    private readonly List<PhysicsFluidTouch> _fluidTouches = [];
+
+    /// <summary>The bodies that came into water since the last call; clears them.</summary>
+    /// <returns>Each, in order.</returns>
+    public IReadOnlyList<PhysicsFluidTouch> TakeFluidTouches()
+    {
+        if (_fluidTouches.Count == 0)
+        {
+            return [];
+        }
+
+        PhysicsFluidTouch[] taken = [.. _fluidTouches];
+        _fluidTouches.Clear();
+        return taken;
+    }
+
+    /// <summary>`CCollisionEvent::FluidStartTouch`'s two objects (`game/client/physics.cpp:941`), as they are when it is called: in the step.</summary>
+    private void FluidStartTouch(IvpFluid fluid, IvpRigidBody core)
+    {
+        if (!_owners.TryGetValue(core, out (IvpRagdoll Ragdoll, int Element) owner))
+        {
+            return;
+        }
+
+        // `GetVelocity` and `GetSurfacePlane`, whose normal is the way out of the water.
+        (float x, float y, float z) = IvpTransform.SourcePosition(core.Velocity.X, core.Velocity.Y, core.Velocity.Z);
+        (float down, _, _) = IvpTransform.SourcePosition(fluid.Height, 0f, 0f);
+        _fluidTouches.Add(new PhysicsFluidTouch(
+            owner.Ragdoll, owner.Element, new Vector3(x, y, z), new Vector3(-fluid.Down.X, -fluid.Down.Z, fluid.Down.Y), down));
+    }
+
     /// <summary>`CCollisionEvent::PostCollision`'s gate: a pair must have been apart this long, in seconds.</summary>
     private const float SoundGap = 0.1f;
 
@@ -781,6 +861,14 @@ public readonly record struct PhysicsFriction(IvpRagdoll Ragdoll, float Energy, 
 /// <param name="Began">`TOUCH_START`, or `TOUCH_END`.</param>
 /// <param name="At">`GetContactPoint`, in Source units.</param>
 public readonly record struct PhysicsTouch(IvpRagdoll Ragdoll, object? Other, bool Began, Vector3 At);
+
+/// <summary>A body that came into water (`FluidStartTouch`, `game/client/physics.cpp:941`; B1074).</summary>
+/// <param name="Ragdoll">Whose.</param>
+/// <param name="Element">Which of its bodies.</param>
+/// <param name="Velocity">`IPhysicsObject::GetVelocity`, inches a second.</param>
+/// <param name="Normal">`GetSurfacePlane`'s normal, out of the water.</param>
+/// <param name="Distance">And how far along that the surface stands, in inches.</param>
+public readonly record struct PhysicsFluidTouch(IvpRagdoll Ragdoll, int Element, Vector3 Velocity, Vector3 Normal, float Distance);
 
 /// <summary>One of a frame's physics impact sounds — `physicssound::impactsound_t` — or one raw `ObjectSound` before merging.</summary>
 /// <param name="SurfaceProps">The sounding object's surface, whose `impacthard`/`impactsoft` plays.</param>
@@ -1108,6 +1196,37 @@ public sealed class IvpRagdoll
         }
     }
 
+    /// <summary>What <see cref="Move"/> attached; null for nothing.</summary>
+    private IvpMotionController? _motion;
+
+    /// <summary>`CreateMotionController`, and `AttachObject` for each body in turn (<see cref="IvpMotionController"/>, B1303); null destroys it.</summary>
+    /// <param name="handler">What it asks at every step.</param>
+    /// <remarks>Neither wakes a body: attaching only files the controller on the core (<c>FUN_180019500</c>).</remarks>
+    public void Move(IPhysicsMotionEvent? handler)
+    {
+        foreach (IvpRigidBody body in _bodies)
+        {
+            if (_motion is { } old && body.Controllers.Remove(old))
+            {
+                body.Unit?.RebuildEntries();
+            }
+        }
+
+        _motion = null;
+
+        if (handler is null)
+        {
+            return;
+        }
+
+        _motion = new IvpMotionController(handler, _world.Simulation.Environment);
+
+        foreach (IvpRigidBody body in _bodies)
+        {
+            IvpSimulationUnit.Register(body, _motion);
+        }
+    }
+
     /// <summary>Scales every body's rotational damping — <c>GetDamping</c>, the rotational half multiplied, <c>SetDamping</c>.</summary>
     /// <param name="scale">The factor: 6 for a decapitated head, "so it doesn't roll so much" (<c>c_tf_player.cpp:7492-7499</c>).</param>
     /// <remarks>
@@ -1189,6 +1308,8 @@ public sealed class IvpRagdoll
                 body.DragCoefficient = element.DragCoefficient;
                 body.AngularDragCoefficient = element.DragCoefficient;
             }
+
+            body.BuoyancyRatio = IvpFluid.Ratio(mass, element.Volume, world.Surfaces.ObjectMaterial(element.SurfaceProp)?.Physics.Density ?? 0f);
 
             if (element.DragCoefficient != 0f)
             {

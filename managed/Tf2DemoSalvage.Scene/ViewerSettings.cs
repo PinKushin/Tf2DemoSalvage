@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 
 using Microsoft.Extensions.Logging;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Scene;
@@ -1117,6 +1118,20 @@ public sealed record ViewerSettings
     /// <summary>Command name for <see cref="BicubicLightmap"/>.</summary>
     public const string BicubicLightmapCommand = "r_lightmap_bicubic";
 
+    /// <summary>
+    /// <c>mat_picmip</c> (`materialsystem.dll` `0x180001bb0`, from -10 to 4): how many sizes smaller every texture is than the one its file
+    /// asks for, or below 0 how many larger, until a side has the file's size (B1262).
+    /// </summary>
+    /// <remarks>
+    /// TF2's default is 0, at which 1,956 of its own textures are smaller than their files hold. **Null where nobody states it, and every texture is then whole**,
+    /// since defaults here are the highest quality. That is no value of TF2's: its lowest, -10, still leaves a level out of 67 textures whose file asks for another shape
+    /// than it has. *Not written to the viewer's own file*: a value lives in the user's TF2 config, as the other ConVars of the game with no menu item.
+    /// </remarks>
+    public int? PicMip { get; init; }
+
+    /// <summary>Command name for <see cref="PicMip"/>.</summary>
+    public const string PicMipCommand = "mat_picmip";
+
     /// <summary><c>mat_filterlightmaps</c>, 1 by default (`materialsystem.dll` `0x180001690`): lightmaps blended between their luxels, or each luxel a square (B1084).</summary>
     public bool FilterLightmaps { get; init; } = true;
 
@@ -1644,6 +1659,11 @@ public sealed record ViewerSettings
             settings = settings with { BicubicLightmap = bicubic != 0 };
         }
 
+        if (Read(values, PicMipCommand) is { } picmip)
+        {
+            settings = settings with { PicMip = Math.Clamp(picmip, VtfTexture.LowestPicmip, VtfTexture.HighestPicmip) };
+        }
+
         if (Read(values, FilterLightmapsCommand) is { } filterLightmaps)
         {
             settings = settings with { FilterLightmaps = filterLightmaps != 0 };
@@ -2117,6 +2137,7 @@ public sealed record ViewerSettings
         (DisableBloomCommand, s => Switch(s.DisableBloom)),
         (ColorCorrectsCommand, s => Switch(s.ColorCorrects)),
         (BicubicLightmapCommand, s => Switch(s.BicubicLightmap)),
+        (PicMipCommand, s => Int(s.PicMip ?? VtfTexture.LowestPicmip)),
         (FilterLightmapsCommand, s => Switch(s.FilterLightmaps)),
         (GlintAlwaysDrawCommand, s => Switch(s.GlintAlwaysDraw)),
         (GlintProceduralCommand, s => Switch(s.GlintProcedural)),

@@ -260,6 +260,7 @@ public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
     /// <summary>`wszFinal[256]`.</summary>
     private const int WaveCountChars = 256;
 
+    private readonly HudTickSignal _tick;
     private readonly VguiPanel _separator;
     private readonly TfExLabel _support;
     private readonly VguiScalableImagePanel _background;
@@ -274,10 +275,11 @@ public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
     private bool _dirty;
 
     /// <summary>`CWaveStatusPanel( parent, "WaveStatusPanel" )`.</summary>
-    /// <param name="parent">The status.</param>
-    public TfWaveStatusPanel(VguiPanel parent)
+    /// <param name="parent">The status, or null for the scoreboard's, which its `.res` makes.</param>
+    public TfWaveStatusPanel(VguiPanel? parent)
         : base(parent, "WaveStatusPanel")
     {
+        _tick = new HudTickSignal(this, this, 100);
         _separator = new VguiPanel(this, "SeparatorBar");
         _support = new TfExLabel(this, "SupportLabel");
         ProgressBar = new VguiScalableImagePanel(this, "ProgressBar");
@@ -302,7 +304,7 @@ public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
         DeclareAnimationVar("verbose_height_no_numbers", VguiPanelVarType.ProportionalYPos, "53");
         DeclareAnimationVar("verbose_height", VguiPanelVarType.ProportionalYPos, "65");
 
-        new HudTickSignal(this, this, 100).Add();
+        _tick.AddOnce();
     }
 
     /// <inheritdoc/>
@@ -324,6 +326,7 @@ public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
     public override void ApplySchemeSettings(VguiContext context)
     {
         base.ApplySchemeSettings(context);
+        _tick.AddOnce();
         LoadControlSettings("resource/UI/WaveStatusPanel.res", context, GetBool("verbose") ? ["if_verbose"] : null);
         _dirty = true;
         _bar = (ProgressBar.X, ProgressBar.Y, ProgressBar.Wide, ProgressBar.Tall);

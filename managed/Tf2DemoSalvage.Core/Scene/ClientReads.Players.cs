@@ -317,6 +317,7 @@ internal static partial class ClientReads
             ItemChargeMeter = Shared(last?.ItemChargeMeter, ItemChargeMeters(player)),
             // Local data: only the recorder's arrives, so only his is looked for.
             DominatingMe = local ? DominatingMe(player) : null,
+            Dominated = local ? FlagsOf(player, DominatedKeys) : null,
             HypeMeter = player.HypeMeter(),
             ChargeMeter = player.Number("DT_TFPlayerShared.m_flChargeMeter"),
             NextMeleeCrit = player.Integer("DT_TFPlayerShared.m_iNextMeleeCrit"),
@@ -486,13 +487,15 @@ internal static partial class ClientReads
     }
 
     /// <summary>`m_bPlayerDominatingMe` as bits by slot (tf_player_shared.cpp:523); null when none of it was sent.</summary>
-    private static UInt128? DominatingMe(EntityState player)
+    private static UInt128? DominatingMe(EntityState player) => FlagsOf(player, DominatingMeKeys);
+
+    private static UInt128? FlagsOf(EntityState player, ElementKeys keys)
     {
         UInt128? bits = null;
 
         for (int slot = 0; slot < DominatingMeSlots; slot++)
         {
-            if (player.Integer(DominatingMeKeys[slot]) is { } flag)
+            if (player.Integer(keys[slot]) is { } flag)
             {
                 bits = (bits ?? UInt128.Zero) | (flag != 0 ? UInt128.One << slot : UInt128.Zero);
             }
@@ -529,6 +532,9 @@ internal static partial class ClientReads
 
     private static readonly ElementKeys DominatingMeKeys = new("m_bPlayerDominatingMe", DominatingMeSlots);
 
+    /// <summary>`m_bPlayerDominated` (tf_player_shared.cpp:522), as long.</summary>
+    private static readonly ElementKeys DominatedKeys = new("m_bPlayerDominated", DominatingMeSlots);
+
     /// <summary>The player resource's per-slot arrays, keyed by entity index (B613, <see cref="ElementKeys"/>).</summary>
     internal static class ResourceKey
     {
@@ -545,6 +551,11 @@ internal static partial class ClientReads
         public static readonly ElementKeys Ping = new("m_iPing", Slots);
         public static readonly ElementKeys Class = new("m_iPlayerClass", Slots);
         public static readonly ElementKeys ActiveDominations = new("m_iActiveDominations", Slots);
+
+        /// <summary>`m_iStreaks`: `kTFStreak_COUNT`, 4, of each player (c_tf_playerresource.cpp:131-139).</summary>
+        public static readonly ElementKeys Streaks = new("m_iStreaks", Slots * StreakKinds);
+
+        public const int StreakKinds = 4;
         public static readonly ElementKeys Health = new("m_iHealth", Slots);
         public static readonly ElementKeys MaxHealth = new("m_iMaxHealth", Slots);
         public static readonly ElementKeys MaxBuffedHealth = new("m_iMaxBuffedHealth", Slots);
@@ -552,6 +563,15 @@ internal static partial class ClientReads
         public static readonly ElementKeys BuybackCredits = new("m_iBuybackCredits", Slots);
         public static readonly ElementKeys ChargeLevel = new("m_iChargeLevel", Slots);
         public static readonly ElementKeys PlayerClassWhenKilled = new("m_iPlayerClassWhenKilled", Slots);
+        public static readonly ElementKeys ArenaSpectator = new("m_bArenaSpectator", Slots);
+        public static readonly ElementKeys Damage = new("m_iDamage", Slots);
+        public static readonly ElementKeys DamageAssist = new("m_iDamageAssist", Slots);
+        public static readonly ElementKeys DamageBoss = new("m_iDamageBoss", Slots);
+        public static readonly ElementKeys Healing = new("m_iHealing", Slots);
+        public static readonly ElementKeys HealingAssist = new("m_iHealingAssist", Slots);
+        public static readonly ElementKeys DamageBlocked = new("m_iDamageBlocked", Slots);
+        public static readonly ElementKeys CurrencyCollected = new("m_iCurrencyCollected", Slots);
+        public static readonly ElementKeys BonusPoints = new("m_iBonusPoints", Slots);
     }
 
     private static readonly string[] HealthProperties =

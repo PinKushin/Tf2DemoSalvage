@@ -42,6 +42,9 @@ public sealed class ClientFrameSoundsEffectTests
         Entry(FleshScript, "flesh1.wav", "flesh2.wav", "flesh3.wav"),
         Entry(BlastScript, "blast1.wav", "blast2.wav", "blast3.wav"),
         Entry(ImpactSounds.RicochetScript, "ricochet.wav"),
+        Entry(ExplosionEffects.DefaultSound, "bang.wav"),
+        Entry(ImpactSounds.WaterSplash, "splash.wav"),
+        Entry(ImpactSounds.UnderWater, "muffled.wav"),
         Entry(DecapitationSounds.Name, "head.wav"),
         Entry("WeaponMedigun.HealingWorld", "heal.wav"),
         Entry("WeaponMedigun.HealingDetachWorld", "detach.wav"),
@@ -107,10 +110,33 @@ public sealed class ClientFrameSoundsEffectTests
                 ("m_hOwnerEntity", PropertyValue.FromInt(Shooter | (Shooter << 11))),
                 ("DT_BaseEntity.m_iTeamNum", PropertyValue.FromInt(entityTeam)))),
         ],
-        [string.Empty, "Impact"],
+        [string.Empty, "Impact", "watersplash", "waterripple"],
         [],
         [],
         effects);
+
+    /// <summary>`FX_GunshotSplash` ends with a sound from the world, in slime as in water (`fx_water.cpp:237`, `:399`; B1074); a ripple has none.</summary>
+    [TestCase(2, 0, true)]
+    [TestCase(2, 1, true)]
+    [TestCase(3, 0, false)]
+    public void Frame_ASplashTheServerSent_SoundsOnceFromTheWorld(int effect, int flags, bool sounds)
+    {
+        using DemoHost host = Played(EntityDemo(Blue, new SyntheticEffects.Effect(100, "CTEEffectDispatch", Values(
+            ("m_iEffectName", PropertyValue.FromInt(effect)),
+            ("m_vOrigin[0]", PropertyValue.FromFloat(500f)),
+            ("m_fFlags", PropertyValue.FromInt(flags)),
+            ("m_flScale", PropertyValue.FromFloat(8f))))));
+
+        if (!sounds)
+        {
+            SoundsOf(host).Made.ShouldBeEmpty();
+            return;
+        }
+
+        SceneSound heard = SoundsOf(host).Made.ShouldHaveSingleItem();
+        heard.WaveDraw.ShouldNotBeNull().Script.ShouldBe(ImpactSounds.WaterSplash);
+        (heard.OriginX, heard.EntityIndex).ShouldBe((500f, ExplosionSounds.FromWorld));
+    }
 
     /// <summary>A shooter at the origin firing along +x at a man 300 units off.</summary>
     private static byte[] ShotDemo(int manTeam, params SyntheticEffects.Effect[] effects) => SyntheticEffects.Demo(
@@ -319,6 +345,29 @@ public sealed class ClientFrameSoundsEffectTests
         SceneSound sound = SoundsOf(host).Made.ShouldHaveSingleItem();
         (sound.WaveDraw!.Script, sound.OriginX, sound.OriginY, sound.OriginZ).ShouldBe((ImpactSounds.RicochetScript, 1f, 2f, 3f));
         sound.AudibleWithin.ShouldBe(0f, "no camera gate");
+    }
+
+    /// <remarks>
+    /// `PlaySound` of a map's explosion (`fx_explosion.cpp:722-729`, `:1312-1328`): one bang where it is; in water a splash at the surface first,
+    /// and the bang the muffled one more than 128 deep; none with `TE_EXPLFLAG_NOSOUND` (B1074).
+    /// </remarks>
+    [TestCase(0, 0f, "BaseExplosionEffect.Sound@0")]
+    [TestCase(0, 60f, "Physics.WaterSplash@60 BaseExplosionEffect.Sound@0")]
+    [TestCase(0, 200f, "Physics.WaterSplash@200 WaterExplosionEffect.Sound@0")]
+    [TestCase(4, 200f, "")]
+    public void Frame_AMapsExplosion_SoundsByTheWaterOverIt(int flags, float water, string expected)
+    {
+        using DemoHost host = SyntheticEffects.Played(
+            ShotDemo(Red, new SyntheticEffects.Effect(100, "CTEExplosion", Values(("m_nFlags", PropertyValue.FromInt(flags))))),
+            list: () => new ClientEntityList(static _ => false)
+            {
+                PointContents = _ => (_, _, z) => z < water ? 0x20 : 0,
+                ClientSounds = new ClientFrameSounds(static () => World),
+            });
+
+        host.Effects.Blasts.All.Count.ShouldBe(1, "the control");
+        string.Join(' ', SoundsOf(host).Made.Select(static sound => $"{sound.WaveDraw.ShouldNotBeNull().Script}@{MathF.Round(sound.OriginZ)}"))
+            .ShouldBe(expected);
     }
 
     /// <remarks>

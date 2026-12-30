@@ -49,6 +49,14 @@ public readonly record struct SceneWaveStats(int Wave, SceneWaveCredits Current,
                 Running.Dropped + Previous.Dropped + Current.Dropped, Running.Acquired + Previous.Acquired + Current.Acquired, Running.Bonus + Previous.Bonus + Current.Bonus),
             _ => default,
         };
+
+    /// <summary>`GetAcquiredCreditsForRespec()`: `m_iCurrencyCollectedForRespec`.</summary>
+    public int ForRespec { get; init; }
+
+    /// <summary>`m_iCurrentWaveIdx`.</summary>
+    /// <param name="stats">The `tf_mann_vs_machine_stats`.</param>
+    /// <returns>The wave, from 0.</returns>
+    internal static int CurrentOf(EntityState stats) => stats.Integer("DT_MannVsMachineStats.m_iCurrentWaveIdx") ?? 0;
 }
 
 /// <summary>What `C_TFObjectiveResource` holds of a Mann vs. Machine wave (c_tf_objective_resource.cpp:15-37), B1235.</summary>
@@ -100,6 +108,12 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
     /// <summary>`C_MannVsMachineStats`; all 0 without it, as `MannVsMachineStats_Get…Credits` answer.</summary>
     public SceneWaveStats Stats { get; init; }
 
+    /// <summary>What the recorder spent, which the client counts itself.</summary>
+    public SceneWaveSpending Spending { get; init; }
+
+    /// <summary>`GetMvMPopFileName()`: `m_iszMvMPopfileName`, the mission's file.</summary>
+    public string PopFile { get; init; } = string.Empty;
+
     /// <summary>`ITFMvMBossProgressUserAutoList` without the dormant and those that name no image.</summary>
     public IReadOnlyList<SceneBoss> Bosses { get; init; } = [];
 
@@ -107,7 +121,7 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
     public bool Equals(SceneWave? other) =>
         other is not null && Count == other.Count && MaxCount == other.MaxCount && EnemyCount == other.EnemyCount && BetweenWaves == other.BetweenWaves &&
         EventPopfileType == other.EventPopfileType && WorldMoney == other.WorldMoney && Times == other.Times && BombLevel == other.BombLevel &&
-        Stats == other.Stats && Bosses.SequenceEqual(other.Bosses) && Classes.SequenceEqual(other.Classes);
+        Stats == other.Stats && Spending == other.Spending && PopFile == other.PopFile && Bosses.SequenceEqual(other.Bosses) && Classes.SequenceEqual(other.Classes);
 
     /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(Count, MaxCount, EnemyCount, BetweenWaves);
@@ -117,8 +131,11 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
     /// <param name="last">The frame before's.</param>
     /// <param name="stats">The `tf_mann_vs_machine_stats`; null for none.</param>
     /// <param name="bosses">What <see cref="BossesOf"/> found; null for none.</param>
+    /// <param name="tally">What the client counts itself, the spending among it; null for nothing.</param>
+    /// <param name="account">The recorder's account; 0 for none.</param>
     /// <returns>The wave; null with no resource.</returns>
-    internal static SceneWave? Read(EntityState? resource, SceneWave? last, EntityState? stats = null, IReadOnlyList<SceneBoss>? bosses = null)
+    internal static SceneWave? Read(
+        EntityState? resource, SceneWave? last, EntityState? stats = null, IReadOnlyList<SceneBoss>? bosses = null, MannVsMachineTally? tally = null, uint account = 0)
     {
         if (resource is null)
         {
@@ -155,9 +172,14 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
             Stats = stats is null
                 ? default
                 : new SceneWaveStats(
-                    stats.Integer("DT_MannVsMachineStats.m_iCurrentWaveIdx") ?? 0,
+                    SceneWaveStats.CurrentOf(stats),
                     Credits(stats, "m_currentWaveStats"), Credits(stats, "m_previousWaveStats"), Credits(stats, "m_runningTotalWaveStats"),
-                    stats.Integer("DT_MannVsMachineStats.m_nRespecsAwardedInWave") ?? 0),
+                    stats.Integer("DT_MannVsMachineStats.m_nRespecsAwardedInWave") ?? 0)
+                {
+                    ForRespec = stats.Integer("DT_MannVsMachineStats.m_iCurrencyCollectedForRespec") ?? 0,
+                },
+            Spending = stats is null || tally is null ? default : tally.Spending(account, SceneWaveStats.CurrentOf(stats)),
+            PopFile = resource.Text(Table + "m_iszMvMPopfileName") ?? string.Empty,
         };
 
         return now.Equals(last) ? last : now;

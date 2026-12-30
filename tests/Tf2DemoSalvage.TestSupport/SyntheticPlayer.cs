@@ -254,7 +254,8 @@ internal static class SyntheticPlayer
     /// **32 bits unsigned, because the conditions are a bitfield and bit 31 is a real condition.**
     /// A signed 32-bit read makes the top bit negative, and `InCond` tests it by mask.
     /// </remarks>
-    public static DemoSchema SchemaWithConditions()
+    /// <param name="bits">How wide <c>m_nPlayerCond</c> is.</param>
+    public static DemoSchema SchemaWithConditions(int bits = 32)
     {
         DemoSchema baseline = Schema(OriginTable.NonLocal);
 
@@ -277,7 +278,7 @@ internal static class SyntheticPlayer
 
         tables.Add(new SendTable("DT_TFPlayerShared", NeedsDecoder: true,
         [
-            UnsignedInt("m_nPlayerCond", bits: 32),
+            UnsignedInt("m_nPlayerCond", bits),
             UnsignedInt("m_nPlayerCondEx", bits: 32),
             UnsignedInt("m_nPlayerCondEx2", bits: 32),
             UnsignedInt("m_nPlayerCondEx3", bits: 32),
@@ -459,11 +460,22 @@ internal static class SyntheticPlayer
     /// <param name="sourceTv">Whether <c>svc_ServerInfo</c> says SourceTV recorded it.</param>
     /// <param name="states">One entry per snapshot: the tick, the <c>m_nPlayerCond</c> word and the list's bits.</param>
     public static byte[] DemoOfConditionListOverTicks(
-        float intervalPerTick, byte playerSlot, bool sourceTv, params (int Tick, int Conditions, int List)[] states)
+        float intervalPerTick, byte playerSlot, bool sourceTv, params (int Tick, int Conditions, int List)[] states) =>
+        DemoOfConditionsByWidth(32, intervalPerTick, playerSlot, sourceTv, states);
+
+    /// <summary>The same with <c>m_nPlayerCond</c> as wide as a demo of its time had it (B1301).</summary>
+    /// <param name="width">How many bits it has.</param>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="playerSlot">The recording's slot, 0 for the player's own.</param>
+    /// <param name="sourceTv">Whether <c>svc_ServerInfo</c> says SourceTV recorded it.</param>
+    /// <param name="states">One entry per snapshot: the tick, the <c>m_nPlayerCond</c> word and the list's bits.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfConditionsByWidth(
+        int width, float intervalPerTick, byte playerSlot, bool sourceTv, params (int Tick, int Conditions, int List)[] states)
     {
         ArgumentNullException.ThrowIfNull(states);
 
-        DemoSchema schema = SchemaWithConditions();
+        DemoSchema schema = SchemaWithConditions(width);
         EntityDecoder decoder = new(
             schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 
@@ -2037,6 +2049,71 @@ internal static class SyntheticPlayer
                     Body: body)));
     }
 
+    /// <summary>The recorder with a sticky launcher and what its counter reads: `m_iPipebombCount`, his class and `m_bShieldEquipped` (B1309), at tick 100.</summary>
+    /// <param name="pipebombs">How many he has out.</param>
+    /// <param name="playerClass">His class.</param>
+    /// <param name="shield">Whether he wears a shield.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfASticky(int pipebombs, int playerClass, bool shield)
+    {
+        const int LauncherClassId = 2;
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables.Select(static table => table.Name switch
+                {
+                    "DT_TFPlayer" => table with { Properties = [.. table.Properties, Table("m_Shared", "DT_TFPlayerShared")] },
+                    "DT_BasePlayer" => table with { Properties = [.. table.Properties, Table("m_hMyWeapons", "m_hMyWeapons")] },
+                    _ => table,
+                }),
+                new SendTable("DT_TFPlayerShared", NeedsDecoder: true, [UnsignedInt("m_bShieldEquipped", bits: 1)]),
+                new SendTable("m_hMyWeapons", NeedsDecoder: true, [UnsignedInt("000", bits: 21)]),
+                ArrayTable("m_iPlayerClass"),
+                new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iPlayerClass", "m_iPlayerClass")]),
+                new SendTable("DT_ScriptCreatedItem", NeedsDecoder: true, [UnsignedInt("m_iItemDefinitionIndex", bits: 16)]),
+                new SendTable("DT_BaseCombatWeapon", NeedsDecoder: true, [UnsignedInt("m_hOwner", bits: 21), Table("m_Item", "DT_ScriptCreatedItem")]),
+                new SendTable("DT_TFWeaponBase", NeedsDecoder: true, [Table("baseclass", "DT_BaseCombatWeapon")]),
+                new SendTable("DT_PipebombLauncherLocalData", NeedsDecoder: true, [UnsignedInt("m_iPipebombCount", bits: 5)]),
+                new SendTable("DT_WeaponPipebombLauncher", NeedsDecoder: true,
+                    [Table("baseclass", "DT_TFWeaponBase"), Table("PipebombLauncherLocalData", "DT_PipebombLauncherLocalData")]),
+            ],
+            [
+                .. baseline.ServerClasses,
+                new ServerClass(ResourceClassId, "CTFPlayerResource", "DT_TFPlayerResource"),
+                new ServerClass(LauncherClassId, "CTFPipebombLauncher", "DT_WeaponPipebombLauncher"),
+            ]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        List<DecodedEntity> entities =
+        [
+            Entity(decoder, PlayerClassId, 1, new Dictionary<string, PropertyValue>
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                ["m_lifeState"] = PropertyValue.FromInt(0),
+                ["m_bShieldEquipped"] = PropertyValue.FromInt(shield ? 1 : 0),
+                ["m_hMyWeapons.000"] = LoadoutHandle(OwnedWeaponEntityIndex + 1),
+            }),
+            Entity(decoder, ResourceClassId, ResourceEntityIndex, new Dictionary<string, PropertyValue> { ["m_iPlayerClass.001"] = PropertyValue.FromInt(playerClass) }),
+            Entity(decoder, LauncherClassId, OwnedWeaponEntityIndex + 1, new Dictionary<string, PropertyValue>
+            {
+                ["DT_BaseCombatWeapon.m_hOwner"] = LoadoutHandle(1),
+                ["m_iItemDefinitionIndex"] = PropertyValue.FromInt(20),
+                ["m_iPipebombCount"] = PropertyValue.FromInt(pipebombs),
+            }),
+        ];
+
+        byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
+
+        return SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(sourceTv: false)),
+            SyntheticDemo.DataTables(schema),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 100, new PacketEntitiesMessage(
+                MaxEntries: 64, IsDelta: false, DeltaFromTick: null, BaselineIndex: false, UpdatedEntries: entities.Count, LengthBits: bits,
+                UpdateBaseline: false, Body: body)));
+    }
+
     /// <summary>The entity slot <see cref="DemoWithOwnedWeapon"/>'s weapon occupies.</summary>
     public const int OwnedWeaponEntityIndex = 30;
 
@@ -2161,8 +2238,10 @@ internal static class SyntheticPlayer
         tables.Add(new SendTable("DT_TFPlayerSharedLocal", NeedsDecoder: true,
         [
             NoScaleFloat("m_flRageMeter"), UnsignedInt("m_bRageDraining", bits: 1), Table("m_flItemChargeMeter", "m_flItemChargeMeter"),
-            Table("m_bPlayerDominatingMe", "m_bPlayerDominatingMe"),
+            Table("m_bPlayerDominatingMe", "m_bPlayerDominatingMe"), Table("m_bPlayerDominated", "m_bPlayerDominated"),
         ]));
+        tables.Add(new SendTable("m_bPlayerDominated", NeedsDecoder: true,
+            [.. Enumerable.Range(0, 102).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 1))]));
         tables.Add(new SendTable("m_flItemChargeMeter", NeedsDecoder: true,
             [.. Enumerable.Range(0, 11).Select(slot => NoScaleFloat(slot.ToString("D3", CultureInfo.InvariantCulture)))]));
 
@@ -2240,6 +2319,7 @@ internal static class SyntheticPlayer
             ["m_flItemChargeMeter.010"] = PropertyValue.FromFloat(99.5f),
             ["m_bPlayerDominatingMe.003"] = PropertyValue.FromInt(1),
             ["m_bPlayerDominatingMe.064"] = PropertyValue.FromInt(1),
+            ["m_bPlayerDominated.007"] = PropertyValue.FromInt(1),
             ["m_flKartNextAvailableBoost"] = PropertyValue.FromFloat(203.5f),
             ["m_iKartHealth"] = PropertyValue.FromInt(137),
             ["m_iSpawnCounter"] = PropertyValue.FromInt(1),
@@ -3025,14 +3105,31 @@ internal static class SyntheticPlayer
     /// delta ten ticks later carries the demo past it: a new object at a reused index.
     /// </param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null)
+    /// <param name="old">Whether objects have no mode and a sentry is 3, as before July 2010 (B1299); where it is said at all one is also said to be destroyed, as 3.</param>
+    /// <param name="own">The entities whose handles are in the builder's own `player_object_array`, who is then an Engineer; null sends neither.</param>
+    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null, bool? old = null, IReadOnlyList<int>? own = null)
     {
+        string mode = old == true ? "m_iNoMode" : "m_iObjectMode";
         const int BuilderClassId = PlayerClassId;
         const int SentrygunClassId = 1;
+
+        // `SPROP_INSIDEARRAY`, and the array's name as `SendPropArray2` writes it (B1311).
+        const int InsideArray = 1 << 8;
+        const string Objects = "\"player_object_array\"";
         DemoSchema baseline = Schema(OriginTable.NonLocal);
         List<SendTable> tables =
         [
-            .. baseline.Tables,
+            .. baseline.Tables.Select(table => own is not null && table.Name == "DT_TFPlayer"
+                ? table with { Properties = [.. table.Properties, Table("m_PlayerClass", "DT_TFPlayerClassShared"), Table("tflocaldata", "DT_TFLocalPlayerExclusive")] }
+                : table),
+            new SendTable("DT_TFPlayerClassShared", NeedsDecoder: true, [UnsignedInt("m_iClass", bits: 4)]),
+            new SendTable(
+                "DT_TFLocalPlayerExclusive",
+                NeedsDecoder: true,
+                [
+                    UnsignedInt("player_object_array_element", bits: 21) with { Flags = SendPropDecoder.UnsignedFlag | InsideArray },
+                    new SendProperty(SendPropType.Array, Objects, 0, string.Empty, 0f, 0f, 0, 6),
+                ]),
             new SendTable(
                 "DT_BaseObject",
                 NeedsDecoder: true,
@@ -3041,7 +3138,7 @@ internal static class SyntheticPlayer
                     UnsignedInt("m_iObjectType", bits: 8), UnsignedInt("m_bBuilding", bits: 1), UnsignedInt("m_bPlacing", bits: 1),
                     UnsignedInt("m_bCarried", bits: 1), UnsignedInt("m_bMiniBuilding", bits: 1), UnsignedInt("m_bDisabled", bits: 1),
                     UnsignedInt("m_hBuilder", bits: 21), UnsignedInt("m_iUpgradeLevel", bits: 3), UnsignedInt("m_iUpgradeMetal", bits: 10),
-                    UnsignedInt("m_iUpgradeMetalRequired", bits: 10), UnsignedInt("m_iObjectMode", bits: 2),
+                    UnsignedInt("m_iUpgradeMetalRequired", bits: 10), UnsignedInt(mode, bits: 2),
                     UnsignedInt("m_bDisposableBuilding", bits: 1), NoScaleFloat("m_flPercentageConstructed"),
                     VectorXy("m_vecOrigin", bits: 32), Float("m_vecOrigin[2]", low: -16384f, high: 16384f, bits: 32),
                     Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"),
@@ -3066,23 +3163,27 @@ internal static class SyntheticPlayer
             ]);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 
-        List<DecodedEntity> entities =
-        [
-            Entity(decoder, BuilderClassId, 1, new Dictionary<string, PropertyValue>
-            {
-                ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
-                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
-                ["m_lifeState"] = PropertyValue.FromInt(0),
-            }),
-            Sentry(128.5f),
-        ];
+        Dictionary<string, PropertyValue> builder = new()
+        {
+            ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
+            ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+            ["m_lifeState"] = PropertyValue.FromInt(0),
+        };
+
+        if (own is not null)
+        {
+            builder["m_iClass"] = PropertyValue.FromInt(9);
+            builder[Objects] = PropertyValue.FromArray([.. own.Select(static entity => LoadoutHandle(entity))]);
+        }
+
+        List<DecodedEntity> entities = [Entity(decoder, BuilderClassId, 1, builder), Sentry(128.5f)];
 
         DecodedEntity Sentry(float x) => Entity(decoder, SentrygunClassId, 55, new Dictionary<string, PropertyValue>
             {
                 ["m_iHealth"] = PropertyValue.FromInt(111),
                 ["m_iMaxHealth"] = PropertyValue.FromInt(150),
                 ["m_bHasSapper"] = PropertyValue.FromInt(1),
-                ["m_iObjectType"] = PropertyValue.FromInt(2), // OBJ_SENTRYGUN
+                ["m_iObjectType"] = PropertyValue.FromInt(old == true ? 3 : 2), // OBJ_SENTRYGUN
                 ["m_bBuilding"] = PropertyValue.FromInt(1),
                 ["m_bPlacing"] = PropertyValue.FromInt(0),
                 ["m_bCarried"] = PropertyValue.FromInt(1),
@@ -3094,7 +3195,7 @@ internal static class SyntheticPlayer
                 ["m_iUpgradeLevel"] = PropertyValue.FromInt(3),
                 ["m_iUpgradeMetal"] = PropertyValue.FromInt(197),
                 ["m_iUpgradeMetalRequired"] = PropertyValue.FromInt(200),
-                ["m_iObjectMode"] = PropertyValue.FromInt(1),
+                [mode] = PropertyValue.FromInt(1),
                 ["m_bDisposableBuilding"] = PropertyValue.FromInt(1),
                 ["m_flPercentageConstructed"] = PropertyValue.FromFloat(0.75f),
                 ["m_vecOrigin"] = PropertyValue.FromVectorXY(x, -64.25f),
@@ -3138,6 +3239,14 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol, again.Tick, Snapshot([Sentry(again.X) with { SerialNumber = 56 }], 100)));
             commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, again.Tick + 10, Snapshot([], again.Tick)));
+        }
+
+        if (old is not null)
+        {
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 101,
+                new GameEventListMessage([new GameEventDefinition(1, "object_destroyed", [new GameEventField("objecttype", GameEventValueType.Short)])]),
+                new GameEventMessage(1, "object_destroyed", new Dictionary<string, object?> { ["objecttype"] = (short)3 })));
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
@@ -3554,6 +3663,7 @@ internal static class SyntheticPlayer
                 ArrayTable("m_iDeaths", bits: 10),
                 ArrayTable("m_iPing", bits: 10),
                 ArrayTable("m_iActiveDominations", bits: 5),
+                ArrayTable("m_iStreaks", bits: 10),
                 new SendTable("DT_TFPlayerResource", NeedsDecoder: true,
                 [
                     Table("m_iTeam", "m_iTeam"),
@@ -3566,6 +3676,7 @@ internal static class SyntheticPlayer
                     Table("m_iDeaths", "m_iDeaths"),
                     Table("m_iPing", "m_iPing"),
                     Table("m_iActiveDominations", "m_iActiveDominations"),
+                    Table("m_iStreaks", "m_iStreaks"),
                 ]),
             ],
             [
@@ -3616,6 +3727,10 @@ internal static class SyntheticPlayer
             arrays[$"m_iPing.{slot}"] = PropertyValue.FromInt(ping);
             arrays[$"m_iPlayerClass.{slot}"] = PropertyValue.FromInt(playerClass);
             arrays[$"m_iActiveDominations.{slot}"] = PropertyValue.FromInt(activeDominations);
+
+            // Four streaks of each player, his kills' first (c_tf_playerresource.cpp:133): here as many as his score, and one more of the next kind.
+            arrays[$"m_iStreaks.{(entityIndex * 4).ToString("D3", CultureInfo.InvariantCulture)}"] = PropertyValue.FromInt(score);
+            arrays[$"m_iStreaks.{((entityIndex * 4) + 1).ToString("D3", CultureInfo.InvariantCulture)}"] = PropertyValue.FromInt(score + 1);
         }
 
         // Ascending entity index, because entities are delta-coded and the encoder writes
@@ -3648,6 +3763,111 @@ internal static class SyntheticPlayer
                     LengthBits: bits,
                     UpdateBaseline: false,
                     Body: body)));
+    }
+
+    /// <summary>
+    /// A wave of Mann vs. Machine as its scoreboard needs it (B1235): the recorder, connected and with no team yet, has done 100 damage as a snapshot at 100
+    /// says; at 110 he spends 400 on an upgrade and the wave is over; at 120 the player resource says 30 damage.
+    /// </summary>
+    /// <param name="account">His Steam account.</param>
+    /// <param name="spentMessage">The id of `MVMLocalPlayerWaveSpendingValue`.</param>
+    /// <param name="newLevelAt">A tick at which the server starts a level anew and sends the first snapshot again, or null.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfAWave(uint account, int spentMessage, int? newLevelAt = null)
+    {
+        const int Rules = 2, Stats = 3, Objectives = 4;
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables.Select(static table => table.Name == "DT_TFPlayer"
+                    ? table with { Properties = [.. table.Properties, Table("m_Shared", "DT_TFPlayerSharedLocal")] }
+                    : table),
+                new SendTable("DT_TFPlayerSharedLocal", NeedsDecoder: true,
+                    [Table("m_ScoreData", "DT_TFPlayerScoringDataExclusive"), Table("m_RoundScoreData", "DT_TFPlayerScoringDataExclusive")]),
+                new SendTable("DT_TFPlayerScoringDataExclusive", NeedsDecoder: true, [UnsignedInt("m_iCaptures", bits: 10), UnsignedInt("m_iKillAssists", bits: 12)]),
+                ArrayTable("m_bConnected", bits: 2),
+                ArrayTable("m_iTeam"),
+                ArrayTable("m_iDamage", bits: 10),
+                new SendTable("DT_TFPlayerResource", NeedsDecoder: true,
+                    [Table("m_bConnected", "m_bConnected"), Table("m_iTeam", "m_iTeam"), Table("m_iDamage", "m_iDamage")]),
+                new SendTable("DT_TFGameRules", NeedsDecoder: true, [UnsignedInt("m_bPlayingMannVsMachine", bits: 1)]),
+                new SendTable("DT_TFGameRulesProxy", NeedsDecoder: true, [Table("tf_gamerules_data", "DT_TFGameRules")]),
+                new SendTable("DT_MannVsMachineStats", NeedsDecoder: true, [UnsignedInt("m_iCurrentWaveIdx", bits: 5)]),
+                new SendTable("DT_TFObjectiveResource", NeedsDecoder: true, [Int("m_nMannVsMachineWaveCount", bits: 8)]),
+            ],
+            [
+                .. baseline.ServerClasses,
+                new ServerClass(ResourceClassId, "CTFPlayerResource", "DT_TFPlayerResource"),
+                new ServerClass(Rules, "CTFGameRulesProxy", "DT_TFGameRulesProxy"),
+                new ServerClass(Stats, "CMannVsMachineStats", "DT_MannVsMachineStats"),
+                new ServerClass(Objectives, "CTFObjectiveResource", "DT_TFObjectiveResource"),
+            ]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        byte[] record = new byte[PlayerInfo.RecordBytes];
+        "Nemo"u8.CopyTo(record);
+        BitConverter.GetBytes(2u).CopyTo(record, 32);
+        BitConverter.GetBytes(account).CopyTo(record, 72);
+
+        INetMessage[] level =
+        [
+            ServerInfo(sourceTv: false),
+            SyntheticDemo.StringTable(RosterBuilder.TableName, [("0", (IReadOnlyList<byte>)record)], maxEntries: 64),
+        ];
+        PacketEntitiesMessage whole = Snapshot(
+            null,
+            Entity(decoder, PlayerClassId, 1, new Dictionary<string, PropertyValue>
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                ["m_lifeState"] = PropertyValue.FromInt(0),
+                ["m_iCaptures"] = PropertyValue.FromInt(3),
+                ["m_iKillAssists"] = PropertyValue.FromInt(11),
+            }),
+            Entity(decoder, ResourceClassId, ResourceEntityIndex, new Dictionary<string, PropertyValue>
+            {
+                ["m_bConnected.001"] = PropertyValue.FromInt(1),
+                ["m_iTeam.001"] = PropertyValue.FromInt(0),
+                ["m_iDamage.001"] = PropertyValue.FromInt(100),
+            }),
+            Entity(decoder, Rules, 40, new Dictionary<string, PropertyValue> { ["m_bPlayingMannVsMachine"] = PropertyValue.FromInt(1) }),
+            Entity(decoder, Stats, 41, new Dictionary<string, PropertyValue> { ["m_iCurrentWaveIdx"] = PropertyValue.FromInt(0) }),
+            Entity(decoder, Objectives, 42, new Dictionary<string, PropertyValue> { ["m_nMannVsMachineWaveCount"] = PropertyValue.FromInt(1) }));
+
+        // The SteamID in eight bytes, the wave, `MVMEvent_BoughtUpgrade` and the cost in two.
+        byte[] spent = [.. BitConverter.GetBytes(0x0110000100000000UL | account), 0, 5, .. BitConverter.GetBytes((short)400)];
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, level),
+            SyntheticDemo.DataTables(schema),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 100, whole),
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 110,
+                new GameEventListMessage([new GameEventDefinition(1, "mvm_wave_complete", [])]),
+                new UserMessage(spentMessage, "MVMLocalPlayerWaveSpendingValue", spent.Length * 8, Body: spent),
+                new GameEventMessage(1, "mvm_wave_complete", new Dictionary<string, object?>())),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 120, Snapshot(100, Entity(
+                decoder, ResourceClassId, ResourceEntityIndex, new Dictionary<string, PropertyValue> { ["m_iDamage.001"] = PropertyValue.FromInt(30) })
+                with { UpdateType = EntityUpdateType.Delta })),
+        ];
+
+        if (newLevelAt is { } at)
+        {
+            commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, at, level));
+            commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, at + 1, whole));
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+
+        PacketEntitiesMessage Snapshot(int? from, params DecodedEntity[] entities)
+        {
+            byte[] body = decoder.EncodeEntities(entities, [], isDelta: from is not null, 0, out int bits);
+
+            return new PacketEntitiesMessage(
+                MaxEntries: 64, IsDelta: from is not null, DeltaFromTick: from, BaselineIndex: false, UpdatedEntries: entities.Length, LengthBits: bits,
+                UpdateBaseline: false, Body: body);
+        }
     }
 
     /// <summary>
@@ -5563,6 +5783,10 @@ internal static class SyntheticPlayer
     {
         const int TeamClassId = 2;
         const int PlayerArraySlots = 4;
+
+        // `SPROP_INSIDEARRAY` (`dt_common.h`), and the array's name as `SendPropArray2` writes it, marks and all (B1311).
+        const int InsideArray = 1 << 8;
+        const string PlayerArray = "\"player_array\"";
         redPlayers ??= [];
         bluePlayers ??= [];
         DemoSchema baseline = Schema(OriginTable.NonLocal);
@@ -5575,11 +5799,10 @@ internal static class SyntheticPlayer
                 [
                     UnsignedInt("m_iTeamNum", bits: 5), Int("m_iScore", bits: 32),
                     Int("m_iRoundsWon", bits: 8), String("m_szTeamname"),
-                    Table("player_array", "player_array"),
+                    UnsignedInt("player_array_element", bits: 10) with { Flags = SendPropDecoder.UnsignedFlag | InsideArray },
+                    new SendProperty(SendPropType.Array, PlayerArray, 0, string.Empty, 0f, 0f, 0, PlayerArraySlots),
                 ]),
             new SendTable("DT_TFTeam", NeedsDecoder: true, [Table("baseclass", "DT_Team")]),
-            new SendTable("player_array", NeedsDecoder: true,
-                [.. Enumerable.Range(0, PlayerArraySlots).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 11))]),
         ];
 
         DemoSchema schema = new(
@@ -5602,23 +5825,14 @@ internal static class SyntheticPlayer
             Entity(decoder, TeamClassId, 3, PlayerArrayEntity(3, blueScore, blueRoundsWon, "Blue", bluePlayers)),
         ];
 
-        static Dictionary<string, PropertyValue> PlayerArrayEntity(int teamNum, int score, int roundsWon, string name, IReadOnlyList<int> players)
+        static Dictionary<string, PropertyValue> PlayerArrayEntity(int teamNum, int score, int roundsWon, string name, IReadOnlyList<int> players) => new()
         {
-            Dictionary<string, PropertyValue> data = new()
-            {
-                ["m_iTeamNum"] = PropertyValue.FromInt(teamNum),
-                ["m_iScore"] = PropertyValue.FromInt(score),
-                ["m_iRoundsWon"] = PropertyValue.FromInt(roundsWon),
-                ["m_szTeamname"] = PropertyValue.FromString(name),
-            };
-
-            for (int slot = 0; slot < players.Count; slot++)
-            {
-                data[$"player_array.{slot:D3}"] = PropertyValue.FromInt(players[slot]);
-            }
-
-            return data;
-        }
+            ["m_iTeamNum"] = PropertyValue.FromInt(teamNum),
+            ["m_iScore"] = PropertyValue.FromInt(score),
+            ["m_iRoundsWon"] = PropertyValue.FromInt(roundsWon),
+            ["m_szTeamname"] = PropertyValue.FromString(name),
+            [PlayerArray] = PropertyValue.FromArray([.. players.Select(static player => PropertyValue.FromInt(player))]),
+        };
 
         byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
 

@@ -494,8 +494,8 @@ internal sealed unsafe class VguiRenderer : IDisposable
             }
 
             // (tl, tr, br) and (tl, br, bl).
-            // `$separatedetailuvs`: the second coordinate spans the quad (hud_controlpointicons.cpp:1742) while the first moves.
-            (float ds0, float dt0, float ds1, float dt1) = quad.SeparateDetailUvs ? (0f, 0f, 1f, 1f) : (quad.S0, quad.T0, quad.S1, quad.T1);
+            // `$separatedetailuvs`: the second coordinate stays (hud_controlpointicons.cpp:1742, tf_hud_building_status.cpp:572) while the first moves.
+            (float ds0, float dt0, float ds1, float dt1) = quad.DetailUvs ?? (quad.S0, quad.T0, quad.S1, quad.T1);
 
             // `dot( v.vTexCoord0, cBaseTexCoordTransform[n] )` (unlittwotexture_vs20.fxc:63), the base's alone. The one
             // transform a VGUI material's proxy sets scales and moves, so the two corners give the other two.
@@ -573,7 +573,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
             held.View.Dispose();
 
-            MapTexture texture = new(wide, tall, wide, tall, TextureImage.Rgba(rgba), IsTransparent: true);
+            MapTexture texture = new(wide, tall, wide, tall, TextureImage.Rgba(rgba), IsTransparent: true) { Flags = GlyphPageFlags };
 
             _pages[name] = (WorldRenderer.UploadTexture(device, context, texture), rgba, version);
         }

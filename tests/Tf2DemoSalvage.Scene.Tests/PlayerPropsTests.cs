@@ -295,6 +295,35 @@ public sealed class PlayerPropsTests
     }
 
     /// <remarks>
+    /// **What hangs from him at no attachment goes by his entity, not by how he is drawn** (B1265): `CalcAbsolutePosition` composes it onto
+    /// `EntityToWorldTransform()` (`c_baseentity.cpp:4345`, `:4396-4409`), his abs origin and angles, where he is drawn at `m_angRender` and his custom
+    /// model's offset. He is drawn turned to 90 and 30 up, and it is ten units ahead of him: along x, not y, and not raised. The recorder's own angles
+    /// are his view's, so there it does turn.
+    /// </remarks>
+    [TestCase(0f, 20f, 20f, 30f, TestName = "Absolute_AChildOfAPlayer_GoesByHisEntity")]
+    [TestCase(180f, 0f, 20f, 30f, TestName = "Absolute_AChildOfTheRecorder_TurnsWithHisView")]
+    public void Absolute_AChildOfAPlayer_IsComposedOntoHisEntity(float yaw, float x, float y, float z)
+    {
+        const string Model = "models/bots/soldier/bot_soldier.mdl";
+        SceneProp player = PlayerProps.Held(
+            Soldier() with
+            {
+                X = 10f, Y = 20f, Z = 30f, CustomModel = Model, CustomModelOffset = (0f, 0f, 30f), AbsAngles = (0f, yaw, 0f),
+                HostPose = new HostPlayerPose(Model, 0, 0f, [], [], (0f, 90f, 0f)),
+            },
+            new Appearance());
+        SceneProp bomb = new(
+            900, "models/props_td/atom_bomb.mdl", SceneModelKind.Studio, new ScenePose { X = 10f }, AttachedTo: player.EntityIndex);
+
+        ScenePose at = ParentChain.Absolute(bomb, entity => entity == player.EntityIndex ? player : null);
+
+        (player.Pose.Yaw, player.Pose.Z).ShouldBe((90f, 60f), "the control: he is drawn otherwise");
+        (at.X, at.Y, at.Z).ShouldSatisfyAllConditions(
+            place => place.X.ShouldBe(x, 1e-4f), place => place.Y.ShouldBe(y, 1e-4f), place => place.Z.ShouldBe(z, 1e-4f));
+        (at.Pitch, at.Yaw, at.Roll).ShouldBe((0f, yaw, 0f));
+    }
+
+    /// <remarks>
     /// **The item decides the role the weapon's script would have** (B105, B619): `GetActivityWeaponRole` lets the item's
     /// `anim_slot` replace the script (`tf_weaponbase.cpp:4189-4197`). The rocket launcher keeps the script's PRIMARY, the
     /// control; the Frying Pan's is MELEE_ALLCLASS. No weapon known to a role translates with PRIMARY.

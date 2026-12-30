@@ -111,7 +111,8 @@ With that flag, `R_DecalCreate` skips the brush polygon clip; the decal still ta
 pool, and the older-decal overlap pass still runs. Linking it (`0x1801166a0`) hands it to the displacement object:
 CDispInfo, constructed by `0x1800c7340`, vtable `0x18038d8b8`, slot 8 = `0x1800c6c50`.
 
-`0x1800c6c50`: a displacement holds at most 31 decals (0x1f) and drops its oldest to take another. It builds the
+`0x1800c6c50`: a displacement drops its oldest decal to take another where more than 31 (0x1f) are there already, so it holds 32
+(read as 31 until B1263, finding 136). It builds the
 decal's texture basis with the same routine brush decals use (`0x1800bd1c0`), then walks the displacement's quad tree
 (`0x1800c1400`) marking, in a per-decal bitmask, each quad whose four corners' decal coordinates (u = S·p − dS + 0.5, v
 likewise) overlap the unit square [0, 1] (constants 0x18035c93c = 1.0, 0x18035d4b4 = 0.5). No depth limit is applied at

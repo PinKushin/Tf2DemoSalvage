@@ -40,7 +40,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// `engine->WorldToScreenMatrix()`: the view's world-to-clip matrix, row-major with the translation in the last row (this
 /// project's convention — <c>FreeCamera.ToMatrix</c>); null where no view is drawn.
 /// </param>
-/// <param name="Buildings">Every Engineer building — `cl_entitylist` for the target ID's object branch.</param>
+/// <param name="Buildings">Every Engineer building and every sapper, `IBaseObjectAutoList`: whose names are shown, and `cl_entitylist` for the target ID's object branch.</param>
 /// <param name="ScoreboardPlayers">
 /// Every player slot `CTFClientScoreBoardDialog::UpdatePlayerList` would list, off the player
 /// resource — see <see cref="Tf2DemoSalvage.Core.Scene.SceneScoreboardPlayer"/>.
@@ -188,8 +188,37 @@ public readonly record struct HudState(
     /// <summary>`TFObjectiveResource()`'s Mann vs. Machine wave; null in any other mode (B1235).</summary>
     public Core.Scene.SceneWave? Wave { get; init; }
 
+    /// <summary>
+    /// `IsLineOfSightClear` from the living recorder's eye to a place (basecombatcharacter_shared.cpp:686-723); null for anyone else (B1228).
+    /// </summary>
+    public Func<System.Numerics.Vector3, bool>? InSight { get; init; }
+
+    /// <summary>Whether a trace of `MASK_SOLID_BRUSHONLY` gets from a place to another, a living recorder's eye (tf_hud_account.cpp:624); null for anyone else (B1309).</summary>
+    public Func<System.Numerics.Vector3, System.Numerics.Vector3, bool>? NoBrushBetween { get; init; }
+
+    /// <summary>The local player's `GetNumActivePipebombs()` (tf_player_shared.cpp:13065; B1309).</summary>
+    public int Pipebombs { get; init; }
+
+    /// <summary>The local Engineer's or Spy's `m_aObjects`, in its order (`DemoHost.LocalObjects`); null for another, and where the demo has none (B1309).</summary>
+    public IReadOnlyList<int>? OwnObjects { get; init; }
+
+    /// <summary>The local player's `m_Shared.IsShieldEquipped()` (B1309).</summary>
+    public bool ShieldEquipped { get; init; }
+
+    /// <summary>`ClientEntityList().GetBaseEntity( index )`'s place; null for no such entity (B1309).</summary>
+    public Func<int, HudEntityPlace?>? PlaceOf { get; init; }
+
     /// <summary>The local player's `GetCurrency()`: his credits (B1235).</summary>
     public int Currency { get; init; }
+
+    /// <summary>The local player's `m_Shared.m_ScoreData` (B1235).</summary>
+    public Core.Scene.SceneLocalScore Score { get; init; }
+
+    /// <summary>The server's host name; null before a `svc_ServerInfo`.</summary>
+    public string? ServerName { get; init; }
+
+    /// <summary>The map's name as the server wrote it, its folders and all; null likewise.</summary>
+    public string? LevelName { get; init; }
 
     /// <summary>The `userinfo` table's players, by slot; null where nothing gave them.</summary>
     public IReadOnlyDictionary<int, Core.Net.PlayerInfo>? Roster { get; init; }
@@ -265,11 +294,14 @@ public readonly record struct HudState(
     /// <param name="index">The entity index.</param>
     public Core.Scene.SceneBuilding? Building(int index)
     {
-        foreach (Core.Scene.SceneBuilding building in Buildings ?? [])
+        // By index: an interface's enumerator is made anew each time, and a building's panel asks each frame.
+        IReadOnlyList<Core.Scene.SceneBuilding> all = Buildings ?? [];
+
+        for (int at = 0; at < all.Count; at++)
         {
-            if (building.EntityIndex == index)
+            if (all[at].EntityIndex == index)
             {
-                return building;
+                return all[at];
             }
         }
 
@@ -393,6 +425,15 @@ public static class HudVisibility
     /// <summary>`HIDEHUD_CROSSHAIR`.</summary>
     public const int HideCrosshair = 1 << 8;
 
+    /// <summary>`HIDEHUD_BUILDING_STATUS` (shareddefs.h:220).</summary>
+    public const int HideBuildingStatus = 1 << 12;
+
+    /// <summary>`HIDEHUD_PIPES_AND_CHARGE` (shareddefs.h:222).</summary>
+    public const int HidePipesAndCharge = 1 << 14;
+
+    /// <summary>`HIDEHUD_METAL` (shareddefs.h:223).</summary>
+    public const int HideMetal = 1 << 15;
+
     /// <summary>`HIDEHUD_TARGET_ID` (shareddefs.h:224).</summary>
     public const int HideTargetId = 1 << 16;
 
@@ -464,6 +505,7 @@ public sealed class HudViewport : VguiEditablePanel
 {
     private readonly List<IHudElement> _elements = [];
     private readonly Dictionary<string, List<IHudElement>> _lockers = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _hiddenGroups = new(StringComparer.Ordinal); // `CHudRenderGroup::bHidden`
     private int? _teamSent;
 
     private const string AnimationManifest = "scripts/hudanimations_manifest.txt";
@@ -973,7 +1015,23 @@ public sealed class HudViewport : VguiEditablePanel
     /// <summary>`IsRenderGroupLockedFor( NULL, group )` (hud.cpp:1126): any locker at all hides it.</summary>
     /// <param name="group">The group.</param>
     /// <returns>Whether anything locks it.</returns>
-    public bool IsRenderGroupLocked(string group) => _lockers.TryGetValue(group, out List<IHudElement>? lockers) && lockers.Count > 0;
+    public bool IsRenderGroupLocked(string group) =>
+        _hiddenGroups.Contains(group) || (_lockers.TryGetValue(group, out List<IHudElement>? lockers) && lockers.Count > 0);
+
+    /// <summary>`LockRenderGroup( group )` and its unlock with no locker (hud.cpp:1034, :1080): "some higher power is globally hiding this group".</summary>
+    /// <param name="group">The group.</param>
+    /// <param name="hidden">Whether it is hidden.</param>
+    public void HideRenderGroup(string group, bool hidden)
+    {
+        if (hidden)
+        {
+            _hiddenGroups.Add(group);
+        }
+        else
+        {
+            _hiddenGroups.Remove(group);
+        }
+    }
 
     /// <summary>
     /// `CHud::IsRenderGroupLockedFor` (hud.cpp:1104): the queue's head — the highest-priority locker — hides an element
@@ -986,6 +1044,12 @@ public sealed class HudViewport : VguiEditablePanel
     public bool IsRenderGroupLockedFor(IHudElement element, string group)
     {
         ArgumentNullException.ThrowIfNull(element);
+
+        // "hidden for everyone!" (:1121).
+        if (_hiddenGroups.Contains(group))
+        {
+            return true;
+        }
 
         if (!_lockers.TryGetValue(group, out List<IHudElement>? lockers) || lockers.Count == 0)
         {

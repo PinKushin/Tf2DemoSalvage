@@ -108,6 +108,19 @@ public sealed class ProgramTests : IDisposable
         File.Exists(target).ShouldBe(exit == 0);
     }
 
+    /// <summary>A damaged demo is printed mended, and that is said; its assembly text is the file's own bytes, so nothing is (D309).</summary>
+    [TestCase("-s", true)]
+    [TestCase("-a", false)]
+    public void Main_OfADamagedDemo_SaysSoWhereItIsReadMended(string form, bool said)
+    {
+        string demo = Path.Combine(_scratch, "damaged.dem");
+        File.WriteAllBytes(demo, TwoWriterDemo.Bytes(-1));
+
+        Program.Main([demo, form, "-o", Path.Combine(_scratch, "out.txt")]).ShouldBe(0);
+
+        _error.ToString().Contains("is damaged and is read mended", StringComparison.Ordinal).ShouldBe(said);
+    }
+
     [Test]
     public void Main_NoArguments_ExitsWithAUsageCodeAndSaysWhy()
     {

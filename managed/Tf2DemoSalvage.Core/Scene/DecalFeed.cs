@@ -16,6 +16,9 @@ public enum SceneDecalKind
 
     /// <summary>`CTEPlayerDecal`: a player's spray.</summary>
     Player,
+
+    /// <summary>`svc_BSPDecal`, a message and no temp entity, or `CTEBSPDecal`: a mark on the world or a brush model, in that model's own frame (B1263).</summary>
+    Placed,
 }
 
 /// <summary>One decal event as the demo carried it (B415).</summary>
@@ -39,6 +42,12 @@ public readonly record struct SceneDecal(
 {
     /// <summary>Its place among every temp entity fired, the order decals of one frame are shot in; 0 unknown.</summary>
     public int TempEntity { get; init; }
+
+    /// <summary>For one <see cref="SceneDecalKind.Placed"/> on an entity, its brush model's name (`*12`) as the message gave it, empty where it names none; null for the world's and for a temp entity's.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>`FDECAL_PERMANENT`: no later decal takes its place (B1263).</summary>
+    public bool IsPermanent { get; init; }
 }
 
 /// <summary>Every decal a demo's temp entities carry, in fire order, and the table that names them (B415).</summary>
@@ -57,6 +66,9 @@ public sealed class DecalFeed
     /// <summary>`CTEPlayerDecal`.</summary>
     public const string PlayerClassName = "CTEPlayerDecal";
 
+    /// <summary>`CTEBSPDecal`: an `infodecal` with a name, as something triggers it (`world.cpp:114-134`).</summary>
+    public const string BrushClassName = "CTEBSPDecal";
+
     /// <summary>The string table <c>m_nIndex</c> points into.</summary>
     public const string TableName = "decalprecache";
 
@@ -67,6 +79,27 @@ public sealed class DecalFeed
 
     /// <summary>The <c>decalprecache</c> table: a decal's name by its index.</summary>
     public NameTable Names { get; } = new();
+
+    /// <summary>
+    /// `CClientState::ProcessBSPDecal` (engine.dll of 2026-12-23, `0x1801fce90`): what the map's `infodecal`s left before the first
+    /// player joined, and, in a demo a player recorded, every mark on the walls as he began (`DemoFileWriteBSPDecals`, `0x180076720`).
+    /// </summary>
+    /// <param name="message">The message.</param>
+    /// <param name="model">The name of the model its index gives, null for none.</param>
+    /// <param name="tick">The tick it is read at.</param>
+    /// <param name="place">The place of the last temp entity fired: it goes before the next.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="message"/> is null.</exception>
+    /// <remarks>An axis not sent is 0 (`bf_write::WriteBitVec3Coord`); one not of low priority is permanent.</remarks>
+    public void Record(Net.BspDecalMessage message, string? model, int tick, int place)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        _decals.Add(new SceneDecal(
+            tick, SceneDecalKind.Placed, (message.X ?? 0f, message.Y ?? 0f, message.Z ?? 0f), default, message.EntityIndex, 0, message.TextureIndex, 0)
+        {
+            TempEntity = place, Model = message.EntityIndex == 0 ? null : model ?? string.Empty, IsPermanent = !message.IsLowPriority,
+        });
+    }
 
     /// <summary>Takes one decoded temp entity if it is a decal.</summary>
     /// <param name="className">The class the effect's id resolved to.</param>
@@ -88,6 +121,7 @@ public sealed class DecalFeed
             case WorldClassName: kind = SceneDecalKind.World; break;
             case EntityClassName: kind = SceneDecalKind.Entity; break;
             case PlayerClassName: kind = SceneDecalKind.Player; break;
+            case BrushClassName: kind = SceneDecalKind.Placed; break;
             default: return false;
         }
 
@@ -112,7 +146,10 @@ public sealed class DecalFeed
             }
         }
 
-        _decals.Add(new SceneDecal(tick, kind, origin, start, entity, hitbox, index, player) { TempEntity = place });
+        _decals.Add(new SceneDecal(tick, kind, origin, start, entity, hitbox, index, player)
+        {
+            TempEntity = place, IsPermanent = kind == SceneDecalKind.Placed,
+        });
 
         return true;
     }

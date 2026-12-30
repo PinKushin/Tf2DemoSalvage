@@ -274,6 +274,66 @@ public sealed class VguiSectionedListPanelConformanceTests
         string.Concat(surface.Glyphs.Select(glyph => glyph[0])).ShouldBe("Name");
     }
 
+    /// <summary>
+    /// An image cell draws the list's image of its number, in the row's middle and by the column's side, with no indent in the first column
+    /// (SectionedListPanel.cpp:335-363, :448-471; Label.cpp:563-583). 0 is blank whatever stands there, and a number the list has not is nothing.
+    /// </summary>
+    [TestCase(SectionedListColumn.ColumnImage, "1", "textured 5 27 19 41")]
+    [TestCase(SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, "1", "textured 18 27 32 41")]
+    [TestCase(SectionedListColumn.ColumnImage | SectionedListColumn.ColumnRight, "1", "textured 31 27 45 41")]
+    [TestCase(SectionedListColumn.ColumnImage, "0", null)]
+    [TestCase(SectionedListColumn.ColumnImage, "2", null)]
+    [TestCase(SectionedListColumn.ColumnImage, "", null)]
+    public void Paint_AnImageCell_DrawsTheListsImage(SectionedListColumn flags, string cell, string? drawn)
+    {
+        VguiSectionedListPanel list = Build(out TextRecorder surface);
+        VguiBitmap picture = new("vgui/a");
+        picture.SetSize(14, 14);
+        list.ImageList = [picture, picture];
+        list.AddSection(1, "s");
+        list.AddColumnToSection(1, "a", string.Empty, flags, 40);
+        list.AddItem(1, new Dictionary<string, string> { ["a"] = cell });
+
+        list.Paint(surface, null!);
+
+        surface.Calls.Where(static call => call.StartsWith("textured", System.StringComparison.Ordinal)).ShouldBe(drawn is null ? [] : [drawn]);
+    }
+
+    /// <summary>An image wider than its cell is squeezed into it, and is itself again for the next (Label.cpp:575-583).</summary>
+    [Test]
+    public void Paint_AnImageTooWide_IsSqueezed()
+    {
+        VguiSectionedListPanel list = Build(out TextRecorder surface);
+        VguiBitmap picture = new("vgui/a");
+        picture.SetSize(14, 14);
+        list.ImageList = [picture, picture];
+        list.AddSection(1, "s");
+        list.AddColumnToSection(1, "a", string.Empty, SectionedListColumn.ColumnImage, 10);
+        list.AddItem(1, new Dictionary<string, string> { ["a"] = "1" });
+
+        list.Paint(surface, null!);
+
+        surface.Calls.ShouldContain("textured 5 27 13 41");
+        (picture.Wide, picture.Tall).ShouldBe((14, 14));
+    }
+
+    /// <summary>`ApplySettings` (:1139-1163): the spacings of the `.res`, the defaults for 0 and for none, scaled where the panel is.</summary>
+    [TestCase(480, "\"linespacing\" \"18\" \"linegap\" \"5\"", 18, 5, 8)]
+    [TestCase(960, "\"linespacing\" \"18\" \"linegap\" \"5\" \"sectiongap\" \"3\"", 36, 10, 6)]
+    [TestCase(960, "\"linespacing\" \"0\"", 40, 0, 16)]
+    public void ApplySettings_TheSpacings_AreScaled(int screen, string keys, int line, int lineGap, int sectionGap)
+    {
+        VguiSectionedListPanel list = new(null, "t") { Proportional = true };
+        Content.Assets.KeyValuesTree scheme =
+            Content.Assets.KeyValuesTree.Load(System.Text.Encoding.UTF8.GetBytes("Scheme { Colors { } Borders { } Fonts { } }"), "scheme.res", _ => null);
+        VguiScheme colors = VguiScheme.Load(scheme);
+        VguiContext context = new(colors, VguiBorders.Load(scheme, colors, screen), scheme.Find("Fonts")!, 640, screen, "english");
+
+        list.ApplySettings(Content.Assets.KeyValuesTree.Load(System.Text.Encoding.UTF8.GetBytes("t { " + keys + " }"), "t.res", _ => null), context);
+
+        (list.LineSpacing, list.LineGap, list.SectionGap).ShouldBe((line, lineGap, sectionGap));
+    }
+
     private static VguiSectionedListPanel Build(out TextRecorder surface)
     {
         TextRecorder recorder = new();

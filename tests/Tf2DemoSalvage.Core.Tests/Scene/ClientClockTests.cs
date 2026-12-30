@@ -13,18 +13,18 @@ public sealed class ClientClockTests
     /// <summary>
     /// **`gpGlobals->curtime` is the client tick, which a slam moves** (B880 review 14, item 5). Hand-computed at 66.67 Hz
     /// (limit 10): the first <c>net_Tick</c> fixes offset −900; at 120 the packet's offset −875 differs by 25 and slams
-    /// (lag 25), so the frame at 119 drew 119 and the one at 120 draws 95 — a back-step; at 160 offset −890 differs by 15
-    /// and slams (lag 10), so 159 drew 134 and 160 draws 150 — a fall. <c>ClientTickAt</c>, the frames the client ran,
-    /// sees neither: the control.
+    /// (lag 25), so the frame at 119 drew 1,019 and the one at 120 draws 995, the packet's own — a back-step; at 160 offset −890
+    /// differs by 15 and slams (lag 10), so 159 drew 1,034 and 160 draws 1,050 — a fall. <c>ClientTickAt</c>, the frames the
+    /// client ran, sees neither: the control. On the server's count throughout (B1267).
     /// </summary>
-    [TestCase(119d, 119d, 119d)]
-    [TestCase(120d, 95d, 120d)]
-    [TestCase(120.5d, 95.5d, 120d)]
-    [TestCase(144.9d, 119.9d, 120d)]
-    [TestCase(145d, 120d, 120d)]
-    [TestCase(150d, 125d, 125d)]
-    [TestCase(159.5d, 134.5d, 134.5d)]
-    [TestCase(160d, 150d, 150d)]
+    [TestCase(119d, 1019d, 1019d)]
+    [TestCase(120d, 995d, 1020d)]
+    [TestCase(120.5d, 995.5d, 1020d)]
+    [TestCase(144.9d, 1019.9d, 1020d)]
+    [TestCase(145d, 1020d, 1020d)]
+    [TestCase(150d, 1025d, 1025d)]
+    [TestCase(159.5d, 1034.5d, 1034.5d)]
+    [TestCase(160d, 1050d, 1050d)]
     public void CurTickAt_ABackStepThenAFall_IsTheSlammedClientTickAndItsHighestHoldsThroughTheStep(
         double tick, double curtime, double highest)
     {
@@ -35,6 +35,24 @@ public sealed class ClientClockTests
 
         (clock.CurTickAt(tick), clock.HighestCurTickBetween(int.MinValue, tick)).ShouldBe((curtime, highest));
         clock.ClientTickAt(tick).ShouldBe(tick, "the control: the frames the client ran see no slam");
+    }
+
+    /// <remarks>
+    /// `bagel.dem`'s own `net_Tick`s, against what TF2 printed while it played (B1267): `demo_debug 1` the tick of each packet it read, and
+    /// `r_sequence_debug` the `gpGlobals->curtime` of the frame drawn next. That frame is up to a tick past the packet, so its time is in the tick
+    /// that begins at the packet's.
+    /// </remarks>
+    [TestCase(27, 6.6889d)]
+    [TestCase(267, 10.2889d)]
+    [TestCase(1041, 21.8889d)]
+    public void CurTickAt_ADemoThatTf2Played_IsWhatItPrinted(int packet, double printed)
+    {
+        ClientClock clock = new();
+        clock.Note(int.MinValue, 218);
+        clock.Note(0, 403);
+        clock.Note(4, 422);
+
+        ((printed / 0.015d) - clock.CurTickAt(packet)).ShouldBeInRange(0d, 1d);
     }
 
     /// <summary>

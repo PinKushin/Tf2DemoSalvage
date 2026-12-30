@@ -50,6 +50,25 @@ public sealed record EngineConVar(
         ? throw new InvalidOperationException($"{Name}'s default \"{Default}\" is not a number.")
         : _number;
 
+    /// <summary>`ConVar::ClampValue`: the minimum, then the maximum, each only where declared; null when neither moves it.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The bound it is outside of.</returns>
+    public float? ClampValue(float value)
+    {
+        if (Min is { } min && value < min)
+        {
+            return min;
+        }
+
+        return Max is { } max && value > max ? max : null;
+    }
+
+    /// <summary>What a set leaves it with: the text as written, or <c>"%f"</c> of the bound it is outside of (`convar.cpp:791-797`).</summary>
+    /// <param name="value">The text it is set to.</param>
+    /// <returns>Its text.</returns>
+    public string SetTo(string value) =>
+        (Min ?? Max) is not null && ClampValue(ConVarNumber.GetFloat(value)) is { } bound ? bound.ToString("F6", System.Globalization.CultureInfo.InvariantCulture) : value;
+
     private readonly float _number = ConVarNumber.ReadsANumber(Default) ? ConVarNumber.GetFloat(Default) : float.NaN;
 }
 
@@ -184,6 +203,9 @@ public static class EngineConVars
         new("props_break_max_pieces", "-1", Replicated: false, Cheat: false),
         new("props_break_max_pieces_perframe", "-1", Replicated: true, Cheat: false),
         new("cl_phys_timescale", "1.0", Replicated: false, Cheat: true),
+
+        // Whether what falls into water throws any up (`fx_water.cpp:34`).
+        new("cl_show_splashes", "1", Replicated: false, Cheat: false),
 
         // When a sticky arms, which its pulse shows (`tf_weapon_grenade_pipebomb.cpp:51`).
         new("tf_grenadelauncher_livetime", "0.8", Replicated: true, Cheat: true),
@@ -368,6 +390,7 @@ public static class EngineConVars
         new("mat_colorcorrection", "0", Replicated: false, Cheat: false),                    // bin/dxsupport.cfg sets it by level, B1253
         new("mat_colcorrection_disableentities", "0", Replicated: false, Cheat: false),      // c_colorcorrection.cpp:16
         new("r_lightmap_bicubic", "0", Replicated: false, Cheat: false),                     // lightmappedgeneric_dx9_helper.cpp:24
+        new("mat_picmip", "0", Replicated: false, Cheat: false),                             // materialsystem.dll 0x180001bb0, -10 to 4, B1262
         new("mat_filterlightmaps", "1", Replicated: false, Cheat: false),                    // materialsystem.dll 0x180001690, flags 0, B1084
         new("r_glint_alwaysdraw", "0", Replicated: false, Cheat: false),                     // studiorender.dll 0x180001060, B725
         new("r_glint_procedural", "0", Replicated: false, Cheat: false),                     // studiorender.dll 0x1800010a0, B725
@@ -448,6 +471,10 @@ public static class EngineConVars
         new("mp_disable_respawn_times", "0", Replicated: true, Cheat: false),
         new("tf_mvm_buybacks_method", "0", Replicated: true, Cheat: false), // tf_gamerules.cpp:918
         new("tf_mvm_respec_enabled", "1", Replicated: true, Cheat: true), // tf_gamerules.cpp:915
+        new("tf_mvm_respec_limit", "0", Replicated: true, Cheat: true), // tf_gamerules.cpp:916
+        new("tf_mvm_respec_credit_goal", "2000", Replicated: true, Cheat: true), // tf_gamerules.cpp:917
+        new("tf_scoreboard_alt_class_icons", "0", Replicated: false, Cheat: false), // tf_clientscoreboard.cpp:80
+        new("tf_scoreboard_ping_as_text", "0", Replicated: false, Cheat: false), // tf_clientscoreboard.cpp:79
 
         // src/game/shared/gamevars_shared.cpp:24,51: what `CTFSpectatorGUI::UpdateKeyLabels` (tf_spectatorgui.cpp:562,595)
         // hides a dead player's camera keys by (B733). Not CSTRIKE, so `mp_forcecamera` defaults to 1, `OBS_ALLOW_TEAM`.
@@ -469,6 +496,7 @@ public static class EngineConVars
         new("hud_deathnotice_time", "6", Replicated: false, Cheat: false),                     // tf/hud_basedeathnotice.cpp:31
         new("hud_saytext_time", "12", Replicated: false, Cheat: false),                        // hud_basechat.cpp:37
         new("cl_chatfilters", "63", Replicated: false, Cheat: false),                          // hud_basechat.cpp:39
+        new("cl_showtextmsg", "1", Replicated: false, Cheat: false),                           // hud_basechat.cpp:38
         new("cl_hud_minmode", "0", Replicated: false, Cheat: false),                           // tf/clientmode_tf.cpp:288
         new("cl_mvm_wave_status_visible_during_wave", "0", Replicated: false, Cheat: false),   // tf/tf_hud_mann_vs_machine_status.cpp:48
         new("cl_use_tournament_specgui", "0", Replicated: false, Cheat: false),                // tf/vgui/tf_spectatorgui.cpp:77
@@ -488,6 +516,31 @@ public static class EngineConVars
         new("tf_spec_xray", "1", Replicated: true, Cheat: false),                              // shared/tf/tf_gamerules.cpp:747
         new("replay_rendersetting_renderglow", "0", Replicated: false, Cheat: false),          // replay/vgui/replaybrowserrenderdialog.cpp:44
         new("glow_outline_effect_enable", "1", Replicated: false, Cheat: false),               // glow_outline_effect.cpp:20
+
+        // How often a building's new alarm sounds, tf/tf_hud_building_status.cpp:40 (B1309).
+        new("tf_hud_num_building_alert_beeps", "2", Replicated: false, Cheat: false),
+
+        // Damage numbers and the sounds of a hit and of a kill, tf/tf_hud_account.cpp:79-100, :173-174 (B1309).
+        new("hud_combattext", "1", Replicated: false, Cheat: false),
+        new("hud_combattext_healing", "1", Replicated: false, Cheat: false),
+        new("hud_combattext_batching", "0", Replicated: false, Cheat: false),
+        new("hud_combattext_batching_window", "0.2", Replicated: false, Cheat: false, Min: 0.1f, Max: 2f),
+        new("hud_combattext_red", "255", Replicated: false, Cheat: false),
+        new("hud_combattext_green", "0", Replicated: false, Cheat: false),
+        new("hud_combattext_blue", "0", Replicated: false, Cheat: false),
+        new("tf_dingalingaling", "0", Replicated: false, Cheat: false),
+        new("tf_dingaling_volume", "0.75", Replicated: false, Cheat: false, Min: 0f, Max: 1f),
+        new("tf_dingaling_pitchmindmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
+        new("tf_dingaling_pitchmaxdmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
+        new("tf_dingaling_pitch_override", "-1", Replicated: false, Cheat: false),
+        new("tf_dingalingaling_lasthit", "0", Replicated: false, Cheat: false),
+        new("tf_dingaling_lasthit_volume", "0.75", Replicated: false, Cheat: false, Min: 0f, Max: 1f),
+        new("tf_dingaling_lasthit_pitchmindmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
+        new("tf_dingaling_lasthit_pitchmaxdmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
+        new("tf_dingaling_lasthit_pitch_override", "-1", Replicated: false, Cheat: false),
+        new("tf_dingalingaling_repeat_delay", "0", Replicated: false, Cheat: false, Min: 0f),
+        new("tf_dingalingaling_effect", "0", Replicated: false, Cheat: false, Min: 0f, Max: 8f),
+        new("tf_dingalingaling_last_effect", "0", Replicated: false, Cheat: false, Min: 0f, Max: 8f),
     ];
 
     private static readonly Dictionary<string, EngineConVar> ByEngineName =

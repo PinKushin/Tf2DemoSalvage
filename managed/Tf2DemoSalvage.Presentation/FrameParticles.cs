@@ -572,6 +572,9 @@ public sealed class FrameParticles
     /// <summary>Every <c>env_lightglow</c> (B988).</summary>
     private readonly LightGlows _lightGlows = new();
 
+    /// <summary>Every <c>env_explosion</c>'s flash (B1074).</summary>
+    private readonly BlastFlashes _blastFlashes = new();
+
     /// <summary>What the light glows' thinks ask, `engine->IsBoxVisible` of a point, and that question held once.</summary>
     private readonly CurrentVis _vis = new();
 
@@ -864,9 +867,19 @@ public sealed class FrameParticles
             Sees,
             map?.Hdr is true);
 
-        if (sunGlow.Count + lightGlow.Count > 0)
+        // And every blast's flash, a `CGlowOverlay` too (B1074).
+        IReadOnlyList<ParticleBatch> flashes = _blastFlashes.Build(
+            frame.Host?.Effects.Blasts.All,
+            frame.Host?.DrawnTick ?? frame.Tick,
+            frame.Host?.IntervalPerTick ?? 0f,
+            mainEye,
+            new Vector3(ahead, across, above),
+            map?.SpriteMaterials?.TryGetValue(BlastFlashes.Material, out EngineSprite flashSprite) is true ? flashSprite : null,
+            Sees);
+
+        if (sunGlow.Count + lightGlow.Count + flashes.Count > 0)
         {
-            drawnByClass = [.. drawnByClass, .. sunGlow, .. lightGlow];
+            drawnByClass = [.. drawnByClass, .. sunGlow, .. lightGlow, .. flashes];
         }
 
         // `PixelVisibility_EndCurrentView`: the proxies this frame's view counts, read back by the next.

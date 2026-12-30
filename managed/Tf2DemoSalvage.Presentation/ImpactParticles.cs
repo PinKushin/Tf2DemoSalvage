@@ -153,6 +153,11 @@ public sealed class ImpactParticles
     /// <summary>Every spark temp entity's effect, stepped by ticks as the impacts' are.</summary>
     private readonly ImpactEffectRunner _sparkEffects = new();
 
+    /// <summary>Every `env_explosion`'s, likewise (B1074), and those in the window this tick.</summary>
+    private readonly ImpactEffectRunner _blastEffects = new();
+    private readonly List<(int Index, SceneBlast Blast)> _blastsNow = [];
+    private readonly List<(int Index, int Tick, int Seed)> _blastEvents = [];
+
     /// <summary>Every spark in the window this tick, reused.</summary>
     private readonly List<(int Index, SceneSpark Spark)> _sparksNow = [];
 
@@ -208,6 +213,9 @@ public sealed class ImpactParticles
     /// <summary>How many impact effects and how many spark effects are running, for an instrument.</summary>
     internal (int Impacts, int Sparks) Running => (_impactEffects.Count, _sparkEffects.Count);
 
+    /// <summary>How many splashes are running, or were and made nothing.</summary>
+    internal int RunningSplashes => _splashEffects.Count;
+
     /// <summary>Forgets what belonged to the map that is going: its surface colours, its effects and its tracer lines.</summary>
     public void ClearMap()
     {
@@ -215,6 +223,9 @@ public sealed class ImpactParticles
         _thumbnails.Clear();
         _impactEffects.Clear();
         _sparkEffects.Clear();
+        _blastEffects.Clear();
+        _splashEffects.Clear();
+        _dissolveEffects.Clear();
         _tracerLines.Clear();
         _smokeCells.Clear();
         _steamLight.Clear();
@@ -329,6 +340,9 @@ public sealed class ImpactParticles
 
         StepImpactEffects(frame.Tick);
         StepSparks(frame.Tick);
+        StepBlasts(frame.Tick);
+        StepSplashes(frame.Tick);
+        StepDissolves(frame.Tick);
         StepSnow();
     }
 
@@ -543,6 +557,9 @@ public sealed class ImpactParticles
         into.Begin();
         _impactEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
         _sparkEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
+        _blastEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
+        _splashEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
+        _dissolveEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
 
         // A map's own dust and smoke (B990), the host's: dormant or not, as the effect is in the leaf system and not the entity.
         if (_frame.Host?.Entities is { } entities)
@@ -563,6 +580,24 @@ public sealed class ImpactParticles
                 else if (entity.SteamJet is { } jet)
                 {
                     into.Add(jet, LightOf(entity.Index, jet.Ramp), eye, forward, right, up, sees, place);
+                }
+                else if (entity.Screen is { Watch: not null } watch)
+                {
+                    // On the view model of the eyes looked through, which the main view alone draws (`DrawViewModels`).
+                    // One that names no owner is the recorder's, as `DemoHost.Viewmodel` has it.
+                    if (ReferenceEquals(into, _main) && watch.On is { } held && _frame.Followed is { } followed &&
+                        (entities.Get(held)?.ViewModelOwner ?? followed) == followed &&
+                        _models.AttachmentPoint(ViewmodelScene.OffHandEntityIndex, watch.Attachment) is { } face)
+                    {
+                        into.AddToViewModel(watch, _models.ViewModelEffectPoint(face), eye);
+                    }
+                }
+                else if (entity.Screen is { On: { } building } screen)
+                {
+                    if (_models.AttachmentPoint(building, screen.Attachment) is { } panel)
+                    {
+                        into.Add(screen, panel, eye, sees, place);
+                    }
                 }
                 else if (entity is { WorldText: { } text, ShowsText: true })
                 {
@@ -864,6 +899,169 @@ public sealed class ImpactParticles
             },
             trace,
             _drawEffectsAt);
+    }
+
+    /// <summary>Brings every blast's effect to this tick — `C_TEExplosion::PostDataUpdate` (`c_te_explosion.cpp:249-281`; B1074).</summary>
+    /// <remarks>Its flash is <see cref="BlastFlashes"/>'s, its sounds <see cref="ClientFrameSounds"/>'.</remarks>
+    private void StepBlasts(int tick)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_frame.Demo is not { } demo || _frame.Effects is not { } effects || _map is not { } map)
+        {
+            return;
+        }
+
+        IReadOnlyList<SceneBlast> blasts = effects.Blasts.All;
+
+        // The longest of it lives three seconds, as a bullet's flecks do.
+        TickWindow.Between(blasts, static blast => blast.Tick, tick - ImpactWindowTicks, tick, _blastsNow);
+        _blastEvents.Clear();
+
+        foreach ((int index, SceneBlast blast) in _blastsNow)
+        {
+            _blastEvents.Add((index, blast.Tick, SeededDraw.Of(index, 0, salt: 5)));
+        }
+
+        Func<Vector3, Vector3, BspTrace> trace = WorldTrace(map.Level);
+
+        _blastEffects.Advance(
+            _blastEvents,
+            tick,
+            demo.IntervalPerTick,
+            (index, random) => BlastEffects.Create(blasts[index], trace, at => EffectEntities.LightAt(map.Lighting, at), random),
+            trace,
+            _drawEffectsAt);
+    }
+
+    /// <summary>What the client's dead throw up as they fall into water (`PhysicsSplash`, B1074).</summary>
+    private readonly ImpactEffectRunner _splashEffects = new();
+
+    /// <summary>Every splash in the window this tick, reused.</summary>
+    private readonly List<(int Index, BodySplash Splash)> _splashesNow = [];
+
+    /// <summary>`MASK_WATER`: `CONTENTS_WATER | CONTENTS_MOVEABLE | CONTENTS_SLIME`.</summary>
+    private const int WaterMask = 0x4030;
+
+    /// <summary>Every splash the server sent in the window, reused.</summary>
+    private readonly List<(int Index, int Tick)> _sentSplashes = [];
+    private IReadOnlyList<SceneEffectDispatch>? _sentOf;
+    private int _sentListed;
+
+    /// <summary>Lists the splashes among what the server sent as the list grows, so a frame asks the names of its own alone; another list is listed anew.</summary>
+    private void ListSplashes(EffectDispatchFeed? sent)
+    {
+        IReadOnlyList<SceneEffectDispatch> all = sent?.All ?? [];
+
+        if (!ReferenceEquals(all, _sentOf) || all.Count < _sentListed)
+        {
+            (_sentOf, _sentListed) = (all, 0);
+            _sentSplashes.Clear();
+        }
+
+        for (; _sentListed < all.Count; _sentListed++)
+        {
+            string? name = sent!.Names.Name(all[_sentListed].Name);
+
+            if (ImpactEffects.IsSplash(name) || ImpactEffects.IsRipple(name))
+            {
+                _sentSplashes.Add((_sentListed, all[_sentListed].Tick));
+            }
+        }
+    }
+
+    private void StepSplashes(int tick)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_frame.Demo is not { } demo || _map is not { Level: { } level, Lighting: { } lighting })
+        {
+            return;
+        }
+
+        IReadOnlyList<BodySplash> bodies = ClientPhysics.Of(_frame.Host)?.Splashes.All ?? [];
+        EffectDispatchFeed? sent = _frame.Effects?.Dispatches;
+        _sparkEvents.Clear();
+        TickWindow.Between(bodies, static splash => splash.Tick, tick - ImpactWindowTicks, tick, _splashesNow);
+
+        // One runner for both: a corpse's have the even numbers.
+        foreach ((int index, BodySplash splash) in _splashesNow)
+        {
+            _sparkEvents.Add((2 * index, splash.Tick, SeededDraw.Of(index, 0, salt: 6)));
+        }
+
+        ListSplashes(sent);
+
+        for (int each = _sentSplashes.Count - 1; each >= 0 && _sentSplashes[each].Tick > tick - ImpactWindowTicks; each--)
+        {
+            (int index, int at) = _sentSplashes[each];
+
+            if (at <= tick)
+            {
+                _sparkEvents.Add(((2 * index) + 1, at, SeededDraw.Of(index, 1, salt: 6)));
+            }
+        }
+
+        _splashEffects.Advance(_sparkEvents, tick, demo.IntervalPerTick, Made, WorldTrace(level), _drawEffectsAt);
+
+        ImpactEffect? Made(int number, Func<float, float, float> random)
+        {
+            bool shown = ImpactEffects.ShowSplashes(_frame.Host?.Entities);
+
+            if (number % 2 == 0)
+            {
+                BodySplash body = bodies[number / 2];
+                return shown || !body.Hard ? ImpactEffects.BodySplash(body, LightAt, WaterUnder, random) : null;
+            }
+
+            SceneEffectDispatch splash = sent!.All[number / 2];
+            bool ripple = ImpactEffects.IsRipple(sent.Names.Name(splash.Name));
+            return shown || ripple ? ImpactEffects.SentSplash(splash, ripple, LightAt, WaterUnder, random) : null;
+        }
+
+        Vector3 LightAt(Vector3 at) => EffectEntities.LightAt(lighting, at);
+
+        // `UTIL_TraceLine` meets the brush entities too, whose water is found by asking places, as a bullet's is (`BulletWater`).
+        BspTrace WaterUnder(Vector3 from, Vector3 to)
+        {
+            BspTrace world = level.TraceBrushOnly((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f, WaterMask);
+
+            return world.Fraction < 1f || _frame.Host?.Entities is not { } entities || BrushWater.Now(level, entities) is not { } contents
+                ? world
+                : BulletWater.Surface(from, to, contents);
+        }
+    }
+
+    /// <summary>What the dissolving dead throw off (`C_EntityDissolve::DrawModel`, B1303).</summary>
+    private readonly ImpactEffectRunner _dissolveEffects = new();
+
+    /// <summary>How many frames of the dissolving are running, for an instrument.</summary>
+    internal int RunningDissolves => _dissolveEffects.Count;
+
+    private void StepDissolves(int tick)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_frame.Demo is not { } demo || _map is not { Level: { } level } || ClientPhysics.Of(_frame.Host)?.Dissolves is not { } dissolves ||
+            (dissolves.Draws.Count == 0 && _dissolveEffects.Count == 0))
+        {
+            return;
+        }
+
+        IReadOnlyList<DissolveDraw> draws = dissolves.Draws;
+        int first = dissolves.Dropped;
+        _sparkEvents.Clear();
+
+        for (int index = 0; index < draws.Count; index++)
+        {
+            _sparkEvents.Add((first + index, draws[index].Tick, SeededDraw.Of(draws[index].Entity, draws[index].Tick, salt: 7)));
+        }
+
+        // *Interpolated*: from where the view is now, for a frame that passed unseen.
+        (float x, float y, float z) = _frame.Viewing.Origin;
+        (float fx, float fy, float fz) = AngleVectors.Forward(_frame.Viewing.Angles.Pitch, _frame.Viewing.Angles.Yaw);
+        Vector3 eye = new(x, y, z);
+
+        _dissolveEffects.Advance(
+            _sparkEvents, tick, demo.IntervalPerTick, (index, random) => DissolveEffects.Create(draws[index - first], eye, new Vector3(fx, fy, fz), random),
+            WorldTrace(level), _drawEffectsAt);
     }
 
     /// <summary>The world trace the legacy particles collide with — `MASK_SOLID_BRUSHONLY`, terrain included.</summary>

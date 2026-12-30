@@ -1,6 +1,7 @@
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -29,6 +30,43 @@ public sealed class SceneUserMessageTests
                 (10, SceneUserMessage.SayText, System.Convert.ToHexString(sayText)),
             ]);
     }
+
+    /// <summary>
+    /// `Damage` as `MsgFunc_Damage` reads it (tf_hud_damageindicator.cpp:281-314, B1309): a clear bit is no place, and an axis not sent is 0, so a place of
+    /// none is 0 0 0, the camera's own.
+    /// </summary>
+    [TestCase(false, false, null)]
+    [TestCase(true, false, 0f)]
+    [TestCase(true, true, -100f)]
+    public void UserMessages_Damage_SaysHowMuchAndFromWhere(bool placed, bool sentX, float? x)
+    {
+        BitWriter body = new BitWriter().Write(45, 16).Write(0x40, 32).WriteBit(placed);
+
+        if (placed)
+        {
+            body.WriteBit(sentX).WriteBit(false).WriteBit(false);
+        }
+
+        if (sentX)
+        {
+            // A `BitCoord`: whole, no fraction, negative, 99 + 1.
+            body.WriteBit(true).WriteBit(false).WriteBit(true).Write(99, 14);
+        }
+
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoWithMessages(new UserMessage(18, "Damage", body.BitCount, Body: body.Build())));
+        SceneUserMessage kept = played.UserMessages.ShouldHaveSingleItem();
+
+        kept.Name.ShouldBe(SceneUserMessage.DamageName);
+        SceneDamage damage = kept.Damage.ShouldNotBeNull();
+        (damage.Amount, damage.From).ShouldBe((45, x is { } from ? new System.Numerics.Vector3(from, 0f, 0f) : null));
+    }
+
+    /// <summary>Through protocol 14 the message has no bit that says a place follows, and always has one, so its 49 bits with no axis are 0 0 0 (B1309).</summary>
+    [TestCase(14, true)]
+    [TestCase(15, false)]
+    public void Of_AShortDamage_HasAPlaceOnlyInAnOldDemo(int protocol, bool placed) =>
+        SceneDamage.Of([new("damage", 45)], bits: 49, protocol, curTime: 2f)
+            .ShouldBe(new SceneDamage(45, placed ? default(System.Numerics.Vector3) : null, 2f));
 
     [Test]
     public void UserMessages_PlayerPickupWeapon_IsKeptByItsRegisteredName()

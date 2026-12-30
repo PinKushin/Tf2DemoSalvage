@@ -312,6 +312,100 @@ public sealed class VtfTexture
     /// </remarks>
     public uint Flags { get; }
 
+    /// <summary>`TEXTUREFLAGS_NOMIP` (`vtf.h`).</summary>
+    public const uint NoMip = 0x100;
+
+    /// <summary>The size the file asks to be held to, its `LOD` resource: an exponent of 2 for each side, or (0, 0) for none (B1262).</summary>
+    public (byte Width, byte Height) SizeLimit { get; private init; }
+
+    /// <summary>`TEXTUREFLAGS_NOLOD` (`vtf.h`).</summary>
+    private const uint NoLodFlag = 0x200;
+
+    /// <summary>`mat_picmip`'s lowest (`materialsystem.dll` `0x180001bb0`: 0 by default, from -10 to 4).</summary>
+    public const int LowestPicmip = -10;
+
+    /// <summary>`mat_picmip`'s highest.</summary>
+    public const int HighestPicmip = 4;
+
+    /// <summary>How many of a file's largest levels the engine leaves out (B1262).</summary>
+    /// <param name="width">The file's width.</param>
+    /// <param name="height">Its height.</param>
+    /// <param name="limit">The file's `LOD` resource, two exponents of 2; (0, 0) for none.</param>
+    /// <param name="flags">The VTF's flags word.</param>
+    /// <param name="picmip">`mat_picmip`.</param>
+    /// <returns>The count, 0 for the whole file.</returns>
+    /// <remarks>
+    /// <c>CTexture</c>'s size computation (`materialsystem.dll` of 2026-12-16, `0x1800381d0`), before it counts the levels
+    /// (<see cref="LevelsOnDevice"/>): the size the file's resource says, then a halving for each `mat_picmip` above 0 while both sides are over
+    /// 4, or a doubling for each below 0 up to where a side is the file's. <c>NOLOD</c> passes over the first two.
+    ///
+    /// *Not carried*, as neither does anything in TF2 as it ships: a texture's own limit between the two (`+0x4a`), which the exclude lists of a map set
+    /// (`//MOD/maps/%s_exclude.lst`; TF2 has four) only under the cheat `mat_excludetextures 1`; and the exponents added by name (`0x180102680`), which the developers'
+    /// `mat_texture_list_txlod_sync` keeps for a session. The card's own limit comes last, and no texture of TF2's is over it.
+    /// </remarks>
+    public static int LevelsLeftOut(int width, int height, (byte Width, byte Height) limit, uint flags, int picmip)
+    {
+        bool bound = (flags & NoLodFlag) == 0;
+        (int wide, int tall) = bound && limit is { Width: > 0 and < 31, Height: > 0 and < 31 }
+            ? (Math.Min(width, 1 << limit.Width), Math.Min(height, 1 << limit.Height))
+            : (width, height);
+
+        for (int step = 0; step < picmip && bound && wide > 4 && tall > 4; step++)
+        {
+            (wide, tall) = (wide >> 1, tall >> 1);
+        }
+
+        for (int step = 0; step < -picmip && wide < width && tall < height; step++)
+        {
+            (wide, tall) = (wide * 2, tall * 2);
+        }
+
+        int leftOut = 0;
+
+        while (width >> leftOut > wide || height >> leftOut > tall)
+        {
+            leftOut++;
+        }
+
+        return leftOut;
+    }
+
+    /// <summary>`TEXTUREFLAGS_ALL_MIPS` (`vtf.h:45`).</summary>
+    public const uint AllMips = 0x400;
+
+    /// <summary>How many mip levels the engine puts on the device for a texture of a size (B1256).</summary>
+    /// <param name="width">The width of the largest level used.</param>
+    /// <param name="height">Its height.</param>
+    /// <param name="flags">The VTF's flags word.</param>
+    /// <returns>The count, the largest level included.</returns>
+    /// <remarks>
+    /// **The chain ends with the first level whose smaller side is 32 or less**, unless the texture has <c>ALL_MIPS</c>
+    /// (<c>CTexture</c>'s size computation, `materialsystem.dll` of 2026-12-16, `0x1800381d0`): 256 by 256 has four levels, and one
+    /// of 32 by 32 has itself alone. So a far fence keeps its wire, where the levels below have none left past the material's
+    /// <c>$alphatestreference</c>. *Not carried*: the launch option <c>-forceallmips</c> (`0x180017410`), which gives every texture its whole chain.
+    /// </remarks>
+    public static int LevelsOnDevice(int width, int height, uint flags)
+    {
+        if ((flags & NoMip) != 0)
+        {
+            return 1;
+        }
+
+        if ((flags & AllMips) != 0)
+        {
+            return System.Numerics.BitOperations.Log2((uint)Math.Max(1, Math.Max(width, height))) + 1;
+        }
+
+        int levels = 1;
+
+        for (int smaller = Math.Min(width, height); smaller > 32; smaller >>= 1)
+        {
+            levels++;
+        }
+
+        return levels;
+    }
+
     /// <summary>Whether the texture stores cube faces rather than one image.</summary>
     public bool IsCubeMap => (Flags & EnvmapFlag) != 0;
 
@@ -617,25 +711,26 @@ public sealed class VtfTexture
     /// for.
     /// </remarks>
     /// <param name="length">The whole file's length.</param>
-    private static (int Thumbnail, int Image) Images(ReadOnlySpan<byte> span, int headerSize, long length)
+    private static (int Thumbnail, int Image, (byte Width, byte Height) Limit) Images(ReadOnlySpan<byte> span, int headerSize, long length)
     {
         const int CountAt = 0x44;
         const int EntriesAt = 0x50;
 
         if (span.Length < EntriesAt || BinaryPrimitives.ReadInt32LittleEndian(span[8..]) < 3)
         {
-            return (headerSize, -1);
+            return (headerSize, -1, default);
         }
 
         int resources = BinaryPrimitives.ReadInt32LittleEndian(span[CountAt..]);
 
         if (resources is < 0 or > 32)
         {
-            return (headerSize, -1);
+            return (headerSize, -1, default);
         }
 
         int thumbnail = headerSize;
         int image = -1;
+        (byte Width, byte Height) limit = default;
 
         for (int index = 0; index < resources; index++)
         {
@@ -648,6 +743,13 @@ public sealed class VtfTexture
 
             uint type = BinaryPrimitives.ReadUInt32LittleEndian(span[at..]);
             uint payload = BinaryPrimitives.ReadUInt32LittleEndian(span[(at + 4)..]);
+
+            // `VTF_RSRC_TEXTURE_LOD_SETTINGS`, 'L' 'O' 'D' (`0x444f4c`): its four bytes are the data (B1262).
+            if ((type & 0x00FFFFFF) == 0x444F4C)
+            {
+                limit = (span[at + 4], span[at + 5]);
+                continue;
+            }
 
             // An entry whose data is inline carries no offset to follow.
             if (((type >> 24) & 0x02) != 0 || payload > length)
@@ -670,7 +772,7 @@ public sealed class VtfTexture
             }
         }
 
-        return (thumbnail, image);
+        return (thumbnail, image, limit);
     }
 
     private static VtfTexture DecodeCore(
@@ -752,7 +854,7 @@ public sealed class VtfTexture
         // stored smallest first, so the LARGEST one is barely shifted — the smoke puffs kept their
         // silhouettes and filled with rainbow noise, which reads as a texture-format bug rather than
         // an offset one and sent this project looking at the DXT decoder (B373).
-        (int thumbnailAt, int imageAt) = Images(span, headerSize, head.Length);
+        (int thumbnailAt, int imageAt, (byte Width, byte Height) limit) = Images(span, headerSize, head.Length);
 
         int at = thumbnailAt;
         byte[] thumbnail = [];
@@ -868,7 +970,7 @@ public sealed class VtfTexture
                 levelWidth, levelHeight, (width, height), format, mipCount, [], level, flags,
                 new FileLevels(blocks ? smallerHeld + 1 : 1, Later(maximumSize, face, frame, reread)),
                 frames, frame,
-                lowResFormat, lowResWidth, lowResHeight, thumbnail);
+                lowResFormat, lowResWidth, lowResHeight, thumbnail) { SizeLimit = limit };
         }
 
         if (blocks)
@@ -887,7 +989,7 @@ public sealed class VtfTexture
             return new VtfTexture(
                 levelWidth, levelHeight, (width, height), format, mipCount, [], level, flags, chain,
                 frames, frame,
-                lowResFormat, lowResWidth, lowResHeight, thumbnail);
+                lowResFormat, lowResWidth, lowResHeight, thumbnail) { SizeLimit = limit };
         }
 
         byte[] pixels = Expand(span.Slice(at, bytes), format, levelWidth, levelHeight);
@@ -895,7 +997,7 @@ public sealed class VtfTexture
         return new VtfTexture(
             levelWidth, levelHeight, (width, height), format, mipCount, pixels, level, flags, [],
             frames, frame,
-            lowResFormat, lowResWidth, lowResHeight, thumbnail);
+            lowResFormat, lowResWidth, lowResHeight, thumbnail) { SizeLimit = limit };
     }
 
     /// <summary>Picks the smallest mip whose longest edge still reaches a size.</summary>

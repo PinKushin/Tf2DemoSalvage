@@ -23,9 +23,8 @@ namespace Tf2DemoSalvage.Core.Tests.Schema;
 /// within seven bits. A reading that stops short of that has misread — the class count it found is
 /// a number from the middle of something else — however plausible the tables before it looked.
 ///
-/// Only protocol 15 is read both ways: 14 and below were written the old way and 16 and above the
-/// new, both measured, so trying the other numbering there would be guessing where nothing is in
-/// doubt.
+/// 16 and above is read the new way only: every build there wrote it, measured. 14 and below was written the old way by every build, and the new way by whoever made such
+/// a demo play in today's TF2 (B1297), so there the other is tried where the first does not read whole.
 /// </remarks>
 public sealed class Protocol15SchemaTests
 {
@@ -148,10 +147,26 @@ public sealed class Protocol15SchemaTests
         refusal.Message.ShouldContain("bits before the payload does");
     }
 
+    /// <remarks>
+    /// **A demo made to play in today's TF2 keeps its protocol and has today's tables** (B1297): seven bits to a bit count, which protocol 14 has six of, and
+    /// VectorXY numbered. The control is what a build of that protocol wrote.
+    /// </remarks>
+    [TestCase((ushort)14)]
+    [TestCase((ushort)11)]
+    public void Parse_ASchemaWrittenAgainForTodaysTf2_IsReadWhateverItsProtocol(ushort protocol)
+    {
+        DemoSchema again = SendTableParser.Parse(SyntheticSchema.Write(Later(), 24), protocol);
+        again.Tables.ShouldHaveSingleItem().Properties.ShouldBe(Later().Tables[0].Properties);
+        again.ServerClasses.ShouldBe(Later().ServerClasses);
+
+        DemoSchema own = SendTableParser.Parse(SyntheticSchema.Write(June2009(), protocol), protocol);
+        own.Tables.ShouldHaveSingleItem().Properties.ShouldBe(June2009().Tables[0].Properties);
+    }
+
     [Test]
     public void Parse_ASchemaBuild3862WroteAtProtocol16_IsNotReadTheOldWay()
     {
-        // **Only protocol 15 is read both ways.** At 16 every build numbered with VectorXY — the 2011
+        // **Nothing above protocol 15 is read both ways.** At 16 every build numbered with VectorXY — the 2011
         // pair is the measurement — so an old-numbered schema there is a misread, not another build.
         byte[] old = SyntheticSchema.Write(June2009(), 16, vectorXyNumbering: false);
 

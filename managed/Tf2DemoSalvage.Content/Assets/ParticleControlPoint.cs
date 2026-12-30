@@ -49,7 +49,7 @@ public readonly record struct ParticleControlPoint(
     public static ParticleControlPoint Unoriented(Vector3 at) =>
         new(at, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
 
-    /// <summary>A point on an entity that only yaws — `GetVectors` of a player, whose abs angles carry no pitch (B529).</summary>
+    /// <summary>A point on what only yaws, as what is merged onto a player does; not one that follows his origin, whose entity does not turn (B1265).</summary>
     /// <param name="at">Where it is.</param>
     /// <param name="yaw">The entity's yaw in degrees.</param>
     /// <returns>The point, with `AngleVectors`' forward, right and up.</returns>

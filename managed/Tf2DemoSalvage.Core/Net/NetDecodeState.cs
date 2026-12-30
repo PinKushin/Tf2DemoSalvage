@@ -48,8 +48,9 @@ public sealed class NetDecodeState
     /// named for 9 November 2010) write six, and read at five they are noise from the first
     /// message — 32,497 of 32,511 packets stopped, a server protocol of 30 (B440).
     ///
-    /// **So below 15 the protocol decides the width, above it too, and at 15 the demo does** — see
-    /// <see cref="MessageTypeBits"/>. The failure is loud either way: a wrong width desynchronises
+    /// **So above 15 the protocol decides the width, and at 15 the demo does** — see
+    /// <see cref="MessageTypeBits"/>. **Below it too, though no build wrote six there** (B1297): today's TF2 reads six at any protocol, so a
+    /// demo of 2008 somebody made play in it has its messages written again at six, under the number it had. The failure is loud either way: a wrong width desynchronises
     /// the first message of the signon, and the 2009 POV read at six produced 11,002 unreadable
     /// packets and a server protocol of 25,482 (B17).
     /// </remarks>
@@ -60,9 +61,9 @@ public sealed class NetDecodeState
 
     /// <summary>Width of a message's type field in this demo.</summary>
     /// <remarks>
-    /// **The protocol decides it everywhere but 15.** Build 3862 wrote five bits at 15 and the
+    /// **The protocol decides it above 15.** Build 3862 wrote five bits at 15 and the
     /// builds after it wrote six, still announcing 15, and nothing Valve versioned tells them apart
-    /// (B440). So a state at 15 leaves the width to the first packet it reads —
+    /// (B440). So a state at 15 or below leaves the width to the first packet it reads —
     /// <see cref="NetMessageReader.Read(System.ReadOnlySpan{byte}, NetDecodeState)"/> sets it there,
     /// and until then this answers five, build 3862's width.
     ///
@@ -79,7 +80,7 @@ public sealed class NetDecodeState
 
     /// <summary>Whether the next packet read has to decide <see cref="MessageTypeBits"/>.</summary>
     internal bool MessageTypeBitsUndecided =>
-        _messageTypeBits is null && NetworkProtocol == FiveBitTypeProtocol;
+        _messageTypeBits is null && NetworkProtocol <= FiveBitTypeProtocol;
 
     /// <summary>
     /// The server's own description of itself, once seen. Its <c>MaxClasses</c> determines the
@@ -200,10 +201,11 @@ public sealed class NetDecodeState
     /// <c>SP_MODEL_INDEX_BITS</c> is <c>MAX_MODEL_INDEX_BITS + 1</c>, and the engine creates the
     /// <c>modelprecache</c> table <c>1 &lt;&lt; MAX_MODEL_INDEX_BITS</c> long, so the demo states
     /// the constant it was built with: 2048 entries (12 bits) in every corpus demo through 2013,
-    /// 4096 (13) in modern ones (B489). Until the table is seen, the modern width.
+    /// 4096 (13) in modern ones (B489). Until the table is seen, the modern width, and in a demo somebody converted to
+    /// today's TF2 too, whose table keeps its old length (B1297): one below protocol 15 that has six bits to a type.
     /// </remarks>
     public int ModelIndexBits =>
-        _stringTables.Find(static table => table.Name == ModelPrecacheTable) is { } models
+        !(NetworkProtocol < FiveBitTypeProtocol && MessageTypeBits == NetMessage.TypeBits) && _stringTables.Find(static table => table.Name == ModelPrecacheTable) is { } models
             ? System.Numerics.BitOperations.Log2((uint)models.Capacity) + 1
             : NetMessageReader.ModelIndexBits;
 

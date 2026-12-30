@@ -56,6 +56,7 @@ internal static class SyntheticEffects
         ("CTEExplosion", new SendTable("DT_TEExplosion", NeedsDecoder: true,
         [
             Float("m_vecOrigin[0]"), Float("m_vecOrigin[1]"), Float("m_vecOrigin[2]"), Int("m_nRadius"), Int("m_nMagnitude"),
+            Float("m_fScale"), Int("m_nFlags"),
         ])),
         ("CTETFBlood", new SendTable("DT_TETFBlood", NeedsDecoder: true,
         [
@@ -99,6 +100,10 @@ internal static class SyntheticEffects
         [
             Vector("m_vecOrigin"), Vector("m_vecStart"), Int("m_nEntity"), Int("m_nHitbox"), Int("m_nIndex"),
         ])),
+        (DecalFeed.BrushClassName, new SendTable("DT_TEBSPDecal", NeedsDecoder: true,
+        [
+            Vector("m_vecOrigin"), Int("m_nEntity"), Int("m_nIndex"),
+        ])),
         (DecalFeed.PlayerClassName, new SendTable("DT_TEPlayerDecal", NeedsDecoder: true,
             [Vector("m_vecOrigin"), Int("m_nEntity"), Int("m_nPlayer")])),
     ];
@@ -117,6 +122,9 @@ internal static class SyntheticEffects
 
     /// <summary>A sniper rifle, by its class's name alone: its table is <see cref="WeaponClass"/>'s.</summary>
     public const string RifleClass = "CTFSniperRifle";
+
+    /// <summary>A spy's watch, by its class's name alone: its table is <see cref="WeaponClass"/>'s.</summary>
+    public const string WatchClass = "CTFWeaponInvis";
 
     /// <summary>The corpses' class (<see cref="SyntheticPlayer.DemoOfACorpse"/> has every field of it).</summary>
     public const string RagdollClass = "CTFRagdoll";
@@ -196,6 +204,8 @@ internal static class SyntheticEffects
                 Vector("m_vecOrigin"), Float("m_MinFalloff"), Float("m_MaxFalloff"), Float("m_flCurWeight"), Text("m_netlookupFilename"),
                 Int("m_bEnabled"),
             ]),
+            new("DT_VGuiScreen", NeedsDecoder: true,
+                [Table("baseclass", "DT_BaseEntity"), Float("m_flWidth"), Float("m_flHeight"), Int("m_fScreenFlags"), Int("m_nAttachmentIndex")]),
             new("DT_Precipitation", NeedsDecoder: true,
                 [Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"), Int("m_nPrecipType")]),
 
@@ -207,7 +217,10 @@ internal static class SyntheticEffects
             new("DT_TFGameRules", NeedsDecoder: true, [Int("m_bPlayingMannVsMachine"), Int("m_bTruceActive")]),
             new("DT_TFPlayerShared", NeedsDecoder: true, [Int("m_nPlayerCond"), Int("m_nDisguiseClass"), Int("m_nDisguiseTeam")]),
             new("DT_TFRagdoll", NeedsDecoder: true,
-                [Int("m_iClass"), Int("m_iTeam"), Int("m_iPlayerIndex"), Vector("m_vecRagdollOrigin"), Vector("m_vecRagdollVelocity"), Int("m_bGib")]),
+            [
+                Int("m_iClass"), Int("m_iTeam"), Int("m_iPlayerIndex"), Vector("m_vecRagdollOrigin"), Vector("m_vecRagdollVelocity"), Int("m_bGib"),
+                Int("m_iDamageCustom"), Int("m_bBecomeAsh"), Int("m_bBurning"),
+            ]),
             new("DT_TFGameRulesProxy", NeedsDecoder: true, [Table("tf_gamerules_data", "DT_TFGameRules")]),
             new("DT_BaseDoor", NeedsDecoder: true,
                 [Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"), Vector("m_vecOrigin"), Vector("m_angRotation")]),
@@ -273,6 +286,8 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 15 + EffectTables.Length, ClientSteamJet.ClassName, ClientSteamJet.Table),
                 new ServerClass(players.ServerClasses.Count + 16 + EffectTables.Length, ClientWorldText.ClassName, ClientWorldText.Table),
                 new ServerClass(players.ServerClasses.Count + 17 + EffectTables.Length, ColorCorrectionFeed.ClassName, ColorCorrectionFeed.Table),
+                new ServerClass(players.ServerClasses.Count + 18 + EffectTables.Length, ClientVguiScreen.ClassName, "DT_VGuiScreen"),
+                new ServerClass(players.ServerClasses.Count + 19 + EffectTables.Length, WatchClass, "DT_TFScattergun"),
             ]);
     }
 
@@ -337,6 +352,21 @@ internal static class SyntheticEffects
 
         List<DemoCommand> read = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
         read.Insert(1, SyntheticDemo.PacketAfter(ServerInfo(Schema().ServerClasses.Count, sourceTv: false), 0, signon));
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
+    }
+
+    /// <summary>A demo whose server says more in a packet of its own in the middle of it.</summary>
+    /// <param name="demo">The demo's bytes.</param>
+    /// <param name="tick">The packet's tick, which no other has.</param>
+    /// <param name="said">What it says.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] SayingAt(byte[] demo, int tick, params INetMessage[] said)
+    {
+        ArgumentNullException.ThrowIfNull(demo);
+
+        List<DemoCommand> read = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        int after = read.FindIndex(command => command.Type == DemoCommandType.Packet && command.Tick > tick);
+        read.Insert(after < 0 ? read.Count : after, SyntheticDemo.PacketAfter(ServerInfo(Schema().ServerClasses.Count, sourceTv: false), tick, said));
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
     }
 

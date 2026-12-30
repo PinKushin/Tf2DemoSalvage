@@ -97,6 +97,11 @@ public sealed class MapAssetsLateModelTests
             () => assets.BlendTextures.Count.ShouldBe(assets.Shaders.Count),
             () => assets.Cubemaps.Count.ShouldBe(assets.Shaders.Count),
             () => assets.Textures.Count.ShouldBeGreaterThan(before));
+
+        // A late model's textures are in their files too, so what is let go keeps none of its bytes for a re-upload (B1262): all that is held is made here.
+        assets.ReleaseUploaded();
+        assets.Textures.Sum(static texture => texture?.Image.HeldBytes ?? 0).ShouldBeLessThan(65536);
+        assets.Bumps.Sum(static bump => bump?.Texture.Image.HeldBytes ?? 0).ShouldBeLessThan(65536);
     }
 
     [Test]

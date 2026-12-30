@@ -13,6 +13,7 @@ using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
+using Tf2DemoSalvage.Scene.Tests;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -54,7 +55,7 @@ public sealed class BurstEffectsStepTests
         ExplosionEffects.DefaultEffect, "bullet_tracer01_red", BloodEffects.Impact, BloodEffects.Spray, BloodEffects.SprayFar,
         "water_bulletsplash01", SentryMuzzleFlash.Level1, SentryMuzzleFlash.Level2, "rocketjump_smoke", "muzzle_scattergun",
         WeaponMuzzleFlashes.BackblastSystem, "test_finished", "blood_decap",
-        "burningplayer_corpse", "electrocuted_blue",
+        "burningplayer_corpse", "electrocuted_blue", "drg_fiery_death",
     }.ToDictionary(
         static name => name,
         static name => new ParticleSystem(
@@ -632,8 +633,44 @@ public sealed class BurstEffectsStepTests
 
         BurstEffects.MadeWith(all).ShouldBe(["xms_icicle_impact_dryice", "burningplayer_corpse", "electrocuted_red"]);
         BurstEffects.MadeWith(all with { Team = Blue, Ice = false, Burning = false }).ShouldBe(["electrocuted_blue"]);
-        BurstEffects.MadeWith(all with { Gib = true }).ShouldBeEmpty();
+        BurstEffects.MadeWith(all with { Ice = false, Ash = true }).ShouldBe(["burningplayer_corpse", "electrocuted_red", "drg_fiery_death"]);
+        BurstEffects.MadeWith(all with { Gib = true, Ash = true }).ShouldBeEmpty();
         BurstEffects.MadeWith(Corpse(90, null)).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// One that burns to ash is hidden half a second on: its flames go with it at once, and the ash stays where its body lies, though nothing poses it any
+    /// more (`c_tf_player.cpp:1435-1465`). One that dissolves stops its flames as it is gone, and they go out by themselves (`c_entitydissolve.cpp:578`), B1303.
+    /// </summary>
+    [TestCase("m_bBecomeAsh", 1, 33)]
+    [TestCase("m_iDamageCustom", SceneRagdoll.PlasmaDamage, 134)]
+    public void StepOver_ACorpseThatIsHidden_KeepsItsAshAloneOrStopsItsFlames(string how, int value, int hidden)
+    {
+        const string Flames = "burningplayer_corpse";
+        const string Ash = "drg_fiery_death";
+        bool ash = value == 1;
+        byte[] demo = LoosePropFixture.DemoOfADeath(60f, 0f, gib: false, [("m_bBurning", 1), (how, value)]);
+        ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent()) with { Corpses = LoosePropFixture.JointedBodies() };
+        DemoMoments moments = Hosted.On(demo, new DemoPlayback(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level) }, 0.25));
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        const int Body = RagdollProps.FirstCorpseEntityIndex;
+        const int Dies = LoosePropFixture.Death;
+
+        Through(moments, [.. Enumerable.Range(Dies - 5, hidden + 5).Select(static tick => (double)tick)]).Count.ShouldBe(1);
+        models.Roots[Body] = ParticleControlPoint.Facing(new Vector3(1f, 2f, 3f), 0f);
+        bursts.StepOver(Bleeding(moments, Dies + hidden - 1) with { Seeked = true }, World());
+        bursts.Bursts.Select(static burst => (burst.Definition.Name, burst.StopTick, burst.RemovedWhenUnoffered)).ShouldBe(
+            ash ? [(Flames, null, true), (Ash, null, false)] : [(Flames, null, false)]);
+
+        Through(moments, Dies + hidden);
+        models.Roots.Clear();
+        bursts.StepOver(Bleeding(moments, Dies + hidden) with { Seeked = true }, World());
+
+        Vector3 root = ClientPhysics.Of(moments.Host)!.Corpses.Root(Body)!.Value;
+        bursts.Bursts.Select(static burst => (burst.Definition.Name, burst.StopTick, burst.At.At)).ShouldBe(
+            [ash ? (Ash, (int?)null, root) : (Flames, Dies + hidden, root)]);
     }
 
     /// <remarks>**An ordinary corpse spurts nothing** (`c_tf_player.cpp:1239`), its body answering a head as the bleeding one's does.</remarks>
@@ -872,6 +909,26 @@ public sealed class BurstEffectsStepTests
         bursts.Bursts.ShouldHaveSingleItem().StopTick.ShouldBe(110);
     }
 
+    /// <summary>
+    /// B1265: what follows a player's origin steps, on a landing, along the axes his entity had on each tick, not the yaw he was drawn at.
+    /// </summary>
+    [Test]
+    public void StepOver_AConditionsEffectAtALanding_HasTheAxesHisEntityHadThen()
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(Scout, "rocketjump_smoke", 1, -1, 100, whoeverWatches: true);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds };
+        models.Origins[Scout] = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
+
+        bursts.StepOver(frame, World());
+        bursts.Drawn.Keep(111, [new ScenePlayer(Scout, 40f, 0f, 0f, 2, 125, 1, Yaw: 90f) { AbsAngles = (0f, 20f, 0f) }], []);
+        bursts.StepOver(frame with { Tick = 113, ShownTick = 113, Seeked = true }, World());
+
+        bursts.Bursts.ShouldHaveSingleItem().History.ShouldNotBeNull()(111).At
+            .ShouldBe(ParticleControlPoint.Facing(new Vector3(40f, 0f, 0f), 20f));
+    }
+
     /// <remarks>
     /// B987: what a condition puts on a player is made however the view is, so it is drawn in his own eyes, where what his animation makes is
     /// not; unless its definition is not to be drawn from its own point 0 (particles_new.cpp:541-571).
@@ -898,6 +955,23 @@ public sealed class BurstEffectsStepTests
         bursts.StepOver(Frame(Timeline(), 100, firstPerson: true, followed: Scout) with { Effects = feeds }, world);
 
         bursts.Bursts.ShouldHaveSingleItem().Undrawn.ShouldBe(!drawn);
+    }
+
+    /// <summary>B1308: a dispenser's beam ends 50 above whom it heals, `AddControlPoint( …, 1, pTarget, …, Vector( 0, 0, 50 ) )`, wherever it is drawn.</summary>
+    [Test]
+    public void StepOver_ABeamToWhomItHeals_EndsAtHisChest()
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(Sentry, "rocketjump_smoke", 4, 2, 100, whoeverWatches: true, points: [(1, Scout)], pointsRaised: 50f);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Numbered[(Sentry, 2)] = ParticleControlPoint.Unoriented(new Vector3(0f, 0f, 30f));
+        models.Origins[Scout] = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 5f));
+
+        bursts.StepOver(Frame(Timeline(), 100) with { Effects = feeds }, World());
+
+        ParticleBurst beam = bursts.Bursts.ShouldHaveSingleItem();
+        beam.At.At.ShouldBe(new Vector3(0f, 0f, 30f));
+        beam.Points.ShouldBe([(1, ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 55f)))]);
     }
 
     /// <remarks>

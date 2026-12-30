@@ -88,6 +88,9 @@ public sealed class LoadedMap
     /// <summary>The map's color tables (B1253).</summary>
     public ColorTables? ColorTables { get; private init; }
 
+    /// <summary>The map's payload carts (B1292), found when first asked.</summary>
+    public PayloadCarts Carts => field ??= PayloadCarts.Of(Level.Entities);
+
     /// <summary>What decal each impact leaves, or null for a map read without a demo.</summary>
     public ImpactDecals? ImpactDecals { get; private init; }
 
@@ -143,6 +146,9 @@ public sealed class LoadedMap
         return used;
     }
 
+    /// <summary>The materials the client's own quads draw with on any level: the impact effects' and a dispenser's gauge (B1315).</summary>
+    internal static IReadOnlyList<string> EffectMaterials { get; } = [.. ImpactEffects.Materials, .. VguiScreenDraw.Materials];
+
     /// <summary>
     /// **The particle systems this demo precaches** (B415, B905), whose materials a map load resolves. Definitions for all
     /// 9,050 are read regardless; this is the set whose TEXTURES get uploaded: every name in the demo's
@@ -178,6 +184,7 @@ public sealed class LoadedMap
                 // systems the client makes with no message naming them (B905).
                 .. TableNames(precached, PrecacheArrivals.ParticleTableName),
                 .. BulletWater.Systems,
+                .. ImpactEffects.SlimeSplashes,
 
                 // Both teams' crit-boost glows (B903 part 5), which the server precaches (tf_player.cpp:3034-3035) and so are in
                 // the table above for any demo recorded with them. Kept for a table that lacks them, since the client makes
@@ -194,6 +201,11 @@ public sealed class LoadedMap
 
                 // And a damaged building on itself (B1043).
                 .. ClientBuilding.Systems,
+
+                // And what a player makes on himself, a dispenser on those it heals, and a hit on whom it hits (B1307, B1308).
+                .. PlayerEffects.Systems,
+                .. ClientDispenser.Systems,
+                .. HitEffects.Systems,
 
                 // And what the models of a match list for themselves (B1026).
                 .. ModelEffect.Systems,
@@ -403,7 +415,7 @@ public sealed class LoadedMap
                     decalMaterials: decalMaterials,
                     effectMaterials: precached is null
                         ? []
-                        : [.. ImpactEffects.Materials, .. ImpactEffects.SmokeMaterials(level.Entities), .. items.WorldTextFonts.Select(WorldTextFonts.MaterialOf)],
+                        : [.. EffectMaterials, .. ImpactEffects.SmokeMaterials(level.Entities), .. items.WorldTextFonts.Select(WorldTextFonts.MaterialOf)],
 
                     // The demo's war painted items' forced materials and composite textures (B754).
                     painted: precached is null ? null : game.Weapons.PaintedIn(items.ItemWires));

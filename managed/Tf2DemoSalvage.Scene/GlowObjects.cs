@@ -27,7 +27,8 @@ public readonly record struct GlowObject(int Entity, Vector3 Color, float Alpha 
 /// here as soon as he takes the flag or a disguise; and of two objects on one thing the later slot's color wins there, the spectator's here.
 /// The two draw flags of an object are left out: every way of drawing with either marks the whole shape in the stencil (:176-250), so the outline
 /// is the same.
-/// *Not kept* (B1228): a dropped weapon's (tf_dropped_weapon.cpp:416), the Mannpower and coach's (c_tf_player.cpp:11357-11371), and what
+/// A dropped weapon's is <see cref="TfTargetId.DroppedWeaponGlows"/>', which knows what the local player can take.
+/// *Not kept* (B1228): the Mannpower and coach's (c_tf_player.cpp:11357-11371), and what
 /// `ForcedMaterialOverride` loses while an ÜberCharged player is among those outlined (c_tf_player.cpp:8446-8463); a brush model's, should a map's
 /// `tf_glow` or train be one.
 /// Mann vs. Machine's money makes none: nothing sets `m_bShouldGlowForLocalPlayer` (c_entity_currencypack.cpp:16).
@@ -96,10 +97,14 @@ public static class GlowObjects
     /// <param name="state">The frame, as the HUD reads it.</param>
     /// <param name="table">What the client holds of each entity.</param>
     /// <param name="isDormant">Whether an entity is out of the client's view.</param>
-    /// <param name="spectated">Those `CTFHudSpectatorExtras` switched on (<see cref="TfHudSpectatorExtras.Glowing"/>).</param>
+    /// <param name="spectated">
+    /// Those the HUD finds: `CTFHudSpectatorExtras`' (<see cref="TfHudSpectatorExtras.Glowing"/>) and the dropped weapons.
+    /// </param>
     /// <param name="into">The list, cleared first; an entity is in it once.</param>
+    /// <param name="cart">The cart of a train's watcher in a demo older than `m_hGlowEnt` (<see cref="PayloadCarts"/>); null for none.</param>
     public static void Into(
-        HudState state, EntityStateTable table, Func<int, bool> isDormant, IEnumerable<GlowObject> spectated, ICollection<GlowObject> into)
+        HudState state, EntityStateTable table, Func<int, bool> isDormant, IEnumerable<GlowObject> spectated, ICollection<GlowObject> into,
+        Func<EntityState, int?>? cart = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(isDormant);
@@ -124,7 +129,7 @@ public static class GlowObjects
 
         foreach (EntityState entity in table.All)
         {
-            if (Made(state, table, entity) is { } glow && !isDormant(entity.EntityIndex))
+            if (!isDormant(entity.EntityIndex) && Made(state, table, entity, cart) is { } glow)
             {
                 Add(glow);
             }
@@ -132,12 +137,12 @@ public static class GlowObjects
     }
 
     /// <summary>The outline an entity makes, of itself or of another; null for none.</summary>
-    private static GlowObject? Made(HudState state, EntityStateTable table, EntityState entity)
+    private static GlowObject? Made(HudState state, EntityStateTable table, EntityState entity, Func<EntityState, int?>? cart)
     {
         return entity.ClassName switch
         {
             // c_team_train_watcher.cpp:77-92.
-            "CTeamTrainWatcher" => table.Resolve(entity.Integer("DT_TeamTrainWatcher.m_hGlowEnt")) is { } train
+            "CTeamTrainWatcher" => CartOf(table, entity, cart) is { } train
                 ? new GlowObject(train, OfTeam(TeamOf(entity)))
                 : null,
 
@@ -162,6 +167,10 @@ public static class GlowObjects
         };
     }
 
+    /// <summary>`m_hGlowEnt`, or what it would be where the server had no such property: one that has it states it in the watcher's baseline, since no proxy withholds it (team_train_watcher.cpp:139).</summary>
+    private static int? CartOf(EntityStateTable table, EntityState watcher, Func<EntityState, int?>? cart) =>
+        watcher.Integer("DT_TeamTrainWatcher.m_hGlowEnt") is { } named ? table.Resolve(named) : cart?.Invoke(watcher);
+
     private static int TeamOf(EntityState entity) => entity.Integer("DT_BaseEntity.m_iTeamNum") ?? 0;
 
     private static Vector3 OfTrap(int team) => team == SceneTeams.Red ? new Vector3(150f, 0f, 0f) : new Vector3(0f, 0f, 150f);
@@ -174,7 +183,7 @@ public static class GlowObjects
             return OfPlayer(state, player);
         }
 
-        return OfTeam(entity.ClassName is PlayerClass or "CTFTankBoss" || SceneBuilding.IsBuilding(entity.ClassName) ? TeamOf(entity) : SceneTeams.Unassigned);
+        return OfTeam(entity.ClassName is PlayerClass or "CTFTankBoss" or SceneBuilding.SapperClass || SceneBuilding.IsBuilding(entity.ClassName) ? TeamOf(entity) : SceneTeams.Unassigned);
     }
 
     /// <summary>`RecvProxy_IntToColor32`: red in the top byte, the alpha in the lowest.</summary>

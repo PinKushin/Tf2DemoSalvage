@@ -92,12 +92,10 @@ public sealed class InterpolationSchedule
     /// <returns>The delay.</returns>
     public int TicksAt(double tick) => _ticks[IndexAt(tick)];
 
-    /// <summary>The delay at a time on the demo's clock, in seconds, for a reader that keeps time rather than ticks.</summary>
-    /// <param name="seconds">The time.</param>
+    /// <summary><see cref="TicksAt"/> in seconds.</summary>
+    /// <param name="tick">The demo's tick, fractional between two; never a time over the interval, which `curtime` is not that of (B1267).</param>
     /// <returns>The delay in seconds, whole ticks as `TICKS_TO_TIME` gives it.</returns>
-    /// <remarks>A millionth of a tick added before the floor, as `FireTick` does, so an exact tick that division leaves a
-    /// hair short is not read as the one before (B848 review 2, Sonnet).</remarks>
-    public double SecondsAtTime(double seconds) => TicksAt((seconds / Interval) + 1e-6d) * Interval;
+    public double SecondsAt(double tick) => TicksAt(tick) * Interval;
 
     private double Interval => IntervalPerTick > 0d ? IntervalPerTick : SceneMath.Tf2TickInterval;
 

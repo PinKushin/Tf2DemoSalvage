@@ -71,7 +71,7 @@ public sealed class GlowEffectsTests
             models.InCluster.ShouldContain(2, "the control");
         }
 
-        new GlowEffects(models).Step(new HudState(true, true, 0, 0, false), spectated, host, drawn, device);
+        new GlowEffects(models).Step(new HudState(true, true, 0, 0, false), spectated, host, drawn, device, carts: null);
         return device;
     }
 

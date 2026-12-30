@@ -150,6 +150,15 @@ public sealed class CorpseBody
     internal Vector3? Touched { get; set; }
 
     internal bool WasAwake { get; set; }
+
+    /// <summary>
+    /// Its entity's `GetAbsOrigin()` during a step: where the last one left its root (`RagdollMoved`), and before its first where the player was drawn
+    /// (`c_tf_player.cpp:772`). Kept only where there is water to fall into.
+    /// </summary>
+    internal Vector3 Stood { get; set; }
+
+    /// <summary>And its `GetAbsAngles()`' yaw: the player's before its first step, none after.</summary>
+    internal float StoodYaw { get; set; }
 }
 
 /// <summary>
@@ -403,6 +412,7 @@ public sealed class ClientCorpses
         }
 
         body.Prop = waiting;
+        (body.Stood, body.StoodYaw) = (new Vector3(waiting.Pose.X, waiting.Pose.Y, waiting.Pose.Z), waiting.Pose.Yaw);
         body.Made = frame.Tick;
         body.Shape = seed.Shape;
         body.Gib = seed.Gib;
@@ -411,7 +421,7 @@ public sealed class ClientCorpses
         body.Ragdoll = seed.Gib ? Thrown(world, seed) : Fallen(world, seed, body);
 
         // `CRagdoll::Init`: "It's moving now..." — the clock at creation (`ragdoll.cpp:124-125`).
-        body.Ragdoll.LastOriginChange = frame.Clock.CurTickAt(begins) * (double)frame.Interval;
+        body.Ragdoll.LastOriginChange = frame.CurTime;
     }
 
     /// <summary>
@@ -558,6 +568,18 @@ public sealed class ClientCorpses
         }
     }
 
+    /// <summary>`RagdollMoved` (`c_baseanimating.cpp:4606-4609`), once what the step's touches ask of where each stood is answered.</summary>
+    internal void Moved()
+    {
+        foreach (CorpseBody body in _bodies.Values)
+        {
+            if (body is { Gib: false, Ragdoll: { } ragdoll } && (body.WasAwake || ragdoll.AnyAwake))
+            {
+                (body.Stood, body.StoodYaw) = (ragdoll.State()[0].Position, 0f);
+            }
+        }
+    }
+
     /// <summary>After it: each one's `VPhysicsUpdate`.</summary>
     internal void AfterStep(PhysicsFrame frame)
     {
@@ -613,6 +635,12 @@ public sealed class ClientCorpses
 
         return null;
     }
+
+    /// <summary>The same, and of one that plays its death animation yet, where he died.</summary>
+    /// <param name="entity">The index it is drawn under.</param>
+    /// <returns>It; null for one that is not here.</returns>
+    public Vector3? Place(int entity) => Root(entity) ??
+        (_bodies.GetValueOrDefault(entity)?.Waiting is { Pose: { } stood } ? new Vector3(stood.X, stood.Y, stood.Z) : null);
 
     /// <summary>Where one's root body is; null for one that has none.</summary>
     /// <param name="entity">The index it is drawn under.</param>

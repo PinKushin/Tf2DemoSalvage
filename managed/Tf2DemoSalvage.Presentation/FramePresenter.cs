@@ -383,7 +383,14 @@ public sealed partial class FramePresenter
     /// <returns>The HUD's state.</returns>
     public HudState HudStateAt(in HudView view, float[] worldToScreen, in ViewFrame frame, Func<FreeCamera?> eye) =>
         WithFreezeCallouts(
-            WithIdTargets(HudStates.At(view, _moments.PlayersShownAt(view.Tick), worldToScreen), view.Tick, frame, eye), view.Tick, frame);
+            WithIdTargets(
+                HudStates.WithHungBuildings(
+                    HudStates.At(view, _moments.PlayersShownAt(view.Tick), worldToScreen), _models, view.Host),
+                view.Tick,
+                frame,
+                eye),
+            view.Tick,
+            frame);
 
     /// <summary>
     /// What the freeze panel's callouts point at (B752): the local player's spawned gibs and simulated ragdoll, and a
@@ -597,7 +604,8 @@ public sealed partial class FramePresenter
         // The HUD as it last ran says who is watched and what is set (B1228). A frame between a seek's batches has none: it poses nothing (B1013).
         if (_vguiHud is { } hud && !Skipping && GlowObjects.Shown(hud.Viewport.State))
         {
-            _glows.Step(hud.Viewport.State, hud.SpectatorExtras.Glowing, Host, _moment.Drawn, device);
+            _glows.Step(
+                hud.Viewport.State, [.. hud.SpectatorExtras.Glowing, .. hud.MainTargetId.DroppedWeaponGlows(hud.Viewport.State)], Host, _moment.Drawn, device, _frame.Loaded?.Carts);
         }
         else
         {
@@ -631,7 +639,8 @@ public sealed partial class FramePresenter
         // counter named, even in an empty view (finding 86).
         long partAt = Parts is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
 
-        _lights.Step(new LightStyleFrame(_frame.Demo?.IntervalPerTick ?? 0f, _frame.Loaded, tick, _moment.WorldLights, _moment.Drawn, _walk, Host?.LightStyles), device);
+        _lights.Step(
+            new LightStyleFrame(_frame.Loaded, tick, _moment.WorldLights, _moment.Drawn, _walk, Host?.CurTime ?? 0f, Host?.LightStyles), device);
 
         partAt = Part("camera particles/lights", partAt);
 

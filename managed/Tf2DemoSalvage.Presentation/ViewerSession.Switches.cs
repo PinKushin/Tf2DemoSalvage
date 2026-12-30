@@ -373,6 +373,12 @@ public sealed partial class ViewerSession
         // `r_3dsky` and the rest, handed to the device by the settings' own table, as at the hand-over.
         else if (_settingsOwner.ApplyLive(set.Name))
         {
+            // The one of them that can cost the device its world (`Device3D.PicMip`), which is then read again as a lost device's is (B1262).
+            if (set.Name.Equals(Scene.ViewerSettings.PicMipCommand, StringComparison.OrdinalIgnoreCase) && _device is Scene.IViewerDevice { HasWorld: false })
+            {
+                ProjectMap();
+            }
+
             _renderLog.LogInformation("{Message}", $"{set.Name} {set.Value}");
             _window.Redraw();
         }

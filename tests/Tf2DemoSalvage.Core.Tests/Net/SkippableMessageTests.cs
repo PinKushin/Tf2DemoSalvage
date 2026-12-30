@@ -351,6 +351,18 @@ public sealed class SkippableMessageTests
         messages.OfType<NetTickMessage>().ShouldHaveSingleItem().Tick.ShouldBe(2424);
     }
 
+    /// <remarks>A demo converted to today's TF2 has its messages as that TF2 reads them, and its tables as long as they were (B1297). The control is a build's own.</remarks>
+    [TestCase((ushort)14, NetMessage.TypeBits, 13)]
+    [TestCase((ushort)14, NetMessage.OldTypeBits, 11)]
+    [TestCase((ushort)15, NetMessage.TypeBits, 11)]
+    public void ModelIndexBits_WithA1024ModelPrecache_AreTodaysOnlyInAConvertedDemo(ushort protocol, int typeBits, int expected)
+    {
+        NetDecodeState state = new() { NetworkProtocol = protocol, MessageTypeBits = typeBits };
+        state.AddStringTable("modelprecache", 1024);
+
+        state.ModelIndexBits.ShouldBe(expected);
+    }
+
     [Test]
     public void BspDecal_WithoutAnEntity_OmitsBothIndices()
     {

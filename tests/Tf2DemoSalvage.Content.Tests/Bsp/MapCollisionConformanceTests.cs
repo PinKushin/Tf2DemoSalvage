@@ -140,6 +140,26 @@ public sealed class MapCollisionConformanceTests
         table.Materials[8].ShouldBe("default", "the repeat that a name-keyed table would swallow");
     }
 
+    /// <summary>Each `fluid` block as `vbsp` writes one (`ivp.cpp:359-372`), one after another and between solids, none taking from its neighbor (B1302).</summary>
+    [Test]
+    public void Parse_FluidBlocks_ReadsEachOnesOwn()
+    {
+        MapSurfaceTable table = MapSurfaceTable.Parse(
+            """
+            staticsolid { "index" "1" "contents" "65536" }
+            fluid { "index" "2" "surfaceprop" "slime" "damping" "0.01" "contents" "32" "surfaceplane" "0 0 1 -180.5" "currentvelocity" "0 0 0" }
+            fluid { "index" "3" }
+            staticsolid { "index" "4" "contents" "1" }
+            """);
+
+        table.Fluids.ShouldBe(
+        [
+            new MapFluid(2, "slime", 0.01f, new System.Numerics.Vector4(0f, 0f, 1f, -180.5f)),
+            new MapFluid(3, "water", 0f, default),
+        ]);
+        table.StaticSolids.ShouldBe([(1, 65536), (4, 1)]);
+    }
+
     /// <remarks>
     /// **`virtualterrain` is an empty block and its PRESENCE is the fact.** A map compiled with
     /// displacement collision carries it; the block has no keys, so a reader that only gathered

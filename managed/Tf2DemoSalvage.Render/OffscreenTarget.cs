@@ -108,13 +108,16 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         // Hardware first, then WARP. WARP is a full software implementation of the same feature
         // levels, so the same assertions hold on a machine with no adapter.
         // `TF2VIEW_WARP` here too, so one test can be run as a machine with no GPU runs it.
+        // PreventInternalThreadingOptimizations: a card's driver makes no threads of its own, one of which is taken to put a better build of a shader in
+        // its first one's place, so one draw is one picture however often it is drawn (B1268). Only here: the viewer's device keeps the driver's
+        // threads. Not for WARP, which never differed and would rasterize on this one thread.
         foreach (D3DDriverType driver in Device3D.SoftwareRasteriserWanted ? [D3DDriverType.Warp] : new[] { D3DDriverType.Hardware, D3DDriverType.Warp })
         {
             int result = d3d.CreateDevice(
                 default(ComPtr<IDXGIAdapter>),
                 driver,
                 0,
-                0u,
+                driver == D3DDriverType.Hardware ? (uint)CreateDeviceFlag.PreventInternalThreadingOptimizations : 0u,
                 null,
                 0u,
                 D3D11.SdkVersion,
@@ -888,6 +891,13 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <summary>Whether what is drawn is a main view's, its opaque draws' depth in alpha (B781). Set before the first draw.</summary>
     public bool DepthToAlpha { get; set; }
 
+    /// <summary>`mat_queue_mode 0`'s order of a model's proxies and its draw (<see cref="WorldRenderer.SingleThreaded"/>).</summary>
+    public bool SingleThreaded
+    {
+        get => EnsureWorld().SingleThreaded;
+        set => EnsureWorld().SingleThreaded = value;
+    }
+
     /// <summary>The world renderer, created on first ask with this target's gamma twin registered (B641).</summary>
     [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_world))]
     private WorldRenderer EnsureWorld()
@@ -997,6 +1007,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="alpha">The entity's `GetFxBlend() / 255` (B973).</param>
     /// <param name="modulate">The entity's own color, or null for white (B974).</param>
     /// <param name="conditions">What its <c>InvulnLevel</c> and <c>ShieldFalloff</c> write (B991), or null for both at 1.</param>
+    /// <param name="pass">Which half of it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **The model path is not the world path and the difference has hidden a defect.** Every
@@ -1042,7 +1053,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         (float Red, float Green, float Blue)? glow = null,
         float alpha = 1f,
         (float Red, float Green, float Blue)? modulate = null,
-        ConditionProxies? conditions = null)
+        ConditionProxies? conditions = null,
+        ModelPass pass = ModelPass.EntireModel)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(batches);
@@ -1141,7 +1153,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
                 _context, Posed, model, _world.ModelBatches(Posed), light, sun, bones: bones?.Count ?? 0, bothSides: bothSides,
                 origin: origin, locals: locals, overrideMaterial: overrideMaterial, bakedColours: bakedColours, cloak: cloak,
                 flex: flex, flexRange: flexRange, eyes: eyes, mouth: mouth, weaponSkin: weaponSkin, glow: glow,
-                alpha: alpha, modulate: modulate, conditions: conditions);
+                alpha: alpha, modulate: modulate, conditions: conditions, pass: pass);
         }
         finally
         {
@@ -1185,6 +1197,15 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         _uploaded = assets;
         return (_world.UploadedMaterials, _world.FirstMaterialView, _world.TextureUploads);
     }
+
+    /// <summary>Sets `mat_picmip` for what goes up after it (<see cref="Picmip"/>, B1262).</summary>
+    /// <param name="value">The setting.</param>
+    internal void SetPicmip(int? value) => Picmip.Set(_device, value);
+
+    /// <summary>What <see cref="WorldRenderer.SizeOnDevice"/> says.</summary>
+    /// <param name="material">The material.</param>
+    /// <returns>The size and the count of levels.</returns>
+    internal (int Width, int Height, int Levels) SizeOnDevice(int material) => _world?.SizeOnDevice(material) ?? default;
 
     /// <summary>Every uploaded material's base texture view (<see cref="WorldRenderer.MaterialViews"/>).</summary>
     internal IReadOnlyList<nint> MaterialViews => _world?.MaterialViews ?? [];
@@ -1378,10 +1399,14 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="plan">The plan.</param>
     /// <param name="source">The source textures by name.</param>
     /// <returns>The composite's RGBA8 texels, sRGB-encoded, or null where it failed.</returns>
-    internal byte[]? Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan plan, Func<string, MapTexture?> source)
+    internal byte[]? Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan plan, Func<string, MapTexture?> source) =>
+        Composite(plan, source, out _);
+
+    /// <summary><see cref="Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan, Func{string, MapTexture?})"/>, and how many mips it has.</summary>
+    internal byte[]? Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan plan, Func<string, MapTexture?> source, out int levels)
     {
         using CompositorRenderer compositor = CompositorRenderer.Create(_device);
-        return compositor.CompositeToRgba(_device, _context, plan, source);
+        return compositor.CompositeToRgba(_device, _context, plan, source, out levels);
     }
 
     private ExposureHistogram? _exposure;

@@ -147,7 +147,7 @@ public sealed class HudTexture
     }
 
     /// <summary>`texCoords`: half a texel in from each edge of `rc` (hud.cpp:728).</summary>
-    private (float S0, float T0, float S1, float T1) TexCoords(IVguiSurface surface)
+    internal (float S0, float T0, float S1, float T1) TexCoords(IVguiSurface surface)
     {
         (int wide, int tall) = surface.DrawGetTextureSize(TextureFile);
 

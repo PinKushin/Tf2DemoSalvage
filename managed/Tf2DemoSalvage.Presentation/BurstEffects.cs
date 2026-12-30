@@ -182,6 +182,9 @@ public sealed class BurstEffects
     /// <summary>What the client created on an entity itself sits above the glows' (B963).</summary>
     private const long CreatedKeys = 13L << 32;
 
+    /// <summary>A corpse's splashes in slime (B1074).</summary>
+    private const long SlimeKeys = 15L << 32;
+
     /// <summary>
     /// An econ item's attached effects sit above every other burst's, in a space wide enough for start, entry and entity
     /// whole (<see cref="EconKey"/>; B69 g, review F).
@@ -289,8 +292,11 @@ public sealed class BurstEffects
     /// <summary>Every player's position this tick by entity, as the frame drew him.</summary>
     private readonly Dictionary<int, Vector3> _playersNow = [];
 
-    /// <summary>Every player's yaw this tick by entity, filled with <see cref="_playersNow"/>.</summary>
+    /// <summary>The yaw every player is drawn at this tick by entity, which what is merged onto him goes by; filled with <see cref="_playersNow"/>.</summary>
     private readonly Dictionary<int, float> _yawsNow = [];
+
+    /// <summary>Every player's `GetAbsAngles()` this tick by entity, which what follows his origin goes by (<see cref="OnPlayer"/>).</summary>
+    private readonly Dictionary<int, (float Pitch, float Yaw, float Roll)> _anglesNow = [];
 
     /// <summary>Where each played frame drew every player, a seek's window included (<see cref="KeepDrawn"/>).</summary>
     private readonly DrawnPlayerHistory _drawn = new();
@@ -718,6 +724,7 @@ public sealed class BurstEffects
         AddBlood(tick, systems, viewing);
         partAt = Part("camera particles/bursts/blood", partAt);
         AddSplashes(tick, systems);
+        AddSlimeSplashes(tick, systems);
         partAt = Part("camera particles/bursts/splashes", partAt);
         AddSentryMuzzleFlashes(tick, systems);
         partAt = Part("camera particles/bursts/sentries", partAt);
@@ -980,13 +987,23 @@ public sealed class BurstEffects
     {
         _playersNow.Clear();
         _yawsNow.Clear();
+        _anglesNow.Clear();
 
         foreach (ScenePlayer player in players)
         {
             _playersNow[player.EntityIndex] = new Vector3(player.X, player.Y, player.Z);
             _yawsNow[player.EntityIndex] = player.Yaw;
+            _anglesNow[player.EntityIndex] = player.AbsAngles;
         }
     }
+
+    /// <summary>
+    /// A point that follows a player's origin, `PATTACH_ABSORIGIN_FOLLOW`: on the axes of `pPoint->hEntity->GetVectors`
+    /// (`particle_property.cpp:633-640`), his `GetAbsAngles()` (`c_baseentity.cpp:1348-1370`), so the map's axes for anyone but the
+    /// local player, however he is turned (B1265).
+    /// </summary>
+    private static ParticleControlPoint OnPlayer(Vector3 at, (float Pitch, float Yaw, float Roll) angles) =>
+        Turned(default(SceneEffectDispatch) with { Origin = (at.X, at.Y, at.Z), Angles = angles });
 
     /// <summary>A tracer's near-miss whiz, when it passes the listener and none has played in the last 0.1 s.</summary>
     private void Whiz(int tick, (float X, float Y, float Z) from, (float X, float Y, float Z) to, Vector3 eye, ClientSoundOrder order)
@@ -1187,6 +1204,32 @@ public sealed class BurstEffects
         }
     }
 
+    /// <summary>`VectorAngles( normal )` of level water: a point that looks straight up (`fx_water.cpp:382-383`).</summary>
+    private static ParticleControlPoint StraightUp(Vector3 at) =>
+        Turned(default(SceneEffectDispatch) with { Origin = (at.X, at.Y, at.Z), Angles = (270f, 0f, 0f) });
+
+    /// <summary>What a corpse throws up as it falls into slime: `FX_GunshotSlimeSplash`, five in one place (B1074); water's are <see cref="ImpactParticles"/>'.</summary>
+    private void AddSlimeSplashes(int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if ((_frame.Entities?.Physics as ClientPhysics)?.Splashes.All is not { Count: > 0 } splashes || !ImpactEffects.ShowSplashes(_frame.Entities) ||
+            !systems.TryGetValue(ImpactEffects.SlimeSplash(4f), out ParticleSystem? definition))
+        {
+            return;
+        }
+
+        for (int index = splashes.Count - 1; index >= 0 && splashes[index].Tick >= tick - ParticleDispatchWindowTicks; index--)
+        {
+            BodySplash splash = splashes[index];
+
+            for (int one = 0; splash is { Slime: true, Hard: true } && splash.Tick <= tick && one < BodySplash.HardSplashes; one++)
+            {
+                _burstsNow.Add(new ParticleBurst(
+                    SlimeKeys + ((long)index * BodySplash.HardSplashes) + one, definition, StraightUp(splash.Center), splash.Tick));
+            }
+        }
+    }
+
     /// <summary>Adds the impact puff and spray of every blood event in the window — `TFBloodSprayCallback` (B415).</summary>
     /// <remarks>
     /// **The spray is turned against the view when the blood ARRIVES**, as `MainViewOrigin` and `MainViewAngles` are
@@ -1339,17 +1382,30 @@ public sealed class BurstEffects
                 break;
             }
 
+            // `StopParticlesNamed( "drg_fiery_death", true, true )`: all but that, and at once. One that dissolved stops them, and they go out (B1303).
+            (int Tick, bool Ash)? hidden = ClientPhysics.Of(host)?.Dissolves.HiddenAt(body);
+
+            if (hidden is { Ash: true } && system != AshEffect)
+            {
+                continue;
+            }
+
+            int? stops = hidden is { Ash: false } gone ? gone.Tick : null;
+            bool atOnce = corpse.Ash && system != AshEffect;
+
             if (system == DecapitationBlood)
             {
                 if (_models.AttachmentPoint(body, "head") is { } head)
                 {
-                    _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick));
+                    _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick, StopTick: stops) { RemovedWhenUnoffered = atOnce });
                 }
             }
-            else if ((Animates(host, body) ? _models.AbsOrigin(body) : Fallen(body)) is { } at)
+            else if (((Animates(host, body) ? _models.AbsOrigin(body) : Fallen(body)) ?? Lying(host, body, hidden is not null || corpse.Ash)) is { } at)
             {
-                _burstsNow.Add(new ParticleBurst(key, definition, at, corpse.FirstTick)
+                _burstsNow.Add(new ParticleBurst(key, definition, at, corpse.FirstTick, StopTick: stops)
                 {
+                    RemovedWhenUnoffered = atOnce,
+
                     // The boxes are on the bones, and the prop's own pose is where he died: they were posed with this point.
                     Model = () => _models.PosedHitboxes(body) is { } posed ? (posed.Boxes, at.At) : null,
                 });
@@ -1363,6 +1419,13 @@ public sealed class BurstEffects
 
     /// <summary>`GetRagdollOrigin()` and no angles, which `RagdollMoved` puts the entity at (`c_baseanimating.cpp:4608-4609`).</summary>
     private ParticleControlPoint? Fallen(int body) => _models.RootBone(body) is { } root ? ParticleControlPoint.Facing(root.At, 0f) : null;
+
+    /// <summary>
+    /// The same by the physics, for one that is hidden, whose bones nothing sets up any more, and one to be ash, whose flames are to go as it is
+    /// hidden and at no frame before that posed none; null for any other.
+    /// </summary>
+    private static ParticleControlPoint? Lying(DemoHost? host, int body, bool hidden) =>
+        hidden && ClientPhysics.Of(host)?.Corpses.Place(body) is { } root ? ParticleControlPoint.Facing(root, 0f) : null;
 
     /// <summary>The effects `CreateTFRagdoll` makes on a corpse, in its order; none on one in pieces, which it never makes.</summary>
     /// <param name="corpse">The corpse.</param>
@@ -1387,7 +1450,15 @@ public sealed class BurstEffects
         {
             yield return corpse.Team == SceneTeams.Red ? "electrocuted_red" : "electrocuted_blue";
         }
+
+        if (corpse.Ash)
+        {
+            yield return AshEffect;
+        }
     }
+
+    /// <summary>What one that burns to ash is made with, and is all that is left of it (`c_tf_player.cpp:941-945`, `:1447-1448`, B1303).</summary>
+    private const string AshEffect = "drg_fiery_death";
 
     /// <summary>
     /// Whether a corpse spurts: made as a ragdoll, a decapitation, and not an invading robot in Mann vs. Machine
@@ -1511,10 +1582,9 @@ public sealed class BurstEffects
                 _healBeamFrom[index] = from;
             }
 
-            // The patient's own axes — `pPoint->hEntity->GetVectors` (particle_property.cpp:638) — which the trail's
-            // `bias in local system` lays its sphere in (B529). A player's abs angles are his yaw alone.
-            ParticleControlPoint patient = ParticleControlPoint.Facing(
-                target + new Vector3(0f, 0f, 50f), _yawsNow.GetValueOrDefault(beam.Target));
+            // The patient's own axes, which the trail's `bias in local system` lays its sphere in (B529): his entity's, not those
+            // he is drawn at (B1265).
+            ParticleControlPoint patient = OnPlayer(target + new Vector3(0f, 0f, 50f), _anglesNow.GetValueOrDefault(beam.Target));
 
             // **A beam met by a seek is caught up along the path its two ends were DRAWN on while playing** (B527,
             // B538), not between where they stand now: asked only for the ticks a catch-up steps and for a paused frame.
@@ -1601,7 +1671,7 @@ public sealed class BurstEffects
         // `PATTACH_ABSORIGIN_FOLLOW` with an offset: the patient's end has no lever arm to turn, only his movement.
         if (played.TryGetValue(beam.Target, out ScenePlayer target))
         {
-            end = ParticleControlPoint.Facing(new Vector3(target.X, target.Y, target.Z + 50f), target.Yaw);
+            end = OnPlayer(new Vector3(target.X, target.Y, target.Z + 50f), target.AbsAngles);
         }
 
         return (at, end);
@@ -1676,10 +1746,10 @@ public sealed class BurstEffects
                 : DormantFrom(dormantAt, entity, AwakeFrom(dormantAt, entity, run.Made, tick));
 
             int from = _overhealFrom.Of(key, run.Made, dormant, placed: !undrawn);
-            ParticleControlPoint now = ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
+            ParticleControlPoint now = OnPlayer(drawn, _anglesNow.GetValueOrDefault(entity));
             Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = then =>
                 (playedAt(then).TryGetValue(entity, out ScenePlayer was)
-                    ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
+                    ? OnPlayer(new Vector3(was.X, was.Y, was.Z), was.AbsAngles)
                     : now,
                  null);
 
@@ -1953,6 +2023,8 @@ public sealed class BurstEffects
         public (float X, float Y, float Z)? AttachmentPosition(int entity, string name) => null;
 
         public (float X, float Y, float Z)? AttachmentPosition(int entity, int number) => null;
+
+        public (float X, float Y, float Z)? AttachmentPositionOnDemand(int entity, int number) => null;
 
         public ParticleControlPoint? AttachmentPoint(int entity, int number) => null;
 
@@ -2268,7 +2340,8 @@ public sealed class BurstEffects
                     him = new Vector3(sampled.X, sampled.Y, sampled.Z);
                 }
 
-                float yaw = asDrawn || wearer is null ? _yawsNow.GetValueOrDefault(entity) : wearer.Value.Yaw;
+                (float Pitch, float Yaw, float Roll) angles =
+                    asDrawn || wearer is null ? _anglesNow.GetValueOrDefault(entity) : wearer.Value.AbsAngles;
                 Vector2? toHim = recorder is { } own && own != entity && LocalEye(own, played, asDrawn, camera) is { } eyes
                     ? new Vector2(him.X - eyes.X, him.Y - eyes.Y)
                     : null;
@@ -2277,7 +2350,7 @@ public sealed class BurstEffects
                     : OverheadIcons.EyeHeight(wearer?.PlayerClass, wearer?.ModelScale ?? 1f);
                 Vector3 offset = OverheadIcons.Offset(run.Index, run.Count, eyeHeight, toHim);
 
-                return ParticleControlPoint.Facing(him + offset, yaw);
+                return OnPlayer(him + offset, angles);
             }
 
             _burstsNow.Add(
@@ -2846,6 +2919,15 @@ public sealed class BurstEffects
         // which is only how far back a seek replays it.
         foreach ((int index, SceneEffectDispatch dispatch) in _particleDispatchesNow)
         {
+            // One the server sends in slime (B1074); in water they are <see cref="ImpactParticles"/>'.
+            if ((dispatch.Flags & ImpactEffects.InSlime) != 0 && ImpactEffects.IsSplash(dispatches.Names.Name(dispatch.Name)) &&
+                ImpactEffects.ShowSplashes(_frame.Entities) && systems.TryGetValue(ImpactEffects.SlimeSplash(dispatch.Scale), out ParticleSystem? slime))
+            {
+                Vector3 splashed = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
+                _burstsNow.Add(new ParticleBurst(ParticleDispatchKeys + index, slime, StraightUp(splashed), dispatch.Tick));
+                continue;
+            }
+
             // Finished, it is offered as it last was (B577): a point fixed at first sight, so a fresh build offers the same.
             if ((dispatch.Flags & DispatchFromEntity) == 0 &&
                 !Reoffer(ParticleDispatchKeys + index) &&
@@ -3132,7 +3214,7 @@ public sealed class BurstEffects
 
         return dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
             ? then => (_drawn.PlayersAt(then).TryGetValue(dispatch.Entity, out ScenePlayer was)
-                ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z + dispatch.Raised), was.Yaw)
+                ? OnPlayer(new Vector3(was.X, was.Y, was.Z + dispatch.Raised), was.AbsAngles)
                 : now, null)
             : null;
     }
@@ -3256,13 +3338,9 @@ public sealed class BurstEffects
 
         foreach ((int number, int entity) in dispatch.Points ?? [])
         {
-            if (_models.AbsOrigin(entity) is { } posed)
+            if ((_models.AbsOrigin(entity) ?? (_frame.Entities?.Get(entity) is { } unposed ? StandsAt(unposed) : null)) is { } stands)
             {
-                placed.Add((number, posed));
-            }
-            else if (_frame.Entities?.Get(entity) is { } unposed)
-            {
-                placed.Add((number, StandsAt(unposed)));
+                placed.Add((number, stands with { At = stands.At + new Vector3(0f, 0f, dispatch.PointsRaised) }));
             }
         }
 

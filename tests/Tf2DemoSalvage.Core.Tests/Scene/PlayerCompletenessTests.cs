@@ -204,6 +204,7 @@ public sealed class PlayerCompletenessTests
 
         // The freeze panel's nemesis input (B748): player 5 dominates this one.
         DominatingMe = System.UInt128.One << 5,
+        Dominated = System.UInt128.One << 6,
         HypeMeter = 33f,
         RevengeCrits = 2,
         RuneCharge = 12f,
@@ -269,6 +270,9 @@ public sealed class PlayerCompletenessTests
 
         // How the host posed him (D283), since null is "off the host".
         HostPose = new HostPlayerPose("models/player/scout.mdl", 3, 0.25f, [0.5f], [], (1f, 2f, 3f)),
+
+        // The recorder's own, since anyone else's are zero (B1265).
+        AbsAngles = (11f, -95f, 0f),
     };
 
     /// <summary>Every property of a type that a test can read.</summary>

@@ -18,12 +18,6 @@ namespace Tf2DemoSalvage.Scene;
 /// </remarks>
 public static class ImpactDraw
 {
-    /// <summary>`CSimpleEmitter`'s `m_flNearClipMin`.</summary>
-    private const float NearClipMinimum = 16f;
-
-    /// <summary>`m_flNearClipMax`.</summary>
-    private const float NearClipMaximum = 64f;
-
     /// <summary>Adds every live particle and quad of an effect to its material's corners.</summary>
     /// <param name="effect">The effect.</param>
     /// <param name="eye">The camera's position.</param>
@@ -56,6 +50,7 @@ public static class ImpactDraw
         }
 
         Quads(effect, into);
+        Lines(effect, eye, into);
     }
 
     /// <summary>One emitter's live particles, each into the corners its material is given by <paramref name="cornersFor"/>.</summary>
@@ -104,6 +99,48 @@ public static class ImpactDraw
             }
         }
     }
+
+    /// <summary>An effect's live lines — `CFXLine::Draw` (`fx_line.cpp`) — into their materials' corners.</summary>
+    /// <param name="effect">The effect.</param>
+    /// <param name="eye">The camera's position.</param>
+    /// <param name="into">Corners by material, added to.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static void Lines(ImpactEffect effect, Vector3 eye, IDictionary<string, List<DetailSpriteVertex>> into)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
+        ArgumentNullException.ThrowIfNull(into);
+
+        for (int each = 0; each < effect.Lines.Count; each++)
+        {
+            ImpactLine line = effect.Lines[each];
+
+            if (line.Lifetime >= line.DieTime)
+            {
+                continue;
+            }
+
+            float t = line.Lifetime / line.DieTime;
+            Vector3 end = line.End + (line.EndVelocity * line.Lifetime);
+            Vector3 cross = Vector3.Cross(line.Start - end, end - eye);
+            float length = cross.Length();
+            Vector3 aside = length > 0f ? cross / length * (line.Scale.Start + ((line.Scale.End - line.Scale.Start) * t)) : Vector3.Zero;
+
+            // `color.a *= alpha`, cut to a byte.
+            float alpha = MathF.Truncate(255f * Math.Clamp(line.StartAlpha * (1f - t), 0f, 1f)) / 255f;
+
+            DetailSpriteVertex v0 = Vertex(line.Start - aside, 1f, 1f);
+            DetailSpriteVertex v1 = Vertex(line.Start + aside, 0f, 1f);
+            DetailSpriteVertex v2 = Vertex(end + aside, 0f, 0f);
+            DetailSpriteVertex v3 = Vertex(end - aside, 1f, 0f);
+
+            Corners(into, line.Material).AddRange((ReadOnlySpan<DetailSpriteVertex>)[v0, v1, v2, v0, v2, v3]);
+
+            DetailSpriteVertex Vertex(Vector3 at, float u, float v) => new(at.X, at.Y, at.Z, u, v, 1f, 1f, 1f, alpha, u, v, 0f);
+        }
+    }
+
+    /// <summary>`Bias( x, amount )` (`mathlib_base.cpp:1455-1467`), its rounded constant with it.</summary>
+    internal static float Bias(float x, float amount) => MathF.Pow(x, MathF.Log(amount) * -1.4427f);
 
     [ThreadStatic]
     private static List<(float Depth, int Mote)>? _depths;
@@ -459,7 +496,7 @@ public static class ImpactDraw
         }
         else
         {
-            Sprite(emitter.Kind, particle, eye, forward, right, up, corners);
+            Sprite(emitter, particle, eye, forward, right, up, corners);
         }
     }
 
@@ -473,30 +510,39 @@ public static class ImpactDraw
         return corners;
     }
 
-    /// <summary>A simple, dust or fleck particle: the kind's alpha and size, then `RenderParticle_ColorSizeAngle`.</summary>
+    /// <summary>A sprite of any kind but a trail: the kind's alpha, color and size, then `RenderParticle_ColorSizeAngle`.</summary>
     private static void Sprite(
-        ImpactEmitterKind kind, ImpactParticle particle, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up,
+        ImpactEmitter emitter, ImpactParticle particle, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up,
         List<DetailSpriteVertex> into)
     {
         float t = particle.Lifetime / particle.DieTime;
+        float size = emitter.Kind == ImpactEmitterKind.Fleck ? particle.Size : Lerp(particle.StartSize, particle.EndSize, t);
+        float ramp = 1f;
         float alpha;
-        float size;
 
-        switch (kind)
+        switch (emitter.Kind)
         {
             case ImpactEmitterKind.Fleck:
                 alpha = 1f - t;
-                size = particle.Size;
                 break;
-            case ImpactEmitterKind.Dust:
-                alpha = DustAlpha(t) * Fade(particle.Position, eye, forward);
-                size = Lerp(particle.StartSize, particle.EndSize, t);
+            case ImpactEmitterKind.Dust or ImpactEmitterKind.Bubble:
+                alpha = DustAlpha(t);
+                break;
+            case ImpactEmitterKind.Fire:
+                alpha = ramp = Bias(1f - t, 0.25f);
+                break;
+            case ImpactEmitterKind.Splash when emitter.ClipHeight is { } height:
+                // `RemapValClamped( z, height, height - size / 2, 1, 0 )`: gone as it sinks by half its size.
+                alpha = particle.StartAlpha / 255f * Math.Clamp(1f - ((height - particle.Position.Z) / (size * 0.5f)), 0f, 1f);
                 break;
             default:
                 alpha = (particle.StartAlpha / 255f) + (((particle.EndAlpha / 255f) - (particle.StartAlpha / 255f)) * t);
-                alpha *= Fade(particle.Position, eye, forward);
-                size = Lerp(particle.StartSize, particle.EndSize, t);
                 break;
+        }
+
+        if (emitter.Kind != ImpactEmitterKind.Fleck)
+        {
+            alpha *= Fade(particle.Position, eye, forward, emitter.NearClip);
         }
 
         if (alpha < 0.001f)
@@ -505,9 +551,9 @@ public static class ImpactDraw
         }
 
         (float sa, float ca) = MathF.SinCos(particle.Roll);
-        float r = Byte(particle.Colour.R / 255f);
-        float g = Byte(particle.Colour.G / 255f);
-        float b = Byte(particle.Colour.B / 255f);
+        float r = Byte(particle.Colour.R * ramp / 255f);
+        float g = Byte(particle.Colour.G * ramp / 255f);
+        float b = Byte(particle.Colour.B * ramp / 255f);
         float a = Byte(alpha);
 
         DetailSpriteVertex Corner(float across, float along, float u, float v)
@@ -579,6 +625,7 @@ public static class ImpactDraw
         float r = red / 255f;
         float g = green / 255f;
         float b = blue / 255f;
+        float a = (particle.TrailAlpha ?? 255) / 255f;
 
         DetailSpriteVertex v0 = Vertex(start - normal, 0f, 0f);
         DetailSpriteVertex v1 = Vertex(start + normal, 1f, 0f);
@@ -588,15 +635,17 @@ public static class ImpactDraw
         // `MATERIAL_QUADS` in the order 0, 1, 3, 2.
         into.AddRange((ReadOnlySpan<DetailSpriteVertex>)[v0, v1, v3, v0, v3, v2]);
 
-        DetailSpriteVertex Vertex(Vector3 at, float u, float v) => new(at.X, at.Y, at.Z, u, v, r, g, b, 1f, u, v, 0f);
+        DetailSpriteVertex Vertex(Vector3 at, float u, float v) => new(at.X, at.Y, at.Z, u, v, r, g, b, a, u, v, 0f);
     }
 
-    /// <summary>`CFXQuad::Draw`, with no bias and no colour fade.</summary>
+    /// <summary>`CFXQuad::Draw`, with no colour fade.</summary>
     private static void Quad(ImpactQuad quad, List<DetailSpriteVertex> into)
     {
         float t = quad.Lifetime / quad.DieTime;
-        float scale = quad.Scale.Start + ((quad.Scale.End - quad.Scale.Start) * t);
-        float alpha = Math.Clamp(quad.Alpha.Start + ((quad.Alpha.End - quad.Alpha.Start) * t), 0f, 1f);
+        float scale = quad.Scale.Start + ((quad.Scale.End - quad.Scale.Start) * (quad.ScaleBias is { } grown ? Bias(t, grown) : t));
+        float alpha = Math.Clamp(
+            quad.Alpha.Start + ((quad.Alpha.End - quad.Alpha.Start) * (quad.AlphaBias is { } faded ? Bias(t, faded) : t)), 0f, 1f);
+        (float r, float g, float b) = (quad.Color.X, quad.Color.Y, quad.Color.Z);
 
         if (alpha == 0f)
         {
@@ -604,8 +653,9 @@ public static class ImpactDraw
         }
 
         (Vector3 across, Vector3 upward) = ParticleControlPoint.AxesOf(quad.Normal);
-        float yaw = float.DegreesToRadians(quad.Yaw);
-        float yaw90 = float.DegreesToRadians(quad.Yaw + 90f);
+        float turned = quad.Yaw + (quad.YawDelta * quad.Lifetime);
+        float yaw = float.DegreesToRadians(turned);
+        float yaw90 = float.DegreesToRadians(turned + 90f);
         Vector3 right = ((across * MathF.Cos(yaw)) - (upward * MathF.Sin(yaw))) * (scale * 0.5f);
         Vector3 up = ((across * MathF.Cos(yaw90)) - (upward * MathF.Sin(yaw90))) * (scale * 0.5f);
 
@@ -616,7 +666,7 @@ public static class ImpactDraw
 
         into.AddRange((ReadOnlySpan<DetailSpriteVertex>)[v0, v1, v2, v0, v2, v3]);
 
-        DetailSpriteVertex Vertex(Vector3 at, float u, float v) => new(at.X, at.Y, at.Z, u, v, 1f, 1f, 1f, alpha, u, v, 0f);
+        DetailSpriteVertex Vertex(Vector3 at, float u, float v) => new(at.X, at.Y, at.Z, u, v, r, g, b, alpha, u, v, 0f);
     }
 
     /// <summary>`CDustParticle::UpdateAlpha`: `1 − t`, squared once it falls below 0.75.</summary>
@@ -628,17 +678,8 @@ public static class ImpactDraw
     }
 
     /// <summary>`GetAlphaDistanceFade` over `CSimpleEmitter`'s near clip.</summary>
-    private static float Fade(Vector3 position, Vector3 eye, Vector3 forward)
-    {
-        float depth = Vector3.Dot(position - eye, forward);
-
-        if (depth > NearClipMaximum)
-        {
-            return 1f;
-        }
-
-        return depth > NearClipMinimum ? (depth - NearClipMinimum) / (NearClipMaximum - NearClipMinimum) : 0f;
-    }
+    private static float Fade(Vector3 position, Vector3 eye, Vector3 forward, (float From, float To) clip) =>
+        Math.Clamp((Vector3.Dot(position - eye, forward) - clip.From) / (clip.To - clip.From), 0f, 1f);
 
     private static float Lerp(byte start, byte end, float t) => start + ((end - start) * t);
 

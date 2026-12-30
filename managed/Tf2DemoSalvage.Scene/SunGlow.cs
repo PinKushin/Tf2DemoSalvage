@@ -200,8 +200,9 @@ public sealed class SunGlow
 
         List<DetailSpriteVertex> corners = new(6);
 
-        // Unit extents: the corners are `vBasePt ± vRight ± vUp`, texture (0,0) at `- vRight + vUp`.
-        EntitySprites.Corners(at, right, up, new SpriteExtents(-1f, 1f, 1f, -1f), 1f, shaded * hdrScale, alpha, corners);
+        // Unit extents: the corners are `vBasePt ± vRight ± vUp`, and the picture stands on its head, its top at `- vUp`: texture (0,0) at `- vRight - vUp`
+        // (`glow_overlay.cpp:412-434`, `warp_overlay.cpp:71-93`).
+        EntitySprites.Corners(at, right, up, new SpriteExtents(-1f, 1f, -1f, 1f), 1f, shaded * hdrScale, alpha, corners);
 
         // `DrawOverlays` comes after `DisableFog()` (`viewrender.cpp:1437-1444`; B1109).
         into.Add(new ParticleBatch(corners, sprite.Material with { Depth = SpriteDepth.Off, NoFog = true }));

@@ -215,7 +215,8 @@ Taken from `tf-demo-parser`'s `MessageType` enum. Not available from Valve: `pro
 **The type field is 6 bits**, matching Source's `NETMSG_TYPE_BITS`. Each `dem_packet` payload
 is a bit stream of `[6-bit type][message body]` repeated. **Five bits in the older builds**: every
 protocol up to 14, and TF2 build 3862 at protocol 15 — whose later builds write six at the same
-protocol, so at 15 the demo's first packet decides (B440; the eras are `docs/TIMELINE.md`).
+protocol, so at 15 the demo's first packet decides (B440; the eras are `docs/TIMELINE.md`). It decides
+below 15 too, for a demo somebody converted to today's TF2 under its old number (B1297).
 
 | Id | Message | Id | Message |
 |---|---|---|---|

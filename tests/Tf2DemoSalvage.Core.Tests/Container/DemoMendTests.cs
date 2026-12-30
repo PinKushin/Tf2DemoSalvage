@@ -72,6 +72,140 @@ public sealed class DemoMendTests
     }
 
     /// <summary>
+    /// Two recordings that run into one another behind their load data (B1294): the first's packets up to the block's end, then the second's, in order, with the
+    /// ticks going on whether the second's own are behind or ahead. The packet both wrote into is left out, the first's player goes, and what the first wrote behind
+    /// the second's end does too.
+    /// </summary>
+    [TestCase(5000)]
+    [TestCase(8)]
+    public void OpenRead_TwoRecordingsRunTogether_PlaysThemBehindOneAnother(int secondFrom)
+    {
+        // Of another length than the first's, or the packets of the two would stand at the same places and the file would look whole.
+        const string Other = "another server";
+        byte[] first = Match("former server", "Alice", packets: 700, first: 4), second = Match(Other, "Bob", packets: 500, secondFrom);
+        byte[] damaged = [.. first[..Seam], .. second[Seam..], .. first[second.Length..]];
+
+        (DemoMend? mend, byte[] read) = Open(damaged);
+
+        mend.ShouldNotBeNull().Joins.ShouldBe(1);
+        List<DemoCommand> commands = Commands(read);
+        List<DemoCommand> packets = [.. commands.Where(static command => command.Type == DemoCommandType.Packet)];
+        string[] said = [.. packets.Select(static packet => NetMessageReader.Read(packet.Payload.Span, new NetDecodeState { NetworkProtocol = SyntheticDemo.DefaultProtocol })
+            .Messages.OfType<PrintMessage>().Single().Text)];
+        int ours = said.Count(static text => text.StartsWith("former", StringComparison.Ordinal));
+        ours.ShouldBeGreaterThan(100, "the control: the block's end lies among the packets");
+
+        said[..ours].ShouldBe(Enumerable.Range(0, ours).Select(static packet => Said("former server", packet)));
+        int began = said.Length - ours;
+        said[ours..].ShouldBe(Enumerable.Range(500 - began, began).Select(static packet => Said(Other, packet)));
+        began.ShouldBe(500 - ours - 1, "one packet is of both");
+        packets.Select(static packet => packet.Tick).ShouldBe(Enumerable.Range(1, packets.Count).Select(static packet => packet * 4));
+        commands[^1].Type.ShouldBe(DemoCommandType.Stop);
+
+        DemoCommand emptied = commands[commands.FindIndex(static command => command.Type == DemoCommandType.Packet) + ours];
+        emptied.Type.ShouldBe(DemoCommandType.StringTables);
+        Dictionary<int, PlayerInfo> players = [];
+        RosterBuilder.Replace(DemoStringTables.Read(emptied.Payload.Span).ShouldHaveSingleItem().Entries, players);
+        players.Values.ShouldHaveSingleItem().Name.ShouldBe("SourceTV");
+
+        DemoHeader header = DemoHeader.Parse(read);
+        (header.PlaybackTicks, header.PlaybackFrames).ShouldBe((packets.Count * 4, packets.Count));
+    }
+
+    /// <summary>A demo of one recording that is only cut, or has a stray end, is nobody's join.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OpenRead_OneRecordingCutOrWithMoreBehindItsEnd_IsTheFile(bool cut)
+    {
+        byte[] whole = Match("a server", "Alice", packets: 600, first: 4);
+        byte[] file = cut ? whole[..^150] : [.. whole, .. whole[(whole.Length / 2)..]];
+
+        (DemoMend? mend, byte[] read) = Open(file);
+
+        mend.ShouldBeNull();
+        read.ShouldBe(file);
+    }
+
+    /// <summary>
+    /// One recording that is cut close before a block's end, where the head of its last packet would reach over it, or damaged in one place with its own packets on
+    /// both sides, or before its first packet: nothing of another is in it, and it ends there.
+    /// </summary>
+    [Test]
+    public void Find_OneRecordingCutAtABlocksEndOrDamaged_IsNull()
+    {
+        byte[] whole = Match("a server", "Alice", packets: 600, first: 4);
+
+        for (int cut = Seam - 200; cut <= Seam; cut++)
+        {
+            using MemoryStream file = new(whole[..cut]);
+            DemoMend.Find(file).ShouldBeNull(cut.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        // The third with fewer than twelve packets between the seam and the damage.
+        foreach (int place in (int[])[DemoHeader.SizeBytes + 200, Seam / 2, Seam + 1000, Seam + 5000])
+        {
+            byte[] damaged = [.. whole[..place], .. Enumerable.Repeat((byte)0xFF, 300), .. whole[(place + 300)..]];
+            Commands(damaged).Count.ShouldBeLessThan(Commands(whole).Count, "the control");
+            using MemoryStream file = new(damaged);
+            DemoMend.Find(file).ShouldBeNull();
+        }
+    }
+
+    /// <summary>
+    /// The second's byte where the first's last packet would end can pass for `dem_stop`: it is told by its tick, and the second goes on. A recording with no player
+    /// list has a block of no tables there, which still says that another begins.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OpenRead_AJoinWithAStopByChanceOrNoPlayerList_IsStillOne(bool stop)
+    {
+        const string Other = "another server";
+        byte[] first = Match("former server", stop ? "Alice" : null, packets: 700, first: 4), second = Match(Other, "Bob", packets: 500, first: 5000);
+        byte[] damaged = [.. first[..Seam], .. second[Seam..], .. first[second.Length..]];
+
+        if (stop)
+        {
+            int end = DemoHeader.SizeBytes;
+
+            foreach (DemoCommand command in Commands(first).TakeWhile(_ => end <= Seam))
+            {
+                end += 5 + (command.Type == DemoCommandType.SyncTick ? 0 : command.Prologue.Length + 4 + command.Payload.Length);
+            }
+
+            damaged[end] = (byte)DemoCommandType.Stop;
+        }
+
+        (DemoMend? mend, byte[] read) = Open(damaged);
+
+        mend.ShouldNotBeNull().Joins.ShouldBe(1);
+        List<DemoCommand> commands = Commands(read);
+
+        // One is of both; the first has room for one more where it has no list.
+        commands.Count(static command => command.Type == DemoCommandType.Packet).ShouldBe(stop ? 499 : 500);
+        DemoStringTables.Read(commands.Last(static command => command.Type == DemoCommandType.StringTables).Payload.Span).Count.ShouldBe(stop ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Lost bytes that had the ends of names in them, some 27 to a name (B1294): as many names are there again, so that every one behind the loss stands at its
+    /// number and the tables behind it read.
+    /// </summary>
+    [TestCase(-3)]
+    [TestCase(-26)]
+    [TestCase(-30)]
+    [TestCase(-120)]
+    public void OpenRead_WithTheEndsOfNamesLost_KeepsEveryOtherNameAtItsNumber(int longer)
+    {
+        (DemoMend? mend, byte[] read) = Open(Bytes(longer));
+
+        mend.ShouldNotBeNull().Missing.ShouldBe(-longer);
+        IReadOnlyList<DemoStringTable> tables =
+            DemoStringTables.Read(Commands(read).Single(static command => command.Type == DemoCommandType.StringTables).Payload.Span);
+        tables[2].Entries.Count.ShouldBe(4000);
+        tables[2].Entries.Select(static (entry, scene) => entry.Text == SceneName(scene)).Count(static right => !right).ShouldBeLessThanOrEqualTo((-longer / 27) + 2);
+        tables[3].Entries.ShouldHaveSingleItem().Text.ShouldBe(Second);
+    }
+
+    /// <summary>
     /// A block goes by between the seam and the break, and a byte put in at its end would fall in a table's count: the seam is the block before it.
     /// </summary>
     [Test]

@@ -36,6 +36,14 @@ internal sealed class FakePosedEntities : IPosedEntities
     public (float X, float Y, float Z)? AttachmentPosition(int entity, int number) =>
         Numbered.TryGetValue((entity, number), out ParticleControlPoint point) ? (point.At.X, point.At.Y, point.At.Z) : null;
 
+    /// <summary>Attachments of entities no pass posed, which only <see cref="AttachmentPositionOnDemand"/> answers.</summary>
+    public Dictionary<(int Entity, int Number), ParticleControlPoint> OnDemand { get; } = [];
+
+    public (float X, float Y, float Z)? AttachmentPositionOnDemand(int entity, int number) =>
+        OnDemand.TryGetValue((entity, number), out ParticleControlPoint point)
+            ? (point.At.X, point.At.Y, point.At.Z)
+            : AttachmentPosition(entity, number);
+
     public ParticleControlPoint? AttachmentPoint(int entity, int number) =>
         Numbered.TryGetValue((entity, number), out ParticleControlPoint point) ? point : null;
 

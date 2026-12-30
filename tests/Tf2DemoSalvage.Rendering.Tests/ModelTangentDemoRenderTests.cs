@@ -51,7 +51,8 @@ public sealed class ModelTangentDemoRenderTests
 
         TestContext.Out.WriteLine($"spy at 63600: {drawn} pixels drawn, {moved} change with the tangent frame");
 
-        again.ShouldBe(framed, "the control: one draw repeated is the same picture");
+        // By the count the change is taken by. Bit for bit it is not always: with the whole suite beside it a few pixels came back 1 to 3 of 765 off (2026-12-30).
+        Changed(again, framed).ShouldBe(0, "the control: one draw repeated is the same picture");
         // Measured 2026-10-08: 409 drawn, 56 moved by more than 6/765 — the sun-facing side, where the bump shows.
         drawn.ShouldBeGreaterThan(300, "the spy is in view");
         moved.ShouldBeGreaterThan(drawn / 10, "the normal map shapes the lit body through the frame");
@@ -77,7 +78,8 @@ public sealed class ModelTangentDemoRenderTests
 
         TestContext.Out.WriteLine($"spy at 63730 (cloak {spy.Cloak.SpyInvis:0.##}): {covered} pixels refracted, {moved} move when T turns");
 
-        again.ShouldBe(framed, "the control: one draw repeated is the same picture");
+        // By the count the change is taken by. Bit for bit it is not always: with the whole suite beside it a few pixels came back 1 to 3 of 765 off (2026-12-30).
+        Changed(again, framed).ShouldBe(0, "the control: one draw repeated is the same picture");
         // Measured 2026-10-08 at cloak 0.56: 391 refracted, 125 moved.
         covered.ShouldBeGreaterThan(300, "the cloaked spy warps the stripes behind him");
         moved.ShouldBeGreaterThan(covered / 10, "turning the tangent half a turn turns the warp");

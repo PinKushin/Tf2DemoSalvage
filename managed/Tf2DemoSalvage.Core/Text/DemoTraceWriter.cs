@@ -207,6 +207,8 @@ public static class DemoTraceWriter
             // (B452). Printed as the bare block below.
             if (command.Type == DemoCommandType.StringTables)
             {
+                entities?.TablesReplaced();
+
                 foreach (CreateStringTableMessage table in DemoStringTables.Rebuilt(command.Payload.Span, state))
                 {
                     ObserveTable(table, state, entities, soundNames);

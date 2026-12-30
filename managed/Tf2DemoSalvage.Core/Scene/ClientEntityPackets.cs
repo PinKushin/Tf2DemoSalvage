@@ -229,6 +229,7 @@ public sealed class ClientEntityPackets(
                     : null;
 
                 entity.Building = SceneBuilding.IsBuilding(state.ClassName) ? new ClientBuilding() : null;
+                entity.Dispenser = ClientDispenser.Is(state.ClassName) ? new ClientDispenser() : null;
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -251,6 +252,7 @@ public sealed class ClientEntityPackets(
                     ? new ClientSmokeStackEntity(index)
                     : null;
                 entity.SteamJet = string.Equals(state.ClassName, ClientSteamJet.ClassName, StringComparison.Ordinal) ? new ClientSteamJet(index) : null;
+                entity.Screen = string.Equals(state.ClassName, ClientVguiScreen.ClassName, StringComparison.Ordinal) ? new ClientVguiScreen() : null;
                 entity.WorldText = string.Equals(state.ClassName, ClientWorldText.ClassName, StringComparison.Ordinal) ? new ClientWorldText() : null;
                 entity.SmokeVolume = string.Equals(state.ClassName, ClientSmokeVolume.ClassName, StringComparison.Ordinal)
                     ? new ClientSmokeVolume()
@@ -398,6 +400,7 @@ public sealed class ClientEntityPackets(
             state, state.Integer($"{ClientSmokeStackEntity.Table}.m_iMaterialModel") is > 0 and int smoke ? models?.Path(smoke - 1) : null);
         entity.SteamJet?.Receive(state);
         entity.WorldText?.Receive(state);
+        entity.Screen?.Receive(state);
         entity.SmokeVolume?.Receive(state);
         entity.Wind?.Receive(state);
         entity.SniperDot?.Receive(state);
@@ -480,6 +483,7 @@ public sealed class ClientEntityPackets(
             ReceivePlayer(entity, state, table);
             ReceiveOwnAttributes(entity, state);
             entity.OffHandWeapon = table.Resolve(state.OffHandWeaponHandle());
+            entity.CloakMeter = state.Number("DT_TFPlayerShared.m_flCloakMeter") ?? entity.CloakMeter;
             entity.DisguiseTarget = table.Resolve(state.DisguiseTargetHandle());
             entity.AirDash = state.AirDash();
             entity.TauntIndex = state.Integer("DT_TFPlayerShared.m_iTauntIndex") ?? 0;
@@ -533,6 +537,8 @@ public sealed class ClientEntityPackets(
                 state.Integer("DT_BaseObject.m_bBuilding") is > 0,
                 state.Integer("DT_BaseObject.m_bCarryDeploy") is > 0);
         }
+
+        entity.Dispenser?.Receive(state, table, sent.HealingTargets);
 
         if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {
@@ -799,6 +805,7 @@ public sealed class ClientEntityPackets(
         entity.ReadyToHighFive = state.Integer("DT_TFPlayer.m_bIsReadyToHighFive") is > 0;
         entity.ForceTauntCam = state.Integer("DT_TFPlayer.m_nForceTauntCam") ?? 0;
         entity.SpawnCounter = state.Integer("DT_TFPlayer.m_iSpawnCounter") ?? 0;
+        entity.SaveMeParity = state.Integer("DT_TFPlayer.m_bSaveMeParity") is > 0;
         entity.CurrentTauntMoveSpeed = state.CurrentTauntMoveSpeed();
         entity.VehicleReverseTime = state.VehicleReverseTime();
         entity.KartHealth = state.Integer("DT_TFPlayer.m_iKartHealth") ?? 0;

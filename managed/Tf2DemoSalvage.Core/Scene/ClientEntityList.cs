@@ -447,6 +447,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `CWeaponMedigun::UpdateOnRemove` and its destructor (`tf_weapon_medigun.cpp:459-483`, `:232-256`).
             entity.Medigun?.Removed(this);
             entity.Minigun?.Removed(this);
+            entity.Dispenser?.Removed(this);
             entity.Flamethrower?.Removed(this, entity);
             entity.FlameManager?.Removed(this, entity);
             CritBoostRemoved(entity);
@@ -454,6 +455,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             {
                 // `C_TFPlayer::UpdateOnRemove` → `RemoveAllCond` (`c_tf_player.cpp:4209-4212`).
                 Shields.Removed(this, entity);
+                Hits.Removed(entity.Index);
                 entity.Kart?.Removed(this, entity);
             }
 
@@ -575,6 +577,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
         entity.OldObserving = entity.Observing;
         entity.OldWaterLevel = entity.WaterLevel;
+        entity.OldSaveMeParity = entity.SaveMeParity;
 
         // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1405-1430`), whose `SharedThink` waits for his own `PreThink` in prediction.
         entity.OldMovementStunParity = entity.MovementStunParity;
@@ -672,6 +675,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.SmokeVolume?.DataChanged(this, created);
             entity.Wind?.DataChanged();
             entity.Building?.DataChanged(this, entity);
+            entity.Dispenser?.DataChanged(this, entity);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
@@ -709,8 +713,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `if ( !IsHLTV() )` (`:4557`), which is false only for SourceTV's own local player (`c_baseplayer.cpp:527-530`).
             if (entity.IsPlayer)
             {
+                // Before it, his call for a medic (`:4550`); after it, his water (`:4612`).
+                int? most = entity.SaveMeParity == entity.OldSaveMeParity ? null : received?.Invoke(entity)?.MaxHealth;
+                entity.OwnEffects ??= new PlayerEffects();
+                entity.OwnEffects.DataChanged(this, entity, most);
                 StunDataChanged(entity, curtime);
                 ConditionsDataChanged(entity, received, curtime);
+                entity.OwnEffects.WaterChanged(this, entity, curtime);
                 ObserverDataChanged(entity);
             }
 
@@ -1080,6 +1089,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // returns first (`:7220`).
             if (was.Has(PlayerConditions.Disguised) && !player.Predictable)
             {
+                player.OwnEffects?.StopCall(this, player);
                 DirtyBody(PlayerAt(player.DisguiseTarget));
             }
         }
@@ -1240,6 +1250,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // And for his kill streak's eyes (`:6074`, B1056): before the icons there, which neither reads of the other.
             if (entity.IsPlayer)
             {
+                entity.OwnEffects?.Think(this, entity);
                 entity.KillStreakEyes ??= new KillStreakEyes();
                 entity.KillStreakEyes.Think(this, entity);
 
@@ -1266,6 +1277,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
+
+            entity.Screen?.Think(this, entity, curtime);
 
             // `C_Func_Dust::ClientThink`, always from its creation (`c_func_dust.cpp:164`, `:180-202`).
             entity.Dust?.Think(this, frameTime);
@@ -1332,6 +1345,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>The bubbles round players whom a resist keeps (B987), handed by the host.</summary>
     public ResistShields Shields { get; set; } = new();
+
+    /// <summary>The words and numbers over those who are hit and healed (B1308).</summary>
+    internal HitEffects Hits { get; } = new();
 
     /// <summary>Where an entity's `ParticleProp()` keeps what its animation events create (B963), handed by the host.</summary>
     internal EffectDispatchFeed Particles { get; set; } = new();

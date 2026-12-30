@@ -108,6 +108,9 @@ public sealed class NoEntrySignRenderTests
             new FreeCamera { Origin = (0f, -300f, 0f), Angles = (0f, 90f, 0f), Aspect = 1f }.ToMatrix(),
             identity,
             assets,
+
+            // A brush, whose proxies run in its bind; a model's draw would write `$alpha` over them (B1266).
+            modelPath: "*1",
             bothSides: true,
             conditions: conditions);
 

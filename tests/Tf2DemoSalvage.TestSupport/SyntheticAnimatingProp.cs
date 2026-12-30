@@ -1234,7 +1234,7 @@ internal static class SyntheticAnimatingProp
             ]),
             new SendTable("DT_TFPlayerShared", NeedsDecoder: false,
             [
-                new SendProperty(SendPropType.Int, "m_nPlayerCond", 1, string.Empty, 0f, 0f, 20, 0),
+                new SendProperty(SendPropType.Int, "m_nPlayerCond", 1, string.Empty, 0f, 0f, 32, 0),
                 new SendProperty(SendPropType.Int, "m_iTauntIndex", 1, string.Empty, 0f, 0f, 8, 0),
                 new SendProperty(SendPropType.Int, "m_hDisguiseWeapon", 1, string.Empty, 0f, 0f, 21, 0),
             ]),

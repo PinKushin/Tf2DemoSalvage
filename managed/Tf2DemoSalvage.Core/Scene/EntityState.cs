@@ -137,6 +137,8 @@ public sealed partial class EntityState
                 "m_SpreadSpeed", "m_Speed", "m_StartSize", "m_EndSize", "m_Rate", "m_JetLength", "m_bEmit", "m_bFaceLeft", "m_nType",
                 "m_spawnflags", "m_flRollSpeed",
             ],
+            ["DT_ObjectDispenser"] = ["m_iAmmoMetal"],
+            [ClientVguiScreen.Table] = ["m_flWidth", "m_flHeight", "m_fScreenFlags", "m_nAttachmentIndex"],
             [ClientWorldText.Table] =
             [
                 "m_szText", "m_colTextColor", "m_flTextSize", "m_flTextSpacingX", "m_flTextSpacingY", "m_nOrientation", "m_nFont", "m_bRainbow",
@@ -538,6 +540,15 @@ public sealed partial class EntityState
 
     /// <summary>Distinguishes this occupant of the slot from the previous one.</summary>
     public int SerialNumber { get; }
+
+    /// <summary>Whether its demo has <see cref="ObjectNumbers"/>' old numbers.</summary>
+    internal bool HasOldObjectNumbers { get; init; }
+
+    /// <summary>Its demo's number of `TF_COND_HEALTH_BUFF` (<see cref="ConditionNumbers"/>).</summary>
+    internal int HealedCondition { get; init; } = ConditionNumbers.Healed;
+
+    /// <summary>Whether in its demo roaming is 6 (<see cref="ObserverModes.AreOld"/>).</summary>
+    internal bool HasOldObserverModes { get; init; }
 
     /// <summary>The class's name, or <c>null</c> when no schema resolved it.</summary>
     public string? ClassName
@@ -1150,6 +1161,8 @@ public sealed partial class EntityState
                 return sent with { HitTarget = true };
             case "DT_LocalFlameThrower.m_bHasHalloweenSpell":
                 return sent with { HalloweenSpell = true };
+            case ClientDispenser.HealingArray:
+                return sent with { HealingTargets = true };
             default:
                 break;
         }
@@ -1469,9 +1482,7 @@ public sealed partial class EntityState
     /// entity (a new object) holds no time.
     /// </remarks>
     /// <remarks>
-    /// **The stamp is the time itself, on the server's axis, carried by one offset for the whole recording** (B880 review
-    /// 10), so the caller derives it — <see cref="SimulatedAtTick"/> plus <see cref="EntityStateTable.StampOffset"/> — rather
-    /// than this storing a second copy (B880 review 12). The engine stamps a history with the time
+    /// **The stamp is the time itself, on the server's axis** (B880 review 10): <see cref="SimulatedAtTick"/>. The engine stamps a history with the time
     /// (<c>GetLastChangeTime</c>, <c>c_baseentity.cpp:5964-5991</c>) and plays on the server's clock (each <c>net_Tick</c>
     /// sets the client tick, <c>CClockDriftMgr::SetServerTick</c>, engine.dll <c>0x180165fa0</c>), so two entries are their
     /// times' difference apart whatever packets carried them. Review 9 placed each at its WRITE packet's offset and review 8
@@ -1634,6 +1645,19 @@ public sealed partial class EntityState
         && value.AsArray[element].Kind == PropertyValueKind.Vector
             ? value.AsArray[element].AsVector
             : null;
+
+    /// <summary>Whether an array was sent, be it empty.</summary>
+    /// <param name="key">Qualified name.</param>
+    /// <returns>True where it was.</returns>
+    public bool HasElements(string key) => _properties.TryGetValue(key, out PropertyValue value) && value.Kind == PropertyValueKind.Array;
+
+    /// <summary>Reads an array of whole numbers, which arrives as one value like <see cref="VectorElement"/>'s.</summary>
+    /// <param name="key">Qualified name.</param>
+    /// <returns>Its elements; empty if absent or of another kind.</returns>
+    public int[] WholeElements(string key) =>
+        _properties.TryGetValue(key, out PropertyValue value) && value.Kind == PropertyValueKind.Array
+            ? [.. value.AsArray.Where(static element => element.Kind == PropertyValueKind.Int).Select(static element => (int)element.AsInt)]
+            : [];
 
     /// <summary>Reads an element of an array of strings, which arrives as one value like <see cref="VectorElement"/>'s.</summary>
     /// <param name="key">Qualified name.</param>
@@ -1873,7 +1897,21 @@ public sealed partial class EntityState
     /// In `DT_BuilderLocalData`, which `SendProxy_SendLocalWeaponDataTable` sends to the owner alone
     /// (`tf_weapon_builder.cpp:32-40`): every other builder stays at its constructor's `BUILDER_INVALID_OBJECT`.
     /// </remarks>
-    public int? ObjectType() => Integer("DT_BuilderLocalData.m_iObjectType");
+    public int? ObjectType()
+    {
+        int? sent = Integer("DT_BuilderLocalData.m_iObjectType");
+
+        return sent is { } old && HasOldObjectNumbers ? ObjectNumbers.Now(old).Type : sent;
+    }
+
+    /// <summary>What a building is, `m_iObjectType` and `m_iObjectMode`, as TF2 numbers them now.</summary>
+    /// <returns>Both; 0 for one that is unsent.</returns>
+    internal (int Type, int Mode) BuildingType()
+    {
+        int sent = Integer("DT_BaseObject.m_iObjectType") ?? 0;
+
+        return HasOldObjectNumbers ? ObjectNumbers.Now(sent) : (sent, Integer("DT_BaseObject.m_iObjectMode") ?? 0);
+    }
 
     /// <summary>The table a weapon's own properties arrive under.</summary>
     private const string WeaponTable = "DT_BaseCombatWeapon";
@@ -2220,7 +2258,7 @@ public sealed partial class EntityState
         if (_conditions is not { } held || held.Sequence != _sequence || held.Of != _properties.Count)
         {
             _conditions = held = (_sequence, _properties.Count, new PlayerConditions(
-                (Integer($"{PlayerSharedTable}.m_nPlayerCond") ?? 0) | (Integer($"{ConditionListTable}._condition_bits") ?? 0),
+                ConditionNumbers.Now(Integer($"{PlayerSharedTable}.m_nPlayerCond") ?? 0, HealedCondition) | (Integer($"{ConditionListTable}._condition_bits") ?? 0),
                 Integer($"{PlayerSharedTable}.m_nPlayerCondEx") ?? 0,
                 Integer($"{PlayerSharedTable}.m_nPlayerCondEx2") ?? 0,
                 Integer($"{PlayerSharedTable}.m_nPlayerCondEx3") ?? 0,
@@ -2816,9 +2854,6 @@ public sealed partial class EntityState
     /// </remarks>
     public int? ActiveWeaponHandle() => Integer($"{CombatCharacterTable}.{ActiveWeaponProperty}");
 
-    /// <summary>`MAX_PLAYERS` on `TF_DLL` (`shareddefs.h:254`): `player_array`'s fixed length.</summary>
-    private const int MaxTeamPlayers = 101;
-
     /// <summary>`MAX_WEAPONS`: `m_hMyWeapons`' fixed length.</summary>
     private const int MaxWeapons = 48;
 
@@ -2826,8 +2861,6 @@ public sealed partial class EntityState
     private const int MaxWearables = 8;
 
     // Each element's key built once, not per call (B613, ElementKeys).
-    private static readonly ElementKeys TeamPlayerKeys = new("player_array", MaxTeamPlayers);
-
     private static readonly ElementKeys MyWeaponKeys = new("m_hMyWeapons", MaxWeapons);
 
     private static readonly ElementKeys MyWearableKeys = new("_ST_m_hMyWearables_8", MaxWearables);
@@ -2840,21 +2873,11 @@ public sealed partial class EntityState
     /// `GetPlayer` (`:105`) hands it straight to `cl_entitylist->GetEnt` — so unlike `m_hMyWeapons`
     /// this is not an `EHANDLE` array and needs no <see cref="Slot"/> masking. A zero element is an
     /// unfilled slot (`SetSize` grows with zeros, `:27-28`), never a valid entity index.
+    ///
+    /// **One value, and its name on the wire has quotation marks in it** (B1311): `SendPropArray2` makes text of an argument that
+    /// is text already (`#arrayName`, `dt_send.h:795`). Read by an element's key without them, every team was empty.
     /// </remarks>
-    public IReadOnlyList<int> TeamPlayers()
-    {
-        List<int> players = [];
-
-        for (int element = 0; element < MaxTeamPlayers; element++)
-        {
-            if (Integer(TeamPlayerKeys[element]) is { } playerIndex and > 0)
-            {
-                players.Add(playerIndex);
-            }
-        }
-
-        return players;
-    }
+    public IReadOnlyList<int> TeamPlayers() => [.. WholeElements("DT_Team.\"player_array\"").Where(static player => player > 0)];
 
     /// <summary>`m_hMyWeapons`: every weapon the player carries, as entity slots, in array order.</summary>
     /// <returns>The slots; empty when none were sent.</returns>
@@ -3127,7 +3150,12 @@ public sealed partial class EntityState
     ///
     /// The companion field is <see cref="ObserverTargetHandle"/>.
     /// </remarks>
-    public int? ObserverMode() => Integer($"{BasePlayerTable}.{ObserverModeProperty}");
+    public int? ObserverMode()
+    {
+        int? sent = Integer($"{BasePlayerTable}.{ObserverModeProperty}");
+
+        return HasOldObserverModes && sent == ObserverModes.PointOfInterest ? ObserverModes.Roaming : sent;
+    }
 
     /// <summary>`m_Shared.m_hDisguiseTarget` raw, serial included; null when unsent.</summary>
     public int? DisguiseTargetHandle() => Integer($"{PlayerSharedTable}.m_hDisguiseTarget");
@@ -3492,6 +3520,10 @@ public sealed partial class EntityState
     /// <summary>Whether this corpse was shocked — <c>m_bElectrocuted</c> (`c_tf_player.cpp:526`).</summary>
     /// <returns>True when the flag is set.</returns>
     public bool RagdollElectrocuted() => Integer($"{RagdollTable}.m_bElectrocuted") is int and not 0;
+
+    /// <summary>Whether this corpse burns to ash — <c>m_bBecomeAsh</c> (`c_tf_player.cpp:531`).</summary>
+    /// <returns>True when the flag is set.</returns>
+    public bool RagdollAsh() => Integer($"{RagdollTable}.m_bBecomeAsh") is int and not 0;
 
     /// <summary>Whether this corpse froze — <c>m_bIceRagdoll</c>.</summary>
     /// <returns>True when the flag is set.</returns>

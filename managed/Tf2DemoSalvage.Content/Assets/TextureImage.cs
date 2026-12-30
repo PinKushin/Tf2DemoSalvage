@@ -52,6 +52,44 @@ public readonly record struct TextureImage(
     /// <param name="into">Gives the array a file is read into, as <see cref="FileReader"/>; null for a new one.</param>
     public TextureImage Loaded(Func<int, byte[]>? into = null) => Levels is FileLevels file ? this with { Levels = file.Read(into) } : this;
 
+    /// <summary>This image once the device has it: empty, with what <see cref="TakenBack"/> needs to have it again (B407, B1262).</summary>
+    /// <returns>An empty image. One read from a file keeps the way to its file and none of its bytes; one made here, which no file gives again, is kept whole.</returns>
+    public TextureImage LetGo() => Levels switch
+    {
+        LetGoLevels => this,
+        FileLevels file => new(VtfFormat.None, new LetGoLevels(this with { Levels = file.Unread() })),
+        _ => new(VtfFormat.None, new LetGoLevels(this)),
+    };
+
+    /// <summary>The image <see cref="LetGo"/> emptied, to go up again.</summary>
+    /// <returns>It, or this one where it was not let go.</returns>
+    public TextureImage TakenBack() => Levels is LetGoLevels gone ? gone.Image : this;
+
+    /// <summary>How many bytes of it are in memory, let go or not: none of an image whose levels are in their file.</summary>
+    public long HeldBytes => Levels switch
+    {
+        FileLevels => 0,
+        LetGoLevels gone => gone.Image.HeldBytes,
+        _ => System.Linq.Enumerable.Sum(Levels, static level => (long)level.Length),
+    };
+
+    /// <summary>No levels, and the image they were of.</summary>
+    private sealed class LetGoLevels(TextureImage image) : IReadOnlyList<ReadOnlyMemory<byte>>
+    {
+        public TextureImage Image => image;
+
+        public int Count => 0;
+
+        public ReadOnlyMemory<byte> this[int index] => throw new ArgumentOutOfRangeException(nameof(index));
+
+        public IEnumerator<ReadOnlyMemory<byte>> GetEnumerator()
+        {
+            yield break;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     /// <summary>The largest level, which is what a caller wanting one image means.</summary>
     public ReadOnlyMemory<byte> Top => Levels.Count > 0 ? Levels[0] : default;
 

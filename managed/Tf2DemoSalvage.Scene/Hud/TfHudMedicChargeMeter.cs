@@ -64,7 +64,7 @@ public sealed class TfHudMedicChargeMeter : VguiEditablePanel, IHudElement
         bool shown = weapon.ClassName is Medigun or "CTFBonesaw"
             || (weapon.ClassName == "CTFSyringeGun" && UberChargeAmmoPerShot(player, weapon) > 0f);
 
-        return shown && !HudVisibility.IsHidden(state, HiddenBits);
+        return shown && HudVisibility.ShouldDraw(state, this);
     }
 
     /// <inheritdoc/>

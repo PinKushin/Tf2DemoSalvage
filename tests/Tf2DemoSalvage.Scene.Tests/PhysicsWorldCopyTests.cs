@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 
 using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -104,6 +105,49 @@ public sealed class PhysicsWorldCopyTests
 
         All(original.Bodies).ShouldNotBe(from, "the control: they move");
         bent.ShouldBeTrue("the control: a joint bends");
+    }
+
+    /// <summary>A can let fall into water, copied in the air, as it goes under and as it floats: the copy has water of its own, which holds the copy's can (B1302).</summary>
+    [TestCase(0)]
+    [TestCase(20)]
+    [TestCase(200)]
+    public void Of_ABodyInWater_GoesOnAsTheOriginalDoes(int copiedAt)
+    {
+        const float Surface = 2.5f / 0.0254f;
+        ClientPhysicsLevel map = LoosePropFixture.World(new VphysicsSurfaceProps(
+            [.. new[] { ("default", 1250f), ("water", 2000f) }.Select(static of =>
+                new VphysicsSurface(of.Item1, new SurfacePhysicsParams(0.8f, 0.25f, of.Item2, 0f, 0f), hasSecondFriction: false))]));
+        IvpRagdollWorld world = map.Environment(Step);
+        world.AddMap([LoosePropFixture.Water(Surface)], new Dictionary<int, Vector3>());
+        (IvpRagdollWorld World, IvpRagdoll[] Bodies) original =
+            (world, [IvpRagdoll.CreateLoose(world, map.Model(LoosePropFixture.Can)!.Body!, new Vector3(0f, 0f, Surface + 20f), Quaternion.Identity)]);
+        for (int tick = 0; tick < copiedAt; tick++)
+        {
+            world.Simulate(Step);
+        }
+
+        (IvpRagdollWorld World, IvpRagdoll[] Bodies) copy = StateCopy.Of(new[] { original }, new HashSet<object>())[0];
+        int heard = 0;
+        for (int tick = 0; tick < 600; tick++)
+        {
+            if (tick == 100)
+            {
+                original.Bodies[0].AddVelocity(new Vector3(0f, 0f, 500f), Vector3.Zero);
+                copy.Bodies[0].AddVelocity(new Vector3(0f, 0f, 500f), Vector3.Zero);
+            }
+
+            original.World.Simulate(Step);
+            copy.World.Simulate(Step);
+            Places(copy.Bodies).ShouldBe(Places(original.Bodies), $"{tick} ticks on");
+            int own = original.World.TakeFluidTouches().Count;
+            copy.World.TakeFluidTouches().Count.ShouldBe(own, "each hears of its own");
+            heard += own;
+        }
+
+        heard.ShouldBeGreaterThan(0, "the control: thrown out, it falls in again");
+
+        // The can is 7.87 inches high and 1250/2000 of it is under, bobbing; on the floor its middle is at 4.
+        original.Bodies[0].State()[0].Position.Z.ShouldBe(Surface - 1f, 6f, "the control: it floats");
     }
 
     private static (Vector3, Quaternion)[] All(IvpRagdoll[] bodies) => [.. bodies.SelectMany(static body => body.State())];

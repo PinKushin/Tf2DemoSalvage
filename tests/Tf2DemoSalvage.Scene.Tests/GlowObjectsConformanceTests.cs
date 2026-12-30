@@ -75,11 +75,12 @@ public sealed class GlowObjectsConformanceTests
         Put(table, 17, 5, "CHeadlessHatman", Team(Red));
         Put(table, 18, 6, "CTFTankBoss", Team(Blue), Int("DT_BaseCombatCharacter", "m_bGlowEnabled", 1));
         Put(table, 19, 3, "CTFGlow", Int("DT_TFGlow", "m_hTarget", Handle(17)), Int("DT_TFGlow", "m_iMode", 3));
+        Put(table, 20, 7, "CObjectSapper", Team(Blue), Int("DT_BaseCombatCharacter", "m_bGlowEnabled", 1));
 
         Of(Watching(), table).ShouldBe(
         [
             new GlowObject(11, BlueGlow), new GlowObject(13, new Vector3(1f, 128f / 255f, 0f), 204f / 255f), new GlowObject(15, RedGlow), new GlowObject(16, Gray),
-            new GlowObject(18, BlueGlow),
+            new GlowObject(18, BlueGlow), new GlowObject(20, BlueGlow),
         ]);
     }
 

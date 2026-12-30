@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
@@ -80,11 +81,62 @@ public static class HudStates
             Buildings = frame?.Buildings ?? [],
             IdEntities = frame?.IdEntities ?? [],
             ScoreboardPlayers = frame?.ScoreboardPlayers ?? [],
+            Score = host.LocalScore,
+            ServerName = host.ServerName,
+            LevelName = host.LevelName,
 
             // `Q_FileBase( GetLevelName() )`: `GetLevelName` is `maps/%s.bsp` of the ServerInfo map, so the base is the map
             // past its last folder — with no formatting and stripping back each frame.
             LevelBaseName = host.LevelName is { } level ? level[(level.LastIndexOfAny(PathSeparators) + 1)..] : null,
             KeyLookupBinding = bindings is null ? null : bindings.KeyForCommand,
+            PlaceOf = index => PlaceOf(host.Entities?.Get(index)),
+            Pipebombs = PipebombsOf(host, players),
+            OwnObjects = host.Entities?.Get(host.LocalPlayer ?? 0)?.PlayerClass is Spy or Engineer ? host.LocalObjects() : null,
+            ShieldEquipped = host.LocalShieldEquipped,
+        };
+    }
+
+    /// <summary>`TF_CLASS_SPY` and `TF_CLASS_ENGINEER`, who alone have objects.</summary>
+    private const int Spy = 8, Engineer = 9;
+
+    /// <summary>`GetNumActivePipebombs` (tf_player_shared.cpp:13065): a Demoman's, by the launcher he has.</summary>
+    private static int PipebombsOf(DemoHost host, List<ScenePlayer> players)
+    {
+        const int Demoman = 4;
+
+        foreach (ScenePlayer player in players)
+        {
+            if (player.EntityIndex != host.LocalPlayer || player.PlayerClass != Demoman)
+            {
+                continue;
+            }
+
+            foreach (SceneItem item in player.Items ?? [])
+            {
+                if (item.ClassName == "CTFPipebombLauncher")
+                {
+                    return host.Entities?.Get(item.EntityIndex)?.PipebombCount ?? 0;
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    private static HudEntityPlace? PlaceOf(ClientEntity? entity)
+    {
+        if (entity is null)
+        {
+            return null;
+        }
+
+        (float x, float y, float z) = entity.AbsOrigin;
+        (float pitch, float yaw, float roll) = entity.AbsAngles;
+        ScenePose pose = new() { X = x, Y = y, Z = z, Pitch = pitch, Yaw = yaw, Roll = roll };
+
+        return new HudEntityPlace(new(x, y, z), WorldSpaceCenter.Of(pose, entity.Collision), entity.ModelScale, entity.FeignDeathReady)
+        {
+            Player = entity.IsPlayer ? new HudHeldPlayer(entity.PlayerClass, entity.Team, entity.DisguiseTeam ?? 0, entity.Conditions.IsStealthed) : null,
         };
     }
 
@@ -176,6 +228,36 @@ public static class HudStates
         }
 
         return state with { Players = placed };
+    }
+
+    /// <summary>The state with each building that hangs from another entity at its `GetAbsOrigin()`: a sapper on its building's (B1228).</summary>
+    /// <param name="state">The state, such a building's place still from its parent.</param>
+    /// <param name="models">Where the frame posed each.</param>
+    /// <param name="host">The client, for one the frame does not hold, as where its model would not load; null for none.</param>
+    /// <returns>The state; a building neither holds has no place.</returns>
+    internal static HudState WithHungBuildings(HudState state, IPosedEntities models, DemoHost? host)
+    {
+        if (state.Buildings is not { } buildings || !buildings.Any(static building => building.Hangs))
+        {
+            return state;
+        }
+
+        return state with { Buildings = [.. buildings.Select(Placed)] };
+
+        SceneBuilding Placed(SceneBuilding building)
+        {
+            if (!building.Hangs)
+            {
+                return building;
+            }
+
+            return building with
+            {
+                Position = models.AbsOrigin(building.EntityIndex) is { } posed
+                    ? (posed.At.X, posed.At.Y, posed.At.Z)
+                    : host?.Entities?.Get(building.EntityIndex)?.AbsOrigin,
+            };
+        }
     }
 
     /// <summary>`GetPlayerName` by entity index: the `userinfo` name of the slot's holder now (`engine->GetPlayerInfo`).</summary>

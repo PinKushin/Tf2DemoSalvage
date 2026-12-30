@@ -143,7 +143,7 @@ public sealed class TfHudMatchStatus : VguiEditablePanel, IHudElement
     /// <summary>`CTFHudMatchStatus::ShouldDraw` (:417): always during the match summary, else `CHudElement`'s.</summary>
     /// <param name="state">The game state.</param>
     /// <returns>Whether it draws.</returns>
-    public bool ShouldDraw(HudState state) => state.Rules.ShowMatchSummary || !HudVisibility.IsHidden(state, HiddenBits);
+    public bool ShouldDraw(HudState state) => state.Rules.ShowMatchSummary || HudVisibility.ShouldDraw(state, this);
 
     /// <summary>`Reset` (:323): the timer's and the teams'. Its `SetPanelsVisible` is each layout's here, and the mode it asks reloads the scheme when it changes.</summary>
     /// <param name="curTime">`gpGlobals->curtime`.</param>

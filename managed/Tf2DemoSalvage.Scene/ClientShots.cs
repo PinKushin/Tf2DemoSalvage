@@ -105,45 +105,48 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         {
             Dispatch(host, effect, place, _dispatches++);
         }
-        else if (string.Equals(className, ExplosionClassName, StringComparison.Ordinal))
+        else if (string.Equals(className, SceneBlast.EventClassName, StringComparison.Ordinal))
         {
-            Blast(host, effect);
+            Blast(host, SceneBlast.Of(effect, host.FiredTick));
         }
     }
 
     /// <summary>The effect of a shot that struck nothing it marks, for what only a client has in its way.</summary>
     private const string RagdollImpactEffect = "RagdollImpact";
 
-    /// <summary>`CTEExplosion`: an `env_explosion`'s, and no rocket's.</summary>
-    private const string ExplosionClassName = "CTEExplosion";
-
     /// <summary>
     /// `C_TEExplosion::PostDataUpdate`'s `AffectRagdolls`, for the map's loose props, the dead and their pieces (<see cref="ClientProps.Thrown"/>,
     /// B1037, B1061).
     /// </summary>
-    /// <remarks>*Not here:* its own fireball.</remarks>
-    private void Blast(DemoHost host, DecodedTempEntity effect)
+    /// <remarks>
+    /// What is seen of it is <see cref="BlastEffects"/>, and goes away from what stands round it now: `Probe` (`fx_explosion.cpp:759-779`) is a
+    /// `UTIL_TraceLine` with `CONTENTS_SOLID` and no one passed over. That mask has no `CONTENTS_MONSTER`, without which `StandardFilterRules`
+    /// (`util_shared.cpp:241-271`) passes every entity that is no brush, a player too; nor a window, nor what moves by `MOVETYPE_PUSH`. So it is the
+    /// world, its static props and the brushes that stand still.
+    /// </remarks>
+    private void Blast(DemoHost host, SceneBlast blast)
     {
-        if (ClientPhysics.Of(host) is not { } physics || physics.Props.Count + physics.Corpses.Count == 0 || world() is not { } at)
+        if (world() is not { } at)
         {
             return;
         }
 
-        Vector3 center = default;
-        (int radius, int magnitude) = (0, 0);
+        Vector3 center = new(blast.Position.X, blast.Position.Y, blast.Position.Z);
+        IReadOnlyList<SolidBrush> still =
+        [
+            .. DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing.Where(brush =>
+                host.Entities?.Get(brush.Entity) is not { RenderMode: not RenderModes.Normal } and not { MoveType: MoveTypePush }),
+        ];
 
-        foreach (DecodedProperty property in effect.State)
+        host.Effects.Blasts.Turn(Tuple(BlastEffects.ForceDirection(
+            center, blast.Magnitude, (from, to) => at.Level.Trace(Tuple(from), Tuple(to), (0f, 0f, 0f), BspLeafTree.ContentsSolid, still))));
+
+        if (ClientPhysics.Of(host) is not { } physics || physics.Props.Count + physics.Corpses.Count == 0)
         {
-            switch (property.Definition.Property.Name)
-            {
-                case "m_vecOrigin[0]": center.X = property.Value.AsFloat; break;
-                case "m_vecOrigin[1]": center.Y = property.Value.AsFloat; break;
-                case "m_vecOrigin[2]": center.Z = property.Value.AsFloat; break;
-                case "m_nRadius": radius = (int)property.Value.AsInt; break;
-                case "m_nMagnitude": magnitude = (int)property.Value.AsInt; break;
-                default: break;
-            }
+            return;
         }
+
+        (int radius, int magnitude) = (blast.Radius, blast.Magnitude);
 
         // `UTIL_TraceLine( …, MASK_SHOT_HULL, NULL, … )`: the world, every player's box and every solid entity, which what it asks about never is.
         Stand stand = StandOf(host);

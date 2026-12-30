@@ -230,7 +230,7 @@ public static class ItemLookAhead
             {
                 DemoSchema schema = SendTableParser.Parse(command.Payload.Span, protocol);
                 decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
-                table = new EntityStateTable(decoder);
+                table = EntityStateTable.Of(decoder, schema, protocol);
                 feed = new PropFeed(schema);
                 foreach (ServerClass serverClass in schema.ServerClasses)
                 {
@@ -245,6 +245,12 @@ public static class ItemLookAhead
 
                 early.Clear();
                 continue;
+            }
+
+            if (command.Type == DemoCommandType.StringTables)
+            {
+                decoder?.TablesReplaced();
+                table?.TablesReplaced();
             }
 
             foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
@@ -310,7 +316,7 @@ public static class ItemLookAhead
                     continue;
                 }
 
-                IReadOnlyList<DecodedEntity> wire = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+                IReadOnlyList<DecodedEntity> wire = decoder.DecodePlayed(snapshot);
                 foreach (DecodedEntity applied in table.ApplySnapshot(wire, decoder.RemovedEntities, snapshot.IsDelta))
                 {
                     if (!table.TryGet(applied.EntityIndex, out EntityState? entity))

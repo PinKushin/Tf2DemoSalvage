@@ -284,6 +284,18 @@ public sealed class ViewerSettingsTests
         settings.TextureQuality.ShouldBe(TextureQuality.High);
     }
 
+    /// <remarks>
+    /// Bounds as the engine's (`materialsystem.dll` `0x180001bb0`, -10 to 4), where its default is 0. Nothing said is no value here, and every texture is then
+    /// whole (`docs/ABOVE-VALVE.md`).
+    /// </remarks>
+    [TestCase("", null)]
+    [TestCase("mat_picmip 0", 0)]
+    [TestCase("mat_picmip -1", -1)]
+    [TestCase("mat_picmip 9", 4)]
+    [TestCase("mat_picmip -99", -10)]
+    public void Parse_MatPicmip_IsWithinTheEnginesBoundsAndNothingUnsaid(string config, int? expected) =>
+        ViewerSettings.Parse(config).PicMip.ShouldBe(expected);
+
     [Test]
     public void Parse_ACommandItDoesNotKnow_IsIgnored()
     {
@@ -291,7 +303,7 @@ public sealed class ViewerSettingsTests
         // treats a cvar it does not have.
         ViewerSettings settings = ViewerSettings.Parse(
             """
-            mat_picmip 2
+            some_other_setting 2
             some_future_setting 7
             texture_quality 256
             """);
