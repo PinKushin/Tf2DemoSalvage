@@ -202,6 +202,9 @@ public sealed class FrameParticles
     /// <summary>Where an attached entity sprite is drawn (<c>GetRenderOrigin</c>); null places every sprite at its own origin.</summary>
     internal Func<SceneProp, SpritePlace?>? SpritePlaces { get; set; }
 
+    /// <summary>Where a sprite that hangs from an entity stands (B1254); null takes each sprite's own pose.</summary>
+    internal Func<SceneProp, ScenePose>? SpriteStands { get; set; }
+
     /// <summary>
     /// The client's time a sprite's ramps read, <c>gpGlobals-&gt;curtime</c> while drawing (`CSprite::GetRenderScale`,
     /// sprite.cpp:647-651): curtime at the moment the frame shows, which the ramps' stamps (`ThinkSprite`, sprite.cpp:734)
@@ -243,7 +246,8 @@ public sealed class FrameParticles
 
                 // Each a translucent renderable in this view's own walk (B734).
                 place,
-                frame.DistanceFactor));
+                frame.DistanceFactor,
+                SpriteStands));
         }
     }
 
@@ -508,7 +512,8 @@ public sealed class FrameParticles
             SpriteClock(frame),
             SpritePlaces,
             placeOf: _monitorSpritePlace[at],
-            distanceFactor: frame.DistanceFactor));
+            distanceFactor: frame.DistanceFactor,
+            stands: SpriteStands));
     }
 
     /// <summary>Appends the sky view's strips after its particles and sprites (B711).</summary>
@@ -549,7 +554,8 @@ public sealed class FrameParticles
             SpriteClock(frame),
             SpritePlaces,
             placeOf: SkySpritePlace,
-            distanceFactor: frame.DistanceFactor));
+            distanceFactor: frame.DistanceFactor,
+            stands: SpriteStands));
     }
 
     private readonly ILogger _renderLog;
@@ -774,7 +780,8 @@ public sealed class FrameParticles
 
             // Each a translucent renderable in the main view's walk, as the effects are (B734).
             placeOf: frame.View is null ? null : MainSpritePlace,
-            distanceFactor: frame.DistanceFactor);
+            distanceFactor: frame.DistanceFactor,
+            stands: SpriteStands);
 
         // **Each sub-view's own, in draw order, each issuing before the next asks** (B711, B716): over its own collation, from
         // its own camera, its glows asking its own queries. Its sprites and its issue run at its step, when its strips are

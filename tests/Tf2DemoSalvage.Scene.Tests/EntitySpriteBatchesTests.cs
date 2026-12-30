@@ -544,9 +544,30 @@ public sealed class EntitySpriteBatchesTests
     public void PassFor_EnvironmentalWithABlend_IsDrawnByNothing() =>
         EntitySprites.PassFor(RenderModes.Environmental, 200).ShouldBeNull();
 
+    /// <remarks>
+    /// **A sprite hung from a mover is drawn where it hangs** (B1254): `CSprite::DrawModel` hands on `GetAbsOrigin()` and
+    /// `GetAbsAngles()` (`Sprite.cpp:795-800`), and the wire has its offset. One that hangs from nothing is not asked about.
+    /// </remarks>
+    [Test]
+    public void Build_ASpriteHungFromAnEntity_IsDrawnWhereItHangs()
+    {
+        List<int> asked = [];
+        IReadOnlyList<ParticleBatch> batches = Pair(
+            new EntitySpriteBatches(), RenderModes.TransAdd, _ => 1, hung: 42, stands: prop =>
+            {
+                asked.Add(prop.EntityIndex);
+                return prop.Pose with { X = 700f };
+            });
+
+        asked.ShouldBe([42]);
+        batches.Select(batch => (batch.Corners.Min(corner => corner.X) + batch.Corners.Max(corner => corner.X)) / 2f).Order()
+            .ShouldBe([-100f, 700f], 1e-3f);
+    }
+
     /// <summary>Two sprites of one material at x = ±100, seen from 500 units above.</summary>
     private static IReadOnlyList<ParticleBatch> Pair(
-        EntitySpriteBatches sprites, int renderMode, System.Func<(Vector3 Min, Vector3 Max), int> place)
+        EntitySpriteBatches sprites, int renderMode, System.Func<(Vector3 Min, Vector3 Max), int> place, int? hung = null,
+        System.Func<SceneProp, ScenePose>? stands = null)
     {
         EngineSprite sprite = new(
             new ParticleMaterial(
@@ -562,7 +583,8 @@ public sealed class EntitySpriteBatchesTests
             EntityIndex: entity,
             ModelPath: Glow,
             Kind: SceneModelKind.Sprite,
-            Pose: new ScenePose { X = x, RenderMode = renderMode, Sprite = SceneSprite.Default });
+            Pose: new ScenePose { X = x, RenderMode = renderMode, Sprite = SceneSprite.Default },
+            AttachedTo: entity == hung ? 7 : null);
 
         return sprites.Build(
             [At(41, -100f), At(42, 100f)],
@@ -573,7 +595,8 @@ public sealed class EntitySpriteBatchesTests
             sprites: new Dictionary<string, EngineSprite>(System.StringComparer.OrdinalIgnoreCase) { [Glow] = sprite },
             visible: _ => 1f,
             sees: _ => true,
-            placeOf: place);
+            placeOf: place,
+            stands: stands);
     }
 
     /// <summary>One world glow at the origin, drawn by a camera 500 units above it looking down.</summary>

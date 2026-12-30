@@ -864,10 +864,11 @@ public sealed class EffectEntities
     /// (`c_baseanimating.cpp:2129-2134`) — and the trail's own place when it is attached to nothing.
     /// </summary>
     /// <returns>
-    /// The head, or null when the client no longer holds the entity the trail hangs from, or that is no move parent of the
-    /// moment. Measured on z1800: 34 of its 41 trails outlive their projectile's track while still naming it (`trails` probe).
-    /// Placed through the missing parent instead, the trail's local zero is the world origin. **Whether it is drawn is not
-    /// asked** (B1254): one the client holds answers its own place, which for a dormant one is its last.
+    /// The head, or null when its move parent is no longer held, which stops it where it was: `UnlinkFromHierarchy` leaves a
+    /// child's absolute origin as it stood (`c_baseentity.cpp:2460-2488`). Measured on z1800: 34 of its 41 trails outlive their
+    /// projectile's track while still naming it (`trails` probe). **Whether the entity named is drawn is not asked** (B1254). A
+    /// handle that names nothing any more leaves the trail's own origin, as <c>if ( ent )</c> does (`SpriteTrail.cpp:540-550`): where
+    /// it last stood, since `SetAttachment` had it follow that entity (`Sprite.h:142-150`) and its offset from it is no place.
     /// </returns>
     internal Vector3? TrailOrigin(SceneProp prop)
     {
@@ -875,22 +876,12 @@ public sealed class EffectEntities
 
         if (prop.Pose.SpriteTrail is { AttachedTo: not InvalidHandle } trail)
         {
-            // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            SceneProp? attached = Dereference(trail.AttachedTo, out ClientEntity? named);
+            Vector3? head = AttachedPlace(trail.AttachedTo, trail.Attachment);
 
-            if (named is null)
+            if (head is not null || prop.AttachedTo is null)
             {
-                return null;
+                return head;
             }
-
-            if (_models.AttachmentPosition(named.Index, trail.Attachment) is { } at)
-            {
-                return new Vector3(at.X, at.Y, at.Z);
-            }
-
-            ScenePose entity = attached is null ? Held(named) : AbsolutePose(attached);
-
-            return new Vector3(entity.X, entity.Y, entity.Z);
         }
 
         return _models.PlaceOf(prop) is { } own ? new Vector3(own.X, own.Y, own.Z) : null;
@@ -916,21 +907,30 @@ public sealed class EffectEntities
             return null;
         }
 
-        if (Dereference(sprite.AttachedTo, out ClientEntity? named) is { } attached)
+        return AttachedPlace(sprite.AttachedTo, sprite.Attachment) is { } at ? new SpritePlace(at, OnViewModel: false) : null;
+    }
+
+    /// <summary>
+    /// `ent->GetAttachment( n, … )` for the entity a handle names, drawn or not: the attachment, or the entity's own origin where it
+    /// has none (`c_baseanimating.cpp:2129-2134`, `c_baseentity.cpp:1916-1921`); null for a handle that names nothing now.
+    /// </summary>
+    private Vector3? AttachedPlace(int handle, int attachment)
+    {
+        SceneProp? drawn = Dereference(handle, out ClientEntity? named);
+
+        if (named is null)
         {
-            if (_models.AttachmentPosition(attached.EntityIndex, sprite.Attachment) is { } at)
-            {
-                return new SpritePlace(new Vector3(at.X, at.Y, at.Z), OnViewModel: false);
-            }
-
-            ScenePose entity = AbsolutePose(attached);
-
-            return new SpritePlace(new Vector3(entity.X, entity.Y, entity.Z), OnViewModel: false);
+            return null;
         }
 
-        return named?.AbsOrigin is { } held
-            ? new SpritePlace(new Vector3(held.X, held.Y, held.Z), OnViewModel: false)
-            : null;
+        if (_models.AttachmentPosition(named.Index, attachment) is { } at)
+        {
+            return new Vector3(at.X, at.Y, at.Z);
+        }
+
+        ScenePose entity = drawn is null ? Held(named) : AbsolutePose(drawn);
+
+        return new Vector3(entity.X, entity.Y, entity.Z);
     }
 
     /// <summary>
@@ -953,7 +953,26 @@ public sealed class EffectEntities
     }
 
     /// <summary>A drawn prop's place in the world, through its move parents, drawn or not — <c>GetAbsOrigin()</c>.</summary>
-    private ScenePose AbsolutePose(SceneProp prop) => _models.PlaceOf(prop) ?? prop.Pose;
+    /// <remarks>
+    /// The scene lacks a parent that is a player it does not draw; the client has him, and where the prop hangs from him. A prop
+    /// whose parent the client does not hold either has none in TF2, and its own pose is then its place (`c_baseentity.cpp:4376-4385`).
+    /// </remarks>
+    internal ScenePose AbsolutePose(SceneProp prop)
+    {
+        if (_models.PlaceOf(prop) is { } at)
+        {
+            return at;
+        }
+
+        if (_frame.Host?.Entities?.Get(prop.EntityIndex) is not { MoveParent: not null } held)
+        {
+            return prop.Pose;
+        }
+
+        ScenePose place = Held(held);
+
+        return prop.Pose with { X = place.X, Y = place.Y, Z = place.Z, Pitch = place.Pitch, Yaw = place.Yaw, Roll = place.Roll };
+    }
 
     /// <summary><c>ComputeBeamEntPosition</c> for one beam end, the handle dereferenced as the client does (B231).</summary>
     /// <remarks>
@@ -972,14 +991,14 @@ public sealed class EffectEntities
             return null;
         }
 
-        if (prop is not null && !hitboxes)
+        if (!hitboxes)
         {
             if (_models.AttachmentPosition(named.Index, attachment) is { } at)
             {
                 return new Vector3(at.X, at.Y, at.Z);
             }
         }
-        else if (prop is not null && _models.HitboxPointNearest(named.Index, attachment, _effectViewOrigin) is { } nearest)
+        else if (_models.HitboxPointNearest(named.Index, attachment, _effectViewOrigin) is { } nearest)
         {
             return nearest;
         }

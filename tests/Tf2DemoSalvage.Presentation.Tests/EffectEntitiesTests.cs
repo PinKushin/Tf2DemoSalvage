@@ -595,10 +595,63 @@ public sealed class EffectEntitiesTests
     [Test]
     public void TrailOrigin_AnEntityNotDrawn_IsItsHeldPlaceUnlessTheClientDoesNotHoldIt()
     {
-        (EffectEntities effects, _) = Built(Spotlight());
+        (EffectEntities effects, FakePosedEntities models) = Built(Spotlight());
 
         effects.TrailOrigin(Trail(Handle(Rocket))).ShouldBe(new Vector3(300f, 0f, 64f));
-        effects.TrailOrigin(Trail(Handle(Rocket, serialOff: 1))).ShouldBeNull("CBaseHandle::Get fails on the serial");
+        effects.TrailOrigin(Trail(Handle(Rocket, serialOff: 1))).ShouldBeNull("CBaseHandle::Get fails on the serial: it stays where it was");
+
+        models.Parents[77] = new SceneProp(77, "*3", SceneModelKind.Brush, new ScenePose { X = 100f });
+
+        effects.TrailOrigin(Trail(Handle(Rocket, serialOff: 1), parent: 77)).ShouldBe(new Vector3(105f, 6f, 7f), "its own, by a parent that is held");
+    }
+
+    /// <remarks>
+    /// **An attachment is asked of an entity whether or not it is drawn** (B1254): `ent->GetAttachment` (`Sprite.cpp:824-830`) and
+    /// `ComputeBeamEntPosition` (`view_beams.cpp:218-270`) ask only for the entity. The rocket is posed and not drawn here.
+    /// </remarks>
+    [Test]
+    public void SpritePlaceAndBeamEnd_AnEntityPosedAndNotDrawn_AreItsAttachment()
+    {
+        (EffectEntities effects, FakePosedEntities models) = Built(Spotlight());
+        models.Numbered[(Rocket, 1)] = ParticleControlPoint.Unoriented(new Vector3(1f, 2f, 3f));
+        models.Nearest[(Rocket, 1)] = new Vector3(7f, 8f, 9f);
+
+        effects.SpritePlace(Glowing(Handle(Rocket), 1)).ShouldBe(new SpritePlace(new Vector3(1f, 2f, 3f), OnViewModel: false));
+        effects.TrailOrigin(Trail(Handle(Rocket), 1)).ShouldBe(new Vector3(1f, 2f, 3f));
+        effects.BeamEnd(Handle(Rocket), 1, hitboxes: false).ShouldBe(new Vector3(1f, 2f, 3f));
+        effects.BeamEnd(Handle(Rocket), 1, hitboxes: true).ShouldBe(new Vector3(7f, 8f, 9f));
+    }
+
+    /// <remarks>
+    /// **A prop hung from a player the scene does not hold is where the client has it** (B1254): he stands at (10, 20, 30), and it
+    /// 100 ahead of him. One whose parent the client lacks too has none, so its own pose is its place (`c_baseentity.cpp:4376-4385`).
+    /// </remarks>
+    [Test]
+    public void AbsolutePose_APropHungFromAPlayerNotInTheScene_IsWhereTheClientHasIt()
+    {
+        const int Child = 40;
+        DemoMoments carried = Hosted.Build(SyntheticEffects.Demo(
+            [
+                new(Player, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(10f, 20f, 30f, 2)),
+                new(Child, SyntheticEffects.SolidClass, new Dictionary<string, Core.Schema.PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["DT_BaseObject.m_vecOrigin"] = Core.Schema.PropertyValue.FromVector(100f, 0f, 0f),
+                    ["DT_BaseEntity.moveparent"] = Core.Schema.PropertyValue.FromInt((Player << 11) | Player),
+                }),
+            ],
+            [],
+            [],
+            []));
+        DemoHost host = Hosted.Host(carried).ShouldNotBeNull();
+        host.Entities.ShouldNotBeNull().Get(Child).ShouldNotBeNull().MoveParent.ShouldNotBeNull("the control: it hangs from him");
+        EffectEntities effects = new(new FakePosedEntities(), new RecordingLogger());
+        SceneProp hung = new(Child, "models/x.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, Skin = 3 }, AttachedTo: Player);
+
+        effects.Take(new EffectEntityFrame(null, Tick, Camera, [hung], 1280, 0, host));
+
+        ScenePose at = effects.AbsolutePose(hung);
+        (at.X, at.Y, at.Z, at.Skin).ShouldBe((110f, 20f, 30f, 3));
+        effects.AbsolutePose(hung with { EntityIndex = 41, AttachedTo = 99 }).X.ShouldBe(100f);
     }
 
     /// <remarks>A move parent carries it drawn or not (`CalcAbsolutePosition`, `c_baseentity.cpp:4393-4401`; B1254).</remarks>

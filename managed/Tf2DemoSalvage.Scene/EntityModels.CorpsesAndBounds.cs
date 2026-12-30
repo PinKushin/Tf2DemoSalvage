@@ -204,8 +204,8 @@ public sealed partial class EntityModelSet
     ///
     /// **`IsFollowingEntity` is `EF_BONEMERGE &amp;&amp; MOVETYPE_NONE &amp;&amp; GetMoveParent()`**
     /// (`c_baseentity.cpp:3176`), and `GetFollowedEntity` is then just the move parent. This project
-    /// records that relation as `SceneProp.AttachedTo`, so the test here is whether the wearer is
-    /// known and drawable. **One that hangs without merging follows nothing** (B1254): a gate's grate is culled by its own box.
+    /// records that as `SceneProp.Follows` (B1206), so the test here is that and whether the frame holds the wearer, drawn or
+    /// not. **One that hangs without following is culled by its own box** (B1254), as a gate's grate is.
     ///
     /// **Valve recurses** — a parent that is itself following resolves through
     /// `CalcRenderableWorldSpaceAABB_Fast`, which calls itself. One level is taken here because
@@ -220,8 +220,7 @@ public sealed partial class EntityModelSet
     {
         StudioBox local = LocalBox(prop);
 
-        if (prop is { AttachedTo: { } wearer, BoneMerged: true } &&
-            _propsByEntity.TryGetValue(wearer, out SceneProp? parent))
+        if (prop is { AttachedTo: { } wearer, Follows: true } && ParentOf(wearer) is { } parent)
         {
             return WorldSpaceBounds.Following(
                 Placed(parent),

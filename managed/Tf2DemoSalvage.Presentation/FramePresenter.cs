@@ -231,6 +231,7 @@ public sealed partial class FramePresenter
             ViewBuilt = _frameParticles.ViewBuilt,
         };
         _frameParticles.SpritePlaces = _effectEntities.SpritePlace;
+        _frameParticles.SpriteStands = _effectEntities.AbsolutePose;
         _shadows = new ShadowEffects(models);
         _glows = new GlowEffects(_models);
         _styleScale = _lights.Scale;

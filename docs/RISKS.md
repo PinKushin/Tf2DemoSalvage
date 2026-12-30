@@ -48467,14 +48467,21 @@ They are `props_gameplay/door_grate002_top.mdl` and `_bottom.mdl`, `prop_dynamic
 *Measured* over 246 maps on this machine: 2,095 entities with a model hang from a named one of `rendermode` 10, on 167 maps: 1,889 `prop_dynamic`s, 1,704 of all on a `func_door`, 240 on a `func_tracktrain`, 77 on a `func_door_rotating`; 55 on `pl_patagonia`, 30 on `pl_badwater`, 19 on `cp_dustbowl`. None by an attachment in the map itself.
 
 **Fixed:** `PlaceFrame` asks the host for each parent no list holds, and for what that hangs from; a dormant one has let its children go (`UnlinkFromHierarchy`, `:2113-2119`). One with a skeleton joins the hidden pass, so a child on its attachment is placed too. Every place that asked for a parent among the drawn props alone was gone through:
-- the box a hanging prop is culled by was its bare offset's, or its parent's grown by its own reach. That is for a merged one only (`IsFollowingEntity`, `clientleafsystem.cpp:348-369`); it is its own now, where it hangs;
-- its shadow was cast from its bare offset, or not at all under a parent that is not drawn. Such a parent has no shadow and is passed through (`clientshadowmgr.cpp:2845-2865`);
-- its hitboxes, for an effect born on it, were said to be posed at its offset;
+- the box a hanging prop is culled by was its bare offset's, or its parent's grown by its own reach. That is for one that follows only (`IsFollowingEntity`, `clientleafsystem.cpp:348-369`), drawn parent or not; any other has its own now, where it hangs;
+- its shadow was cast from its bare offset, or not at all under a parent that is not drawn. Such a parent has no shadow and is passed through (`clientshadowmgr.cpp:2845-2865`). And a parent with a blob takes no child, nor is a child with a blob drawn into another's texture (`:2853-2855`, `:3654-3657`): older than this, put right with it;
+- its hitboxes, for an effect born on it, were said to be posed at its offset, and so were those of an item worn by it;
+- a glow or other sprite hung from a mover was drawn at its bare offset, whether the mover is drawn or not: 18 on 5 maps, `cp_snowplow` and `cp_hadal` among them;
 - beams and sprite trails walked the drawn props. They ask the models now (`IPosedEntities.PlaceOf`), so a parent's attachment counts there as well, and a trail on an entity that is held and not drawn follows it (`SpriteTrail.cpp:537-553`);
-- traces (`BulletSolids`), ropes, sprites and beam ends had it right.
+- a sprite on, and a beam's end at, an entity that is posed and not drawn asks its attachment too;
+- traces (`BulletSolids`) and the ends of ropes had it right.
 
-*Seen* beside TF2 at both spots: the grates stand in their doorways. The wire in them is thinner than TF2's at that distance, which is B1256. *Not compared*: a shadow of such a prop, and a trail or beam that hangs from an undrawn one.
-Tests: `Pose_AParentNoViewIsHanded_CarriesItsChildUnlessDormant`, `Pose_AChildOnAnUndrawnParentsAttachment_IsAttachmentTimesLocal`, `Instances_AChildOfADrawnParent_IsBoundedByItsParentOnlyWhenMerged`, `Gather_AGrateOnAnUndrawnDoor_CastsFromItsPlaceIntoTheNearestDrawnParent`, `PosedHitboxes_OnAPropHungFromAnother_ArePosedWhereItHangs`, `TrailOrigin_AnEntityNotDrawn_IsItsHeldPlaceUnlessTheClientDoesNotHoldIt`.
+*Seen* beside TF2 at both spots: the grates stand in their doorways. The wire in them is thinner than TF2's at that distance, which is B1256. *Not compared*: a shadow of such a prop, and a trail, beam or sprite that hangs from an undrawn one. What is left is B1259.
+Tests: `Pose_AParentNoViewIsHanded_CarriesItsChildUnlessDormant`, `Pose_AChildOnAnUndrawnParentsAttachment_IsAttachmentTimesLocal`, `Pose_AChildOnTheAttachmentsOfTwoUndrawnParents_ComposesBoth`, `Instances_AChildOfAParent_IsBoundedByItsParentOnlyWhenItFollows`, `Build_ASpriteHungFromAnEntity_IsDrawnWhereItHangs`, `Frame_AChildOfASimpleCasterAndASimpleChild_StayOutOfTheOthersTexture`, `Gather_AGrateOnAnUndrawnDoor_CastsFromItsPlaceIntoTheNearestDrawnParent`, `PosedHitboxes_OnAPropHungFromAnother_ArePosedWhereItHangs`, `TrailOrigin_AnEntityNotDrawn_IsItsHeldPlaceUnlessTheClientDoesNotHoldIt`.
+
+## B1259 — two things hung from an entity nobody draws are not where TF2 has them (2026-12-29) — OPEN
+
+*Read*, while B1254 was reviewed; *not seen* in a demo. **A model hung, not merged, from a player who is not drawn** is left out: the client's undrawn entities reach the scene as props and a player is none (`DemoHost.PropAt`), where `CalcAbsolutePosition` asks no such thing (`c_baseentity.cpp:4393-4401`). A beam, a trail and a sprite there have the client's own place.
+**A sprite, a trail or a beam's end on the attachment of an undrawn entity that carries no child** takes that entity's origin: only an undrawn parent is posed, where `GetAttachment` sets up the bones of whatever is asked (`c_baseanimating.cpp:2088-2134`). *Not known*: whether any map or weapon does either.
 
 ## B1255 — a tree of Dustbowl's sky room is lit in stripes (2026-12-29) — OPEN
 

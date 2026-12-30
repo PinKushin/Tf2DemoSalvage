@@ -243,34 +243,38 @@ public sealed partial class EntityModelSet
         ArgumentNullException.ThrowIfNull(props);
 
         _frameProps.Clear();
+        _frameLacks.Clear();
         _absolute.Clear();
 
-        foreach (SceneProp prop in props)
+        // Indexed: a `foreach` over the interface boxes an enumerator every frame.
+        for (int at = 0; at < props.Count; at++)
         {
-            _frameProps[prop.EntityIndex] = prop;
+            _frameProps[props[at].EntityIndex] = props[at];
         }
 
-        if (undrawn is null)
+        for (int at = 0; undrawn is not null && at < props.Count; at++)
         {
-            return;
-        }
+            SceneProp? below = props[at];
 
-        foreach (SceneProp prop in props)
-        {
-            SceneProp? below = prop;
-
-            // Each turn adds an entity or ends, so a chain that loops ends too.
-            while (below?.AttachedTo is { } parent && !_frameProps.ContainsKey(parent))
+            // Each turn adds an entity or a miss, or ends, so a chain that loops ends too.
+            while (below?.AttachedTo is { } parent && !_frameProps.ContainsKey(parent) && !_frameLacks.Contains(parent))
             {
                 below = undrawn(parent);
 
-                if (below is not null)
+                if (below is null)
+                {
+                    _frameLacks.Add(parent);
+                }
+                else
                 {
                     _frameProps[parent] = below;
                 }
             }
         }
     }
+
+    /// <summary>The parents <see cref="PlaceFrame"/> asked for and did not get, so that each is asked for once a frame.</summary>
+    private readonly HashSet<int> _frameLacks = [];
 
     /// <inheritdoc/>
     public ScenePose? PlaceOf(SceneProp prop)
@@ -287,6 +291,12 @@ public sealed partial class EntityModelSet
             }
 
             above = next;
+        }
+
+        // Still hanging at the end of the budget: a chain that loops, which stands nowhere.
+        if (above.AttachedTo is not null)
+        {
+            return null;
         }
 
         return prop.AttachedTo is null ? prop.Pose : Absolute(prop, AnimatingEntity.MaximumFollowDepth);

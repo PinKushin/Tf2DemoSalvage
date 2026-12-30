@@ -412,6 +412,22 @@ public sealed class ShadowCastersConformanceTests
         (turned.Blob, turned.Redraw).ShouldBe((false, true));
     }
 
+    /// <remarks>
+    /// "Can't render into the parent if the parent is blobby" (`ShouldUseParentShadow`, `:2853-2855`): the child of a simple caster
+    /// casts its own, and is in no hierarchy but its own. And a simple child of a parent drawn into a texture is not drawn into it:
+    /// "stop traversing when we hit a blobby shadow" (`DrawShadowHierarchy`).
+    /// </remarks>
+    [Test]
+    public void Frame_AChildOfASimpleCasterAndASimpleChild_StayOutOfTheOthersTexture()
+    {
+        IReadOnlyList<CastShadow> shadows = Frame(
+            new ShadowCasters(), [Caster(1, 100f, ShadowCast.Simple), Caster(2, 100f, parent: 1), Caster(3, 200f), Caster(4, 200f, ShadowCast.Simple, parent: 3)]);
+
+        shadows.Select(shadow => shadow.EntityIndex).Order().ShouldBe([1, 2, 3]);
+        shadows.Single(shadow => shadow.EntityIndex == 2).Hierarchy.ShouldBe([2]);
+        shadows.Single(shadow => shadow.EntityIndex == 3).Hierarchy.ShouldBe([3]);
+    }
+
     /// <summary>One node on the plane x = 0: leaf 0 in front (x &gt; 0), leaf 1 behind.</summary>
     private static BspLeafTree Wall()
     {
