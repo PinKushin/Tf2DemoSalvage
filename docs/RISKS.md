@@ -48406,7 +48406,9 @@ A third is the model index in `svc_BSPDecal`, 13 bits of `SP_MODEL_INDEX_BITS` w
 **Fixed**: at 15 and below the first packet decides the width and the data tables their layout, as B440 made it at 15; below 15 with six bits the model index is today's. Tests: `MessageTypeBits_AtAnotherProtocol_IsThePacketsOnlyBelow16`, `Parse_ASchemaWrittenAgainForTodaysTf2_IsReadWhateverItsProtocol`, `ModelIndexBits_WithA1024ModelPrecache_AreTodaysOnlyInAConvertedDemo`.
 *Measured* after it: all ten converted demos read to their end, with as many snapshots and deaths as their originals (`fdbs-23-11-08_2`: 100,973 and 936), and nothing undecoded in either. *Not tried*: one of them in the viewer; whether the voice in one is Speex under the new name.
 
-## B1296 — the scheduled mutation run finds no test and mutates nothing (2026-12-29) — OPEN
+## B1296 — the scheduled mutation run finds no test and mutates nothing (2026-12-29) — FIXED 2026-12-30 (branch `fix/b1296-mutation-run`)
+
+**Fixed** by Stryker 5.2.0. *Measured* in two ad hoc runs on GitHub: the logging project has its 37 tests found and a score of 58.38 percent; the core project has its tests found and 21,224 mutants to test, which its 2 hours 30 minutes were not enough for (run 52673265315). In October it was 8,357. So the daily core run mutates what the last two days changed, as the weekly ones do with a week. *Not seen yet*: a scheduled run with it. As it was filed:
 
 *Measured* on GitHub: the Core and command-line jobs of `mutation.yml` have ended in failure since 2026-12-24 (run 52536784541: `TestDiscoverer: Test discovery has been aborted!`, `Number of tests found: 0`). `test.yml` runs the same tests, so they can be found there; *not known* is what differs, Stryker's own test host or the runtime it starts.
 The runs before 2026-12-24 back to 2026-11-12 read as cancelled in the list, so when it last mutated anything is not known either. The upload's "no files were found" is the second failure, not the cause. A newer Stryker (5.2.0) is out. To try first: the discovery log (`--verbosity trace --log-to-file`) of one ad hoc run.
