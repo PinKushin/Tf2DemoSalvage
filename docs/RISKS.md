@@ -48382,6 +48382,11 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1298 — in a mended demo a player who was there before the recording began has no name (2026-12-30) — OPEN
+
+The player list of such a file is the other server's and is left out (B1294, D309), so only `player_connect` names anyone. *Measured* on `163984_auto-20120825-2018-cp_snakewater`: five of its players connect in it and are named, and the rest is named nowhere: its chat is the console's alone, 21 lines, and there is no `player_changename`. Its 364 `player_death` have each victim's user ID beside his entity, so a name by user ID is enough.
+*To do*, in the order of D309: what a demo does tell, chat that names its speaker and `player_disconnect`, which has a name; then the match's server log, which the user gives: `"name<user ID><Steam ID><team>"` in each of its lines. Until then such a player is drawn without a name.
+
 ## B1296 — the scheduled mutation run finds no test and mutates nothing (2026-12-29) — OPEN
 
 *Measured* on GitHub: the Core and command-line jobs of `mutation.yml` have ended in failure since 2026-12-24 (run 52536784541: `TestDiscoverer: Test discovery has been aborted!`, `Number of tests found: 0`). `test.yml` runs the same tests, so they can be found there; *not known* is what differs, Stryker's own test host or the runtime it starts.
