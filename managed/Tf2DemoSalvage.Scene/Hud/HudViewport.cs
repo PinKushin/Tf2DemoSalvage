@@ -40,7 +40,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// `engine->WorldToScreenMatrix()`: the view's world-to-clip matrix, row-major with the translation in the last row (this
 /// project's convention — <c>FreeCamera.ToMatrix</c>); null where no view is drawn.
 /// </param>
-/// <param name="Buildings">Every Engineer building — `cl_entitylist` for the target ID's object branch.</param>
+/// <param name="Buildings">Every Engineer building and every sapper, `IBaseObjectAutoList`: whose names are shown, and `cl_entitylist` for the target ID's object branch.</param>
 /// <param name="ScoreboardPlayers">
 /// Every player slot `CTFClientScoreBoardDialog::UpdatePlayerList` would list, off the player
 /// resource — see <see cref="Tf2DemoSalvage.Core.Scene.SceneScoreboardPlayer"/>.

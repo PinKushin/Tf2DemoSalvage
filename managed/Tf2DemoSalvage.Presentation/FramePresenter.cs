@@ -385,7 +385,7 @@ public sealed partial class FramePresenter
         WithFreezeCallouts(
             WithIdTargets(
                 HudStates.WithHungBuildings(
-                    HudStates.At(view, _moments.PlayersShownAt(view.Tick), worldToScreen), index => _models.AbsOrigin(index)?.At),
+                    HudStates.At(view, _moments.PlayersShownAt(view.Tick), worldToScreen), _models, view.Host),
                 view.Tick,
                 frame,
                 eye),

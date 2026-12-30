@@ -259,10 +259,23 @@ public sealed class HudStatesTests
         SceneBuilding sapper = new(56) { Position = (0f, 0f, 0f), Hangs = true };
         SceneBuilding lost = new(57) { Position = (0f, 0f, 0f), Hangs = true };
 
-        HudState placed = HudStates.WithHungBuildings(
-            default(HudState) with { Buildings = [sentry, sapper, lost] }, static index => index == 57 ? null : new System.Numerics.Vector3(11f, 20f, 64f));
+        FakePosedEntities posed = new();
+        posed.Origins[56] = Content.Assets.ParticleControlPoint.Unoriented(new System.Numerics.Vector3(11f, 20f, 64f));
+
+        HudState placed = HudStates.WithHungBuildings(default(HudState) with { Buildings = [sentry, sapper, lost] }, posed, null);
 
         placed.Buildings.ShouldBe([sentry, sapper with { Position = (11f, 20f, 64f) }, lost with { Position = null }]);
+    }
+
+    /// <summary>One the frame does not hold, as where its model would not load, stands where the client has it: the engine asks no draw for `GetAbsOrigin()`.</summary>
+    [Test]
+    public void WithHungBuildings_OneTheFrameDoesNotHold_IsWhereTheClientHasIt()
+    {
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoWithBuilding(), 100);
+        SceneBuilding hung = new(55) { Position = (0f, 0f, 0f), Hangs = true };
+
+        HudStates.WithHungBuildings(default(HudState) with { Buildings = [hung] }, new FakePosedEntities(), host).Buildings
+            .ShouldBe([hung with { Position = (128.5f, -64.25f, 32.75f) }]);
     }
 
     private static DemoHost SourceTv => Hosted.At(SyntheticPlayer.DemoWithMessagesAt((100, [])), 100);

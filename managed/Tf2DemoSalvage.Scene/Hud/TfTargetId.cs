@@ -33,6 +33,9 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
     private const int ClassHeavy = 6;
     private const int ConditionTaunting = 7;
     private const int StateDying = 3;
+
+    /// <summary>`SOLID_NONE`, `SOLID_BBOX` and `FSOLID_FORCE_WORLD_ALIGNED` (const.h:228-257).</summary>
+    private const int SolidNone = 0, SolidBbox = 2, ForceWorldAligned = 0x40;
     private const int ObjectSentrygun = 2;
     private const int ObjectTeleporter = 1;
     private const int TeleporterStateIdle = 1;
@@ -742,7 +745,10 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
         }
     }
 
-    /// <summary>`WorldSpaceCenter()`: the middle of its box, which turns with it.</summary>
+    /// <summary>
+    /// `WorldSpaceCenter()`: the middle of its box, which turns with it unless its bounds are the world's own (`IsBoundsDefinedInEntitySpace`,
+    /// `collisionproperty.h:340-344`, `:402-413`).
+    /// </summary>
     private static Vector3? Middle(SceneIdEntity weapon)
     {
         if (weapon is not { Position: { } at, Mins: { } low, Maxs: { } high })
@@ -750,7 +756,8 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
             return null;
         }
 
-        (float pitch, float yaw, float roll) = weapon.Angles ?? default;
+        bool turns = weapon.SolidType is not (SolidNone or SolidBbox) && (weapon.SolidFlags & ForceWorldAligned) == 0;
+        (float pitch, float yaw, float roll) = turns ? weapon.Angles ?? default : default;
         (float fx, float fy, float fz) = AngleVectors.Forward(pitch, yaw);
         (float rx, float ry, float rz) = AngleVectors.Right(pitch, yaw, roll);
         (float ux, float uy, float uz) = AngleVectors.Up(pitch, yaw, roll);

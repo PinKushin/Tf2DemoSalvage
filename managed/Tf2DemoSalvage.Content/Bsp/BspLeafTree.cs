@@ -110,7 +110,13 @@ public sealed class BspLeafTree
         ContentsSolid | ContentsMoveable | ContentsWindow | ContentsGrate;
 
     /// <summary><c>MASK_OPAQUE</c>, "everything that blocks lighting" (<c>bspflags.h:113-114</c>): the last bit is <c>CONTENTS_OPAQUE</c>.</summary>
-    public const int MaskOpaque = ContentsSolid | ContentsMoveable | 0x80;
+    public const int MaskOpaque = ContentsSolid | ContentsMoveable | ContentsOpaque;
+
+    /// <summary><c>MASK_VISIBLE</c> (<c>bspflags.h:122</c>): the same, but what is opaque and not drawn is seen through.</summary>
+    public const int MaskVisible = MaskOpaque | IgnoreNoDrawOpaque;
+
+    /// <summary><c>CONTENTS_OPAQUE</c>, and <c>CONTENTS_IGNORE_NODRAW_OPAQUE</c>, which is a mask's alone.</summary>
+    private const int ContentsOpaque = 0x80, IgnoreNoDrawOpaque = 0x2000;
 
     /// <summary>What a player's movement collides with — <c>MASK_PLAYERSOLID</c> (<c>bspflags.h:108</c>), less <c>CONTENTS_MONSTER</c>.</summary>
     /// <remarks><c>MASK_SOLID</c> plus <c>CONTENTS_PLAYERCLIP</c>; the monster bit is left out for <see cref="MaskSolid"/>'s reason.</remarks>
@@ -128,8 +134,10 @@ public sealed class BspLeafTree
         int leafStride = 32,
         ReadOnlyMemory<byte> leafBrushes = default,
         ReadOnlyMemory<byte> brushes = default,
-        ReadOnlyMemory<byte> brushSides = default)
+        ReadOnlyMemory<byte> brushSides = default,
+        ReadOnlyMemory<byte> texinfo = default)
     {
+        _texinfo = texinfo;
         _nodes = nodes;
         _planes = planes;
         _leaves = leaves;
@@ -142,6 +150,7 @@ public sealed class BspLeafTree
     private readonly ReadOnlyMemory<byte> _leafBrushes;
     private readonly ReadOnlyMemory<byte> _brushes;
     private readonly ReadOnlyMemory<byte> _brushSides;
+    private readonly ReadOnlyMemory<byte> _texinfo;
 
     /// <summary>Whether the map carried the lumps a real collision trace needs.</summary>
     /// <remarks>
@@ -179,6 +188,7 @@ public sealed class BspLeafTree
     /// <param name="leafBrushes">The LEAFBRUSHES lump.</param>
     /// <param name="brushes">The BRUSHES lump.</param>
     /// <param name="brushSides">The BRUSHSIDES lump.</param>
+    /// <param name="texinfo">The TEXINFO lump, asked only whether a side is drawn.</param>
     /// <returns>The tree.</returns>
     /// <remarks>
     /// **Separate because a real map cannot answer a question about ONE brush.** The sweep's
@@ -192,8 +202,9 @@ public sealed class BspLeafTree
         ReadOnlyMemory<byte> leaves,
         ReadOnlyMemory<byte> leafBrushes,
         ReadOnlyMemory<byte> brushes,
-        ReadOnlyMemory<byte> brushSides) =>
-        new(nodes, planes, leaves, 32, leafBrushes, brushes, brushSides);
+        ReadOnlyMemory<byte> brushSides,
+        ReadOnlyMemory<byte> texinfo = default) =>
+        new(nodes, planes, leaves, 32, leafBrushes, brushes, brushSides, texinfo);
 
     /// <summary>Reads the nodes and planes.</summary>
     /// <param name="file">The whole map file.</param>
@@ -214,7 +225,8 @@ public sealed class BspLeafTree
             // the game collides with.
             BspLumpData.Read(file, header.Lump(BspLumpIndex.LeafBrushes)),
             BspLumpData.Read(file, header.Lump(BspLumpIndex.Brushes)),
-            BspLumpData.Read(file, header.Lump(BspLumpIndex.BrushSides)));
+            BspLumpData.Read(file, header.Lump(BspLumpIndex.BrushSides)),
+            BspLumpData.Read(file, header.Lump(BspLumpIndex.Texinfo)));
     }
 
     /// <summary>Which visibility cluster a leaf belongs to, or −1 when it belongs to none.</summary>
@@ -1669,9 +1681,11 @@ public sealed class BspLeafTree
             int sides = BinaryPrimitives.ReadInt32LittleEndian(brushes[(brushAt + 4)..]);
             int contents = BinaryPrimitives.ReadInt32LittleEndian(brushes[(brushAt + 8)..]);
 
-            // ponytail: the engine's `contents == CONTENTS_OPAQUE` brush with a NODRAW side is skipped under `CONTENTS_IGNORE_NODRAW_OPAQUE`
-            // (0x2000), which no mask here carries; port it with the first caller that does.
-            if ((contents & hit.Mask) == 0)
+            // Of what the mask asks, nothing but opaque, under a mask that passes what is opaque and not drawn: any side of it with `SURF_NODRAW` and
+            // it is passed (engine.dll `0x1801694a0`, a line's, and `0x1801698a0`, a box's; `CONTENTS_IGNORE_NODRAW_OPAQUE`, `bspflags.h:50`).
+            int asked = contents & hit.Mask;
+
+            if (asked == 0 || (asked == ContentsOpaque && (hit.Mask & IgnoreNoDrawOpaque) != 0 && HasNoDrawSide(firstSide, sides)))
             {
                 continue;
             }
@@ -1693,6 +1707,36 @@ public sealed class BspLeafTree
             }
         }
     }
+
+    /// <summary>Whether a side of a brush has `SURF_NODRAW`; one of no texinfo has no flags.</summary>
+    private bool HasNoDrawSide(int firstSide, int sides)
+    {
+        ReadOnlySpan<byte> brushSides = _brushSides.Span;
+        ReadOnlySpan<byte> texinfo = _texinfo.Span;
+
+        for (int side = 0; side < sides; side++)
+        {
+            int sideAt = (firstSide + side) * BrushSideStride;
+
+            if (sideAt < 0 || sideAt + BrushSideStride > brushSides.Length)
+            {
+                return false;
+            }
+
+            int flagsAt = (BinaryPrimitives.ReadInt16LittleEndian(brushSides[(sideAt + 2)..]) * TexinfoStride) + TexinfoFlagsOffset;
+
+            if (flagsAt >= TexinfoFlagsOffset && flagsAt + 4 <= texinfo.Length &&
+                (BinaryPrimitives.ReadInt32LittleEndian(texinfo[flagsAt..]) & (int)SurfaceProperties.NoDraw) != 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Bytes per <c>texinfo_t</c>, and where its <c>flags</c> are: past two vectors of four floats for each of texture and lightmap.</summary>
+    private const int TexinfoStride = 72, TexinfoFlagsOffset = 64;
 
     /// <summary>Clips a sweep against one convex brush.</summary>
     private void ClipToBrush(

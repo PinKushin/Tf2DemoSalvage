@@ -186,7 +186,7 @@ public sealed record MapLevel(
     public const int MaskOpaque = BspLeafTree.MaskOpaque;
 
     /// <summary>`MASK_VISIBLE` (`bspflags.h:122`): the same with `CONTENTS_IGNORE_NODRAW_OPAQUE`.</summary>
-    public const int MaskVisible = MaskOpaque | 0x2000;
+    public const int MaskVisible = BspLeafTree.MaskVisible;
 
     /// <summary>
     /// `UTIL_TraceLine` with one of those masks: the fraction, 1 when clear. Neither has `CONTENTS_MONSTER`, so no model that is an entity stops

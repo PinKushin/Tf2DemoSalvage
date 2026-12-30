@@ -215,6 +215,9 @@ public sealed class IdTargets
             };
         }
 
+        // Made by the first who asks, which is nobody while outlines are off.
+        Func<Vector3, Vector3, float>? sight = null;
+
         return state with
         {
             // The Pass Time notice's `UTIL_TraceLine` with `CTraceFilterIgnorePlayers` (tf_hud_passtime.cpp:400): the world
@@ -226,7 +229,7 @@ public sealed class IdTargets
             // `EyePosition() + vecForward * TF_WEAPON_PICKUP_RANGE`, the same mask and filter as the ID trace.
             WeaponPickupTraceHit = traces.Solid(from, from + (forward * 150f), state.LocalIndex).Entity,
             EyePosition = (eye.Origin.X, eye.Origin.Y, eye.Origin.Z),
-            InSight = to => level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskVisible)(from, to) >= 1f,
+            InSight = to => (sight ??= level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskVisible))(from, to) >= 1f,
         };
     }
 }

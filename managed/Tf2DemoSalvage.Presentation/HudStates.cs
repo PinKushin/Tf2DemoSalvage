@@ -181,9 +181,10 @@ public static class HudStates
 
     /// <summary>The state with each building that hangs from another entity at its `GetAbsOrigin()`: a sapper on its building's (B1228).</summary>
     /// <param name="state">The state, such a building's place still from its parent.</param>
-    /// <param name="absOrigin">`GetAbsOrigin()` as the frame posed it, or null for an entity it does not hold.</param>
-    /// <returns>The state; one with no place there has none.</returns>
-    internal static HudState WithHungBuildings(HudState state, Func<int, System.Numerics.Vector3?> absOrigin)
+    /// <param name="models">Where the frame posed each.</param>
+    /// <param name="host">The client, for one the frame does not hold, as where its model would not load; null for none.</param>
+    /// <returns>The state; a building neither holds has no place.</returns>
+    internal static HudState WithHungBuildings(HudState state, IPosedEntities models, DemoHost? host)
     {
         if (state.Buildings is not { } buildings || !buildings.Any(static building => building.Hangs))
         {
@@ -199,7 +200,12 @@ public static class HudStates
                 return building;
             }
 
-            return building with { Position = absOrigin(building.EntityIndex) is { } at ? (at.X, at.Y, at.Z) : null };
+            return building with
+            {
+                Position = models.AbsOrigin(building.EntityIndex) is { } posed
+                    ? (posed.At.X, posed.At.Y, posed.At.Z)
+                    : host?.Entities?.Get(building.EntityIndex)?.AbsOrigin,
+            };
         }
     }
 

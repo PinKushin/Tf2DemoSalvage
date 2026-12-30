@@ -160,19 +160,28 @@ public sealed class TfTargetIdGenericConformanceTests
             .ShouldBe(glows ? [new GlowObject(60, new Vector3(0.745f, 0.773f, 0.157f))] : []);
     }
 
-    /// <summary>`WorldSpaceCenter()` is what must be seen, not the origin: a box 20 long in front, turned to face along y.</summary>
-    [Test]
-    public void DroppedWeaponGlows_AWeaponTurned_IsSeenByItsMiddle()
+    /// <summary>
+    /// `WorldSpaceCenter()` is what must be seen, not the origin: a box 20 long in front, turned to face along y; one whose bounds are the world's
+    /// (`collisionproperty.h:340-344`), as where its physics would not load, does not turn.
+    /// </summary>
+    [TestCase(6, 0, 97f, 10f)]
+    [TestCase(2, 0, 110f, 3f)]
+    [TestCase(0, 0, 110f, 3f)]
+    [TestCase(6, 0x40, 110f, 3f)]
+    public void DroppedWeaponGlows_AWeaponTurned_IsSeenByItsMiddle(int solid, int flags, float x, float y)
     {
         List<Vector3> asked = [];
-        SceneIdEntity dropped = Dropped() with { Position = (100f, 0f, 0f), Angles = (0f, 90f, 0f), Mins = (0f, 2f, 4f), Maxs = (20f, 4f, 8f) };
+        SceneIdEntity dropped = Dropped() with
+        {
+            Position = (100f, 0f, 0f), Angles = (0f, 90f, 0f), Mins = (0f, 2f, 4f), Maxs = (20f, 4f, 8f), SolidType = solid, SolidFlags = flags,
+        };
 
         List<GlowObject> glowing = [.. Built().DroppedWeaponGlows(Playing(dropped) with { InSight = at => { asked.Add(at); return true; } })];
 
         glowing.Count.ShouldBe(1);
 
-        // Ten ahead is y, three to the left is −x.
-        Vector3.Distance(asked.ShouldHaveSingleItem(), new Vector3(97f, 10f, 6f)).ShouldBeLessThan(0.001f);
+        // Turned, ten ahead is y and three to the left is −x.
+        Vector3.Distance(asked.ShouldHaveSingleItem(), new Vector3(x, y, 6f)).ShouldBeLessThan(0.001f);
     }
 
     /// <summary>Whoever is dead or watches has no line of sight of his own.</summary>
