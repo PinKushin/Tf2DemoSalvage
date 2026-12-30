@@ -72,8 +72,8 @@ public static class SendTableParser
     /// back as one table and 26,207 classes, which is the number B440 was filed with.
     ///
     /// **Below 15 as well, though no build wrote the later layout there** (B1297): a demo of 2008 somebody made play in today's TF2 has its tables written again the
-    /// way that TF2 reads them, seven bits to a bit count and with <c>DPT_VectorXY</c>, under the protocol it had. Such a schema that neither reads whole is
-    /// taken as its protocol says, which is what a cut one always was. Above 15 there is one layout, measured, and only that is tried.
+    /// way that TF2 reads them, seven bits to a bit count and with <c>DPT_VectorXY</c>, under the protocol it had. A schema below 15 that neither reads to
+    /// its last byte is taken as its protocol says, where that gets to its class list. Above 15 there is one layout, measured, and only that is tried.
     /// </remarks>
     public static DemoSchema Parse(ReadOnlySpan<byte> payload, ushort networkProtocol = CurrentProtocol) =>
         ParseWhole(KnownSchema.Complete(payload), networkProtocol);
