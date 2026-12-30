@@ -347,6 +347,7 @@ public sealed class ViewmodelScene
                     Pose = wearable.Pose with { X = at.X, Y = at.Y, Z = at.Z, Pitch = at.Pitch, Yaw = at.Yaw, Roll = at.Roll },
                     AttachedTo = ArmsEntityIndex,
                     BoneMerged = true,
+                    Follows = true,
                     FlipViewModel = Flips(weapon),
                 });
             }

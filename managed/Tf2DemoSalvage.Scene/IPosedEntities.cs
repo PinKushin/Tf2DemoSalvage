@@ -121,6 +121,14 @@ public interface IPosedEntities
     /// <summary>The views the last world pass collated by — what a beam is culled by as the entities were; null before one.</summary>
     public CollationView? WorldView { get; }
 
+    /// <summary>
+    /// Where a prop stands in the world, through its move parents, drawn or not — <c>GetAbsOrigin()</c> and
+    /// <c>GetAbsAngles()</c> (`CalcAbsolutePosition`, `c_baseentity.cpp:4350-4427`; B1254).
+    /// </summary>
+    /// <param name="prop">The prop.</param>
+    /// <returns>Its pose there; null when the frame does not hold an entity it hangs from.</returns>
+    public ScenePose? PlaceOf(SceneProp prop);
+
     /// <summary>A prop's world render box — <c>GetRenderBoundsWorldspace</c> — read from its model and placement, no bones.</summary>
     /// <param name="prop">The prop.</param>
     /// <returns>The lower and upper corners; a point at its origin when its model carries no bounds.</returns>

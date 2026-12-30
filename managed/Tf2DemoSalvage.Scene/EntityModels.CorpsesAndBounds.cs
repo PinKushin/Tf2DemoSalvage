@@ -204,8 +204,8 @@ public sealed partial class EntityModelSet
     ///
     /// **`IsFollowingEntity` is `EF_BONEMERGE &amp;&amp; MOVETYPE_NONE &amp;&amp; GetMoveParent()`**
     /// (`c_baseentity.cpp:3176`), and `GetFollowedEntity` is then just the move parent. This project
-    /// records that relation as `SceneProp.AttachedTo`, so the test here is whether the wearer is
-    /// known and drawable.
+    /// records that as `SceneProp.Follows` (B1206), so the test here is that and whether the frame holds the wearer, drawn or
+    /// not. **One that hangs without following is culled by its own box** (B1254), as a gate's grate is.
     ///
     /// **Valve recurses** — a parent that is itself following resolves through
     /// `CalcRenderableWorldSpaceAABB_Fast`, which calls itself. One level is taken here because
@@ -220,8 +220,7 @@ public sealed partial class EntityModelSet
     {
         StudioBox local = LocalBox(prop);
 
-        if (prop.AttachedTo is { } wearer &&
-            _propsByEntity.TryGetValue(wearer, out SceneProp? parent))
+        if (prop is { AttachedTo: { } wearer, Follows: true } && ParentOf(wearer) is { } parent)
         {
             return WorldSpaceBounds.Following(
                 Placed(parent),
@@ -463,16 +462,20 @@ public sealed partial class EntityModelSet
     /// <remarks>
     /// **What the physics places is placed where the physics put it** (<see cref="SimulatedShadow"/>, the one source the shadow
     /// reads too): a corpse at its ragdoll's origin with <c>vec3_angle</c> (`c_baseanimating.cpp:4581-4604`); a gib at its
-    /// physics object's origin and angles, which its entity follows (B409). Anything else at its pose.
+    /// physics object's origin and angles, which its entity follows (B409). Anything else at its pose, through what it hangs from.
     /// </remarks>
     private (float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ) Placed(
-        SceneProp prop, StudioBox local) =>
-        SimulatedShadow(prop) is { } placed
-            ? WorldSpaceBounds.Placed(local, (placed.Origin.X, placed.Origin.Y, placed.Origin.Z), placed.Angles)
-            : WorldSpaceBounds.Placed(
-                local,
-                (prop.Pose.X, prop.Pose.Y, prop.Pose.Z),
-                (prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll));
+        SceneProp prop, StudioBox local)
+    {
+        if (SimulatedShadow(prop) is { } placed)
+        {
+            return WorldSpaceBounds.Placed(local, (placed.Origin.X, placed.Origin.Y, placed.Origin.Z), placed.Angles);
+        }
+
+        ScenePose at = prop.AttachedTo is null ? prop.Pose : Absolute(prop, AnimatingEntity.MaximumFollowDepth);
+
+        return WorldSpaceBounds.Placed(local, (at.X, at.Y, at.Z), (at.Pitch, at.Yaw, at.Roll));
+    }
 
     /// <summary>`m_flPoseParameter` at the model's count, normalized.</summary>
     /// <remarks>
