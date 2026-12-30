@@ -27,7 +27,9 @@ internal sealed class GlowEffects(EntityModelSet models)
     /// <param name="host">The client, or null for none.</param>
     /// <param name="drawn">What the moment draws, in view or not.</param>
     /// <param name="device">The device that draws them.</param>
-    public void Step(HudState state, IEnumerable<GlowObject> spectated, DemoHost? host, IReadOnlyList<SceneProp> drawn, IFrameDevice device)
+    /// <param name="carts">The map's payload carts, for a demo whose server names none; null without a map.</param>
+    public void Step(
+        HudState state, IEnumerable<GlowObject> spectated, DemoHost? host, IReadOnlyList<SceneProp> drawn, IFrameDevice device, PayloadCarts? carts)
     {
         ArgumentNullException.ThrowIfNull(drawn);
         ArgumentNullException.ThrowIfNull(device);
@@ -38,7 +40,8 @@ internal sealed class GlowEffects(EntityModelSet models)
             return;
         }
 
-        GlowObjects.Into(state, table, index => host.Entities?.Get(index) is not { IsDormant: false }, spectated, _glows);
+        GlowObjects.Into(
+            state, table, index => host.Entities?.Get(index) is not { IsDormant: false }, spectated, _glows, watcher => carts?.For(watcher, table, host.ModelName));
 
         Dictionary<int, List<int>> entities = [];
 
