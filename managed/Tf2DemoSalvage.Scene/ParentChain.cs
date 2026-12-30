@@ -88,6 +88,20 @@ public static class ParentChain
             return AimEntOrigin(prop, parent, above);
         }
 
+        // `EntityToWorldTransform()` is the entity's own place, which a player is not drawn at (B1265).
+        if (parent.Stands is { } stands)
+        {
+            above = above with
+            {
+                X = stands.Origin.X,
+                Y = stands.Origin.Y,
+                Z = stands.Origin.Z,
+                Pitch = stands.Angles.Pitch,
+                Yaw = stands.Angles.Yaw,
+                Roll = stands.Angles.Roll,
+            };
+        }
+
         PropTransform parentToWorld =
             prop.AttachmentPoint is { } point && point > 0 && attachmentOf?.Invoke(wearer, point) is { } attachment
                 ? PropTransform.FromMatrix(attachment)

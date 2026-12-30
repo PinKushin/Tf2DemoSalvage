@@ -855,6 +855,12 @@ public sealed record SceneProp(
     /// have both and be `MOVETYPE_PUSH` (`props.cpp:228`). A model the client makes and has follow another says so itself.
     /// </summary>
     public bool Follows { get; init; }
+
+    /// <summary>
+    /// `GetAbsOrigin()` and `GetAbsAngles()` where the entity is drawn at others: a player's (<see cref="ScenePlayer.AbsAngles"/>, B1265). Null where
+    /// <see cref="Pose"/> has them.
+    /// </summary>
+    public ((float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles)? Stands { get; init; }
 }
 
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>

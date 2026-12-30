@@ -78,7 +78,8 @@ public sealed class MoveParentProbe : IProbe
 
                 if (!byEntity.TryGetValue(parentIndex, out SceneProp? parent))
                 {
-                    string orphan = $"{prop.ClassName} {prop.ModelPath} on ABSENT {parentIndex}";
+                    // The props are no players: one hung from a player is among these, by his index and the attachment (B1265).
+                    string orphan = $"{prop.ClassName} {prop.ModelPath} on ABSENT {parentIndex} at {prop.AttachmentPoint ?? 0}";
                     rows[orphan] = rows.GetValueOrDefault(orphan) with { Seen = rows.GetValueOrDefault(orphan).Seen + 1 };
                     continue;
                 }

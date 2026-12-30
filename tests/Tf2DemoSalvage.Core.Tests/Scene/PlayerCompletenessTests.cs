@@ -269,6 +269,9 @@ public sealed class PlayerCompletenessTests
 
         // How the host posed him (D283), since null is "off the host".
         HostPose = new HostPlayerPose("models/player/scout.mdl", 3, 0.25f, [0.5f], [], (1f, 2f, 3f)),
+
+        // The recorder's own, since anyone else's are zero (B1265).
+        AbsAngles = (11f, -95f, 0f),
     };
 
     /// <summary>Every property of a type that a test can read.</summary>

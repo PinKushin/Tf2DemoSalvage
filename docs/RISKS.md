@@ -48458,10 +48458,19 @@ capture point's own `cappoint_hologram`, went dim and bright, and turned half a 
 *Seen* beside TF2 on `cp_dustbowl` (camera 1544 2184 114, 2 74, `mat_hdr_level 2`): the CONTROL POINT signs (`sign_gameplay01`, `$envmap env_cubemap`, `$envmaptint [.41 .45 .62]`) are violet over their own picture and a metal disc is white, as a cube of plain white would make them. At 0 and -10 they are as here, and everything else in the picture is equal at 4 too. 1 to 3 were *not looked at*.
 Here a map's HDR cube is on the device in its one largest level at every `mat_picmip` (B1262), and reflects as before. *Measured*: the smaller levels in the file are as bright on average as the largest (six cubes of that map), so a smaller level alone does not make it white. *Not known* why TF2's is.
 
-## B1265 — a model hung from a player at no attachment turns with his body, not with his entity (2026-12-30) — OPEN, low
+## B1265 — a model hung from a player at no attachment turns with his body, not with his entity (2026-12-30) — FIXED (branch `fix/b1265-hung-from-a-player`), seen in no demo
 
-*Read*, not seen: a move child is composed onto `GetAbsAngles()` of its parent (`c_baseentity.cpp:4396-4401`), which for a player other than the local one stay zero, since his send table leaves `m_angRotation` out (`tf_player.cpp:773`). Here the player's prop has the angles he is drawn at (`m_angRender`), and its children take those, whether he is drawn or not.
-One at an attachment, as the flag on a carrier's back, goes by his bones and is right. *Not known*: whether anything hangs from a player at none.
+*Read*: a move child is composed onto its parent's own place (`c_baseentity.cpp:4345`, `:4396-4409`), which for a player other than the local one has angles
+of zero, since his send table leaves `m_angRotation` out (`tf_player.cpp:773`). Here its children took what he is drawn at, `m_angRender` and a custom
+model's offset. The recorder's own angles are his view's (`c_baseplayer.cpp:706-710`, `:883`).
+
+**What was done**: a player's prop has his abs origin and angles beside those he is drawn at (`SceneProp.Stands`), and `ParentChain` composes onto them.
+One at an attachment goes by his bones, as before. *Left, by reading*: a bone-merged item with no fast-cull flag of which no bone matches falls back on
+the parent's abs angles too (`c_baseentity.cpp:3156-3163`); here it has those he is drawn at.
+
+*Looked for* in nine demos (`move-parent`, 40 or 60 moments of each), among them Mann vs. Machine, robot destruction, Pass Time, capture the flag and public
+play. Only flags and the robots' bomb hang from players, each at an attachment. So nothing seen changes. *Not looked for*: a map that hangs its own model
+from a player.
 
 ## B1301 — in a demo older than July 2010 nobody burns, and one who is healed has another condition (2026-12-30) — FIXED 2026-12-30 (branch `fix/b1301-old-conditions`)
 
@@ -54909,7 +54918,14 @@ tick, not `Advance`, so once D292's freeze lands it must take the held frame too
 viewmodel with a model, sequence and cycle. The record the host animates is itself the timeline's (`TimelineViewmodels`),
 so this goes with group G moving the viewmodels onto the host (D283).
 
-## B950 — the recorder's movement stun end is on the demo's clock, compared with curtime on the server's (2026-12-17) — OPEN
+## B950 — the recorder's movement stun end is on the demo's clock, compared with curtime on the server's (2026-12-17) — FIXED 2026-12-30, by others' work
+
+**Closed on reading**: `RecorderPrediction` works out no end of its own any more. The host's player is stamped as the data changes, from the frame's
+`curtime` (`ClientEntityList.StunDataChanged`, held by `ProcessOnDataChangedEvents_AMovedStunParity_StampsTheActiveStun`), as TF2 does
+(`tf_player_shared.cpp:1440-1449`), and prediction takes that. That `curtime` is on the server's clock since B1267, as the tick base is. The first of
+the two smaller problems below went with the check it sat in. The second stands: `Restore` still takes the demo's tick for a recorder sent no `m_nTickBase`.
+*By reasoning* no recording has one, since it is sent to the player himself (`c_baseplayer.cpp:236`) and moves every tick. *Not seen*: a stunned recorder
+beside TF2. What follows is as filed.
 
 Found in B949's review round 5 census (Sonnet and Fable, independently). `RecorderPrediction.StunExpireTime` builds
 `m_flStunEnd` as `changed × interval + duration`, where `changed` is the demo tick of the packet whose

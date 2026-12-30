@@ -1830,6 +1830,46 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// A player's `GetAbsAngles()` reach the scene (B1265): the recorder's are the frame's view angles, which `C_BasePlayer::SetViewAngles` writes as
+    /// his local ones (`c_baseplayer.cpp:706-710`), and the bystander's stay zero, since no `m_angRotation` is sent for a player (`tf_player.cpp:773`).
+    /// </summary>
+    [Test]
+    public void PlayersInto_APovDemo_CarriesTheRecordersViewAsHisAnglesAndNobodyElses()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, localYawPerTick: 2f);
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            Viewpoints(demo));
+        List<ScenePlayer> players = [];
+        HashSet<float> views = [];
+
+        for (int frame = 0; frame < 180; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick * 2f / 3f);
+            host.PlayersInto(players);
+            foreach (ScenePlayer player in players)
+            {
+                bool recorder = player.EntityIndex == 1;
+                if (recorder && host.Viewpoint is { } view)
+                {
+                    views.Add(view.Angles.Yaw);
+                    player.AbsAngles.ShouldBe(view.Angles);
+                }
+                else if (!recorder)
+                {
+                    player.AbsAngles.ShouldBe((0f, 0f, 0f));
+                }
+            }
+        }
+
+        views.ShouldContain(yaw => MathF.Abs(yaw) > 1f, "the control: he looks somewhere");
+    }
+
+    /// <summary>
     /// The camera reads what the frame's one `InterpolateViewpoint` set (finding 68), the client having one `demoplayer`:
     /// each frame's <see cref="DemoHost.Viewpoint"/> is a control demo player's answer at that frame's drawn tick.
     /// </summary>

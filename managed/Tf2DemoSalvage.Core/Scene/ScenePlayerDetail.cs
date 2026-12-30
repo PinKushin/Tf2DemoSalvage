@@ -23,6 +23,7 @@ internal sealed record ScenePlayerDetail
     public static readonly ScenePlayerDetail Empty = new();
 
     public HostPlayerPose? HostPose { get; init; }
+    public (float Pitch, float Yaw, float Roll) AbsAngles { get; init; }
     public int? MaxHealth { get; init; }
     public int? MaxHealthForBuffing { get; init; }
     public int? EntityHealth { get; init; }
