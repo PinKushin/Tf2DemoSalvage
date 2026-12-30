@@ -2238,8 +2238,10 @@ internal static class SyntheticPlayer
         tables.Add(new SendTable("DT_TFPlayerSharedLocal", NeedsDecoder: true,
         [
             NoScaleFloat("m_flRageMeter"), UnsignedInt("m_bRageDraining", bits: 1), Table("m_flItemChargeMeter", "m_flItemChargeMeter"),
-            Table("m_bPlayerDominatingMe", "m_bPlayerDominatingMe"),
+            Table("m_bPlayerDominatingMe", "m_bPlayerDominatingMe"), Table("m_bPlayerDominated", "m_bPlayerDominated"),
         ]));
+        tables.Add(new SendTable("m_bPlayerDominated", NeedsDecoder: true,
+            [.. Enumerable.Range(0, 102).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 1))]));
         tables.Add(new SendTable("m_flItemChargeMeter", NeedsDecoder: true,
             [.. Enumerable.Range(0, 11).Select(slot => NoScaleFloat(slot.ToString("D3", CultureInfo.InvariantCulture)))]));
 
@@ -2317,6 +2319,7 @@ internal static class SyntheticPlayer
             ["m_flItemChargeMeter.010"] = PropertyValue.FromFloat(99.5f),
             ["m_bPlayerDominatingMe.003"] = PropertyValue.FromInt(1),
             ["m_bPlayerDominatingMe.064"] = PropertyValue.FromInt(1),
+            ["m_bPlayerDominated.007"] = PropertyValue.FromInt(1),
             ["m_flKartNextAvailableBoost"] = PropertyValue.FromFloat(203.5f),
             ["m_iKartHealth"] = PropertyValue.FromInt(137),
             ["m_iSpawnCounter"] = PropertyValue.FromInt(1),
@@ -3641,6 +3644,7 @@ internal static class SyntheticPlayer
                 ArrayTable("m_iDeaths", bits: 10),
                 ArrayTable("m_iPing", bits: 10),
                 ArrayTable("m_iActiveDominations", bits: 5),
+                ArrayTable("m_iStreaks", bits: 10),
                 new SendTable("DT_TFPlayerResource", NeedsDecoder: true,
                 [
                     Table("m_iTeam", "m_iTeam"),
@@ -3653,6 +3657,7 @@ internal static class SyntheticPlayer
                     Table("m_iDeaths", "m_iDeaths"),
                     Table("m_iPing", "m_iPing"),
                     Table("m_iActiveDominations", "m_iActiveDominations"),
+                    Table("m_iStreaks", "m_iStreaks"),
                 ]),
             ],
             [
@@ -3703,6 +3708,10 @@ internal static class SyntheticPlayer
             arrays[$"m_iPing.{slot}"] = PropertyValue.FromInt(ping);
             arrays[$"m_iPlayerClass.{slot}"] = PropertyValue.FromInt(playerClass);
             arrays[$"m_iActiveDominations.{slot}"] = PropertyValue.FromInt(activeDominations);
+
+            // Four streaks of each player, his kills' first (c_tf_playerresource.cpp:133): here as many as his score, and one more of the next kind.
+            arrays[$"m_iStreaks.{(entityIndex * 4).ToString("D3", CultureInfo.InvariantCulture)}"] = PropertyValue.FromInt(score);
+            arrays[$"m_iStreaks.{((entityIndex * 4) + 1).ToString("D3", CultureInfo.InvariantCulture)}"] = PropertyValue.FromInt(score + 1);
         }
 
         // Ascending entity index, because entities are delta-coded and the encoder writes

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
@@ -17,21 +18,11 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// **Not modelled:**
 /// <list type="bullet">
 /// <item><description>
-/// Avatars, the medal column's images, killstreak icons, the dominating/nemesis icons, and the class and ping
-/// images — every `COLUMN_IMAGE` column is declared with its own width so the layout matches Valve's, but the lists
-/// here are given no <see cref="VguiSectionedListPanel.ImageList"/>, as Mann vs. Machine's own is, so each cell is blank.
-/// </description></item>
-/// <item><description>
-/// A player's kill streak (`m_Shared.m_nStreaks`) — off the weapon/attacker state this project does not carry
-/// into <see cref="SceneScoreboardPlayer"/> — and dominations beyond the raw count (`ActiveDominations`); the
-/// icon `GetActiveDominations` picks (`tf_clientscoreboard.cpp:1335-1372`) needs the image list above.
+/// Avatars, which are Steam's, and the medal beside a name, a matchmaking rank's (`UpdateBadgePanels`): each cell is blank.
 /// </description></item>
 /// <item><description>
 /// `MM_PlayerConnectionState_t` (looking-for-player, connecting, disconnected, :1302-1333, :1582-1619) — a
 /// matchmaking notion a demo does not carry; every listed slot is treated as `connected == 2` here.
-/// </description></item>
-/// <item><description>
-/// A bot's ping icon (:1398-1409), of those images; the cell holds the plain number, which is not drawn.
 /// </description></item>
 /// <item><description>
 /// The premade-party leaders' pictures, which are Steam's; their frames are here.
@@ -126,6 +117,7 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
 
         InitPlayerList(PlayerListBlue);
         InitPlayerList(PlayerListRed);
+        PlayerListBlue.ImageList = PlayerListRed.ImageList = [.. Pictures(context.Scale(13))];
 
         ScoreFontDefault = context.GetFont("Default", proportional: true);
 
@@ -167,10 +159,90 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
         list.AddColumnToSection(0, "score", "#TF_Scoreboard_Score", SectionedListColumn.ColumnRight, score);
         list.AddColumnToSection(0, "class", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnRight, playerClass);
 
-        // `tf_scoreboard_ping_as_text` is 0 by default (:919-924): the image branch, which here is
-        // just the numeric fallback since no image list resolves an icon (see remarks).
-        list.AddColumnToSection(0, "ping", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnRight, ping);
+        list.AddColumnToSection(
+            0, "ping", _pingAsText ? "#TF_Scoreboard_Ping" : string.Empty,
+            SectionedListColumn.ColumnRight | (_pingAsText ? SectionedListColumn.None : SectionedListColumn.ColumnImage), ping);
     }
+
+    /// <summary>`tf_scoreboard_ping_as_text` as the columns were last made for.</summary>
+    private bool _pingAsText;
+
+    /// <summary>The first of each kind in <see cref="Pictures"/>; the dead's follow the living's.</summary>
+    private const int ImageDominated = 1, ImageNemesis = 3, ImageStreak = 5, ImageDominations = 7, ImageClass = 39, ImageClassAlternate = 57, ImagePing = 75;
+
+    /// <summary>`SCOREBOARD_DOMINATION_ICONS` less the blank first, the classes, and `SCOREBOARD_PING_ICONS`.</summary>
+    private const int DominationPictures = 16, Classes = 9, PingPictures = 6;
+
+    /// <summary>`PING_LOW` and on, in `pszPingIcons`' order (:90-108).</summary>
+    private static readonly string[] PingNames = ["low", "med", "high", "very_high", "bot_red", "bot_blue"];
+
+    /// <summary>`TF_CLASS_RANDOM`, and `TF_CLASS_UNDEFINED`, a demo's that sends no choice.</summary>
+    private const int ClassUnsent = 0, ClassRandom = 12;
+
+    /// <summary>`m_pImageList` (:325-356), the blank one first.</summary>
+    /// <param name="size">How wide and high each is.</param>
+    private static IEnumerable<VguiBitmap> Pictures(int size)
+    {
+        string[] states = ["", "_d"];
+
+        IEnumerable<string> names =
+        [
+            .. states.Select(static dead => "leaderboard_dominated" + dead), .. states.Select(static dead => "leaderboard_nemesis" + dead),
+            .. states.Select(static dead => "scoreboard_streak" + dead),
+            .. states.SelectMany(static dead => Enumerable.Range(1, DominationPictures).Select(
+                number => string.Create(CultureInfo.InvariantCulture, $"leaderboard_dom{number}{dead}"))),
+        ];
+
+        return
+        [
+            TfHudMannVsMachineScoreboard.Picture(string.Empty, 0), .. names.Select(name => TfHudMannVsMachineScoreboard.Picture("../hud/" + name, size)),
+            .. TfHudMannVsMachineScoreboard.ClassImages(size, alternate: false), .. TfHudMannVsMachineScoreboard.ClassImages(size, alternate: true),
+            .. states.SelectMany(dead => PingNames.Select(name => TfHudMannVsMachineScoreboard.Picture($"../hud/scoreboard_ping_{name}{dead}", size))),
+        ];
+    }
+
+    /// <summary>The "ping" cell (:1398-1451): a bot's own picture or word, or one of four by how long it takes.</summary>
+    private static string PingOf(SceneScoreboardPlayer player, bool bot, bool asText)
+    {
+        if (asText)
+        {
+            return bot ? "#TF_Scoreboard_Bot" : player.Ping < 1 ? string.Empty : Text(player.Ping);
+        }
+
+        int picture = bot ? (player.Team == TeamRed ? 4 : 5) : player.Ping switch { < 125 => 0, < 200 => 1, < 275 => 2, _ => 3 };
+
+        return Text(!bot && player.Ping < 1 ? 0 : ImagePing + picture + (player.Alive ? 0 : PingPictures));
+    }
+
+    /// <summary>The "class" cell (:1468-1505): a dead recorder's is the class he will be next, unless that is left to chance.</summary>
+    private static int ClassPicture(HudState state, SceneScoreboardPlayer player, bool alive)
+    {
+        int playerClass = !alive && player.EntityIndex == state.LocalIndex && state.DesiredPlayerClass is not (ClassUnsent or ClassRandom)
+            ? state.DesiredPlayerClass
+            : player.PlayerClass ?? 0;
+
+        return player.Connected && playerClass is >= 1 and <= Classes
+            ? (state.ConVars.GetBool("tf_scoreboard_alt_class_icons") ? ImageClassAlternate : ImageClass) + playerClass - 1 + (alive ? 0 : Classes)
+            : 0;
+    }
+
+    /// <summary>The "nemesis" cell (:1507-1519), of the recorder's enemies alone: who dominates him, or else whom he dominates.</summary>
+    private static int NemesisPicture(HudState state, int index, bool alive)
+    {
+        if (state.Player(state.LocalIndex) is not { } local)
+        {
+            return 0;
+        }
+
+        int picture = local.IsDominatedBy(index) ? ImageNemesis : local.Dominates(index) ? ImageDominated : 0;
+
+        return picture != 0 && !alive ? picture + 1 : picture;
+    }
+
+    /// <summary>`AreEnemyTeams` (:1067).</summary>
+    private static bool AreEnemies(int? one, int two) => (one, two) is (TeamRed, TeamBlue) or (TeamBlue, TeamRed);
+
+    private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>`TFPlayerSortFunc` (:2186-2210): score descending, then fully-connected first, then player index descending.</summary>
     /// <param name="list">The list — read through, as Valve's callback does.</param>
@@ -301,17 +373,28 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
         HudViewport.Of(this)?.Context?.Localize?.Invoke(token.StartsWith('#') ? token[1..] : token);
 
     /// <summary>`UpdatePlayerList` (:1244-1641): rebuilds both lists from this tick's scoreboard slots.</summary>
-    /// <param name="players">Every scoreboard slot this tick.</param>
-    /// <param name="names">`GetPlayerName` by entity index — the roster.</param>
-    /// <param name="localPlayerIndex">`GetLocalPlayerIndex()`.</param>
-    public void UpdatePlayerList(IReadOnlyList<SceneScoreboardPlayer>? players, IReadOnlyDictionary<int, string>? names, int localPlayerIndex)
+    /// <param name="state">The frame.</param>
+    public void UpdatePlayerList(HudState state)
     {
+        int localPlayerIndex = state.LocalIndex;
+
+        // `cc_scoreboard_convar_changed` (:71-78): `Reset`, which makes the columns anew.
+        if (_pingAsText != state.ConVars.GetBool("tf_scoreboard_ping_as_text"))
+        {
+            _pingAsText = !_pingAsText;
+            InitPlayerList(PlayerListBlue);
+            InitPlayerList(PlayerListRed);
+        }
+
         PlayerListBlue.ClearSelection();
         PlayerListRed.ClearSelection();
         PlayerListBlue.ClearItems();
         PlayerListRed.ClearItems();
 
-        foreach (SceneScoreboardPlayer player in players ?? [])
+        // SourceTV's own client is a spectator, and a coach is of his student's team.
+        int localTeam = state.IsHltv ? SceneTeams.Spectator : (state.Coaching ? state.Player(state.Student)?.Team : null) ?? state.Team;
+
+        foreach (SceneScoreboardPlayer player in state.ScoreboardPlayers ?? [])
         {
             if (!player.Connected && !player.Valid)
             {
@@ -330,27 +413,32 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
                 continue;
             }
 
-            string name = names is not null && names.TryGetValue(player.EntityIndex, out string? found) ? found : string.Empty;
+            // "Limit based on the number of images we have" (:1335-1371).
+            int dominations = Math.Clamp(player.ActiveDominations, 0, DominationPictures);
+            int resourceDead = player.Alive ? 0 : 1;
+            ScenePlayer? entity = state.Player(player.EntityIndex);
+
+            // What the class, the nemesis and the row's color go by, a feigning spy dead among them (:1453-1465).
+            bool alive = TfTeamStatusPlayerPanel.LifeState(state, entity, player.PlayerClass ?? 0, player.Alive).Alive;
+            bool enemy = AreEnemies(player.Team, localTeam) || localTeam == SceneTeams.Unassigned;
 
             Dictionary<string, string> data = new(StringComparer.Ordinal)
             {
-                ["playerIndex"] = player.EntityIndex.ToString(CultureInfo.InvariantCulture),
-                ["name"] = name,
+                ["playerIndex"] = Text(player.EntityIndex),
+                ["name"] = state.Names?.GetValueOrDefault(player.EntityIndex) ?? string.Empty,
 
                 // GetTotalScore (:1377), the scoreboard's own "score" column — not GetPlayerScore.
-                ["score"] = player.TotalScore.ToString(CultureInfo.InvariantCulture),
+                ["score"] = Text(player.TotalScore),
 
                 // Every listed slot is treated as fully connected — see remarks.
                 ["connected"] = "2",
-                ["ping"] = player.Ping.ToString(CultureInfo.InvariantCulture),
-                ["class"] = (player.PlayerClass ?? 0).ToString(CultureInfo.InvariantCulture),
-
-                // Placeholders for the image columns this port does not draw (see remarks).
+                ["ping"] = PingOf(player, state.IsFakePlayer(player.EntityIndex), _pingAsText),
+                ["class"] = Text(enemy ? 0 : ClassPicture(state, player, alive)),
                 ["medal"] = "0",
-                ["killstreak"] = string.Empty,
-                ["killstreak_image"] = "0",
-                ["dominating"] = "0",
-                ["nemesis"] = "0",
+                ["killstreak"] = player.KillStreak != 0 ? Text(player.KillStreak) : string.Empty,
+                ["killstreak_image"] = Text(player.KillStreak != 0 ? ImageStreak + resourceDead : 0),
+                ["dominating"] = Text(dominations > 0 ? ImageDominations + dominations - 1 + (resourceDead * DominationPictures) : 0),
+                ["nemesis"] = Text(enemy ? NemesisPicture(state, player.EntityIndex, alive) : 0),
             };
 
             int itemId = list.AddItem(0, data);
@@ -360,7 +448,7 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
             // literals, changed by team and by whether this is the local player.
             (byte, byte, byte, byte) colour = player.Team == TeamRed ? ((byte)255, (byte)64, (byte)64, (byte)255) : ((byte)153, (byte)204, (byte)255, (byte)255);
 
-            if (!player.Alive)
+            if (!alive)
             {
                 colour = player.Team switch
                 {
