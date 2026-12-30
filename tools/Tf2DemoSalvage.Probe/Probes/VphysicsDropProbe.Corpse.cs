@@ -270,7 +270,7 @@ public sealed partial class VphysicsDropProbe
                 (float X, float Y, float Z) spin = ragdoll.Bodies[index].AngularVelocity;
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"  body {index,2}  v dll ({CoreFloat(core, 0x140):0.000} {CoreFloat(core, 0x144):0.000} {CoreFloat(core, 0x148):0.000}) port ({x:0.000} {y:0.000} {z:0.000})  " +
+                    $"  body {index,2}  z dll {position.Z:0.0} port {state[index].Position.Z:0.0}  v dll ({CoreFloat(core, 0x140):0.000} {CoreFloat(core, 0x144):0.000} {CoreFloat(core, 0x148):0.000}) port ({x:0.000} {y:0.000} {z:0.000})  " +
                     $"w dll ({CoreFloat(core, 0x130):0.000} {CoreFloat(core, 0x134):0.000} {CoreFloat(core, 0x138):0.000}) port ({spin.X:0.000} {spin.Y:0.000} {spin.Z:0.000})  impacts {ragdoll.World.Simulation.Environment.Impacts} contacts {ragdoll.Contacts}"));
             }
 

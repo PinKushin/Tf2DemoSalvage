@@ -178,6 +178,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         _impacts.Clear();
         _frictions.Clear();
         _splats.Clear();
+        Splashes.Begin();
 
         if (level() is not { } now)
         {
@@ -191,6 +192,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
             World = world = now.Environment(host.IntervalPerTick, float.IsFinite(gravity) ? gravity : PhysicsEnvironment.DefaultGravity);
             Props.RecreateAll(host, now, world);
             Corpses.Clear();
+            Splashes.Forget();
         }
 
         PhysicsFrame frame = PhysicsFrame.Of(host);
@@ -202,7 +204,30 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
 
         // `Simulate( frametime * cl_phys_timescale.GetFloat() )`.
         Simulate(frame with { FrameTime = frame.FrameTime * MapClientProps.Number("cl_phys_timescale", host.Entities?.ClientConVars) }, world);
+        Splash(host, frame, world);
         StartEffects(host);
+    }
+
+    /// <summary>What its dead splash as they fall into water (`CCollisionEvent::FluidStartTouch`, B1074).</summary>
+    public BodySplashes Splashes { get; } = new();
+
+    private void Splash(DemoHost host, PhysicsFrame frame, IvpRagdollWorld world)
+    {
+        if (!world.HasWater)
+        {
+            return;
+        }
+
+        foreach (PhysicsFluidTouch touch in world.TakeFluidTouches())
+        {
+            if (Corpses.EntityOf(touch.Ragdoll) is { } entity && Corpses.Bodies.GetValueOrDefault(entity) is { } body)
+            {
+                Splashes.Touch(body, touch, frame.Tick, frame.CurTime, host.Entities is { } entities ? entities.PointContents?.Invoke(entities) : null);
+            }
+        }
+
+        Splashes.End(frame.CurTime);
+        Corpses.Moved();
     }
 
     /// <summary>The pieces and loose props whose own model lists effects, by index, each with what follows it (B1026).</summary>

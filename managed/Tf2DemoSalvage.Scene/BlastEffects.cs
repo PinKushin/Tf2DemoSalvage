@@ -22,10 +22,10 @@ namespace Tf2DemoSalvage.Scene;
 public static class BlastEffects
 {
     private const string FireCloud = "effects/fire_cloud2";
-    private const string Drop = "effects/splash2";
+    internal const string Drop = "effects/splash2";
     private const string Bubble = "effects/splash1";
     private const string Column = "effects/splash3";
-    private const string Ring = "effects/splashwake1";
+    internal const string Ring = "effects/splashwake1";
     private static readonly string[] Embers = ["effects/fire_embers1", "effects/fire_embers2"];
 
     /// <summary>What it draws with beside the impacts' own, for loading with the map.</summary>
@@ -75,7 +75,7 @@ public static class BlastEffects
             }
 
             effect.Emitters.Add(Drops(surface, color, luminosity, draw));
-            effect.Emitters.Add(Gout(surface, color, luminosity, draw));
+            effect.Emitters.Add(Gout(surface, Vector3.UnitZ, (color, luminosity), WaterScale, 16, 32f * WaterScale, draw));
 
             return effect;
         }
@@ -382,29 +382,42 @@ public static class BlastEffects
         return drops;
     }
 
-    /// <summary>`CreateMisc`'s gout (`:1274-1307`): thrown up slower one after another, the ninth not at all and the rest down, each gone once it has sunk its own size.</summary>
-    private static ImpactEmitter Gout(Vector3 surface, Vector3 color, float luminosity, EffectDraw draw)
+    /// <summary>
+    /// The "main gout" of `CreateMisc` (`:1274-1307`) and `FX_GunshotSplash` (`fx_water.cpp:191-232`): thrown up slower one after another, the ninth
+    /// not at all and the rest down, each gone once it has sunk its own size.
+    /// </summary>
+    /// <param name="surface">Where on the water.</param>
+    /// <param name="up">Its normal.</param>
+    /// <param name="light"><see cref="SplashLighting"/> there.</param>
+    /// <param name="scale">`flScale`.</param>
+    /// <param name="count">How many: a blast's is 16, a splash's 8.</param>
+    /// <param name="half">Half its fixed box.</param>
+    /// <param name="draw">The effect's draws.</param>
+    /// <returns>It.</returns>
+    internal static ImpactEmitter Gout(
+        Vector3 surface, Vector3 up, (Vector3 Color, float Luminosity) light, float scale, int count, float half, EffectDraw draw)
     {
+        (Vector3 color, float luminosity) = light;
         ImpactEmitter gout = new(ImpactEmitterKind.Splash)
         {
             SortOrigin = surface,
             ClipHeight = surface.Z,
             FixedBox = true,
-            Mins = surface - new Vector3(32f * WaterScale),
-            Maxs = surface + new Vector3(32f * WaterScale),
+            Mins = surface - new Vector3(half),
+            Maxs = surface + new Vector3(half),
         };
 
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < count; i++)
         {
-            Vector3 way = SunGlow.Normalize(draw.Spread(0.2f) + new Vector3(0f, 0f, draw.Float(4f, 6f)));
+            Vector3 way = SunGlow.Normalize(draw.Spread(0.2f) + (up * draw.Float(4f, 6f)));
             (byte, byte, byte) lit = Bytes(color * draw.Float(0.75f, 1.25f));
 
             // `RemapValClamped( i, 7, 0, … )`: from the first to the eighth.
             float later = Math.Min(i, 7) / 7f;
-            byte size = (byte)(24f * WaterScale * (0.5f + (0.5f * later)));
+            byte size = (byte)(24f * scale * (0.5f + (0.5f * later)));
 
             gout.Particles.Add(Puff(
-                Drop, surface, way * (50f * WaterScale * (8 - i)), 2f, lit, size, (byte)Math.Min(255, size * 2),
+                Drop, surface, way * (50f * scale * (8 - i)), 2f, lit, size, (byte)Math.Min(255, size * 2),
                 (byte)((32f + ((255f - 32f) * later)) * luminosity), draw, 4f));
         }
 

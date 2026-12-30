@@ -25,7 +25,7 @@ namespace Tf2DemoSalvage.Scene;
 /// and warp-shield branches (no TF2 surface has either), and `CFleckParticles`' merging of nearby fleck emitters, which
 /// re-runs an older emitter's collision setup at the newer impact.
 /// </remarks>
-public static class ImpactEffects
+public static partial class ImpactEffects
 {
     /// <summary>`g_Mat_Fleck_Cement`.</summary>
     public static readonly string[] FleckCement = ["effects/fleck_cement1", "effects/fleck_cement2"];

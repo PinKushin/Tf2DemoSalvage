@@ -182,6 +182,9 @@ public sealed class BurstEffects
     /// <summary>What the client created on an entity itself sits above the glows' (B963).</summary>
     private const long CreatedKeys = 13L << 32;
 
+    /// <summary>A corpse's splashes in slime (B1074).</summary>
+    private const long SlimeKeys = 15L << 32;
+
     /// <summary>
     /// An econ item's attached effects sit above every other burst's, in a space wide enough for start, entry and entity
     /// whole (<see cref="EconKey"/>; B69 g, review F).
@@ -718,6 +721,7 @@ public sealed class BurstEffects
         AddBlood(tick, systems, viewing);
         partAt = Part("camera particles/bursts/blood", partAt);
         AddSplashes(tick, systems);
+        AddSlimeSplashes(tick, systems);
         partAt = Part("camera particles/bursts/splashes", partAt);
         AddSentryMuzzleFlashes(tick, systems);
         partAt = Part("camera particles/bursts/sentries", partAt);
@@ -1183,6 +1187,32 @@ public sealed class BurstEffects
                 Vector3 at = new(entry.X, entry.Y, entry.Z);
 
                 _burstsNow.Add(new ParticleBurst(SplashKeys + index, definition, ParticleControlPoint.Unoriented(at), impact.Tick));
+            }
+        }
+    }
+
+    /// <summary>`VectorAngles( normal )` of level water: a point that looks straight up (`fx_water.cpp:382-383`).</summary>
+    private static ParticleControlPoint StraightUp(Vector3 at) =>
+        Turned(default(SceneEffectDispatch) with { Origin = (at.X, at.Y, at.Z), Angles = (270f, 0f, 0f) });
+
+    /// <summary>What a corpse throws up as it falls into slime: `FX_GunshotSlimeSplash`, five in one place (B1074); water's are <see cref="ImpactParticles"/>'.</summary>
+    private void AddSlimeSplashes(int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if ((_frame.Entities?.Physics as ClientPhysics)?.Splashes.All is not { Count: > 0 } splashes || !ImpactEffects.ShowSplashes(_frame.Entities) ||
+            !systems.TryGetValue(ImpactEffects.SlimeSplash(4f), out ParticleSystem? definition))
+        {
+            return;
+        }
+
+        for (int index = splashes.Count - 1; index >= 0 && splashes[index].Tick >= tick - ParticleDispatchWindowTicks; index--)
+        {
+            BodySplash splash = splashes[index];
+
+            for (int one = 0; splash is { Slime: true, Hard: true } && splash.Tick <= tick && one < BodySplash.HardSplashes; one++)
+            {
+                _burstsNow.Add(new ParticleBurst(
+                    SlimeKeys + ((long)index * BodySplash.HardSplashes) + one, definition, StraightUp(splash.Center), splash.Tick));
             }
         }
     }
@@ -2848,6 +2878,15 @@ public sealed class BurstEffects
         // which is only how far back a seek replays it.
         foreach ((int index, SceneEffectDispatch dispatch) in _particleDispatchesNow)
         {
+            // One the server sends in slime (B1074); in water they are <see cref="ImpactParticles"/>'.
+            if ((dispatch.Flags & ImpactEffects.InSlime) != 0 && ImpactEffects.IsSplash(dispatches.Names.Name(dispatch.Name)) &&
+                ImpactEffects.ShowSplashes(_frame.Entities) && systems.TryGetValue(ImpactEffects.SlimeSplash(dispatch.Scale), out ParticleSystem? slime))
+            {
+                Vector3 splashed = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
+                _burstsNow.Add(new ParticleBurst(ParticleDispatchKeys + index, slime, StraightUp(splashed), dispatch.Tick));
+                continue;
+            }
+
             // Finished, it is offered as it last was (B577): a point fixed at first sight, so a fresh build offers the same.
             if ((dispatch.Flags & DispatchFromEntity) == 0 &&
                 !Reoffer(ParticleDispatchKeys + index) &&

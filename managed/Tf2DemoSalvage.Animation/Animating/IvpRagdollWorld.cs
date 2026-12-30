@@ -308,7 +308,9 @@ public sealed class IvpRagdollWorld
         }
 
         (float height, _, _) = IvpTransform.Position(fluid.Plane.W, 0f, 0f);
-        IvpFluid water = new(material.Physics.Density, fluid.Damping, (-fluid.Plane.X, fluid.Plane.Z, -fluid.Plane.Y), height, _gravity);
+        IvpFluid water = new(
+            material.Physics.Density, fluid.Damping, (-fluid.Plane.X, fluid.Plane.Z, -fluid.Plane.Y), height, _gravity, FluidStartTouch);
+        HasWater = true;
 
         return AddStatic(surface, Vector3.Zero, Quaternion.Identity, material, ContentsSolid, water.Phantom);
     }
@@ -646,6 +648,41 @@ public sealed class IvpRagdollWorld
             of.Core is { } core && _owners.TryGetValue(core, out (IvpRagdoll Ragdoll, int Element) owner) ? owner.Ragdoll : null;
     }
 
+    /// <summary>Whether it has water (<see cref="AddFluid"/>).</summary>
+    public bool HasWater { get; private set; }
+
+    /// <summary>What came into water since it was last taken, in order.</summary>
+    private readonly List<PhysicsFluidTouch> _fluidTouches = [];
+
+    /// <summary>The bodies that came into water since the last call; clears them.</summary>
+    /// <returns>Each, in order.</returns>
+    public IReadOnlyList<PhysicsFluidTouch> TakeFluidTouches()
+    {
+        if (_fluidTouches.Count == 0)
+        {
+            return [];
+        }
+
+        PhysicsFluidTouch[] taken = [.. _fluidTouches];
+        _fluidTouches.Clear();
+        return taken;
+    }
+
+    /// <summary>`CCollisionEvent::FluidStartTouch`'s two objects (`game/client/physics.cpp:941`), as they are when it is called: in the step.</summary>
+    private void FluidStartTouch(IvpFluid fluid, IvpRigidBody core)
+    {
+        if (!_owners.TryGetValue(core, out (IvpRagdoll Ragdoll, int Element) owner))
+        {
+            return;
+        }
+
+        // `GetVelocity` and `GetSurfacePlane`, whose normal is the way out of the water.
+        (float x, float y, float z) = IvpTransform.SourcePosition(core.Velocity.X, core.Velocity.Y, core.Velocity.Z);
+        (float down, _, _) = IvpTransform.SourcePosition(fluid.Height, 0f, 0f);
+        _fluidTouches.Add(new PhysicsFluidTouch(
+            owner.Ragdoll, owner.Element, new Vector3(x, y, z), new Vector3(-fluid.Down.X, -fluid.Down.Z, fluid.Down.Y), down));
+    }
+
     /// <summary>`CCollisionEvent::PostCollision`'s gate: a pair must have been apart this long, in seconds.</summary>
     private const float SoundGap = 0.1f;
 
@@ -824,6 +861,14 @@ public readonly record struct PhysicsFriction(IvpRagdoll Ragdoll, float Energy, 
 /// <param name="Began">`TOUCH_START`, or `TOUCH_END`.</param>
 /// <param name="At">`GetContactPoint`, in Source units.</param>
 public readonly record struct PhysicsTouch(IvpRagdoll Ragdoll, object? Other, bool Began, Vector3 At);
+
+/// <summary>A body that came into water (`FluidStartTouch`, `game/client/physics.cpp:941`; B1074).</summary>
+/// <param name="Ragdoll">Whose.</param>
+/// <param name="Element">Which of its bodies.</param>
+/// <param name="Velocity">`IPhysicsObject::GetVelocity`, inches a second.</param>
+/// <param name="Normal">`GetSurfacePlane`'s normal, out of the water.</param>
+/// <param name="Distance">And how far along that the surface stands, in inches.</param>
+public readonly record struct PhysicsFluidTouch(IvpRagdoll Ragdoll, int Element, Vector3 Velocity, Vector3 Normal, float Distance);
 
 /// <summary>One of a frame's physics impact sounds — `physicssound::impactsound_t` — or one raw `ObjectSound` before merging.</summary>
 /// <param name="SurfaceProps">The sounding object's surface, whose `impacthard`/`impactsoft` plays.</param>

@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
+
+using Tf2DemoSalvage.Content.Bsp;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -82,6 +85,35 @@ public static class BulletWater
             WaterEntry = Entry(start, end, contents),
             Splash = weaponId == MinigunId ? MinigunSplashSystem : SplashSystem,
         };
+    }
+
+    /// <summary>Where a line straight down first meets still water, whose surface is level: the first wet of every inch of it, then halved.</summary>
+    /// <param name="from">Its upper end.</param>
+    /// <param name="to">Its lower.</param>
+    /// <param name="contents">A point's contents.</param>
+    /// <returns>The trace; past its end where it begins in water or meets none.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="contents"/> is null.</exception>
+    public static BspTrace Surface(Vector3 from, Vector3 to, Func<float, float, float, int> contents)
+    {
+        ArgumentNullException.ThrowIfNull(contents);
+
+        BspTrace none = new(1f, -1, default, false);
+
+        if ((contents(from.X, from.Y, from.Z) & Wet) != 0)
+        {
+            return none;
+        }
+
+        for (float z = from.Z - 1f; z >= to.Z; z--)
+        {
+            if ((contents(from.X, from.Y, z) & Wet) != 0)
+            {
+                (float _, float _, float surface) = Entry((from.X, from.Y, z + 1f), (from.X, from.Y, z), contents);
+                return none with { Fraction = (from.Z - surface) / (from.Z - to.Z), Normal = (0f, 0f, 1f) };
+            }
+        }
+
+        return none;
     }
 
     /// <summary>Where a dry-to-wet segment first meets water, halved until the step is under a hundredth of a unit.</summary>
