@@ -48397,10 +48397,12 @@ capture point's own `cappoint_hologram`, went dim and bright, and turned half a 
 - **The pulse is what its files ask for and TF2 does not show.** Its materials have a `Sine` on `$color` and one on `$alpha`. *Read in disassembly*:
   with the materials threaded, as they are on two cores or more, studiorender runs a model's proxies when the model is handed over
   (`InvokeBindProxies`, studiorender.dll `0x180057be0`), and queues the draw behind them, which writes `$color` and `$alpha` over what they wrote
-  (B974). The bind that follows runs proxies only where the thread mode is 0 (`CMatRenderContext::Bind`, materialsystem.dll `0x18003079c`). What a
+  (B974). A static prop's draw does the same (`DrawModelStaticProp`, `0x180056b80`, which calls it at `0x180056bff`; the other call, `0x180056779`, is
+  `DrawModel`'s): *read*, not seen on film. The bind that follows runs proxies only where the thread mode is 0 (`CMatRenderContext::Bind`, materialsystem.dll `0x18003079c`). What a
   proxy writes of any other variable stays. B974 had read the draw and the bind and taken the one-thread order for the only one.
 - *Control*: TF2 filmed twice with nothing else changed. At `mat_queue_mode -1` the sign is bright in every frame; at `0` it pulses as ours did. So
-  here too: `mat_queue_mode 0` pulses, the default does not.
+  here too: `mat_queue_mode 0` pulses, the default does not, and a change while playing is taken at once (TF2 reads it at each frame's end, `EndFrame`,
+  materialsystem.dll `0x180014bc0`).
 - *Not so for a brush entity*, whose proxies run in its bind either way: the no-entry signs of spawn doors (B1099) keep their fade.
 - *What it touches* (`model-modulation`): the holograms of capture points, the robots' and revive markers, Mannpower's pickups, the Soldier's
   hologram, `props_badlands/beam`, `props_soho/sign002_skin2`, two radar screens and five cosmetics.
@@ -54315,7 +54317,8 @@ decoded and read by sprites, beams and trails only; the draw takes it now, view 
   functionproxy.cpp:141-160), and `$color` times `$color2` stays the product: only `$alpha` and a whole `$color` were
   written, and the latter dropped `$color2`. `props_badlands/beam` and `props_soho/sign002_skin2` name components.
   It reads `timeOffset` too (mathproxy.cpp:392, :412). At `mat_queue_mode 0` a model material whose `$alpha` a proxy drives blends, translucent by
-  its file or not: the probe lists the 17 that a `Sine` drives. On any other setting none of this is seen on a model (B1266).
+  its file or not: the probe lists the 17 that a `Sine` drives. On any other setting what a proxy writes of `$color` and `$alpha` is not seen on a
+  model (B1266); of `$color2` it is.
 - *Not reproduced*: `StatTrakIllum`, which writes `$color` on 27 StatTrak materials, so is seen at `mat_queue_mode 0` alone.
 
 ## B973 — an entity that fades popped instead (2026-12-22) — FIXED (branch `fix/b964-decals-on-entities`)

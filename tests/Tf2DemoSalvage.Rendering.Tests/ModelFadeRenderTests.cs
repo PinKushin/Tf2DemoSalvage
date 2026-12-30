@@ -226,6 +226,36 @@ public sealed class ModelFadeRenderTests
         Of((1f, 0f, 1f), "*1", sine: "$color[1]").ShouldBe((lit, lit, 0));
     }
 
+    /// <remarks>
+    /// Which half of a two-pass model a mesh is of goes by its material as it is drawn: one whose `$alpha` a proxy writes is solid where the draw writes
+    /// it over, so of the solid half (`STUDIORENDER_DRAW_OPAQUE_ONLY`), and of the other in `mat_queue_mode 0` (B1266).
+    /// </remarks>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void DrawModelPose_TheSolidHalfOfAMeshWhoseAlphaAProxyWrites_IsDrawnWhereTheDrawWritesLast(bool singleThreaded, bool drawn)
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        IReadOnlyList<MaterialProxy> proxies = VmtMaterial.Parse(System.Text.Encoding.ASCII.GetBytes(
+            """
+            "VertexLitGeneric" { "Proxies" { "Sine" { "resultVar" "$alpha" "sineMin" "0.5" "sineMax" "0.5" } } }
+            """)).Proxies;
+
+        target.SingleThreaded = singleThreaded;
+        target.Clear(0f, 0f, 0f);
+        Draw(
+            target, MapAssets.ForMaterials([White(255, Mask.None).Textures[0]!.Value], ["VertexLitGeneric"], proxies: [proxies]),
+            y: 0f, alpha: 1f, clearDepth: true, pass: ModelPass.OpaqueOnly);
+
+        (target.PixelAt(32, 32).Red > 0).ShouldBe(drawn);
+    }
+
     private static MapAssets White(byte alpha, Mask mask, byte red = 255, bool additive = false, bool teeth = false)
     {
         byte[] texels = [.. Enumerable.Range(0, 16).SelectMany(_ => new byte[] { red, 255, 255, alpha })];
@@ -252,7 +282,7 @@ public sealed class ModelFadeRenderTests
 
     private static void Draw(
         OffscreenTarget target, MapAssets assets, float y, float alpha, bool clearDepth,
-        (float Red, float Green, float Blue)? modulate = null, float? cube = null, string path = "models/a.mdl")
+        (float Red, float Green, float Blue)? modulate = null, float? cube = null, string path = "models/a.mdl", ModelPass pass = ModelPass.EntireModel)
     {
         WorldVertex Corner(float x, float z, float u, float v) =>
             new(x, y, z, u, v, 0f, 0f, 0f) { NormalX = 0f, NormalY = -1f, NormalZ = 0f };
@@ -280,6 +310,7 @@ public sealed class ModelFadeRenderTests
             clearDepth: clearDepth,
             alpha: alpha,
             modulate: modulate,
-            modelPath: path);
+            modelPath: path,
+            pass: pass);
     }
 }

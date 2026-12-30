@@ -14,7 +14,7 @@ public sealed class CurTimeProbe : IProbe
     public string Name => "curtime";
 
     /// <inheritdoc/>
-    public string Summary => "the client's curtime at every nth demo tick, and its ticks ahead of the demo's: curtime <demo> [n]";
+    public string Summary => "the client's curtime at every nth demo tick, its ticks ahead of the demo's, and the drawing's recomputed: curtime <demo> [n]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -29,15 +29,23 @@ public sealed class CurTimeProbe : IProbe
 
         int every = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 100;
 
+        int frames = 0;
+
         foreach ((DemoHost host, HostFrame _) in HostTicks.Frames(arguments[0], game))
         {
+            frames++;
+
             if (host.PlaybackTick % every == 0 && host.Table?.Clock is { } clock)
             {
+                // As `MomentInfo.Seconds` has it, which no host holds: worked out again here, not carried from a draw.
                 double tick = host.DrawnTick;
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{tick,8:F2}  curtime {host.CurTime:F4} ({(host.CurTime / host.IntervalPerTick) - tick:F2} ahead)  the moment's {clock.CurTickAt(tick) * host.IntervalPerTick:F4} ({clock.CurTickAt(tick) - tick:F2})  first offset {clock.FirstOffset}"));
+                    $"{tick,8:F2}  curtime {host.CurTime:F4} ({(host.CurTime / host.IntervalPerTick) - tick:F2} ahead)  the drawing's, recomputed {clock.CurTickAt(tick) * host.IntervalPerTick:F4} ({clock.CurTickAt(tick) - tick:F2})  first offset {clock.FirstOffset}"));
             }
         }
+
+        // The control: none is a demo that was not played.
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{frames} frames played"));
     }
 }
