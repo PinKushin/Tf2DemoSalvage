@@ -218,18 +218,25 @@ public readonly record struct MapTexture(
     public (byte Width, byte Height) SizeLimit { get; init; }
 
     /// <summary>How many of its largest levels stay off the device at a `mat_picmip` (<see cref="VtfTexture.LevelsLeftOut"/>, B1262).</summary>
-    /// <param name="picmip">`mat_picmip`.</param>
+    /// <param name="picmip">`mat_picmip`, or null where nobody states it: none stays off, whatever the file asks.</param>
     /// <returns>The count, less what the viewer's own texture quality left in the file.</returns>
-    public int LevelsLeftOut(int picmip)
+    public int LevelsLeftOut(int? picmip)
     {
+        if (picmip is not { } stated)
+        {
+            return 0;
+        }
+
+        // By the larger side, which no level has clamped to 1 before its last.
+        int held = Math.Max(Width, Height);
         int unread = 0;
 
-        while (Width > 0 && Width << (unread + 1) <= MappingWidth)
+        while (held > 0 && held << (unread + 1) <= Math.Max(MappingWidth, MappingHeight))
         {
             unread++;
         }
 
-        return Math.Max(0, VtfTexture.LevelsLeftOut(MappingWidth, MappingHeight, SizeLimit, Flags, picmip) - unread);
+        return Math.Max(0, VtfTexture.LevelsLeftOut(MappingWidth, MappingHeight, SizeLimit, Flags, stated) - unread);
     }
 
     /// <summary>The render target <c>CTFRenderTargets</c> creates for monitors (`baseclientrendertargets.cpp:37-46`).</summary>

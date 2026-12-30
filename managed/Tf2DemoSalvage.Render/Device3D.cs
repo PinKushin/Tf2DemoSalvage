@@ -1583,7 +1583,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     internal (int Width, int Height, int Levels) SizeOnDevice(int material) => _world?.SizeOnDevice(material) ?? default;
 
     /// <summary>Valve's <c>mat_picmip</c> (B1262): a change puts every texture up again at once, as TF2's re-download does (`materialsystem.dll` `0x1800192d0`).</summary>
-    public int PicMip
+    /// <remarks>A texture that cannot be made leaves no world rather than half of one, as at the load (`WorldPresenter.Project`), and the map is read again.</remarks>
+    public int? PicMip
     {
         get;
         set
@@ -1602,15 +1603,30 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             _vgui?.Dispose();
             _vgui = null;
 
-            if (_worldAssets is { } assets && HasWorldTextures)
+            try
             {
-                PutUpWorldTextures(assets, again: true);
-            }
+                if (_worldAssets is { } assets && HasWorldTextures)
+                {
+                    PutUpWorldTextures(assets, again: true);
+                }
 
-            SetSkyFaces(_skyFaces);
-            UploadDetailSheet();
+                SetSkyFaces(_skyFaces);
+                UploadDetailSheet();
+            }
+            catch (Exception failure) when (failure is System.Runtime.InteropServices.ExternalException or InvalidOperationException or System.IO.IOException or System.IO.InvalidDataException)
+            {
+                _render.LogWarning(failure, "putting the textures up again for mat_picmip");
+                ClearWorld();
+            }
         }
-    } = Content.Assets.VtfTexture.LowestPicmip;
+    }
+
+    /// <summary>What holds a texture made before the last <see cref="PicMip"/>, or would: for a test.</summary>
+    internal (int Sky, int Grass, bool Hud, int Sheets) SizesOnDevice() =>
+        (_skyTextures.Count == 0 ? 0 : WorldRenderer.SizeOf(_skyTextures[0]).Width,
+            _detailSheet.Handle is null ? 0 : WorldRenderer.SizeOf(_detailSheet).Width,
+            _vgui is not null,
+            _particleSheets.Count + _storedSheets.Count + _refractNormals.Count);
 
     /// <summary>Valve's <c>r_glint_alwaysdraw</c> and <c>r_glint_procedural</c>, default 0: handed to the eyes (B725).</summary>
     public Scene.GlintSwitches EyeGlint

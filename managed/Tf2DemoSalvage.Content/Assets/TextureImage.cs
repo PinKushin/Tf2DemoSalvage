@@ -65,6 +65,14 @@ public readonly record struct TextureImage(
     /// <returns>It, or this one where it was not let go.</returns>
     public TextureImage TakenBack() => Levels is LetGoLevels gone ? gone.Image : this;
 
+    /// <summary>How many bytes of it are in memory, let go or not: none of an image whose levels are in their file.</summary>
+    public long HeldBytes => Levels switch
+    {
+        FileLevels => 0,
+        LetGoLevels gone => gone.Image.HeldBytes,
+        _ => System.Linq.Enumerable.Sum(Levels, static level => (long)level.Length),
+    };
+
     /// <summary>No levels, and the image they were of.</summary>
     private sealed class LetGoLevels(TextureImage image) : IReadOnlyList<ReadOnlyMemory<byte>>
     {

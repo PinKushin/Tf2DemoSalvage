@@ -274,8 +274,8 @@ A live `cl_detaildist` or `cl_detailfade` stays under a map's own detail cap and
 TF2's overrides the cap and reverts at the next level (B800).
 
 `mat_picmip` sets how sharp textures are near by, from `-10` to `4`, as in TF2: each step up halves them, and below 0 those that ask to
-be shown smaller than they are get their size back. A config that has it is followed. With nothing said, every texture is at its full size here,
-where TF2's own default is `0`. Changing it while a demo plays reloads the textures at once, which takes a moment. On the command line write
+be shown smaller than they are get their size back, save 67 of TF2's own that `-10` leaves at half. A config that has it is followed; keep it in your TF2 config, since the
+viewer's own `settings.cfg` is written anew without it. With nothing said, every texture is at its full size here, where TF2's own default is `0`. Changing it while a demo plays reloads the textures at once, which takes a moment. On the command line write
 `+exec` with a file that has it for a value below 0: `+mat_picmip -1` sets nothing, in TF2 neither.
 
 Sound settings are read from your TF2 config, or from `settings.cfg`, or for one run from the command line

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.SdkReference;
 
 namespace Tf2DemoSalvage.Rendering.Tests;
@@ -18,6 +19,7 @@ public sealed class PicmipRenderTests
     /// A file of 256 by 256 that asks to be held to 64: two sizes down at 0, TF2's default, one at -1, none from -2 on. A quality of the viewer's own that
     /// left the largest level in the file is not counted twice. The levels end at 32 as ever (B1256).
     /// </remarks>
+    [TestCase(false, null, 256, 4)]
     [TestCase(false, 0, 64, 2)]
     [TestCase(false, -1, 128, 3)]
     [TestCase(false, -10, 256, 4)]
@@ -26,7 +28,7 @@ public sealed class PicmipRenderTests
     [TestCase(true, 0, 64, 2)]
     [TestCase(true, -10, 256, 4)]
     [TestCase(true, 4, 4, 1)]
-    public void UploadTextures_AFileWithASizeLimit_GoesUpAtItsSizeForPicmip(bool widened, int picmip, int size, int levels)
+    public void UploadTextures_AFileWithASizeLimit_GoesUpAtItsSizeForPicmip(bool widened, int? picmip, int size, int levels)
     {
         using OffscreenTarget target = Skip.Unless(OffscreenTarget.TryCreate(8, 8), "no Direct3D");
 
@@ -35,6 +37,21 @@ public sealed class PicmipRenderTests
 
         target.SizeOnDevice(0).ShouldBe((size, size, levels));
     }
+
+    /// <remarks>
+    /// **Nothing stated is no value of the engine's** (B1262 review): at its lowest a file of 1024 by 512 that asks for 512 by 512 still loses a level, since the way up ends
+    /// where one side is the file's. 67 of TF2's own textures are so, `wood/wall005` one of them; unstated they are whole, as they always were here.
+    /// </remarks>
+    [TestCase(null, 0)]
+    [TestCase(-10, 1)]
+    public void LevelsLeftOut_OfAFileThatAsksForAnotherShape_IsNoneOnlyUnstated(int? picmip, int expected) =>
+        (Limited(widened: true) with { Width = 1024, Height = 512, MappingWidth = 1024, MappingHeight = 512, SizeLimit = (9, 9) })
+            .LevelsLeftOut(picmip).ShouldBe(expected);
+
+    /// <remarks>A long thin texture's short side is 1 on several levels, so what is left in its file is told by the long one.</remarks>
+    [Test]
+    public void LevelsLeftOut_OfAThinTextureLeftInItsFile_CountsByItsLongerSide() =>
+        (Limited(widened: true) with { Width = 1, Height = 64, MappingWidth = 2, MappingHeight = 1024, SizeLimit = (1, 4) }).LevelsLeftOut(0).ShouldBe(2);
 
     /// <remarks>What was left in the file already is part of what the engine would leave out: 128 by 128 is held of a file of 256.</remarks>
     [Test]
@@ -66,7 +83,7 @@ public sealed class PicmipRenderTests
 
     /// <remarks>
     /// The window's own device, whose map has let its images go (B407): a set in play takes each from its file again and lets it go again, and the
-    /// map is not read anew. The control: the same value once more asks for nothing.
+    /// map is not read anew. The sky's, the grass's and the HUD's go with them. The control: the same value once more asks for nothing.
     /// </remarks>
     [Test]
     public void PicMip_ChangedInPlay_PutsEveryTextureUpAgainFromItsFile()
@@ -88,14 +105,27 @@ public sealed class PicmipRenderTests
             MapTexture texture = MapTexture.Of(VtfTexture.Frames(FileHead.Whole(file), 0, _ => { read++; return file; })[0]);
             MapAssets assets = MapAssets.ForMaterials([texture, texture], ["UnlitGeneric", "UnlitGeneric"]);
 
+            MapTexture elsewhere = Limited(widened: false);
+
             device.UploadWorldTextures(assets);
             assets.ReleaseUploaded();
+            device.SetSkyFaces([elsewhere, elsewhere, elsewhere, elsewhere, elsewhere, elsewhere]);
+            device.SetDetailProps(
+                [new BspDetailProp((60f, 0f, 0f), default, 0, Leaf: 0, DetailPropType.Sprite, Orientation: 2, SwayAmount: 0, ShapeAngle: 0, ShapeSize: 0, Scale: 1f)],
+                [new BspDetailSprite((-200f, 200f), (200f, -200f), (0f, 0f), (1f, 1f))],
+                elsewhere,
+                null,
+                []);
+            device.SetVguiResolver(_ => elsewhere);
+            ((IViewerDevice)device).DrawScene(0f, 0f, 0f, [], null, null, null, TextureSamplersRenderTests.ARectangle("near", 8));
             (int, int, int) before = device.SizeOnDevice(1);
+            device.SizesOnDevice().ShouldBe((Edge, Edge, true, 0));
             int first = read;
 
             device.PicMip = 0;
             (int, int, int) after = device.SizeOnDevice(1);
             int second = read - first;
+            device.SizesOnDevice().ShouldBe((64, 64, false, 0), "the HUD's go up again at its next draw");
             device.PicMip = 0;
 
             (before, after).ShouldBe(((Edge, Edge, 4), (64, 64, 2)));

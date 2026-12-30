@@ -1120,13 +1120,14 @@ public sealed record ViewerSettings
 
     /// <summary>
     /// <c>mat_picmip</c> (`materialsystem.dll` `0x180001bb0`, from -10 to 4): how many sizes smaller every texture is than the one its file
-    /// asks for, or below 0 how many larger, up to the file's full size (B1262).
+    /// asks for, or below 0 how many larger, until a side has the file's size (B1262).
     /// </summary>
     /// <remarks>
-    /// TF2's default is 0, at which 1,956 of its own textures are smaller than their files hold. **Where nobody states it, this is its lowest**, the
-    /// full size, since defaults here are the highest quality; a config's own value wins.
+    /// TF2's default is 0, at which 1,956 of its own textures are smaller than their files hold. **Null where nobody states it, and every texture is then whole**,
+    /// since defaults here are the highest quality. That is no value of TF2's: its lowest, -10, still leaves a level out of 67 textures whose file asks for another shape
+    /// than it has. *Not written to the viewer's own file*: a value lives in the user's TF2 config, as the other ConVars of the game with no menu item.
     /// </remarks>
-    public int PicMip { get; init; } = VtfTexture.LowestPicmip;
+    public int? PicMip { get; init; }
 
     /// <summary>Command name for <see cref="PicMip"/>.</summary>
     public const string PicMipCommand = "mat_picmip";
@@ -2136,7 +2137,7 @@ public sealed record ViewerSettings
         (DisableBloomCommand, s => Switch(s.DisableBloom)),
         (ColorCorrectsCommand, s => Switch(s.ColorCorrects)),
         (BicubicLightmapCommand, s => Switch(s.BicubicLightmap)),
-        (PicMipCommand, s => Int(s.PicMip)),
+        (PicMipCommand, s => Int(s.PicMip ?? VtfTexture.LowestPicmip)),
         (FilterLightmapsCommand, s => Switch(s.FilterLightmaps)),
         (GlintAlwaysDrawCommand, s => Switch(s.GlintAlwaysDraw)),
         (GlintProceduralCommand, s => Switch(s.GlintProcedural)),

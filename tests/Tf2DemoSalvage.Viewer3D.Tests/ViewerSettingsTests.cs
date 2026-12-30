@@ -285,15 +285,15 @@ public sealed class ViewerSettingsTests
     }
 
     /// <remarks>
-    /// Bounds as the engine's (`materialsystem.dll` `0x180001bb0`, -10 to 4), where its default is 0. Nothing said is the lowest here, every texture at its
-    /// full size (`docs/ABOVE-VALVE.md`), and TF2's own frag-movie configs say as much.
+    /// Bounds as the engine's (`materialsystem.dll` `0x180001bb0`, -10 to 4), where its default is 0. Nothing said is no value here, and every texture is then
+    /// whole (`docs/ABOVE-VALVE.md`).
     /// </remarks>
-    [TestCase("", -10)]
+    [TestCase("", null)]
     [TestCase("mat_picmip 0", 0)]
     [TestCase("mat_picmip -1", -1)]
     [TestCase("mat_picmip 9", 4)]
     [TestCase("mat_picmip -99", -10)]
-    public void Parse_MatPicmip_IsWithinTheEnginesBoundsAndFullSizeUnsaid(string config, int expected) =>
+    public void Parse_MatPicmip_IsWithinTheEnginesBoundsAndNothingUnsaid(string config, int? expected) =>
         ViewerSettings.Parse(config).PicMip.ShouldBe(expected);
 
     [Test]

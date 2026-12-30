@@ -174,11 +174,22 @@ public sealed unsafe class CompositorRenderer : IDisposable
             }
 
             ComPtr<ID3D11ShaderResourceView> srgb = WorldRenderer.Smaller(device, Texture, Srgb, leftOut);
-            Views smaller = this with { Srgb = srgb, Linear = WorldRenderer.Smaller(device, Texture, Linear, leftOut) };
+            ComPtr<ID3D11ShaderResourceView> linear;
+
+            try
+            {
+                linear = WorldRenderer.Smaller(device, Texture, Linear, leftOut);
+            }
+            catch
+            {
+                srgb.Dispose();
+                throw;
+            }
+
             Srgb.Dispose();
             Linear.Dispose();
 
-            return smaller;
+            return this with { Srgb = srgb, Linear = linear };
         }
 
         public void Release()
@@ -256,6 +267,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
         }
 
         List<Views> targets = [];
+        plan = Sized(device, plan);
 
         try
         {
@@ -404,22 +416,36 @@ public sealed unsafe class CompositorRenderer : IDisposable
         context.Unmap(_constants, 0);
     }
 
-    /// <summary>What the engine creates a composite's texture with: <c>TRILINEAR</c>, <c>ANISOTROPIC</c> and 0x100000 (finding 111 §3.8).</summary>
-    /// <remarks>Neither <c>ALL_MIPS</c> nor <c>NOMIP</c>, so its mips end at 32 as a file's do (B1256).</remarks>
-    private const uint ResultFlags = 0x100012;
+    /// <summary>
+    /// What the engine creates a composite's texture with (<c>CompleteAsyncRead</c>, `materialsystem.dll` of 2026-12-16, `0x1800541d0`): the compositor's own 0x100012 (finding
+    /// 111 §3.8), 0x240000, and <c>ALL_MIPS</c> where it has any mip.
+    /// </summary>
+    /// <remarks>So it has its whole chain (B1256), and `mat_picmip` does not cut it again: 0x200000 keeps a procedural texture out of that (`0x18003cf50`, B1262).</remarks>
+    private const uint ResultFlags = 0x340012 | VtfTexture.AllMips;
+
+    /// <summary>The flags of the target it is composed into (finding 111 §4.1).</summary>
+    private const uint PassFlags = 0x100000;
+
+    /// <summary>
+    /// The plan at the size the engine composes it: its target is <c>RT_SIZE_LITERAL_PICMIP</c>, the one kind of render target `mat_picmip` makes smaller
+    /// (`materialsystem.dll` `0x18003d340`), and what is made of it has that size (B1262).
+    /// </summary>
+    private static CompositorPlan Sized(ComPtr<ID3D11Device> device, CompositorPlan plan)
+    {
+        int leftOut = Picmip.Of(device) is { } picmip ? VtfTexture.LevelsLeftOut(plan.Width, plan.Height, default, PassFlags, picmip) : 0;
+
+        return leftOut == 0 ? plan : plan with { Width = plan.Width >> leftOut, Height = plan.Height >> leftOut };
+    }
 
     /// <summary>The last target copied into a texture with the mips the engine's has, generated through the sRGB view.</summary>
     private static ComPtr<ID3D11ShaderResourceView> Finish(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, CompositorPlan plan, Views last)
     {
-        // No file says a size for it, so `mat_picmip` alone can make it smaller (B1262).
-        int leftOut = VtfTexture.LevelsLeftOut(plan.Width, plan.Height, default, ResultFlags, Picmip.Of(device));
-        Views result = Target(device, plan.Width, plan.Height, ResultFlags, leftOut);
+        Views result = Target(device, plan.Width, plan.Height, ResultFlags);
 
         try
         {
             context.CopySubresourceRegion(result.Texture, 0, 0, 0, 0, last.Texture, 0, ref Unsafe.NullRef<Box>());
             context.GenerateMips(result.Srgb);
-            result = result.From(device, leftOut);
         }
         catch
         {
@@ -604,6 +630,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
         ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, CompositorPlan plan, Func<string, MapTexture?> source, out int levels)
     {
         using ComPtr<ID3D11ShaderResourceView> view = Composite(device, context, plan, source);
+        plan = Sized(device, plan);
         levels = 0;
 
         if (view.Handle is null)

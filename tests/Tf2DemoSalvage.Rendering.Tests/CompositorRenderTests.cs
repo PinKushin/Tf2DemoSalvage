@@ -163,20 +163,29 @@ public sealed class CompositorRenderTests
         };
     }
 
-    /// <summary>A composite's own mips end at 32 (B1256): it is made with 0x100012, neither <c>ALL_MIPS</c> nor <c>NOMIP</c> (finding 111 §3.8).</summary>
-    [TestCase(256, 4)]
-    [TestCase(32, 1)]
-    public void Composite_OfASize_HasTheEnginesMips(int size, int expected)
+    /// <summary>A composite has its whole chain of mips, unlike a file's texture (B1256), and `mat_picmip` makes what it is composed into smaller, once (B1262).</summary>
+    /// <remarks>
+    /// `materialsystem.dll` of 2026-12-16: `CompleteAsyncRead` (`0x1800541d0`) adds <c>ALL_MIPS</c> and 0x240000 to the compositor's flags, and 0x200000 keeps a procedural texture
+    /// out of `mat_picmip` (`0x18003cf50`); its render target alone is of the mode that is cut (`0x18003d340`, finding 111 §4.1). No file says a size, so below 0 changes nothing.
+    /// </remarks>
+    [TestCase(256, null, 256, 9)]
+    [TestCase(32, null, 32, 6)]
+    [TestCase(256, -10, 256, 9)]
+    [TestCase(256, 1, 128, 8)]
+    [TestCase(256, 2, 64, 7)]
+    public void Composite_OfASizeAtAPicmip_HasTheEnginesSizeAndMips(int size, int? picmip, int expected, int mips)
     {
         using OffscreenTarget target = SdkReference.Skip.Unless(OffscreenTarget.TryCreate(8, 8), "no Direct3D");
         CompositorPlan plan = TextureCompositor.Create(Recipe(Multiply(Lookup("a"))), size, size, 2, 0ul).ShouldNotBeNull().Plan().ShouldNotBeNull();
 
-        target.Composite(plan, _ => AsMap(Grey(128)), out int levels).ShouldNotBeNull();
+        target.SetPicmip(picmip);
+        byte[] made = target.Composite(plan, _ => AsMap(Grey(128)), out int levels).ShouldNotBeNull();
 
-        levels.ShouldBe(expected);
+        (made.Length, levels).ShouldBe((expected * expected * 4, mips));
+        made[^4].ShouldBe((byte)128, "the control: composed to its last corner");
     }
 
-    /// <summary>So do the mips of what it is composed from (B1256).</summary>
+    /// <summary>The mips of what it is composed from end at 32 (B1256).</summary>
     /// <remarks>
     /// 64 by 64 read into 2 by 2 asks for level 5. The blocks' own first two levels are black and the rest white. The widened texture has
     /// bars four texels wide, read at the middle of a light one: still there at 32 by 32, one gray below it. How gray is the driver's.

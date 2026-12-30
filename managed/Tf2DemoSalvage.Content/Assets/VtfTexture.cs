@@ -321,10 +321,7 @@ public sealed class VtfTexture
     /// <summary>`TEXTUREFLAGS_NOLOD` (`vtf.h`).</summary>
     private const uint NoLodFlag = 0x200;
 
-    /// <summary>
-    /// What `mat_picmip` is where nobody states it here: its lowest (`materialsystem.dll` `0x180001bb0`: 0 by default, from -10 to 4), at
-    /// which every texture has its file's full size. TF2's own default is 0.
-    /// </summary>
+    /// <summary>`mat_picmip`'s lowest (`materialsystem.dll` `0x180001bb0`: 0 by default, from -10 to 4).</summary>
     public const int LowestPicmip = -10;
 
     /// <summary>`mat_picmip`'s highest.</summary>
@@ -341,6 +338,10 @@ public sealed class VtfTexture
     /// <c>CTexture</c>'s size computation (`materialsystem.dll` of 2026-12-16, `0x1800381d0`), before it counts the levels
     /// (<see cref="LevelsOnDevice"/>): the size the file's resource says, then a halving for each `mat_picmip` above 0 while both sides are over
     /// 4, or a doubling for each below 0 up to where a side is the file's. <c>NOLOD</c> passes over the first two.
+    ///
+    /// *Not carried*, as neither does anything in TF2 as it ships: a texture's own limit between the two (`+0x4a`), which the exclude lists of a map set
+    /// (`//MOD/maps/%s_exclude.lst`; TF2 has four) only under the cheat `mat_excludetextures 1`; and the exponents added by name (`0x180102680`), which the developers'
+    /// `mat_texture_list_txlod_sync` keeps for a session. The card's own limit comes last, and no texture of TF2's is over it.
     /// </remarks>
     public static int LevelsLeftOut(int width, int height, (byte Width, byte Height) limit, uint flags, int picmip)
     {

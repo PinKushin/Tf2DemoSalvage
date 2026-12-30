@@ -3,11 +3,9 @@ using System;
 using Silk.NET.Core.Native;
 using Silk.NET.Direct3D11;
 
-using Tf2DemoSalvage.Content.Assets;
-
 namespace Tf2DemoSalvage.Render;
 
-/// <summary>`mat_picmip` as the device holds it, where everything that makes a texture on it asks (B1262).</summary>
+/// <summary>`mat_picmip` as the device holds it, where what uploads a file's texture or composes one asks (B1262); the developer grids and the low-resolution view do not.</summary>
 /// <remarks>
 /// The engine's is one number of its material system, which every texture's size is computed by (`materialsystem.dll` `0x1800381d0`). Filed on
 /// the device, so the HUD's, the sky's and the paint kits' textures need not be handed it one by one, and any thread may ask.
@@ -18,23 +16,28 @@ internal static unsafe class Picmip
 
     /// <summary>Files it.</summary>
     /// <param name="device">The device.</param>
-    /// <param name="value">`mat_picmip`.</param>
-    public static void Set(ComPtr<ID3D11Device> device, int value)
+    /// <param name="value">`mat_picmip`, or null where nobody states it.</param>
+    public static void Set(ComPtr<ID3D11Device> device, int? value)
     {
         Guid filed = Filed;
-        SilkMarshal.ThrowHResult(device.Handle->SetPrivateData(&filed, sizeof(int), &value));
+        int stated = value ?? 0;
+
+        // No data at all takes away what was filed.
+        SilkMarshal.ThrowHResult(value is null
+            ? device.Handle->SetPrivateData(&filed, 0, null)
+            : device.Handle->SetPrivateData(&filed, sizeof(int), &stated));
     }
 
     /// <summary>The value filed.</summary>
     /// <param name="device">The device.</param>
-    /// <returns>It, or the lowest, every texture at its full size, where none was.</returns>
-    public static int Of(ComPtr<ID3D11Device> device)
+    /// <returns>It, or null where none was: every texture whole.</returns>
+    public static int? Of(ComPtr<ID3D11Device> device)
     {
-        int value = VtfTexture.LowestPicmip;
+        int value = 0;
         uint size = sizeof(int);
         Guid filed = Filed;
 
         // DXGI_ERROR_NOT_FOUND, with nothing written, where none was filed.
-        return device.Handle->GetPrivateData(&filed, &size, &value) < 0 ? VtfTexture.LowestPicmip : value;
+        return device.Handle->GetPrivateData(&filed, &size, &value) < 0 ? null : value;
     }
 }

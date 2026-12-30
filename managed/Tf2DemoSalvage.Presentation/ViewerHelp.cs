@@ -158,8 +158,8 @@ public static class ViewerHelp
           r_shadowmaxrendered <n>    How many shadows get a full shape per view; the rest
                                      become the round blob. Default 32, as TF2's.
           mat_picmip <n>             How sharp textures are, from -10 to 4, as TF2's: each step
-                                     up halves them. Default -10, every texture's full size;
-                                     TF2's own default is 0.
+                                     up halves them. Without it every texture is at its full
+                                     size; TF2's own default is 0.
           mat_phong 0                Draw no phong highlight or rim light on models, as TF2's.
                                      Default 1.
           mat_bumpmap 0              Draw no bump maps on the map or on models, as TF2's (its

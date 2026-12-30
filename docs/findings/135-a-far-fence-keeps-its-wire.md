@@ -21,7 +21,8 @@ right one is in the word *alike*: what fits is every level with some of 32 by 32
 - a cube (`ENVMAP`, 0x4000) has one level on a card that cannot mip a cube, which no card of today is;
 - a texture that streams its large levels in (`TEXTUREFLAGS_STREAMABLE_COARSE`, `vtf.h:80`, and not its fine half) starts up to three levels down, while both sides are 5 or more. What it comes to at rest was *not read*, so the viewer has none of it.
 
-A war paint's finished texture is made with 0x100012 (finding 111 §3.8), neither `ALL_MIPS` nor `NOMIP`, so it ends at 32 as well; that it is counted by the same code is *interpolated* from every texture being so.
+**A fourth wrong turn, on the war paints**: the compositor asks for its finished texture with 0x100012 (finding 111 §3.8), neither `ALL_MIPS` nor `NOMIP`, so it was made to end at 32 as well. What makes the texture adds to those flags (`CompleteAsyncRead`, `0x1800541d0`): `ALL_MIPS` where it has any mip, and 0x240000. So a war paint has its
+whole chain. The flags a caller passes are not the flags a texture has.
 
 The flag is in the SDK's `vtf.h:45` with nothing said of it. 94 of the 34,971 textures of TF2's own files have it; 21,861 are over 32 and do not.
 

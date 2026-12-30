@@ -1188,7 +1188,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
     /// <summary>Sets `mat_picmip` for what goes up after it (<see cref="Picmip"/>, B1262).</summary>
     /// <param name="value">The setting.</param>
-    internal void SetPicmip(int value) => Picmip.Set(_device, value);
+    internal void SetPicmip(int? value) => Picmip.Set(_device, value);
 
     /// <summary>What <see cref="WorldRenderer.SizeOnDevice"/> says.</summary>
     /// <param name="material">The material.</param>

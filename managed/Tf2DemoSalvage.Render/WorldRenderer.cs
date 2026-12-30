@@ -2741,7 +2741,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 .DistinctBy(asked => (asked.Item1.Image.Levels, asked.Item2)),
         ];
         ComPtr<ID3D11ShaderResourceView>[] views = new ComPtr<ID3D11ShaderResourceView>[wanted.Length];
-        int picmip = Picmip.Of(device);
+        int? picmip = Picmip.Of(device);
 
         // One array a core rather than one a file, which was 1.2 GB of garbage on f12: creation copies what it is given.
         System.Collections.Concurrent.ConcurrentBag<byte[]> buffers = [];
@@ -4200,12 +4200,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     }
 
     /// <summary>The largest level a material's base texture is read from, and how many follow it, itself counted: for a test.</summary>
-    internal (int Width, int Height, int Levels) SizeOnDevice(int material)
+    internal (int Width, int Height, int Levels) SizeOnDevice(int material) => SizeOf(_textures[material]);
+
+    /// <summary>The same of any view of a flat texture.</summary>
+    internal static (int Width, int Height, int Levels) SizeOf(ComPtr<ID3D11ShaderResourceView> seen)
     {
         ShaderResourceViewDesc view = default;
-        _textures[material].GetDesc(ref view);
+        seen.GetDesc(ref view);
         ComPtr<ID3D11Resource> resource = default;
-        _textures[material].GetResource(ref resource);
+        seen.GetResource(ref resource);
         ComPtr<ID3D11Texture2D> texture = resource.QueryInterface<ID3D11Texture2D>();
         Texture2DDesc made = default;
         texture.GetDesc(ref made);
@@ -11013,6 +11016,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // texture stands in (B714).
             DecodeLog.Lost("render", "a texture's file could not be read again; the error texture stands in", failure);
             (width, height, image, leftOut) = (ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image(), 0);
+        }
+
+        // An image let go and not taken back (`TextureImage.LetGo`): the driver would read past nothing.
+        if (image.IsEmpty)
+        {
+            throw new InvalidOperationException($"a texture of {width} by {height} has no image to put on the device");
         }
 
         return image.IsNative
