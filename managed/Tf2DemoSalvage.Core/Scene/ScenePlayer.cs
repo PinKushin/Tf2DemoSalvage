@@ -698,6 +698,19 @@ public static class ObserverModes
 
     /// <summary>Free roaming — where TF2 puts a player who goes to spectator.</summary>
     public const int Roaming = 7;
+
+    /// <summary>
+    /// Whether a demo is older than Pass Time, whose point of interest took the 6 that roaming had (B1301): its schema has no `CPasstimeBall`.
+    /// </summary>
+    /// <remarks>*Measured*: demos of 2009 and 2010 have a 6 and never a 7. *Interpolated*: that both came with one update.</remarks>
+    /// <param name="schema">Its schema.</param>
+    /// <returns>Whether 6 is roaming in it.</returns>
+    public static bool AreOld(DemoSchema schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+
+        return !schema.ServerClasses.Any(static serverClass => serverClass.ClassName == "CPasstimeBall");
+    }
 }
 
 /// <summary>What prediction moved the local player to this frame (D205): `m_vecVelocity`, and whether `m_hGroundEntity` is set (B768).</summary>
