@@ -1401,7 +1401,7 @@ public sealed class BurstEffectsStepTests
         ClientEntity gun = entities.Get(Scout)!;
         gun.Sentry = new ClientSentry { Sent = new SentrySent(Controlled: true, ShieldLevel: 0, UpgradeLevel: 1, Enemy: 1, AutoAim: null) };
         gun.Model = new ModelFacts([], StaticProp: false, SequenceLoops: null) { LookupAttachment = static _ => 2, AttachmentCount = 2 };
-        gun.Sentry.DataChanged(entities, gun);
+        gun.Sentry.DataChanged(entities, gun, 1f);
         feeds.Dispatches.Create(Scout, "rocketjump_smoke", 4, 2, 100, whoeverWatches: true, laser: (255f, 0f, 0f));
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
         models.Numbered[(Scout, 2)] = ParticleControlPoint.Unoriented(new Vector3(0f, 0f, 30f));

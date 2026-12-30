@@ -433,7 +433,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// (`~C_BaseEntity`, `UpdateOnRemove`).
     /// </summary>
     /// <param name="index">The entity index.</param>
-    public void Remove(int index)
+    /// <param name="curtime">`gpGlobals->curtime`, which a sentry's shield fades from.</param>
+    public void Remove(int index, float curtime = 0f)
     {
         if (_entities.Remove(index, out ClientEntity? entity))
         {
@@ -448,11 +449,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Medigun?.Removed(this);
             entity.Minigun?.Removed(this);
             entity.Dispenser?.Removed(this);
-            if (entity.Sentry is not null)
-            {
-                ClientSentry.Removed(this, entity);
-            }
-
+            entity.Sentry?.Removed(this, entity, curtime);
             entity.Flamethrower?.Removed(this, entity);
             entity.FlameManager?.Removed(this, entity);
             CritBoostRemoved(entity);
@@ -681,7 +678,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Wind?.DataChanged();
             entity.Building?.DataChanged(this, entity);
             entity.Dispenser?.DataChanged(this, entity);
-            entity.Sentry?.DataChanged(this, entity);
+            entity.Sentry?.DataChanged(this, entity, curtime);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
@@ -1226,7 +1223,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="resolve">`CHandle::Get` over the entities as the packets left them, for a think that reads a handle; null finds none.</param>
     /// <param name="interpolation">`GetInterpolationAmount( 0 )` this frame, which a fireball waits.</param>
     /// <param name="flames">What a flame flies through (<see cref="FlameTrace"/>), or null.</param>
-    /// <param name="lasers">Where a wrangled sentry's laser ends (<see cref="LaserEnds"/>), or null.</param>
+    /// <param name="host">The host whose list this is, which <see cref="LaserEnds"/> is asked with; null for a list alone.</param>
     public void PerformThinkFunctions(
         float curtime,
         float frameTime = 0f,
@@ -1234,9 +1231,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         Func<int?, int?>? resolve = null,
         float interpolation = 0f,
         Func<Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>?>? flames = null,
-        Func<ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>? lasers = null)
+        DemoHost? host = null)
     {
         FlameWorld? world = null;
+        Func<ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>? lasers = null;
+        SentryShields.Think(curtime);
 
         foreach (ClientEntity entity in _entities.Values)
         {
@@ -1277,7 +1276,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `OnDataChanged` keeps it there.
             entity.Medigun?.Think(this);
 
-            entity.Sentry?.Think(this, entity, frameTime, resolve ?? (static _ => null), lasers);
+            if (entity.Sentry is { Aims: true } sentry)
+            {
+                sentry.Think(this, entity, frameTime, resolve ?? (static _ => null), lasers ??= LaserEnds?.Invoke(host));
+            }
 
             // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:170-179`, `:223-229`).
             entity.FlameManager?.Think(this, entity, curtime, world ??= new FlameWorld(flames));
@@ -1312,9 +1314,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>
     /// On a host, where a wrangled sentry's laser ends (`c_obj_sentrygun.cpp:412-440`, B1310): the sentry, its enemy, and the player it aims itself
-    /// at or null. Null for no map, and for a sentry with no such muzzle.
+    /// at or null. Asked at most once a frame, with the first such sentry. Null for no map, and for a sentry with no such muzzle.
     /// </summary>
-    public Func<DemoHost, ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>? LaserEnds { get; init; }
+    public Func<DemoHost?, Func<ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>?>? LaserEnds { get; init; }
 
     /// <summary>
     /// `C_BaseAnimating::GetAttachment( number, matrix )` (`c_baseanimating.cpp:2148-2158`) of an entity on a host: the attachment's

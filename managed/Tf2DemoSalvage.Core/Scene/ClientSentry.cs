@@ -49,6 +49,9 @@ public sealed class ClientSentry
     /// <summary>Control point 1 of its beam.</summary>
     public Vector3 LaserEnd { get; private set; }
 
+    /// <summary>Whether it holds a beam, drawn or not: `m_hLaserBeamEffect`, and with it `CLIENT_THINK_ALWAYS` (:279, :301).</summary>
+    internal bool Aims { get; private set; }
+
     /// <summary>`m_vecLaserBeamPos`.</summary>
     private Vector3 _beam;
 
@@ -75,7 +78,8 @@ public sealed class ClientSentry
     /// <summary>`OnDataChanged`, after its base's.</summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="sentry">The sentry.</param>
-    internal void DataChanged(ClientEntityList list, ClientEntity sentry)
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    internal void DataChanged(ClientEntityList list, ClientEntity sentry, float curtime)
     {
         if (Sent.UpgradeLevel != _oldLevel)
         {
@@ -103,11 +107,11 @@ public sealed class ClientSentry
 
             if (Sent.ShieldLevel > 0)
             {
-                CreateShield(list, sentry);
+                CreateShield(list, sentry, curtime);
             }
             else
             {
-                DestroyShield(list, sentry);
+                DestroyShield(list, sentry, curtime);
             }
         }
 
@@ -123,7 +127,7 @@ public sealed class ClientSentry
     internal void Think(
         ClientEntityList list, ClientEntity sentry, float frameTime, Func<int?, int?> resolve, Func<ClientEntity, ClientEntity, ClientEntity?, Vector3?>? ends)
     {
-        if (_laser is null || Held(Sent.Enemy) is not { } enemy || sentry.Builder is not { } builder || list.Get(builder) is null ||
+        if (!Aims || Held(Sent.Enemy) is not { } enemy || sentry.Builder is not { } builder || list.Get(builder) is null ||
             ends?.Invoke(sentry, enemy, Held(Sent.AutoAim)) is not { } end)
         {
             return;
@@ -135,12 +139,14 @@ public sealed class ClientSentry
         ClientEntity? Held(int? handle) => resolve(handle) is { } index ? list.Get(index) : null;
     }
 
-    /// <summary>`UpdateOnRemove` (:76); its effects go with it.</summary>
+    /// <summary>`UpdateOnRemove` (:76-83).</summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="sentry">The sentry.</param>
-    internal static void Removed(ClientEntityList list, ClientEntity sentry)
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    internal void Removed(ClientEntityList list, ClientEntity sentry, float curtime)
     {
-        list.SentryShields.Destroy(list, sentry);
+        DestroyLaser(list, sentry);
+        DestroyShield(list, sentry, curtime);
         list.SentryShields.Unlink(sentry);
     }
 
@@ -152,11 +158,11 @@ public sealed class ClientSentry
         }
 
         DestroyLaser(list, sentry);
+        (Aims, LaserEnd) = (true, Vector3.Zero);
 
-        // `LookupAttachment` answers 0 for none, at which `Create` makes nothing that is drawn.
+        // `LookupAttachment` answers 0 for none, at which `Create` answers an effect that is never drawn: the sentry thinks all the same (:273-279).
         if (sentry.Model?.LookupAttachment?.Invoke("laser_origin") is > 0 and int at)
         {
-            LaserEnd = Vector3.Zero;
             _laser = list.Particles.Create(
                 sentry.Index, Laser, PointFollow, at, list.FrameTick, whoeverWatches: true, laser: sentry.Team == SceneTeams.Blu ? (0f, 0f, 255f) : (255f, 0f, 0f));
         }
@@ -164,6 +170,8 @@ public sealed class ClientSentry
 
     private void DestroyLaser(ClientEntityList list, ClientEntity sentry)
     {
+        Aims = false;
+
         if (_laser is { } beam)
         {
             list.Particles.DestroyCreated(sentry.Index, beam, list.FrameTick);
@@ -171,18 +179,18 @@ public sealed class ClientSentry
         }
     }
 
-    private void CreateShield(ClientEntityList list, ClientEntity sentry)
+    private void CreateShield(ClientEntityList list, ClientEntity sentry, float curtime)
     {
-        DestroyShield(list, sentry);
+        DestroyShield(list, sentry, curtime);
         list.SentryShields.Create(list, sentry);
         _glow = list.Particles.Create(
             sentry.Index, Glow, AbsOriginFollow, -1, list.FrameTick, whoeverWatches: true, raised: ShieldRaised,
             color: sentry.Team == SceneTeams.Blu ? (50f, 150f, 255f) : (255f, 50f, 50f));
     }
 
-    private void DestroyShield(ClientEntityList list, ClientEntity sentry)
+    private void DestroyShield(ClientEntityList list, ClientEntity sentry, float curtime)
     {
-        list.SentryShields.Destroy(list, sentry);
+        list.SentryShields.Destroy(sentry, curtime);
 
         if (_glow is { } glow)
         {

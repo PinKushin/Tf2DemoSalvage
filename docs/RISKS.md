@@ -48483,9 +48483,9 @@ other script that one entity emits twice in a tick. *Not listened to.*
 
 **Built, the Wrangler** (`ClientSentry`, `SentryShields`, `SentryLaser`): the laser from the sentry to what stops its line, whose end goes 25 times the
 frame's length of the way there each frame and starts from the world's origin the first time (`c_obj_sentrygun.cpp:408-446`); the shield, a model that
-fades in a second, and its glow (`:328-369`); and the dot of the laser itself, `CLaserDot`, which draws where its owner looks
-(`tf_weapon_laser_pointer.cpp:389-461`) and was not drawn at all. *Interpolated*: a shield whose sentry leaves the PVS or is destroyed stays where it
-last stood, as its place is not worked out again once it is unlinked.
+fades in a second, and its glow (`:328-369`). **The laser's dot is not drawn on purpose**: `CLaserDot::ShouldDraw` answers false
+(`tf_weapon_laser_pointer.h:39`), so TF2 keeps it out of the leaf system (`c_baseentity.cpp:1422-1430`) and its own `DrawModel` never runs.
+*Interpolated*: a shield whose sentry leaves the PVS or is destroyed stays where it last stood, as its place is not worked out again once it is unlinked.
 
 From a list of every quoted name in the client's and shared sources of `source-sdk-2013` that a shipped `.pcf` defines, less those our sources name (B1308
 made the commonest). Each is *read* as to where it is made and not further:

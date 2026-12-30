@@ -1691,7 +1691,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
                     FlameTrace = host => _loaded?.Shots is { } shots ? FlameTraces.Through(shots, host) : null,
 
-                    LaserEnds = (host, sentry, enemy, aimed) => DemoMoments.ShotsOf(host) is { } traced ? SentryLaser.EndOf(traced, host, sentry, enemy, aimed) : null,
+                    LaserEnds = SentryLaser.EndsOf,
 
                     KartGround = (list, kart) => _loaded?.Level is { } ground ? Scene.Prediction.MovementWorld.GroundUnder(list, ground, kart) : null,
 

@@ -724,3 +724,14 @@ only through `FUN_1800f2dd0`. Its two callers are `FUN_1800ec3a0`, gated on draw
 `model_types.h:31-34`). A render-to-texture shadow is a third path again: `modelrender->DrawModelShadow`
 (`clientshadowmgr.cpp:3678-3681`). **No shadow draw computes or blends a model's lighting**, so a model's first history
 is always made by a lit draw.
+
+## The Wrangler carries three pieces of dead code (2026-12-30, B1310)
+
+*Read* in the published source. Each looks like something to port, and we ported the first before a review found the line that kills it:
+
+- `CLaserDot::DrawModel` (`tf_weapon_laser_pointer.cpp:389-461`) traces from the Engineer's eyes and draws two sprites, seventy lines of it. The class's
+  `ShouldDraw` is `return false` in the header (`tf_weapon_laser_pointer.h:39`), so it never runs: the dot is there only as the sentry's `m_hEnemy`.
+  **A `DrawModel` is not a drawing until its `ShouldDraw` has been read**, and that one was in the header.
+- `C_ObjectSentrygun::CheckNearMiss` (`c_obj_sentrygun.cpp:461-497`) plays a sound as the laser sweeps past; its one call is commented out (`:452`),
+  while the timer around it still runs.
+- `m_vecLaserBeamPos` is never set before it is read (`:443`), so a sentry's first beam swings in from the world's origin. That one shows, and is ported.

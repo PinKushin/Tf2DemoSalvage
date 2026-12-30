@@ -6,23 +6,7 @@ public sealed class ClientSniperDot
     /// <summary>The server class.</summary>
     public const string ClassName = "CSniperDot";
 
-    /// <summary>`CLaserDot`, a Wrangler's: a `CSniperDot` with a `DrawModel` of its own (`tf_weapon_laser_pointer.cpp:389-461`, B1310).</summary>
-    public const string WranglerClassName = "CLaserDot";
-
     internal const string Table = "DT_SniperDot";
-
-    /// <summary>Whether it is a Wrangler's.</summary>
-    public bool IsWranglers { get; private init; }
-
-    /// <summary>The dot of a server class, or null for any other.</summary>
-    /// <param name="className">The class.</param>
-    /// <returns>A new one.</returns>
-    internal static ClientSniperDot? For(string? className) => className switch
-    {
-        ClassName => new ClientSniperDot(),
-        WranglerClassName => new ClientSniperDot { IsWranglers = true },
-        _ => null,
-    };
 
     /// <summary>`m_hOwnerEntity`, the sniper's handle, for <see cref="EntityStateTable.Resolve"/> as it is read.</summary>
     public int? Owner { get; private set; }

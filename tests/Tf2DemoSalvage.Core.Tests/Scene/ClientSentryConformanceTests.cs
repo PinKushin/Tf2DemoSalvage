@@ -14,17 +14,22 @@ public sealed class ClientSentryConformanceTests
     private const int Thing = 5, Dot = 6, Builder = 1, Man = 2;
     private const int Red = 2, Blu = 3;
 
+    private const float Interval = 0.015f;
+
     private static readonly ClientFrameClock Clock = new(1f, 0.1f, 1f);
 
     private static readonly Dictionary<int, int> Everyone = new() { [Dot] = Dot, [Man] = Man };
 
-    private static ClientEntityList List(bool origin = true)
+    private static ClientEntityList List(bool origin = true, Func<Func<ClientEntity, ClientEntity, ClientEntity?, Vector3?>>? ends = null)
     {
         ClientEntityList list = new(static _ => true, _ => new ModelFacts([], StaticProp: false, SequenceLoops: null)
         {
             LookupAttachment = name => origin && name == "laser_origin" ? 3 : 0,
             AttachmentCount = 3,
-        });
+        })
+        {
+            LaserEnds = _ => ends?.Invoke(),
+        };
         list.Create(Builder);
         list.Create(Dot);
         list.Create(Man);
@@ -45,7 +50,7 @@ public sealed class ClientSentryConformanceTests
         sentry.ModelPath = "models/sentry1.mdl";
         list.PostDataUpdate(sentry, created: held is null, Clock);
         ClientEntityList.NotifyShouldTransmit(sentry, transmit: true);
-        list.ProcessOnDataChangedEvents(1f);
+        list.ProcessOnDataChangedEvents(tick * Interval);
         return sentry;
     }
 
@@ -59,7 +64,7 @@ public sealed class ClientSentryConformanceTests
     private static List<SceneProp> Shields(ClientEntityList list, int tick)
     {
         List<SceneProp> props = [];
-        list.SentryShields.Fill(list, tick, 0.015f, ClientClock.None, props);
+        list.SentryShields.Fill(list, tick * Interval, props);
         return props;
     }
 
@@ -107,6 +112,29 @@ public sealed class ClientSentryConformanceTests
         SceneProp half = Shields(list, 300 + 20).ShouldHaveSingleItem();
         (half.Pose.RenderAlpha, half.Pose.RenderMode).ShouldBe(((byte)(255 * 0.7), 2));
         Shields(list, 300 + 67).ShouldBeEmpty();
+
+        // Released by its own think, with no other sentry to ask (:782-786).
+        list.PerformThinkFunctions((300 + 60) * Interval);
+        list.SentryShields.Count.ShouldBe(1);
+        list.PerformThinkFunctions((300 + 67) * Interval);
+        list.SentryShields.Count.ShouldBe(0);
+    }
+
+    /// <summary>One made while the last fades is another entity, however soon and however many (`C_SentrygunShield::Create`, :761).</summary>
+    [Test]
+    public void DataChanged_ManyShieldsInASecond_AreAllDifferentEntities()
+    {
+        ClientEntityList list = List();
+
+        for (int tick = 100; tick < 160; tick += 2)
+        {
+            Send(list, tick, Wrangled);
+            Send(list, tick, Free);
+        }
+
+        List<SceneProp> shown = Shields(list, 160);
+        shown.Count.ShouldBe(30);
+        shown.Select(static shield => shield.EntityIndex).Distinct().Count().ShouldBe(30);
     }
 
     /// <summary>Another level makes the beam again, on another model (:126), and only while it is wrangled.</summary>
@@ -171,19 +199,64 @@ public sealed class ClientSentryConformanceTests
             table.Apply(entity);
             list.FrameTick = tick;
             packets.Apply([entity], table, Clock);
-            list.ProcessOnDataChangedEvents(1f);
+            list.ProcessOnDataChangedEvents(tick * Interval);
         };
         send(100, EntityUpdateType.Enter);
         return list;
     }
 
-    /// <summary>A model without the attachment has no beam.</summary>
+    /// <summary>A model without the attachment has no beam to draw, and its sentry thinks of where one would end all the same (:273-279).</summary>
     [Test]
-    public void DataChanged_AModelWithNoOrigin_HasNoBeam()
+    public void DataChanged_AModelWithNoOrigin_HasNoBeamButThinks()
     {
-        ClientEntityList list = List(origin: false);
-        Send(list, 100, Wrangled);
+        ClientEntityList list = List(origin: false, static () => static (_, _, _) => new Vector3(100f, 0f, 0f));
+        ClientSentry sentry = Send(list, 100, Wrangled).Sentry!;
         Running(list).ShouldBe(["turret_shield"]);
+
+        list.PerformThinkFunctions(1f, 0.02f, resolve: static handle => handle);
+        sentry.LaserEnd.ShouldBe(new Vector3(50f, 0f, 0f));
+        Send(list, 110, Free);
+        list.PerformThinkFunctions(1f, 0.02f, resolve: static handle => handle);
+        sentry.LaserEnd.ShouldBe(new Vector3(50f, 0f, 0f));
+    }
+
+    /// <summary>What the lines are traced against is asked once a frame, whatever the number of wrangled sentries, and not at all for none.</summary>
+    [Test]
+    public void PerformThinkFunctions_TwoWrangledSentries_AskForTheFrameOnce()
+    {
+        int asked = 0;
+        ClientEntityList list = List(ends: () =>
+        {
+            asked++;
+            return static (_, _, _) => new Vector3(100f, 0f, 0f);
+        });
+        Send(list, 100, Free);
+        list.PerformThinkFunctions(1f, 0.02f, resolve: static handle => handle);
+        asked.ShouldBe(0);
+
+        Send(list, 110, Wrangled);
+        ClientEntity other = list.Create(9);
+        other.Builder = Builder;
+        other.Sentry = new ClientSentry { Sent = Wrangled };
+        other.Sentry.DataChanged(list, other, 1f);
+        list.PerformThinkFunctions(1f, 0.02f, resolve: static handle => handle);
+
+        (asked, other.Sentry.LaserEnd.X, list.Get(Thing)!.Sentry!.LaserEnd.X).ShouldBe((1, 50f, 50f));
+    }
+
+    /// <summary>One without a shield comes back into the PVS as it left: nothing is made (:315).</summary>
+    [Test]
+    public void Awake_ASentryWithNoShield_MakesNothing()
+    {
+        ClientEntityList list = List();
+        Send(list, 90, Free);
+        ClientEntity sentry = Send(list, 100, Wrangled with { ShieldLevel = 0 });
+        Running(list).ShouldBe(["laser_sight_beam"]);
+
+        sentry.Sentry!.Awake(list, sentry);
+        Send(list, 110, Wrangled with { ShieldLevel = 0 });
+
+        list.Particles.Created.Count.ShouldBe(1);
     }
 
     /// <summary>
@@ -211,15 +284,19 @@ public sealed class ClientSentryConformanceTests
         list.Particles.Created.Count.ShouldBe(4, "once, not each packet");
     }
 
-    /// <summary>A sentry destroyed takes its beam and glow along, and its shield fades where it stood (:76-83).</summary>
+    /// <summary>A sentry destroyed takes its beam along at once, particles and all, its glow stops, and its shield fades where it stood (:76-83).</summary>
     [Test]
     public void Remove_AWrangledSentry_LeavesItsShieldToFade()
     {
         ClientEntityList list = List();
+        Send(list, 90, Free);
         Send(list, 100, Wrangled).Origin[0] = 7f;
         list.FrameTick = 110;
 
-        list.Remove(Thing);
+        list.Remove(Thing, 110 * Interval);
+
+        list.Particles.Created.Zip(list.Particles.CreatedStops, static (made, stop) => (made.System, made.Removed, stop)).ShouldBe(
+            [("laser_sight_beam", true, 110), ("turret_shield", false, 110)]);
 
         SceneProp left = Shields(list, 130).ShouldHaveSingleItem();
         (left.Pose.X, left.Pose.RenderAlpha).ShouldBe((7f, (byte)(255 * 0.7)));
@@ -232,10 +309,14 @@ public sealed class ClientSentryConformanceTests
     [Test]
     public void Think_TheBeamsEnd_FollowsTheLine()
     {
-        ClientEntityList list = List();
-        ClientSentry sentry = Send(list, 100, Wrangled).Sentry!;
         Vector3 ends = new(100f, 0f, 40f);
         List<(int Enemy, int? Aimed)> asked = [];
+        ClientEntityList list = List(ends: () => (_, enemy, aimed) =>
+        {
+            asked.Add((enemy.Index, aimed?.Index));
+            return ends;
+        });
+        ClientSentry sentry = Send(list, 100, Wrangled).Sentry!;
 
         Frame(0.01f).ShouldBe(new Vector3(25f, 0f, 10f));
         Frame(0.02f).ShouldBe(new Vector3(62.5f, 0f, 25f));
@@ -254,18 +335,16 @@ public sealed class ClientSentryConformanceTests
         ends = new Vector3(200f, 0f, 40f);
         Frame(0.02f).ShouldBe(new Vector3(150f, 0f, 40f));
 
+        // A frame longer than 0.04 s takes it past where the line ends: `InterpolateVector` has no bound (cdll_util.cpp:230-238).
+        Frame(0.08f).ShouldBe(new Vector3(250f, 0f, 40f));
+
         list.Remove(Builder);
-        Frame(0.02f).ShouldBe(new Vector3(150f, 0f, 40f));
+        Frame(0.02f).ShouldBe(new Vector3(250f, 0f, 40f));
 
         Vector3 Frame(float frameTime)
         {
             list.PerformThinkFunctions(
-                1f, frameTime, resolve: handle => handle is { } index && Everyone.TryGetValue(index, out int at) ? at : null,
-                lasers: (_, enemy, aimed) =>
-                {
-                    asked.Add((enemy.Index, aimed?.Index));
-                    return ends;
-                });
+                1f, frameTime, resolve: static handle => handle is { } index && Everyone.TryGetValue(index, out int at) ? at : null);
             return sentry.LaserEnd;
         }
     }

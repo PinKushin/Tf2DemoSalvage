@@ -281,7 +281,6 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 15 + EffectTables.Length, ClientSteamJet.ClassName, ClientSteamJet.Table),
                 new ServerClass(players.ServerClasses.Count + 16 + EffectTables.Length, ClientWorldText.ClassName, ClientWorldText.Table),
                 new ServerClass(players.ServerClasses.Count + 17 + EffectTables.Length, ColorCorrectionFeed.ClassName, ColorCorrectionFeed.Table),
-                new ServerClass(players.ServerClasses.Count + 18 + EffectTables.Length, ClientSniperDot.WranglerClassName, ClientSniperDot.Table),
             ]);
     }
 

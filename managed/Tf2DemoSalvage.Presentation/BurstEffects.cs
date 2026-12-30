@@ -405,7 +405,7 @@ public sealed class BurstEffects
     /// <summary>What an owned effect asks of its owner as it is stepped.</summary>
     /// <param name="DormantAt"><see cref="ParticleBurst.DormantAt"/>.</param>
     /// <param name="Model"><see cref="ParticleBurst.Model"/>: `SetControlPointEntity`, which every attach type but a custom origin makes.</param>
-    /// <param name="Colours">Its colors' points, which never move (<see cref="ColoursOf"/>).</param>
+    /// <param name="Colours">Its colors' points (<see cref="ColoursOf"/>), of which a kill streak's color and a laser's end move each frame.</param>
     private readonly record struct OwnerAsked(
         Func<int, bool> DormantAt,
         Func<(IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)?>? Model,

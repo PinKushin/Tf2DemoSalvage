@@ -162,7 +162,7 @@ public sealed class ClientEntityPackets(
             preserved = PreserveBelow(preserved, index);
             if (decoded.UpdateType == EntityUpdateType.Delete)
             {
-                list.Remove(index);
+                list.Remove(index, clock.CurTime);
                 continue;
             }
 
@@ -264,7 +264,7 @@ public sealed class ClientEntityPackets(
                     list.WindMade(entity);
                 }
 
-                entity.SniperDot = ClientSniperDot.For(state.ClassName);
+                entity.SniperDot = string.Equals(state.ClassName, ClientSniperDot.ClassName, StringComparison.Ordinal) ? new ClientSniperDot() : null;
 
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
                 // class's own `m_flSpawnTime` with curtime (`tf_weaponbase_rocket.cpp:144`, `tf_projectile_base.cpp:102`).
