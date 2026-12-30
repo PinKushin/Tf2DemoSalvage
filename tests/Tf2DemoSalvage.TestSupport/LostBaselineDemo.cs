@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -52,15 +53,26 @@ public static class LostBaselineDemo
     /// <param name="classId">Its class.</param>
     /// <param name="values">What it says.</param>
     /// <returns>It.</returns>
-    public static DecodedEntity Enter(EntityDecoder decoder, int index, int classId, params (string Name, long Value)[] values) =>
-        new(index, classId, Serial, EntityUpdateType.Enter, Properties(decoder, classId, values));
+    public static DecodedEntity Enter(EntityDecoder decoder, int index, int classId, params (string Name, long Value)[] values)
+    {
+        ArgumentNullException.ThrowIfNull(decoder);
+        ArgumentNullException.ThrowIfNull(values);
+
+        return new(index, classId, Serial, EntityUpdateType.Enter, Properties(decoder, classId, values));
+    }
 
     /// <summary>Gives a class its baseline, as the table does.</summary>
     /// <param name="decoder">The decoder.</param>
     /// <param name="classId">The class.</param>
     /// <param name="values">The baseline.</param>
-    public static void Give(EntityDecoder decoder, int classId, params (string Name, long Value)[] values) => BaselineBuilder.Apply(
-        [new StringTableEntry(0, classId.ToString(CultureInfo.InvariantCulture), EntityDecoder.EncodeProperties(Properties(decoder, classId, values)))], decoder);
+    public static void Give(EntityDecoder decoder, int classId, params (string Name, long Value)[] values)
+    {
+        ArgumentNullException.ThrowIfNull(decoder);
+        ArgumentNullException.ThrowIfNull(values);
+
+        BaselineBuilder.Apply(
+            [new StringTableEntry(0, classId.ToString(CultureInfo.InvariantCulture), EntityDecoder.EncodeProperties(Properties(decoder, classId, values)))], decoder);
+    }
 
     /// <summary>A decoder that has the table, with a player's baseline, an engineer's wrench's and a pyro's axe's.</summary>
     /// <returns>It.</returns>
