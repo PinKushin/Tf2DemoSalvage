@@ -71,6 +71,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             int cores = MaterialQueueMode.PhysicalCores();
             Queue.Mode = MaterialQueueMode.Resolve(value, cores);
 
+            if (_world is not null)
+            {
+                _world.SingleThreaded = Queue.Mode == MaterialThreadMode.SingleThreaded;
+            }
+
             // The mode USED, and the core count it was resolved from: what a UI or CI run actually drew in (D229).
             _render.LogInformation("mat_queue_mode {Value}: {Mode} on {Cores} physical cores", value, Queue.Mode, cores);
         }
@@ -6458,6 +6463,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         _world = WorldRenderer.Create(_device, _loggers);
         _world.DepthToAlpha = true;
+        _world.SingleThreaded = Queue.Mode == MaterialThreadMode.SingleThreaded;
         _world.Wireframe = _wireframe;
         _world.DrawWorld = _drawWorld;
         _world.ShaderSrgb = ShaderSrgb;

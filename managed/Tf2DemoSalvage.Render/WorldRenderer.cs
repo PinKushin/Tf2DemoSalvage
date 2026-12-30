@@ -2885,8 +2885,20 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Those translucent by their own <c>$alpha</c> alone, so opaque on a draw that writes it to one (B974).</summary>
     private readonly HashSet<int> _opaqueAtFullAlpha = [];
 
-    /// <summary>Those with a proxy that writes <c>$alpha</c>, which it does after the draw has.</summary>
+    /// <summary>Those with a proxy that writes <c>$alpha</c>; whether after the draw has or before, <see cref="_modelWritesLast"/>.</summary>
     private readonly HashSet<int> _alphaDriven = [];
+
+    /// <summary>
+    /// `MATERIAL_SINGLE_THREADED`, `mat_queue_mode 0`'s: a model's proxies then run in its bind, after its draw has written `$color` and `$alpha`
+    /// (`CMatRenderContext::Bind`, materialsystem.dll `0x18003079c`). Threaded, that bind runs none.
+    /// </summary>
+    public bool SingleThreaded { get; set; }
+
+    /// <summary>
+    /// Whether the model being drawn writes `$color` and `$alpha` over what its proxies wrote (B1266): with the materials threaded they run first
+    /// (`InvokeBindProxies`, studiorender.dll `0x180057be0`), and the draw is queued behind them. A brush entity's run in its bind either way.
+    /// </summary>
+    private bool _modelWritesLast;
 
     /// <summary><c>EvaluateBlendRequirements</c>' <c>isTranslucent</c> for one draw.</summary>
     /// <param name="material">The material index.</param>
@@ -2894,7 +2906,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="writes">Whether the draw writes `$alpha` with it, so the material's own is not read.</param>
     /// <remarks>One a proxy drives is taken as below one throughout: at the moment it reaches one, only its depth write differs.</remarks>
     private bool IsTranslucent(int material, float alpha, bool writes) =>
-        alpha < 1f || (writes && _alphaDriven.Contains(material)) ||
+        alpha < 1f || (writes && !_modelWritesLast && _alphaDriven.Contains(material)) ||
         ((_translucent.Contains(material) || _blendAdded.Contains(material)) && !(writes && _opaqueAtFullAlpha.Contains(material)));
 
     /// <summary>Materials blended with what is behind them, drawn last and sorted.</summary>
@@ -7895,7 +7907,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // **`AlphaModulate` and `ColorModulate` write `$alpha` and `$color` before the bind** (B974; materialsystem.dll
         // `0x1800059d0`, `0x180005e90`), so on such a draw the material's own values are not read: `$color2` is what tints a
-        // model, and a proxy below that writes either has the last word.
+        // model, and a proxy below that writes either has the last word on a brush, and on a model only single-threaded.
         _writtenColour = modulate;
 
         (float Red, float Green, float Blue) resting =
@@ -7936,6 +7948,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 urine ?? (1f, 1f, 1f),
                 glow ?? (1f, 1f, 1f),
                 conditions);
+
+            if (_modelWritesLast && modulate is { } last)
+            {
+                (contents[ModulationRed], contents[ModulationRed + 1], contents[ModulationRed + 2], contents[ModulationAlpha]) =
+                    (_secondColour.Red * last.Red, _secondColour.Green * last.Green, _secondColour.Blue * last.Blue, alpha);
+            }
         }
 
         // **`SetModulationPixelShaderDynamicState_LinearColorSpace`** (B514, `BaseVSShader.cpp:652-661`): a model
@@ -10224,6 +10242,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             bool writes = modelPath.StartsWith('*')
                 ? alpha < 1f || !color.Equals((1f, 1f, 1f))
                 : Wireframe == 0 || overrideMaterial is not null || material != _modelWireframe?.Material;
+            _modelWritesLast = !SingleThreaded && !modelPath.StartsWith('*');
 
             // `render->SetBlend( GetFxBlend() / 255 )`: a fading entity's materials are `IsAlphaModulating()`, so BT_BLEND, and
             // BT_BLENDADD where additive (`EvaluateBlendRequirements`, BaseVSShader.cpp:1580-1606). **Not a face's**: EyeRefract,

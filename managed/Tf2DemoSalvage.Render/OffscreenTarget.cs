@@ -888,6 +888,13 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <summary>Whether what is drawn is a main view's, its opaque draws' depth in alpha (B781). Set before the first draw.</summary>
     public bool DepthToAlpha { get; set; }
 
+    /// <summary>`mat_queue_mode 0`'s order of a model's proxies and its draw (<see cref="WorldRenderer.SingleThreaded"/>).</summary>
+    public bool SingleThreaded
+    {
+        get => EnsureWorld().SingleThreaded;
+        set => EnsureWorld().SingleThreaded = value;
+    }
+
     /// <summary>The world renderer, created on first ask with this target's gamma twin registered (B641).</summary>
     [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_world))]
     private WorldRenderer EnsureWorld()
