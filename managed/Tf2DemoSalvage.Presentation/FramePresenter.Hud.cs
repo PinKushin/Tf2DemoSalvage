@@ -555,6 +555,7 @@ public sealed partial class FramePresenter
         hud.MatchStatus.SoundEmitter ??= PlayHudSound;
         hud.ItemEffectMeters.SoundEmitter ??= PlayHudSound;
         hud.Viewport.SoundEmitter ??= PlayHudSound;
+        hud.DamageAccount.HitSound ??= PlayHitSound;
     }
 
     /// <summary>This frame's VGUI: the client's HUD, then the tools panel and `CFPSPanel` on it above.</summary>
@@ -772,4 +773,7 @@ public sealed partial class FramePresenter
     /// sounds they ask for were over before then — the notices are rebuilt, and a burst of every kill in the window is not.
     /// </remarks>
     private void PlayHudSound(string scriptName) => HudSound(_overlay.Tick, scriptName, _hudReplaying);
+
+    /// <summary>The same for the sound of a hit, which has its own volume and pitch (tf_hud_account.cpp:598-615, B1309).</summary>
+    private void PlayHitSound(TfHitSound hit) => HudSound(_overlay.Tick, hit.Script, _hudReplaying, (hit.Volume, hit.Pitch));
 }

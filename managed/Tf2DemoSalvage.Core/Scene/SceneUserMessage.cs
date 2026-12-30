@@ -33,6 +33,12 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
     /// <summary>`MVMServerKickTimeUpdate`: in how many seconds, anew (:105).</summary>
     public const string MvmServerKickTimeUpdate = "MVMServerKickTimeUpdate";
 
+    /// <summary>`Damage`: how much the recorder lost and from where (tf_hud_damageindicator.cpp:281), B1309.</summary>
+    public const string DamageName = "Damage";
+
+    /// <summary>What a `Damage` says; null for any other.</summary>
+    public SceneDamage? Damage { get; init; }
+
     /// <summary>A byte of the body, as `msg.ReadByte()` answers past the end of one too short.</summary>
     /// <param name="at">Which, from 0.</param>
     /// <returns>It, or 0.</returns>

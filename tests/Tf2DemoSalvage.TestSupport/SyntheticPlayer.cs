@@ -2049,6 +2049,71 @@ internal static class SyntheticPlayer
                     Body: body)));
     }
 
+    /// <summary>The recorder with a sticky launcher and what its counter reads: `m_iPipebombCount`, his class and `m_bShieldEquipped` (B1309), at tick 100.</summary>
+    /// <param name="pipebombs">How many he has out.</param>
+    /// <param name="playerClass">His class.</param>
+    /// <param name="shield">Whether he wears a shield.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfASticky(int pipebombs, int playerClass, bool shield)
+    {
+        const int LauncherClassId = 2;
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables.Select(static table => table.Name switch
+                {
+                    "DT_TFPlayer" => table with { Properties = [.. table.Properties, Table("m_Shared", "DT_TFPlayerShared")] },
+                    "DT_BasePlayer" => table with { Properties = [.. table.Properties, Table("m_hMyWeapons", "m_hMyWeapons")] },
+                    _ => table,
+                }),
+                new SendTable("DT_TFPlayerShared", NeedsDecoder: true, [UnsignedInt("m_bShieldEquipped", bits: 1)]),
+                new SendTable("m_hMyWeapons", NeedsDecoder: true, [UnsignedInt("000", bits: 21)]),
+                ArrayTable("m_iPlayerClass"),
+                new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iPlayerClass", "m_iPlayerClass")]),
+                new SendTable("DT_ScriptCreatedItem", NeedsDecoder: true, [UnsignedInt("m_iItemDefinitionIndex", bits: 16)]),
+                new SendTable("DT_BaseCombatWeapon", NeedsDecoder: true, [UnsignedInt("m_hOwner", bits: 21), Table("m_Item", "DT_ScriptCreatedItem")]),
+                new SendTable("DT_TFWeaponBase", NeedsDecoder: true, [Table("baseclass", "DT_BaseCombatWeapon")]),
+                new SendTable("DT_PipebombLauncherLocalData", NeedsDecoder: true, [UnsignedInt("m_iPipebombCount", bits: 5)]),
+                new SendTable("DT_WeaponPipebombLauncher", NeedsDecoder: true,
+                    [Table("baseclass", "DT_TFWeaponBase"), Table("PipebombLauncherLocalData", "DT_PipebombLauncherLocalData")]),
+            ],
+            [
+                .. baseline.ServerClasses,
+                new ServerClass(ResourceClassId, "CTFPlayerResource", "DT_TFPlayerResource"),
+                new ServerClass(LauncherClassId, "CTFPipebombLauncher", "DT_WeaponPipebombLauncher"),
+            ]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        List<DecodedEntity> entities =
+        [
+            Entity(decoder, PlayerClassId, 1, new Dictionary<string, PropertyValue>
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                ["m_lifeState"] = PropertyValue.FromInt(0),
+                ["m_bShieldEquipped"] = PropertyValue.FromInt(shield ? 1 : 0),
+                ["m_hMyWeapons.000"] = LoadoutHandle(OwnedWeaponEntityIndex + 1),
+            }),
+            Entity(decoder, ResourceClassId, ResourceEntityIndex, new Dictionary<string, PropertyValue> { ["m_iPlayerClass.001"] = PropertyValue.FromInt(playerClass) }),
+            Entity(decoder, LauncherClassId, OwnedWeaponEntityIndex + 1, new Dictionary<string, PropertyValue>
+            {
+                ["DT_BaseCombatWeapon.m_hOwner"] = LoadoutHandle(1),
+                ["m_iItemDefinitionIndex"] = PropertyValue.FromInt(20),
+                ["m_iPipebombCount"] = PropertyValue.FromInt(pipebombs),
+            }),
+        ];
+
+        byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
+
+        return SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(sourceTv: false)),
+            SyntheticDemo.DataTables(schema),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 100, new PacketEntitiesMessage(
+                MaxEntries: 64, IsDelta: false, DeltaFromTick: null, BaselineIndex: false, UpdatedEntries: entities.Count, LengthBits: bits,
+                UpdateBaseline: false, Body: body)));
+    }
+
     /// <summary>The entity slot <see cref="DemoWithOwnedWeapon"/>'s weapon occupies.</summary>
     public const int OwnedWeaponEntityIndex = 30;
 

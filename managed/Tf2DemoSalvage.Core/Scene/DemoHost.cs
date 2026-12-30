@@ -191,6 +191,9 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     public int LocalDesiredClass => TryLocal(out EntityState? local) ? local!.Integer(ClientReads.DesiredClassProperty) ?? 0 : 0;
 
+    /// <summary>The local player's `m_Shared.IsShieldEquipped()` (tf_player_shared.cpp:555, B1309).</summary>
+    public bool LocalShieldEquipped => TryLocal(out EntityState? local) && local!.Integer("DT_TFPlayerShared.m_bShieldEquipped") is > 0;
+
     /// <summary>`host_state.interval_per_tick`, from `svc_ServerInfo`.</summary>
     public float IntervalPerTick { get; private set; } = (float)SceneMath.Tf2TickInterval;
 
@@ -2769,6 +2772,13 @@ public sealed partial class DemoHost : IDisposable
 
             case ChatMessage or UserMessage when ClientReads.HudMessageOf(message, tick) is { } kept:
                 HudHeard.Add(kept);
+                break;
+
+            case UserMessage { Name: SceneUserMessage.DamageName, Fields: { } fields } hurt:
+                HudHeard.Add(new SceneUserMessage(tick, hurt.UserMessageType, hurt.Body)
+                {
+                    Name = hurt.Name, Damage = SceneDamage.Of(fields, hurt.BodyBits, _state.NetworkProtocol, LastTimeStamp),
+                });
                 break;
 
             case CreateStringTableMessage { Name: SoundNames.TableName } soundTable:

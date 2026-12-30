@@ -334,6 +334,7 @@ public sealed class FramePresenterHudTests
         hud.Viewport.Scripts.ShouldNotBeNull("wired as an overlay wires it, for a seek heard before any overlay");
         new[] { hud.DeathNotice.SoundEmitter, hud.Chat.SoundEmitter, hud.MatchStatus.SoundEmitter, hud.ItemEffectMeters.SoundEmitter, hud.Viewport.SoundEmitter }
             .ShouldAllBe(emitter => emitter != null, "an event heard by the opening seek has a sound to play");
+        hud.DamageAccount.HitSound.ShouldNotBeNull("and a hit has its own (B1309)");
         window.Asked.ShouldBeEmpty("loading the scheme asks the window about no tick: no HUD frame ran");
 
         window.Overlay(101);

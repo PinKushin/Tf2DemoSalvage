@@ -72,6 +72,10 @@ public sealed class VguiHud
         // **Interpolated:** its place among those of depth 50, the element factory's order.
         MannVsMachineStatus = new TfHudMannVsMachineStatus(Viewport);
         CurrencyStatus = new TfCurrencyStatusPanel(Viewport);
+        HealthAccount = new TfHealthAccountPanel(Viewport);
+        DamageAccount = new TfDamageAccountPanel(Viewport);
+        DamageIndicator = new TfHudDamageIndicator(Viewport);
+        DemomanPipes = new TfHudDemomanPipes(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
@@ -93,6 +97,18 @@ public sealed class VguiHud
 
     /// <summary>`CCurrencyStatusPanel` (B1235).</summary>
     public TfCurrencyStatusPanel CurrencyStatus { get; }
+
+    /// <summary>`CHealthAccountPanel` (B1309).</summary>
+    public TfHealthAccountPanel HealthAccount { get; }
+
+    /// <summary>`CDamageAccountPanel` (B1309).</summary>
+    public TfDamageAccountPanel DamageAccount { get; }
+
+    /// <summary>`CHudDamageIndicator` (B1309).</summary>
+    public TfHudDamageIndicator DamageIndicator { get; }
+
+    /// <summary>`CHudDemomanPipes` (B1309).</summary>
+    public TfHudDemomanPipes DemomanPipes { get; }
 
     /// <summary>`g_ItemEffectMeterManager`.</summary>
     public TfItemEffectMeterManager ItemEffectMeters { get; }
@@ -129,7 +145,7 @@ public sealed class VguiHud
         [
             .. TfHudDeathNotice.ListensFor, .. TfHudTimeStatus.ListensFor, .. TfHudChat.ListensFor, .. TfHudMatchStatus.ListensFor,
             .. TfHudPlayerClass.ListensFor, .. TfItemEffectMeterManager.ListensFor, .. TfHudPasstimeBallStatus.ListensFor,
-            .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor,
+            .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
         ],
         StringComparer.Ordinal);
 
@@ -348,6 +364,7 @@ public sealed class VguiHud
         ObjectiveStatus.RobotDestruction?.Reset();
         ObjectiveStatus.Training.Reset();
         FreezePanel.Reset();
+        DamageIndicator.Reset();
     }
 
     /// <summary>Whether a reload's `ResetHUD` is still to run: a level's load reloads with no state to reset by, and the next frame does it.</summary>
@@ -447,6 +464,10 @@ public sealed class VguiHud
                     (carry?.ChatEvents ?? []).SkipLast((events ?? []).Count(static fired => TfHudChat.ListensFor.Contains(fired.Event.Name))),
                     state);
             }
+
+            // The window's events are heard again below, each with its own time.
+            HealthAccount.SeekReset();
+            DamageAccount.SeekReset();
 
             Crosshair.LevelShutdown();
             VoiceStatus.LevelShutdown();
@@ -574,6 +595,16 @@ public sealed class VguiHud
                 MannVsMachineStatus.HandleGameEvent(fired.Event, heard);
             }
 
+            if (TfHealthAccountPanel.ListensFor.Contains(fired.Event.Name))
+            {
+                HealthAccount.HandleGameEvent(fired);
+            }
+
+            if (TfDamageAccountPanel.ListensFor.Contains(fired.Event.Name))
+            {
+                DamageAccount.HandleGameEvent(fired, heard);
+            }
+
             HeardNow(state);
         }
 
@@ -624,6 +655,10 @@ public sealed class VguiHud
 
                 PlayerStatus.PlayerClass.HandleGameEvent(pickup, heard);
                 ItemEffectMeters.HandleGameEvent(pickup, heard);
+            }
+            else if (message.Name == Core.Scene.SceneUserMessage.DamageName)
+            {
+                DamageIndicator.HandleUserMessage(message, heard);
             }
             else if (message.Name is not null)
             {

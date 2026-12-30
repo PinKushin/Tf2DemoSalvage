@@ -33,6 +33,41 @@ public sealed class VguiHudUserMessageTests
         hud.PlayerStatus.PlayerClass.ClassImage.Visible.ShouldBe(imageStillShown);
     }
 
+    /// <summary>
+    /// `HOOK_HUD_MESSAGE( CHudDamageIndicator, Damage )` (tf_hud_damageindicator.cpp:106), `player_hurt` and `player_healonhit` (tf_hud_account.cpp:499, :309)
+    /// reach their elements, and a seek forgets what they had (D270), B1309.
+    /// </summary>
+    [Test]
+    public void Frame_WhatHurtsAndHeals_ReachesItsElements()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        ScenePlayer[] players = [new(1, 0f, 0f, 0f, 2, 100, 3, LifeState: 0), new(2, 50f, 0f, 0f, 3, 100, 3, LifeState: 0)];
+        HudState state = new(true, true, 0, 100, true, 100, 150, 1f, 2, LocalIndex: 1, Players: players)
+        {
+            PlaceOf = static _ => new HudEntityPlace(new(50f, 0f, 0f), new(50f, 0f, 40f), 1f, false),
+        };
+        Dictionary<int, Core.Net.PlayerInfo> roster = new() { [1] = new("a", 11, "A", 1, false, false), [2] = new("b", 12, "B", 2, false, false) };
+
+        HudGameEvent Told(string name, Dictionary<string, object?> fields) =>
+            new(new SceneGameEvent(10, name, fields, roster) { Read = 1 }, 1f, players, 1, state.Rules, string.Empty, 0);
+
+        host.BeginFrame(640, 480);
+        hud.Frame(
+            state,
+            [
+                Told("player_hurt", new() { ["userid"] = 12, ["attacker"] = 11, ["damageamount"] = 40, ["health"] = 60 }),
+                Told("player_healonhit", new() { ["entindex"] = 1, ["amount"] = 15 }),
+            ],
+            userMessages: [new SceneUserMessage(10, 21, default) { Name = SceneUserMessage.DamageName, Damage = new SceneDamage(50, new(9f, 0f, 0f), 1f) }]);
+
+        (hud.DamageAccount.ShouldDraw(state), hud.HealthAccount.ShouldDraw(state), hud.DamageIndicator.ShouldDraw(state)).ShouldBe((true, true, true));
+
+        host.BeginFrame(640, 480);
+        hud.Frame(state, reset: true);
+        (hud.DamageAccount.ShouldDraw(state), hud.HealthAccount.ShouldDraw(state), hud.DamageIndicator.ShouldDraw(state)).ShouldBe((false, false, false));
+    }
+
     /// <summary>`USER_MESSAGE( MVMVictory )` and `mvm_mission_update` (tf_hud_mann_vs_machine_status.cpp:91, :1684) reach Mann vs. Machine's status, B1235.</summary>
     [Test]
     public void Frame_AMissionsMessageAndEvent_ReachItsStatus()

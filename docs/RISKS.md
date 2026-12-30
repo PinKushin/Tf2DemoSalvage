@@ -48384,6 +48384,25 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1309 — many of the HUD's elements were never built and never filed (2026-12-30) — OPEN, gated parts merge (D278): the damage numbers, the red marks of a hit and the sticky counter built (branch `fix/b1309-damage-numbers`)
+
+*Read*: every `DECLARE_HUDELEMENT` of `src/game/client` against `managed/Tf2DemoSalvage.Scene/Hud`. **Built, first part**:
+
+- `TfDamageAccountPanel`, `TfHealthAccountPanel` (`tf_hud_account.cpp:303-971`): the damage the recorder does over whom he does it to, the healing over whom he heals, the points beside what earned them, and the sounds of a hit and of a kill, with the watcher's own `hud_combattext*` and `tf_dingaling*`. A SourceTV demo has none: its local player is never alive.
+- `TfHudDamageIndicator` (`tf_hud_damageindicator.cpp`): the red marks toward whoever hurts the recorder, from the `Damage` message, which the server sends the hurt player alone.
+- `TfHudDemomanPipes` (`tf_hud_demomanpipes.cpp`): how many stickybombs are out, or with a shield the charge.
+
+*Interpolated*: the noise of a mark's direction is the client's own random stream, here one by the tick. After a jump, what the window hears again is placed by the view of the moment landed on. *Not here*: `hud_damagemeter`, a cheat's.
+
+**Next**, in this order: the Engineer's buildings and the Spy's (`tf_hud_building_status.cpp`), the panel after a round (`tf_hud_winpanel.cpp`).
+
+**Neither built nor filed**, by what their `ShouldDraw` and their listeners need (*read*, none tried):
+
+- *A recorder's demo can show*: `CHudAccountPanel` (the Engineer's metal), `CHudBowChargeMeter`, `CHudDemomanChargeMeter` (a sticky's or a Loose Cannon's charge), `CHudFlameRocketChargeMeter`, `CDisguiseStatus`, `CHudMenuEngyBuild`, `CHudMenuEngyDestroy`, `CHudEurekaEffectTeleportMenu`, `CHudMenuSpyDisguise` (while the tool is in hand), `CTFStatPanel` (after a death, from `PlayerStatsUpdate`), `CHudNotificationPanel` (`HudNotify`), `CHudHintDisplay` and `CHudHintKeyDisplay` (`HintText`, `KeyHintText`), `CHudMenu` (`ShowMenu`), `CHudVote` (`VoteStart` and its like), `CHudTeamSwitch`, `CHudTrainingInfoMsg`, `CCoachedByPanel`, `CHudArenaClassLayout`, `CHudUpgradePanel` (at the station).
+- *Any demo can*: `CTFFlagCalloutPanel`, `CHudBossHealthMeter`, `CHudMiniGame`, `CHudMessage` (a map's or a server's text; named in the entry on the round's messages, never filed for itself), `CTFWaitingForPlayersPanel`, `CHudStalemate`, `CHudTeamGoal`, `CHudTeamGoalTournament`, `CHudTournament`, `CHudTournamentSetup`, `CHudStopWatch`, `CTFMatchSummary`, `CTFAnnotationsPanel`, `CTFTrainingComplete`, `CHudArenaNotification`, `CHudArenaPlayerCount`, `CHudArenaVsPanel`, `CHudSmokeBomb`, `CTFMapOverview` (by the watcher's key), `CHudCloseCaption` (by the watcher's `closecaption`).
+- *By the watcher's own keys, which a demo has not*: `CHudWeaponSelection`, `CHudMenuTauntSelection`, `CHudInspectPanel`, `CItemQuickSwitchPanel`.
+- *No demo can*: `CHudAlert` and `CNotificationQueuePanel` (both refuse while a demo plays), `CHudItemAttributeTracker`, `CHudHistoryResource` and `CCriticalPanel` (each answers no in TF2 whatever comes), `CHudAchievementTracker`, `CAchievementNotificationPanel`, `CQuestNotificationPanel`, `CQueueHUDStatus` (Steam's and the item server's), `CReplayReminderPanel`, `CHudVoiceSelfStatus` (the watcher's microphone), `CHudCommentary`, `CItemTestHUDPanel`, `CHudAnimationInfo`, `CPDumpPanel`, `CHudVguiScreenCursor` (a developer's), and Half-Life 2's `CHudHealth`, `CHudArmor`, `CHudGeiger`, `CHudTrain`, `CHudVehicle`, `CHudPosture`, `CHudSquadStatus`, `CHudCapturePanel`.
+
 ## B1267 — a taunt's spoken line moved no mouth, and what pulses by the clock was out of step with TF2's (2026-12-30) — FIXED (branch `fix/b1267-curtime`)
 
 *Found* while B1266 was measured. `ClientClock.CurTickAt`, which the drawing reads for `gpGlobals->curtime`, was TF2's less a constant, the first

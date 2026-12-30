@@ -492,6 +492,28 @@ public static class EngineConVars
         new("tf_spec_xray", "1", Replicated: true, Cheat: false),                              // shared/tf/tf_gamerules.cpp:747
         new("replay_rendersetting_renderglow", "0", Replicated: false, Cheat: false),          // replay/vgui/replaybrowserrenderdialog.cpp:44
         new("glow_outline_effect_enable", "1", Replicated: false, Cheat: false),               // glow_outline_effect.cpp:20
+
+        // Damage numbers and the sounds of a hit and of a kill, tf/tf_hud_account.cpp:79-100, :173-174 (B1309).
+        new("hud_combattext", "1", Replicated: false, Cheat: false),
+        new("hud_combattext_healing", "1", Replicated: false, Cheat: false),
+        new("hud_combattext_batching", "0", Replicated: false, Cheat: false),
+        new("hud_combattext_batching_window", "0.2", Replicated: false, Cheat: false),
+        new("hud_combattext_red", "255", Replicated: false, Cheat: false),
+        new("hud_combattext_green", "0", Replicated: false, Cheat: false),
+        new("hud_combattext_blue", "0", Replicated: false, Cheat: false),
+        new("tf_dingalingaling", "0", Replicated: false, Cheat: false),
+        new("tf_dingaling_volume", "0.75", Replicated: false, Cheat: false),
+        new("tf_dingaling_pitchmindmg", "100", Replicated: false, Cheat: false),
+        new("tf_dingaling_pitchmaxdmg", "100", Replicated: false, Cheat: false),
+        new("tf_dingaling_pitch_override", "-1", Replicated: false, Cheat: false),
+        new("tf_dingalingaling_lasthit", "0", Replicated: false, Cheat: false),
+        new("tf_dingaling_lasthit_volume", "0.75", Replicated: false, Cheat: false),
+        new("tf_dingaling_lasthit_pitchmindmg", "100", Replicated: false, Cheat: false),
+        new("tf_dingaling_lasthit_pitchmaxdmg", "100", Replicated: false, Cheat: false),
+        new("tf_dingaling_lasthit_pitch_override", "-1", Replicated: false, Cheat: false),
+        new("tf_dingalingaling_repeat_delay", "0", Replicated: false, Cheat: false),
+        new("tf_dingalingaling_effect", "0", Replicated: false, Cheat: false),
+        new("tf_dingalingaling_last_effect", "0", Replicated: false, Cheat: false),
     ];
 
     private static readonly Dictionary<string, EngineConVar> ByEngineName =
