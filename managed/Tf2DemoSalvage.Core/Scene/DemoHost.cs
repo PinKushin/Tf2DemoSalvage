@@ -2792,6 +2792,7 @@ public sealed partial class DemoHost : IDisposable
                 HudHeard.Add(heard);
                 _tally.Hear(eventName, heard.GetInt("index"), _table);
                 Entities?.BodiesHear(heard);
+                Entities?.Hits.Hear(Entities, heard);
                 if (string.Equals(eventName, "recalculate_holidays", StringComparison.Ordinal))
                 {
                     Entities?.RecalculateHolidays();

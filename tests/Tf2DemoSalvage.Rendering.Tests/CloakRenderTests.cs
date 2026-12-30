@@ -180,13 +180,42 @@ public sealed class CloakRenderTests
 
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void ScreenOverlays_ImCookin_LoadsAndDrawsNothing()
+    public void DrawScreenOverlay_ImCookin_AddsFireAtTheEdgesAndNotInTheMiddle()
     {
         using OffscreenTarget target = Skip.Unless(OffscreenTarget.TryCreate(Size, Size), "no Direct3D on this machine");
         MapAssets assets = MapCache.Load();
+        ScreenOverlayMaterial burning = assets.ScreenOverlays[ScreenOverlay.Burning];
 
         assets.ScreenOverlays.Keys.ShouldBe(ScreenOverlay.All, ignoreOrder: true, "every overlay the slot can hold ships");
-        target.DrawScreenOverlay(assets.ScreenOverlays[ScreenOverlay.Burning], 1.0).ShouldBeFalse();
+        target.Clear(0.2f, 0.2f, 0.2f);
+        (int red, int green, int blue) before = target.PixelAt(32, 32);
+
+        target.DrawScreenOverlay(burning, 1.0).ShouldBeTrue();
+
+        // `effects/imcookin_2` is black in the middle, and the fire of the other is red before it is anything else (B1312).
+        target.PixelAt(32, 32).ShouldBe(before);
+        int[] redder = [.. Enumerable.Range(0, Size).Select(x => target.PixelAt(x, Size - 2)).Select(pixel => pixel.Red - before.red)];
+        int[] bluer = [.. Enumerable.Range(0, Size).Select(x => target.PixelAt(x, Size - 2)).Select(pixel => pixel.Blue - before.blue)];
+        redder.ShouldAllBe(static more => more >= 0, "it adds");
+        redder.Max().ShouldBeGreaterThan(30);
+        redder.Sum().ShouldBeGreaterThan(2 * bluer.Sum());
+    }
+
+    /// <summary>`UnlitTwoTexture`'s two `AnimatedTexture`s and the scroll of its first texture alone (`effects/imcookin.vmt`, B1312).</summary>
+    [Test]
+    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
+    public void ProductAt_ImCookin_StepsAtFortyFramesAndScrollsHalfASecond()
+    {
+        ScreenOverlayMaterial burning = MapCache.Load().ScreenOverlays[ScreenOverlay.Burning];
+        int frames = burning.Product.ShouldNotBeNull().First.Count;
+        frames.ShouldBeGreaterThan(1);
+
+        (int first, int second, TextureTransform scroll) = burning.ProductAt(0.26);
+
+        first.ShouldBe(10 % frames);
+        second.ShouldBe(0, "one frame");
+        scroll.Row0.W.ShouldBe(0f, 0.0001f);
+        scroll.Row1.W.ShouldBe(0.13f, 0.0001f);
     }
 
     /// <remarks>

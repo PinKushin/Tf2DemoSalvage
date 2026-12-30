@@ -957,6 +957,23 @@ public sealed class BurstEffectsStepTests
         bursts.Bursts.ShouldHaveSingleItem().Undrawn.ShouldBe(!drawn);
     }
 
+    /// <summary>B1308: a dispenser's beam ends 50 above whom it heals, `AddControlPoint( …, 1, pTarget, …, Vector( 0, 0, 50 ) )`, wherever it is drawn.</summary>
+    [Test]
+    public void StepOver_ABeamToWhomItHeals_EndsAtHisChest()
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(Sentry, "rocketjump_smoke", 4, 2, 100, whoeverWatches: true, points: [(1, Scout)], pointsRaised: 50f);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Numbered[(Sentry, 2)] = ParticleControlPoint.Unoriented(new Vector3(0f, 0f, 30f));
+        models.Origins[Scout] = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 5f));
+
+        bursts.StepOver(Frame(Timeline(), 100) with { Effects = feeds }, World());
+
+        ParticleBurst beam = bursts.Bursts.ShouldHaveSingleItem();
+        beam.At.At.ShouldBe(new Vector3(0f, 0f, 30f));
+        beam.Points.ShouldBe([(1, ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 55f)))]);
+    }
+
     /// <remarks>
     /// B986: a map's particle system has no model and is never posed, so it is where the client's entity is, turned by its angles, and so
     /// is each control point entity. Any other entity not posed still draws nothing.

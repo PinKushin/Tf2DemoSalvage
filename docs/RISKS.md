@@ -37280,15 +37280,14 @@ rectangle after the particles and before the HUD, its texcoords 0 to 1023/1024 t
 
 **Evidence:** `ScreenOverlayConformanceTests` (14), `ScreenOverlayMaterialTests` (4: the bleed pulse into
 `$refracttint[1..2]`, the invuln `$refractamount` swing, the jarate scroll), `CloakRenderTests` (jarate over a uniform
-frame keeps red within one step and darkens blue; `imcookin` loads and draws nothing),
+frame keeps red within one step and darkens blue),
 `CorpusCloakAndOverlayTests.Build_TheUberedRecordersEyes_DrawTheRedInvulnOverlay` (rgl-pug POV, tick 95960; none in
 third person; none at 96200). `--shot` at 95960 shows TF2's orange vignette. **Sabotage, each restored:** a remover
 clearing any overlay reddened `Step_AnotherRemoved_KeepsTheShownOne`; the overlay put on the wrong player reddened the
 corpus test; the screen rectangle not drawn reddened the jarate render.
 
-**Drawn as nothing, faithfully:** `effects/imcookin` — additive, its `$color` zeroed by `BurnLevel` with no entity,
-since `ViewDrawFade`'s interface carries none (findings 74). It still takes the slot. `IsErrorMaterial` is not
-consulted: all nine ship.
+**Wrong here until B1312:** `effects/imcookin` was drawn as nothing, by reading alone; TF2 draws it. `IsErrorMaterial` is
+not consulted: all nine ship.
 
 **Leftovers closed 2026-10-07:** `effects/stealth_overlay` draws as `ViewDrawFade` does — its black `$basetexture`
 blended by alpha over the frame (`ScreenOverlayMaterial.Fade`, `PsScreenFade`; *interpolated*: the fade quad's
@@ -48483,6 +48482,87 @@ made the commonest). Each is *read* as to where it is made and not further:
   `Disguise.RendersAsZombie` answers for a living player; a corpse would need it as it is made.
 - A wearer of the Bombinomicon (`bombinomicon_effect_on_death`) blows up in 1.2 seconds, where his corpse then is, with `bombinomicon_burningdebris`, its
   Halloween twin and `Bombinomicon.Explode` (`:947-950`, `:1088-1101`, `:1427-1475`), dissolving or not.
+
+## B1307 — one who calls for a medic has no bubble over him and no line in the chat (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
+
+*Found* in a film of the pug `rgl-pug-2026-08-10-pov` beside TF2's: for five seconds a demoman ran under a red cross in a speech bubble, and the chat
+said "(Voice) HubertTheFish: MEDIC!" again and again. Ours had neither. The chat's own header had listed voice subtitles as "not modelled" since it was
+written, and nobody filed it.
+
+*Read*: `m_bSaveMeParity` turns over with each call, and the client makes `speech_mediccall` at his head with his health's share at point 1, which the red
+of its cross goes by (`c_tf_player.cpp:4550`, `:8138-8203`): his own team alone sees it, unless he is a spy dressed as the other team. It is gone when he
+dies, cloaks as an enemy or undresses. The line is `VoiceSubtitle`, three bytes, whose words are in `scripts/voicecommands.txt` (`hud_basechat.cpp:958-1017`).
+In a SourceTV demo the local player is a spectator, of nobody's team, so the only bubble there is a disguised spy's, as in TF2.
+
+**What was done**: `PlayerEffects`, `TfHudChat.VoiceSubtitle`, and `cl_showtextmsg`, which every `TextMsg` asks as well (`:911`).
+
+*Left, so open as B1310*: a medic's panel of callers at the edge of the screen (`CTFMedicCallerPanel`) and his automatic ones (`hud_medicautocallers`).
+
+## B1311 — every team is read as empty (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
+
+*Found* as a dispenser's beams (B1308) passed their tests and never showed in a real demo. The wire's name for a dispenser's targets is `"healing_array"`
+with the quotation marks in it, for `SendPropArray2` makes text of an argument that is text already (`#arrayName`, `dt_send.h:795`), and the list comes as
+one value. A team's players are sent the same way (`team.cpp:47-52`), and ours asked for `player_array.000` and so on, which no demo has. So the
+scoreboard counted 0 players on each side, and the time until a dead player is back took each team for one of a single player (`GetRespawnTimeScalar`,
+`teamplayroundbased_gamerules.cpp:648-660`): a wave longer than five seconds was cut to a quarter, or to five.
+
+The test passed since its demo was written in the shape the reader wanted. `SyntheticPlayer.DemoWithTeams` writes the real one now. The other two lists of
+the kind, `"player_object_array"` and `"team_object_array"`, are read nowhere.
+
+## B1308 — effects TF2's client makes by itself, which no demo names (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`), the rest is B1310
+
+*Found* by a list nobody had made: every quoted name in the client's and shared sources of `source-sdk-2013` that a shipped `.pcf` defines, less those our
+sources name. `docs/findings/117` had asked which fields go unread, and these are made from fields we read. The commonest of them, now made:
+- **a dispenser's beams** to those it heals, a payload cart's and Player Destruction's too, with their hum (`c_obj_dispenser.cpp:91-290`, `ClientDispenser`);
+- **"CRITICAL HIT!!!"**, its mini twin, the double donk, the stomp and the Dragon's Fury's mark over whom the recorder hits, and their sounds
+  (`c_tf_player.cpp:10854-10973`, `HitEffects`);
+- **the plus over anyone but the recorder who is healed by a hit or a pack**, and over a building healed (`tf_hud_account.cpp:320-396`);
+- **the splash of one who dives and the drips of one who comes up** (`c_tf_player.cpp:4612-4638`, `PlayerEffects`);
+- **a spy's cigarette smoke** (`:5826-5868`, `:5976-5992`).
+
+*Interpolated*: a spy counts as cloaked by his conditions and not by `m_flInvisibility`, so his smoke is back up to two seconds early.
+
+## B1312 — a recorder on fire has no fire at the edges of his screen (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
+
+*Found* in TF2's film of `tf2-2026-pub-pov-clean`, made for the crit words of B1308: as the recorder burns, flames lick in from the edges of the picture.
+Ours drew `effects/imcookin` "as nothing, faithfully" (B509, finding 74): additive, with `$color` written by `BurnLevel`, which has no entity to ask there
+and so writes 0. That was read and never looked at.
+
+*Read* in `engine.dll` (x64, PE stamp `0x6B2B582D`): `ViewDrawFade` (vtable slot 24, `0x180131940`) binds the material (`0x1800db136`) and only then calls
+`AlphaModulate` (`0x1800db156`) and `ColorModulate` (`0x1800db18e`), so `$color` is what the fade was given, white, whatever the proxy wrote. The quad's
+texcoords run from half a texel of the mapping size to one less a half.
+
+**What was done**: `UnlitTwoTexture`, additive, over the screen: `$basetexture`'s frames by `AnimatedTexture`, scrolled, times `$texture2`
+(`ScreenOverlayMaterial.Product`, `PsScreenProduct`), scaled as light is. The same half-texel edges now go for `effects/stealth_overlay`, which had 0 to 1.
+
+*Observed* beside TF2's film at ticks 21685 and 21755: the same fire along the same edges, in the same strength. "Mr.ano_0 left the game (Client
+Disconnect)" of B1313 stands in both; the four older lines of TF2's film are of the ticks it had just skipped, which it prints all at once.
+
+## B1313 — who joins, leaves, changes team or finds an item is never told in the chat (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
+
+*Found* in the same film: TF2's chat says "zippyDOODAD left the game (Removed from match by system)" and four more, ours nothing. No message of the
+demo carries these lines: the client writes them itself on a game event, in `ClientModeShared::FireGameEvent` (`clientmode_shared.cpp:1010-1456`) and
+`ClientModeTFNormal::FireGameEvent` (`tf/clientmode_tf.cpp:665-1442`), and neither was ever read here. In that demo of twenty minutes there are 12 who
+join, 37 changes of team, 7 who leave and 2 items found; `z1800.dem` has 11 changed server settings.
+
+**What was done**: `TfHudChat.ClientMode.cs`: joining, leaving, teams, server settings, achievements, items found, each under its
+bit of `cl_chatfilters`, and buybacks and canteens under none; an achievement also has its flourish and its sound (`HitEffects`). TF2 numbers its achievements in code alone, so
+`Data/achievements.txt` holds the 520 of the SDK. An older demo's names, `player_connect` and a change of team without a name, are read as its client did.
+
+*Left, so open as B1310*: the lines and notices of Halloween's bosses, a duel's, and an arena's; `IsInTraining`'s filter; the green of an achievement's name (`SourceScheme`).
+
+## B1314 — the announcer does not say who won, and a round starts without its music (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
+
+*Found* reading for B1313. The server's rules send most of what the announcer says, and the music at a round's start and end, as the game event
+`teamplay_broadcast_audio` with a script's name and a team (`teamplayroundbased_gamerules.cpp:3383`, `tf_gamerules.cpp:22356`), and the client plays it to
+itself. Nothing here heard that event, and nobody missed it in words: `z1800.dem` holds 27 of them, "Announcer.Success" and "Announcer.Failure",
+"Hud.PointCaptured", "Game.TeamRoundStart2", "Game.YourTeamWon". What a map's own logic says arrives as a sound and was always there, which hid it.
+
+*Read* (`clientmode_shared.cpp:1178-1217`): it is for the local player's team, or for the team of whom he watches in the eyes, in chase or at a point, or with
+255 for everybody; so a SourceTV watcher in free camera hears none of either team's, as in TF2.
+
+**What was done**: `TfHudChat.ClientMode.cs`, and the last of a side who dies in Mann vs. Machine or in matchmaking (`tf/clientmode_tf.cpp:749-818`). A seek
+plays none that lie before it, as with the HUD's other sounds. *Not built*: a broadcast that names a player is pitched as his voice (`ClientAdjustVOPitch`).
 
 ## B1304 — those who were dead before a demo begins are thrown about at its start (2026-12-30) — NOT A FAULT: TF2 does the same
 

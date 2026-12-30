@@ -454,7 +454,7 @@ public sealed class VguiHud
                 Viewport.Seeks++;
                 Chat.Restore(
                     (carry?.ChatMessages ?? []).SkipLast((userMessages ?? []).Count(TfHudChat.Prints)),
-                    (carry?.ChatEvents ?? []).SkipLast((events ?? []).Count(static fired => TfHudChat.ListensFor.Contains(fired.Event.Name))),
+                    (carry?.ChatEvents ?? []).SkipLast((events ?? []).Count(static fired => TfHudChat.Prints(fired.Event))),
                     state);
             }
 
@@ -635,7 +635,7 @@ public sealed class VguiHud
                 PlayerStatus.PlayerClass.HandleGameEvent(pickup, heard);
                 ItemEffectMeters.HandleGameEvent(pickup, heard);
             }
-            else if (message.Name is not null)
+            else if (message.Name is not null and not Core.Scene.SceneUserMessage.VoiceSubtitle)
             {
                 MannVsMachineStatus.HandleUserMessage(message, heard);
             }

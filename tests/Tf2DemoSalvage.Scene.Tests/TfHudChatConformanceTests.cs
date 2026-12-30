@@ -30,6 +30,70 @@ public sealed class TfHudChatConformanceTests
         Painted(chat).ShouldBe([("Blue", "10 20 30 255"), (" :  hi", "40 50 60 255")]);
     }
 
+    /// <summary>`scripts/voicecommands.txt` as the game ships it, cut to two menus.</summary>
+    private const string VoiceMenus = """
+        "voicemenus"
+        {
+            "menu_1" { "item_1" { "subtitle" "#Voice_Menu_Medic" } }
+            "menu_2" { "item_1" { "menu_label" "#Voice_Menu_Help" } "item_2" { "subtitle" "plain words" } }
+        }
+        """;
+
+    private static SceneUserMessage Spoken(int client, int menu, int item) =>
+        new(0, 25, (byte[])[(byte)client, (byte)menu, (byte)item]) { Name = SceneUserMessage.VoiceSubtitle };
+
+    /// <summary>`MsgFunc_VoiceSubtitle` (hud_basechat.cpp:958-1017): "%c(%s) %s%c: %s", the prefix and the name in his color.</summary>
+    [TestCase(0, 0, "MEDIC!")]
+    [TestCase(1, 1, "plain words")]
+    [TestCase(1, 0, "")]
+    [TestCase(7, 0, "")]
+    public void VoiceSubtitle_ALineOfAMenu_IsWrittenWithWhoSaidIt(int menu, int item, string words)
+    {
+        TfHudChat chat = Built();
+
+        chat.HandleUserMessage(Spoken(2, menu, item), State());
+
+        chat.History.Text.ShouldBe($"\n(Voice) Blue: {words}");
+        Painted(chat).ShouldBe([("(Voice) Blue", BlueName), ($": {words}", Yellow)]);
+    }
+
+    [Test]
+    public void VoiceSubtitle_WithTextMessagesOff_IsNotWritten()
+    {
+        TfHudChat chat = Built();
+        HudState state = State();
+
+        chat.HandleUserMessage(Spoken(2, 0, 0), state with { ConVars = state.ConVars with { Client = static name => name == "cl_showtextmsg" ? "0" : null } });
+
+        chat.History.Text.ShouldBe(string.Empty);
+    }
+
+    /// <summary>An enemy spy in our colors speaks as the one he is dressed as (tf_hud_chat.cpp:325-333, :366-394); one of ours does not.</summary>
+    [TestCase(3, "Mate", "70 80 90 255")]
+    [TestCase(2, "Blue", "70 80 90 255")]
+    public void VoiceSubtitle_ASpyDressedAsOurs_SpeaksAsHisDisguiseToHisEnemies(int team, string name, string color)
+    {
+        TfHudChat chat = Built();
+        HudState state = State();
+        ScenePlayer spy = new(2, 0f, 0f, 0f, team, 125, 8, Conditions: new PlayerConditions(1 << PlayerConditions.Disguised, 0, 0, 0, 0), DisguiseTeam: 2)
+        {
+            DisguiseTarget = 3,
+        };
+
+        chat.HandleUserMessage(
+            Spoken(2, 0, 0),
+            state with { Players = [state.Players![0], spy], Names = new Dictionary<int, string> { [1] = "Me", [2] = "Blue", [3] = "Mate" } });
+
+        Painted(chat)[0].ShouldBe(($"(Voice) {name}", color));
+    }
+
+    [Test]
+    public void Prints_AVoiceSubtitle_IsChatAndAnotherNamedMessageIsNot()
+    {
+        TfHudChat.Prints(Spoken(2, 0, 0)).ShouldBeTrue();
+        TfHudChat.Prints(Spoken(2, 0, 0) with { Name = SceneUserMessage.MvmVictory }).ShouldBeFalse();
+    }
+
     [Test]
     public void SayText2_AColourCodeInTheChatText_IsMadeNormal()
     {
@@ -60,6 +124,31 @@ public sealed class TfHudChatConformanceTests
         chat.HandleUserMessage(Message(SceneUserMessage.TextMsg, [3], "#game_joined", "Blue", string.Empty, string.Empty, string.Empty), State());
 
         chat.History.Text.ShouldBe("\nBlue joined");
+    }
+
+    /// <summary>`cl_showtextmsg 0` (`hud_basechat.cpp:893`): no text message is read at all.</summary>
+    [Test]
+    public void TextMsg_WithTextMessagesOff_IsNotWritten()
+    {
+        TfHudChat chat = Built();
+        HudState state = State();
+
+        chat.HandleUserMessage(
+            Message(SceneUserMessage.TextMsg, [3], "#game_joined", "Blue", string.Empty, string.Empty, string.Empty),
+            state with { ConVars = state.ConVars with { Client = static name => name == "cl_showtextmsg" ? "0" : null } });
+
+        chat.History.Text.ShouldBe(string.Empty);
+    }
+
+    /// <summary>A line of a voice menu said before a seek stands where playing would have left it (D270).</summary>
+    [Test]
+    public void Restore_AVoiceLine_IsInTheHistory()
+    {
+        TfHudChat chat = Built();
+
+        chat.Restore([Spoken(2, 0, 0)], [], State());
+
+        chat.History.Text.ShouldBe("\n(Voice) Blue: MEDIC!");
     }
 
     [Test]
@@ -199,7 +288,7 @@ public sealed class TfHudChatConformanceTests
 
     private static double Clock { get; set; } = 100;
 
-    private static HudState State() =>
+    internal static HudState State() =>
         new(true, true, 0, 125, true, CurTime: 5f, Team: 2, LocalIndex: 1,
             Players: [new ScenePlayer(1, 0f, 0f, 0f, 2, 125, 1), new ScenePlayer(2, 0f, 0f, 0f, 3, 125, 1)],
             Names: new Dictionary<int, string> { [1] = "Me", [2] = "Blue" });
@@ -224,7 +313,7 @@ public sealed class TfHudChatConformanceTests
         new(0, type, (byte[])[.. head, .. Encoding.UTF8.GetBytes(text), 0, .. tail]);
 
     /// <summary>Each run the history draws, and the colour it is drawn in.</summary>
-    private static List<(string Text, string Colour)> Painted(TfHudChat chat)
+    internal static List<(string Text, string Colour)> Painted(TfHudChat chat)
     {
         TextRecorder surface = new();
 
@@ -234,7 +323,9 @@ public sealed class TfHudChatConformanceTests
         return [.. surface.Runs];
     }
 
-    private static TfHudChat Built()
+    /// <param name="words">More of the game's strings.</param>
+    /// <param name="items">The item schema.</param>
+    internal static TfHudChat Built(IReadOnlyDictionary<string, string>? words = null, ItemSchema? items = null)
     {
         Clock = 100;
 
@@ -243,7 +334,7 @@ public sealed class TfHudChatConformanceTests
                 Scheme
                 {
                     Colors { }
-                    BaseSettings { "TFColors.ChatTextBlue" "{{BlueName}}" "TFColors.ChatTextRed" "70 80 90 255" "TFColors.ChatTextYellow" "{{Yellow}}" }
+                    BaseSettings { "TFColors.ChatTextBlue" "{{BlueName}}" "TFColors.ChatTextRed" "70 80 90 255" "TFColors.ChatTextYellow" "{{Yellow}}" "QualityColorUnique" "1 2 3 255" "ItemRarityRare" "4 5 6 255" }
                     Borders { }
                     Fonts { }
                 }
@@ -255,13 +346,22 @@ public sealed class TfHudChatConformanceTests
         {
             ["TF_Chat_All"] = "\u0003%s1\u0001 :  %s2",
             ["game_joined"] = "%s1 joined",
+            ["Voice"] = "Voice",
+            ["Voice_Menu_Medic"] = "MEDIC!",
         };
+
+        foreach ((string token, string word) in words ?? new Dictionary<string, string>())
+        {
+            strings[token] = word;
+        }
+
         VguiContext context = new(colours, VguiBorders.Load(scheme, colours, 480), scheme.Find("Fonts")!, 640, 480, "english")
         {
             Surface = new TextRecorder(),
-            Localize = strings.GetValueOrDefault,
+            Localize = token => strings.GetValueOrDefault(token.TrimStart('#')),
+            Read = static path => path == "scripts/voicecommands.txt" ? Encoding.UTF8.GetBytes(VoiceMenus) : null,
         };
-        HudViewport viewport = new() { Wide = 640, Tall = 480, Context = context };
+        HudViewport viewport = new() { Wide = 640, Tall = 480, Context = context, Items = items };
         TfHudChat chat = new(viewport) { Wide = 280, Tall = 120 };
 
         chat.PerformApplySchemeSettings(context);

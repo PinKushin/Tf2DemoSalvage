@@ -1159,6 +1159,8 @@ public sealed partial class EntityState
                 return sent with { HitTarget = true };
             case "DT_LocalFlameThrower.m_bHasHalloweenSpell":
                 return sent with { HalloweenSpell = true };
+            case ClientDispenser.HealingArray:
+                return sent with { HealingTargets = true };
             default:
                 break;
         }
@@ -1641,6 +1643,14 @@ public sealed partial class EntityState
         && value.AsArray[element].Kind == PropertyValueKind.Vector
             ? value.AsArray[element].AsVector
             : null;
+
+    /// <summary>Reads an array of whole numbers, which arrives as one value like <see cref="VectorElement"/>'s.</summary>
+    /// <param name="key">Qualified name.</param>
+    /// <returns>Its elements; empty if absent or of another kind.</returns>
+    public int[] WholeElements(string key) =>
+        _properties.TryGetValue(key, out PropertyValue value) && value.Kind == PropertyValueKind.Array
+            ? [.. value.AsArray.Where(static element => element.Kind == PropertyValueKind.Int).Select(static element => (int)element.AsInt)]
+            : [];
 
     /// <summary>Reads an element of an array of strings, which arrives as one value like <see cref="VectorElement"/>'s.</summary>
     /// <param name="key">Qualified name.</param>
@@ -2843,9 +2853,6 @@ public sealed partial class EntityState
     /// <summary>The most wearables `m_hMyWearables` is read for.</summary>
     private const int MaxWearables = 8;
 
-    // Its quotes are in the name: `SendPropArray2` makes a string of its last argument, and team.cpp:51 gives it one already. An array comes as one value.
-    private const string TeamPlayersKey = "DT_Team.\"player_array\"";
-
     // Each element's key built once, not per call (B613, ElementKeys).
     private static readonly ElementKeys MyWeaponKeys = new("m_hMyWeapons", MaxWeapons);
 
@@ -2859,11 +2866,11 @@ public sealed partial class EntityState
     /// `GetPlayer` (`:105`) hands it straight to `cl_entitylist->GetEnt` — so unlike `m_hMyWeapons`
     /// this is not an `EHANDLE` array and needs no <see cref="Slot"/> masking. A zero element is an
     /// unfilled slot (`SetSize` grows with zeros, `:27-28`), never a valid entity index.
+    ///
+    /// **One value, and its name on the wire has quotation marks in it** (B1311): `SendPropArray2` makes text of an argument that
+    /// is text already (`#arrayName`, `dt_send.h:795`). Read by an element's key without them, every team was empty.
     /// </remarks>
-    public IReadOnlyList<int> TeamPlayers() =>
-        _properties.TryGetValue(TeamPlayersKey, out PropertyValue value) && value.Kind == PropertyValueKind.Array
-            ? [.. value.AsArray.Where(static player => player.Kind == PropertyValueKind.Int && player.AsInt > 0).Select(static player => (int)player.AsInt)]
-            : [];
+    public IReadOnlyList<int> TeamPlayers() => [.. WholeElements("DT_Team.\"player_array\"").Where(static player => player > 0)];
 
     /// <summary>`m_hMyWeapons`: every weapon the player carries, as entity slots, in array order.</summary>
     /// <returns>The slots; empty when none were sent.</returns>

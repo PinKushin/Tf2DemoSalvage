@@ -1297,6 +1297,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // The texcoords at the screen's left, top, right and bottom edges: `DrawScreenSpaceRectangle`'s
             // (ScreenRectangle.Edges, materialsystem.dll 0x18007e980).
             float4 overlayEdges;
+            // x: LINEAR_LIGHT_SCALE, for the one overlay that is light and not a picture of the frame (PsScreenProduct).
+            float4 overlayScale;
         };
 
         VsOut VsScreenOverlay(uint id : SV_VertexID)
@@ -1309,6 +1311,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float4 texCoord = float4(overlayEdges.xy + corner * (overlayEdges.zw - overlayEdges.xy), 0.0f, 1.0f);
 
             output.uv = float2(dot(texCoord, overlayBump0), dot(texCoord, overlayBump1));
+            output.uv2 = texCoord.xy;
+            output.a = overlayScale.x;
             return output;
         }
 
@@ -1335,6 +1339,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         float4 PsScreenFade(VsOut input) : SV_TARGET
         {
             return albedoMap.Sample(baseSampler, input.uv);
+        }
+
+        // **`ViewDrawFade` with an `UnlitTwoTexture`** (unlittwotexture_ps2x.fxc:67-73, B1312): the two textures' product, in the white
+        // the fade modulates by, then `FinalOutput( …, TONEMAP_SCALE_LINEAR )`; the first texture's coordinates scroll, the second's do not.
+        // *Interpolated*: no fog, as over every other overlay here.
+        float4 PsScreenProduct(VsOut input) : SV_TARGET
+        {
+            float3 product = albedoMap.Sample(baseSampler, input.uv).rgb * blendMap.Sample(baseSampler, input.uv2).rgb;
+
+            return float4(product * input.a, 1.0f);
         }
 
         // **`cloak_blended_pass_ps2x.fxc`**, VertexLitGeneric's cloak pass, over the model vertex shader. It shares the

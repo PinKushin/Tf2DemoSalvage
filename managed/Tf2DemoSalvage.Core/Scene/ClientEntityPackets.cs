@@ -229,6 +229,7 @@ public sealed class ClientEntityPackets(
                     : null;
 
                 entity.Building = SceneBuilding.IsBuilding(state.ClassName) ? new ClientBuilding() : null;
+                entity.Dispenser = ClientDispenser.Is(state.ClassName) ? new ClientDispenser() : null;
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -534,6 +535,8 @@ public sealed class ClientEntityPackets(
                 state.Integer("DT_BaseObject.m_bCarryDeploy") is > 0);
         }
 
+        entity.Dispenser?.Receive(state, table, sent.HealingTargets);
+
         if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {
             entity.Builder = table.Resolve(state.Integer("DT_BaseObject.m_hBuilder"));
@@ -799,6 +802,7 @@ public sealed class ClientEntityPackets(
         entity.ReadyToHighFive = state.Integer("DT_TFPlayer.m_bIsReadyToHighFive") is > 0;
         entity.ForceTauntCam = state.Integer("DT_TFPlayer.m_nForceTauntCam") ?? 0;
         entity.SpawnCounter = state.Integer("DT_TFPlayer.m_iSpawnCounter") ?? 0;
+        entity.SaveMeParity = state.Integer("DT_TFPlayer.m_bSaveMeParity") is > 0;
         entity.CurrentTauntMoveSpeed = state.CurrentTauntMoveSpeed();
         entity.VehicleReverseTime = state.VehicleReverseTime();
         entity.KartHealth = state.Integer("DT_TFPlayer.m_iKartHealth") ?? 0;

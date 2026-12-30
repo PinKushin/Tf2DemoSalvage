@@ -5690,6 +5690,9 @@ internal static class SyntheticPlayer
     {
         const int TeamClassId = 2;
         const int PlayerArraySlots = 4;
+
+        // `SPROP_INSIDEARRAY` (`dt_common.h`), and the array's name as `SendPropArray2` writes it, marks and all (B1311).
+        const int InsideArray = 1 << 8;
         const string PlayerArray = "\"player_array\"";
         redPlayers ??= [];
         bluePlayers ??= [];
@@ -5703,9 +5706,7 @@ internal static class SyntheticPlayer
                 [
                     UnsignedInt("m_iTeamNum", bits: 5), Int("m_iScore", bits: 32),
                     Int("m_iRoundsWon", bits: 8), String("m_szTeamname"),
-
-                    // `SendPropArray2` (team.cpp:46-52): the element's template, marked `SPROP_INSIDEARRAY`, then the array, the quotes in its name and all.
-                    UnsignedInt("player_array_element", bits: 10) with { Flags = UnsignedFlag | (1 << 8) },
+                    UnsignedInt("player_array_element", bits: 10) with { Flags = SendPropDecoder.UnsignedFlag | InsideArray },
                     new SendProperty(SendPropType.Array, PlayerArray, 0, string.Empty, 0f, 0f, 0, PlayerArraySlots),
                 ]),
             new SendTable("DT_TFTeam", NeedsDecoder: true, [Table("baseclass", "DT_Team")]),
