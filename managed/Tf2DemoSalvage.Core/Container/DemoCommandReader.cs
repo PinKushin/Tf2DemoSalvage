@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Container;
@@ -18,7 +19,7 @@ namespace Tf2DemoSalvage.Core.Container;
 public static class DemoCommandReader
 {
     /// <summary>Command header size at demo protocol 3: one type byte plus an int32 tick.</summary>
-    private const int CommandHeaderBytes = 5;
+    internal const int CommandHeaderBytes = 5;
 
     /// <summary>
     /// <c>democmdinfo_t</c> at demo protocol 3: one <c>Split_t</c> of an int32 flags field plus
@@ -98,17 +99,19 @@ public static class DemoCommandReader
     /// <remarks>
     /// For a reader that is reopened rather than held: a demo player's snapshot resumes by enumerating again (D283 step 4),
     /// and holding the bytes instead is the whole file for the demo's life. A tail cut off mid-command ends it, as
-    /// <see cref="Read(Stream, Action{long, string})"/> does.
+    /// <see cref="Read(Stream, Action{long, string})"/> does; a damaged one that can be mended is read mended (<see cref="DemoFile"/>).
     /// </remarks>
     public static IEnumerable<DemoCommand> ReadFile(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return ReadFileCore(path);
+
+        // Looked for once and not at each reopening: a repair reads and writes the string tables. A look that failed is not kept.
+        return ReadFileCore(path, new Lazy<DemoMend?>(() => DemoFile.MendOf(path), LazyThreadSafetyMode.PublicationOnly));
     }
 
-    private static IEnumerable<DemoCommand> ReadFileCore(string path)
+    private static IEnumerable<DemoCommand> ReadFileCore(string path, Lazy<DemoMend?> mend)
     {
-        using FileStream stream = File.OpenRead(path);
+        using Stream stream = DemoFile.OpenRead(path, mend.Value);
         stream.Seek(DemoHeader.SizeBytes, SeekOrigin.Begin);
         foreach (DemoCommand command in ReadStream(stream, null))
         {
@@ -273,7 +276,7 @@ public static class DemoCommandReader
     }
 
     /// <summary>The bytes between a command's header and its length or payload.</summary>
-    private static int PrologueBytes(DemoCommandType type) => type switch
+    internal static int PrologueBytes(DemoCommandType type) => type switch
     {
         DemoCommandType.Signon or DemoCommandType.Packet => CommandInfoBytes + SequenceNumberBytes,
 

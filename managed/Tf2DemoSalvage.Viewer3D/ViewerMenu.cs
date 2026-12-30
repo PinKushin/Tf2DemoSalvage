@@ -8,6 +8,7 @@ namespace Tf2DemoSalvage.Viewer3D;
 /// <summary>What the menu can ask the viewer to do.</summary>
 /// <param name="OpenDemo">Open the file picker.</param>
 /// <param name="ExportDemo">Write the open demo's assembly text to a file.</param>
+/// <param name="SaveMended">Write the open demo as it was mended to a new file.</param>
 /// <param name="CompileDemo">Compile an assembly text file back into a demo.</param>
 /// <param name="Exit">Close the window.</param>
 /// <param name="SetFullScreen">Enter or leave full screen.</param>
@@ -47,6 +48,7 @@ namespace Tf2DemoSalvage.Viewer3D;
 internal readonly record struct ViewerMenuActions(
     Action OpenDemo,
     Action ExportDemo,
+    Action SaveMended,
     Action CompileDemo,
     Action Exit,
     Action<bool> SetFullScreen,
@@ -304,6 +306,14 @@ internal sealed class ViewerMenu : IDisposable
             AccessibleDescription = "Write the open demo as assembly text that compiles back to it.",
         };
         export.Click += (_, _) => actions.ExportDemo();
+
+        ToolStripMenuItem mend = new("Save &mended copy...")
+        {
+            Name = MainForm.MendItemId,
+            AccessibleName = "Save mended copy",
+            AccessibleDescription = "Write a damaged demo as it was mended on opening to a new file.",
+        };
+        mend.Click += (_, _) => actions.SaveMended();
 
         ToolStripMenuItem compile = new("&Compile assembly...")
         {
@@ -783,6 +793,7 @@ internal sealed class ViewerMenu : IDisposable
         view.DropDownItems.Add(dark);
 
         file.DropDownItems.Add(open);
+        file.DropDownItems.Add(mend);
         file.DropDownItems.Add(export);
         file.DropDownItems.Add(compile);
         file.DropDownItems.Add(new ToolStripSeparator());

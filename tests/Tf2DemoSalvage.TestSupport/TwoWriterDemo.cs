@@ -1,0 +1,65 @@
+using System;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+
+namespace Tf2DemoSalvage.Core.Tests;
+
+/// <summary>A demo two servers wrote into (B1294): the first's bytes up to 65,536, the second's from there.</summary>
+/// <remarks>
+/// **Both are written whole first, so what the file should have said is known.** The second's load data has a few bytes more or fewer before the seam, as the
+/// i46 LAN's files have: 1 fewer twice, 2 and 462 more.
+/// </remarks>
+public static class TwoWriterDemo
+{
+    /// <summary>What a server writes at a time.</summary>
+    public const int Seam = 1 << 16;
+
+    /// <summary>The name the second server gives itself, in the tables behind the seam and in its messages.</summary>
+    public const string Second = "second server";
+
+    /// <summary>The damaged file.</summary>
+    /// <param name="longer">How many bytes more the second's load data has before the seam; below zero, how many fewer.</param>
+    /// <returns>Its bytes.</returns>
+    /// <remarks>The two servers' names are of one length, or their tables' sizes would differ by it as well.</remarks>
+    public static byte[] Bytes(int longer) =>
+        [.. Recording("former server", Math.Max(0, -longer), "Alice")[..Seam], .. Recording(Second, Math.Max(0, longer), "Bob")[Seam..]];
+
+    /// <summary>One server's recording: its scene list crosses the seam, and one name before it is so many bytes longer.</summary>
+    /// <param name="server">The server's name.</param>
+    /// <param name="longer">How many bytes longer.</param>
+    /// <param name="player">Whom its player list has.</param>
+    /// <param name="scenes">How many names its scene list has, some 27 bytes each.</param>
+    /// <returns>Its bytes.</returns>
+    public static byte[] Recording(string server, int longer, string player, int scenes = 4000)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+
+        // `player_info_t`: a name at 0, and `ishltv` at 109.
+        byte[] person = [.. System.Text.Encoding.ASCII.GetBytes(player.PadRight(PlayerInfo.RecordBytes, '\0'))];
+        byte[] television = [.. System.Text.Encoding.ASCII.GetBytes("SourceTV".PadRight(PlayerInfo.RecordBytes, '\0'))];
+        television[109] = 1;
+
+        return SyntheticDemo.AsRecorded(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.SignonFull() with { Type = DemoCommandType.Signon },
+            SyntheticDemo.StringTables(
+                0,
+                ("downloadables", [("a" + new string('x', 500 + longer), null)]),
+                (RosterBuilder.TableName, [("0", person), ("1", television)]),
+                ("Scenes", [.. Enumerable.Range(0, scenes).Select(static scene => (SceneName(scene), (byte[]?)null))]),
+                ("ServerMapCycle", [(server, null)])),
+            Print(server, 0) with { Type = DemoCommandType.Signon },
+            new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty),
+            Print(server, 1),
+            Print(server, 2));
+    }
+
+    /// <summary>A name of the scene list.</summary>
+    /// <param name="scene">Which.</param>
+    /// <returns>It.</returns>
+    public static string SceneName(int scene) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"scenes/player/low/{scene:0000}.vcd");
+
+    private static DemoCommand Print(string server, int tick) => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new PrintMessage(server));
+}

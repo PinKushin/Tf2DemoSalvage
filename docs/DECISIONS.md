@@ -12780,6 +12780,20 @@ in the mean. All but the whole ones are smaller than before it.
 The spacing of snapshots takes it into account by itself (D283 Q6). **What it gives back:** the background pass, 53 seconds of a core
 after an f12 load (D181), and the fallback for a seek past what it had reached.
 
+## D309 — a damaged demo is mended as it is opened, and the mended file can be written (2026-12-29)
+
+**Owner-voiced.** Of the damaged demos of the i46 LAN (B1293), the owner asked *"can we fix it somehow?"*, and once their load data was found to be a byte off where two servers' writes meet:
+*"lets allow someone to write a fixed demo too if we can, and not just dynamically try to fix them"*.
+
+**In force:**
+- One repair, two uses: the viewer reads a damaged file through it, and a command writes what it reads to a new file. They cannot differ.
+- The damaged file is never written to, and no file is written over.
+- What was put in, taken out or could not be told is said, on screen and by the command. Bytes that are not known are not passed off as the recording's.
+- **The players' names can come from the match's server log, which the user gives** (the owner: *"we can actually fix them with the real logs, but they would probably need to be user provided or input"*): the player list of such a file is the other server's. A log line has a player's name,
+  user ID, Steam ID and team, and the demo's own events have the user IDs. First what the demo itself still tells, such as chat, which names its speaker; then the log; what neither tells is shown as unknown.
+
+**What it does not touch:** D1 parks another repair, making an old demo play in today's TF2 by rewriting its schema and entities. This one puts back a file's own bytes so that it is a demo again; whether today's TF2 then plays it is as for any demo of its age.
+
 ## D308 — the three classes that do too much are split, and their bugs fixed on the way (2026-12-26)
 
 **Owner-voiced.** The owner asked whether the view is still thin and the code still SOLID. The lead named the weak spot, `WorldRenderer` (15,832 lines in 8 files), `Device3D` (8,283) and

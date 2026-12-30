@@ -10,6 +10,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | Feature | Decision | Test |
 |---|---|---|
 | Instant rewind: a step back never reads the demo from its start | D217, D246 | `Rewind_AShortStepBack_ShowsNoMoreThanItsWindow` |
+| A demo two servers wrote into is mended as it is opened and plays whole, and the mended copy can be saved (TF2 ends at the damage) | D309 | `OpenRead_ADemoOfTwoWriters_ReadsWhole`, `SaveMended_OfADemoTwoServersWrote_WritesACopyThatIsWhole` |
 | The session itself turns rewind on | D246 | `RenderFrame_AStepBackAfterTheOpening_ShowsItsTick` |
 | Rewind through the real transport bar | D246 | `Transport_JumpBackToTheStart_ShowsIt` |
 | Maps fetched from a mirror | none found | `MapDownloader_TheDefaultMirror_IsHttps` |

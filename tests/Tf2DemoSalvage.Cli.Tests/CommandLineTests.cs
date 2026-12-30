@@ -199,6 +199,23 @@ public sealed class CommandLineTests
         line.Error.ShouldContain("-o");
     }
 
+    /// <summary>`--mend` writes a demo, so it wants a path, and it is no compile (D309).</summary>
+    [TestCase("-o", new[] { "a.dem", "-m" })]
+    [TestCase("no other form", new[] { "a.dem", "-m", "-c", "-o", "b.dem" })]
+    [TestCase("no other form", new[] { "a.dem", "-m", "-t", "-o", "b.dem" })]
+    [TestCase("no other form", new[] { "a.dem", "-m", "-e", "-o", "b.dem" })]
+    public void Parse_MendWithoutAPathOrWithAnotherForm_IsRefused(string refused, string[] arguments) =>
+        CommandLine.Parse(arguments).Error.ShouldNotBeNull().ShouldContain(refused);
+
+    [Test]
+    public void Parse_MendWithAPath_IsAccepted()
+    {
+        CommandLine line = CommandLine.Parse(["a.dem", "--mend", "-o", "b.dem"]);
+
+        line.Error.ShouldBeNull();
+        (line.Mend, line.OutputPath).ShouldBe((true, "b.dem"));
+    }
+
     [Test]
     public void Compile_WithAnOutputPath_IsAccepted()
     {

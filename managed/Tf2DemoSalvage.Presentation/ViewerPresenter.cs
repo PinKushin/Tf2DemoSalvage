@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1644,6 +1645,7 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         _effects.DropSkip();
         _demo = decoded.Demo;
+        Mended = decoded.Mended;
         _openMap = map;
         DecodedWith = decoded.Models;
         _items = decoded.Items;
@@ -1886,7 +1888,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // no faces).
         // A damaged file's own first: it says why the demo ends early, or never starts (B1293).
         IReadOnlyList<string> told =
-            [.. decoded.Damage is { } damage ? [damage] : Array.Empty<string>(), .. !haveMap && mapSaid.Count == 0 ? [MapNotFound] : mapSaid];
+            [.. new[] { decoded.Mended, decoded.Damage }.OfType<string>(), .. !haveMap && mapSaid.Count == 0 ? [MapNotFound] : mapSaid];
 
         _view.Status = _loaded?.Problem
             ?? (_demo.Describe() + (told.Count == 0 ? string.Empty : "  (" + string.Join("; ", told) + ")"));

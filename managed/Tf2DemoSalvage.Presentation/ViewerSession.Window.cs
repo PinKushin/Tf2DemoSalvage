@@ -599,6 +599,40 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
             ViewerPresenter.ExportDemo(demoPath, written));
     }
 
+    /// <summary>Save mended copy was pressed: the file name to offer, or null — with the status saying why — when there is nothing mended.</summary>
+    /// <returns>The suggested file name.</returns>
+    public string? OfferMended()
+    {
+        _log.LogInformation("{Message}", $"mend: pressed with {_presenter.DemoPath ?? "no demo open"}");
+
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_presenter.DemoPath is not { } demoPath || _presenter.Mended is null)
+        {
+            string why = _presenter.DemoPath is null ? "Open a demo first." : ViewerPresenter.NeedsNoMending;
+            _window.Status = why;
+            FileWork = Task.FromResult(why);
+
+            return null;
+        }
+
+        return Path.GetFileNameWithoutExtension(demoPath) + "-mended.dem";
+    }
+
+    /// <summary>Writes the open demo as it was mended — the CLI's <c>--mend</c> — to the file picked.</summary>
+    /// <param name="output">Where to write it; a file that exists is left alone.</param>
+    public void SaveMended(string output)
+    {
+        if (_presenter.DemoPath is not { } demoPath)
+        {
+            return;
+        }
+
+        _log.LogInformation("{Message}", $"mend: to {output}");
+
+        FileWork = RunFileWork($"Saving a mended copy of {Path.GetFileName(demoPath)}...", output, written =>
+            ViewerPresenter.SaveMended(demoPath, written));
+    }
+
     /// <summary>The file name to offer for a compiled demo.</summary>
     /// <param name="source">The assembly text picked.</param>
     /// <returns>Its name with a demo's extension.</returns>

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using Tf2DemoSalvage.Cli;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Cli.Tests;
 
@@ -92,6 +93,20 @@ public sealed class ProgramTests : IDisposable
         return null;
     }
 
+    /// <summary>`--mend` writes the mended copy and says what was done; of a whole demo it writes nothing and fails (D309).</summary>
+    [TestCase(-1, 0, "mended: 1 byte of its load data lost")]
+    [TestCase(2, 0, "mended: 2 bytes too many")]
+    [TestCase(0, 1, "nothing written")]
+    public void Main_WithMend_WritesACopyOnlyOfADamagedDemo(int longer, int exit, string said)
+    {
+        string demo = Path.Combine(_scratch, "damaged.dem"), target = Path.Combine(_scratch, "mended.dem");
+        File.WriteAllBytes(demo, longer == 0 ? TwoWriterDemo.Recording("a server", 0, "Alice") : TwoWriterDemo.Bytes(longer));
+
+        Program.Main([demo, "--mend", "-o", target]).ShouldBe(exit);
+
+        _error.ToString().ShouldContain(said);
+        File.Exists(target).ShouldBe(exit == 0);
+    }
 
     [Test]
     public void Main_NoArguments_ExitsWithAUsageCodeAndSaysWhy()
