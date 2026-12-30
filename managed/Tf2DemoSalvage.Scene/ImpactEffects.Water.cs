@@ -10,9 +10,6 @@ namespace Tf2DemoSalvage.Scene;
 /// <content>What a corpse throws up as it falls into water: `FX_GunshotSplash` and `FX_WaterRipple` (`fx_water.cpp:83-249`; B1074).</content>
 public static partial class ImpactEffects
 {
-    /// <summary>What each splash sounds as, from the world.</summary>
-    public const string SplashSound = "Physics.WaterSplash";
-
     /// <summary>`FX_WATER_IN_SLIME` (`shareddefs.h:608`), of a sent splash's `m_fFlags`.</summary>
     public const int InSlime = 0x1;
 

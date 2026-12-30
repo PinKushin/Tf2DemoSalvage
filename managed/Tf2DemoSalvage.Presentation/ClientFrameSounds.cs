@@ -228,7 +228,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             for (int one = 0; splash.Hard && one < BodySplash.HardSplashes; one++)
             {
                 if (EntitySounds.Emit(
-                    host.PlaybackTick, ExplosionSounds.FromWorld, ImpactEffects.SplashSound, (splash.Center.X, splash.Center.Y, splash.Center.Z),
+                    host.PlaybackTick, ExplosionSounds.FromWorld, ImpactSounds.WaterSplash, (splash.Center.X, splash.Center.Y, splash.Center.Z),
                     at.Scripts, emitted: false, ClientSoundPhase.Physics) is { } heard)
                 {
                     _frame.Add(heard);
@@ -482,7 +482,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             // `SplashCallback`: what the server saw fall into water, a weapon say (B1074).
             if (ImpactEffects.IsSplash(dispatches.Names.Name(missed.Name)) &&
                 EntitySounds.Emit(
-                    missed.Tick, ExplosionSounds.FromWorld, ImpactEffects.SplashSound, missed.Origin, at.Scripts, emitted: false, ClientSoundPhase.TempEntities) is { } splash)
+                    missed.Tick, ExplosionSounds.FromWorld, ImpactSounds.WaterSplash, missed.Origin, at.Scripts, emitted: false, ClientSoundPhase.TempEntities) is { } splash)
             {
                 _frame.Add(splash with { Order = BulletStrikes.ShotOrder(missed.TempEntity, 0) });
                 continue;

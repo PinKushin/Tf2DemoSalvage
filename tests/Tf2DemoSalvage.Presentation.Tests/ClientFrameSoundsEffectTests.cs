@@ -48,7 +48,6 @@ public sealed class ClientFrameSoundsEffectTests
         Entry(DecapitationSounds.Name, "head.wav"),
         Entry("WeaponMedigun.HealingWorld", "heal.wav"),
         Entry("WeaponMedigun.HealingDetachWorld", "detach.wav"),
-        Entry(ImpactEffects.SplashSound, "splash.wav"),
     }.ToDictionary(static entry => entry.Name, StringComparer.OrdinalIgnoreCase);
 
     private static readonly ClientSoundWorld World = new(Scripts, null, DecalEffectsTests.Decals(), DecalEffectsTests.Surfaces)
@@ -135,7 +134,7 @@ public sealed class ClientFrameSoundsEffectTests
         }
 
         SceneSound heard = SoundsOf(host).Made.ShouldHaveSingleItem();
-        heard.WaveDraw.ShouldNotBeNull().Script.ShouldBe(ImpactEffects.SplashSound);
+        heard.WaveDraw.ShouldNotBeNull().Script.ShouldBe(ImpactSounds.WaterSplash);
         (heard.OriginX, heard.EntityIndex).ShouldBe((500f, ExplosionSounds.FromWorld));
     }
 
