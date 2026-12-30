@@ -565,15 +565,19 @@ public sealed class WorldDecals
     /// `model->nodes + headnode` (`R_DecalNode`); the decal then draws with the entity. A door's faces are in the faces lump,
     /// compiled about its origin, and no world leaf lists them.
     /// </remarks>
-    public void Shoot(DecalMaterial material, Vector3 position, int headNode, int entity) =>
-        Shoot(material, position, headNode, entity, spray: null);
+    /// <param name="permanent">
+    /// The flag `0x1`, `FDECAL_PERMANENT` (`0x1801198b0` of 2026-12-23): neither an overlap nor the pool's ring pushes it out, and it is not of those `r_decals`
+    /// counts, though it takes one of the pool's slots (B1263).
+    /// </param>
+    public void Shoot(DecalMaterial material, Vector3 position, int headNode, int entity, bool permanent = false) =>
+        Shoot(material, position, headNode, entity, spray: null, permanent);
 
     /// <summary>
     /// `R_PlayerDecalShoot`, engine.dll `0x18011d320`: the player's other sprays go, wherever this one lands, and his new one is
     /// shot with the flag `0x1000`, which neither an overlap nor the pool's ring pushes out.
     /// </summary>
     /// <param name="material">His spray's material.</param>
-    /// <param name="position">Its centre, as <see cref="Shoot(DecalMaterial, Vector3, int, int)"/> takes it.</param>
+    /// <param name="position">Its centre, as <see cref="Shoot(DecalMaterial, Vector3, int, int, bool)"/> takes it.</param>
     /// <param name="player">The player.</param>
     /// <param name="brush">
     /// The model it is shot into, its head node and entity (0 and −1 for the world); null for one no decal is shot into, which
@@ -595,7 +599,7 @@ public sealed class WorldDecals
         }
     }
 
-    private void Shoot(DecalMaterial material, Vector3 position, int headNode, int entity, int? spray)
+    private void Shoot(DecalMaterial material, Vector3 position, int headNode, int entity, int? spray, bool permanent = false)
     {
         if (_world.Nodes.Count == 0 || material.Width <= 0 || material.Height <= 0)
         {
@@ -616,6 +620,7 @@ public sealed class WorldDecals
         {
             Entity = entity,
             Spray = spray,
+            IsPermanent = permanent,
         };
 
         Walk(headNode, shot);
@@ -677,11 +682,11 @@ public sealed class WorldDecals
             Remove(older);
         }
 
-        int slot = Slot();
+        int slot = Slot(shot.IsPermanent);
         Decal decal = Mapped(slot, face, shot, s, t);
 
         _slots[slot] = decal;
-        _dynamic++;
+        _dynamic += decal.IsPermanent ? 0 : 1;
 
         if (!_byFace.TryGetValue(face.Index, out List<Decal>? onFace))
         {
@@ -907,6 +912,7 @@ public sealed class WorldDecals
         {
             Entity = shot.Entity,
             Spray = shot.Spray,
+            IsPermanent = shot.IsPermanent,
         };
     }
 
@@ -918,11 +924,11 @@ public sealed class WorldDecals
             Remove(older);
         }
 
-        int slot = Slot();
+        int slot = Slot(shot.IsPermanent);
         Decal decal = Mapped(slot, face, shot, s, t);
 
         _slots[slot] = decal;
-        _dynamic++;
+        _dynamic += decal.IsPermanent ? 0 : 1;
 
         List<DecalVertex> polygon = Clip(face, decal);
 
@@ -949,9 +955,9 @@ public sealed class WorldDecals
     /// The pool, `0x1801168b0`'s first half: the first empty slot under the `r_decals` cap, else the ring —
     /// `R_FindDynamicDecalSlot`, from the slot after the last one it took.
     /// </summary>
-    private int Slot()
+    private int Slot(bool permanent)
     {
-        if (Math.Min(_maximum, _slots.Length) > _dynamic)
+        if (permanent || Math.Min(_maximum, _slots.Length) > _dynamic)
         {
             for (int index = 0; index < _slots.Length; index++)
             {
@@ -974,7 +980,7 @@ public sealed class WorldDecals
 
         do
         {
-            if (_slots[at] is { Spray: null })
+            if (_slots[at] is { Spray: null, IsPermanent: false })
             {
                 taken = at;
                 break;
@@ -1008,7 +1014,7 @@ public sealed class WorldDecals
         }
 
         _slots[decal.Slot] = null;
-        _dynamic--;
+        _dynamic -= decal.IsPermanent ? 0 : 1;
 
         if (_byFace.TryGetValue(decal.Face.Index, out List<Decal>? onFace))
         {
@@ -1047,7 +1053,7 @@ public sealed class WorldDecals
 
         foreach (Decal older in onFace)
         {
-            if (older.Spray is not null)
+            if (older.Spray is not null || older.IsPermanent)
             {
                 continue;
             }
@@ -1216,6 +1222,9 @@ public sealed class WorldDecals
 
         /// <summary>`userdata` under the flag `0x1000`: the player whose spray it is; null for any other decal.</summary>
         public int? Spray { get; init; }
+
+        /// <summary>The flag `0x1`.</summary>
+        public bool IsPermanent { get; init; }
     }
 
     /// <summary>A live decal: where it sits and how it is mapped. Never written once placed.</summary>
@@ -1233,5 +1242,8 @@ public sealed class WorldDecals
 
         /// <summary>The player whose spray it is; null for any other decal.</summary>
         public int? Spray { get; init; }
+
+        /// <summary>Whether no later decal takes its place.</summary>
+        public bool IsPermanent { get; init; }
     }
 }

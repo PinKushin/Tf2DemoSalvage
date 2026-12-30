@@ -176,6 +176,32 @@ public sealed class WorldDecalsConformanceTests
     }
 
     /// <remarks>
+    /// Flag `0x1`, `FDECAL_PERMANENT` (engine.dll of 2026-12-23, `0x1801198b0`, `0x180119b60`): passed over as a spray is, and not among those `r_decals` counts, so a cap of 10
+    /// leaves 5 of these and 10 others (B1263).
+    /// </remarks>
+    [Test]
+    public void Shoot_PermanentAndPastTheCap_NeverGoesAndIsNotCounted()
+    {
+        WorldDecals decals = new(Wall(), maximum: 10);
+
+        for (int index = 0; index < 5; index++)
+        {
+            decals.Shoot(Hole, new Vector3(0f, 40f + (index * 20f), 40f), 0, -1, permanent: true);
+            decals.Shoot(Hole, new Vector3(0f, 40f + (index * 20f), 40f));
+        }
+
+        decals.Count.ShouldBe(10, "each under another at the same spot");
+
+        for (int index = 0; index < 30; index++)
+        {
+            decals.Shoot(Hole, new Vector3(0f, 40f + ((index % 15) * 20f), 120f + ((index / 15) * 20f)));
+        }
+
+        decals.Count.ShouldBe(15);
+        Placed(decals).Count(static one => one.Polygon.Max(static at => at.Position.Z) < 100f).ShouldBe(5);
+    }
+
+    /// <remarks>
     /// A Subrect's coordinates are remapped into its page. *Interpolated:* that `GetMaterialOffset`/`Scale` are the
     /// window's position and size over the atlas; the material system is closed and that pair was not read.
     /// </remarks>

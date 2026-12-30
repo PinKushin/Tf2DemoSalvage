@@ -220,7 +220,8 @@ public sealed class ClientDecalsConformanceTests
         MapLevel? level = null,
         Action<DemoHost>? eachFrame = null,
         PropModels.ModelFrames? model = null,
-        IvpStaticPropCollide? collide = null)
+        IvpStaticPropCollide? collide = null,
+        INetMessage[]? signon = null)
     {
         ShotWorld shots = new(level ?? Level(), Tracing, [new BspTexinfo(SurfaceProperties.None, 0)])
         {
@@ -230,10 +231,12 @@ public sealed class ClientDecalsConformanceTests
         ClientDecalWorld at = World(model: model) with { Shots = shots };
         StubAppearance appearance = new();
 
+        byte[] demo = SyntheticEffects.Demo(
+            [Standing(Shooter, 100f, Red), victim ?? Standing(Victim, 0f, Blue), Scouts, .. more ?? []],
+            [string.Empty, "Impact"], [], changes ?? [], effects);
+
         return SyntheticEffects.Played(
-            SyntheticEffects.Demo(
-                [Standing(Shooter, 100f, Red), victim ?? Standing(Victim, 0f, Blue), Scouts, .. more ?? []],
-                [string.Empty, "Impact"], [], changes ?? [], effects),
+            signon is null ? demo : SyntheticEffects.Saying(demo, signon),
             eachFrame,
             () => new ClientEntityList(_ => false)
             {
@@ -470,6 +473,72 @@ public sealed class ClientDecalsConformanceTests
 
         DecalsOf(host).Models.Count.ShouldBe(0);
         WallHeld(DecalsOf(host)).ShouldBe([300f], "the control");
+    }
+
+    /// <remarks>
+    /// **What the map's maker put on its walls** (B1263): an `infodecal` is `svc_BSPDecal` in the signon (`world.cpp:142-217`), which `ProcessBSPDecal`
+    /// (engine.dll of 2026-12-23, `0x1801fce90`) shoots with `FDECAL_PERMANENT`, or 0 for one of low priority, unless `r_decals` is 0. A checkpoint holds it
+    /// (D270): the signon is not read again.
+    /// </remarks>
+    [TestCase(2048, new[] { 300f })]
+    [TestCase(0, new float[0])]
+    public void Frame_AMapsOwnDecal_IsOnTheWallFromTheStart(int maximum, float[] expected)
+    {
+        ClientDecalWorld at = World() with { MaxDecals = maximum };
+        DemoHost? kept = null;
+
+        using DemoHost host = Played(
+            [],
+            changes: [Update(100)],
+            world: () => at,
+            eachFrame: played => kept ??= played.PlaybackTick >= 50 ? played.Checkpoint() : null,
+            signon: [new BspDecalMessage(false, 0, 0, Y: 300f, Z: 100f, TextureIndex: 1)]);
+        using DemoHost resumed = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
+
+        WallHeld(DecalsOf(host)).ShouldBe(expected);
+        WallHeld(DecalsOf(resumed)).ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// On a brush model the message's place is in the model's own frame and the model is the one it names, whatever the entity has; the temp entity
+    /// of a named `infodecal`, `CTEBSPDecal`, is in the world and on the entity's own (`c_te_bspdecal.cpp:112-115`). Both are at 80 in the door's frame.
+    /// </remarks>
+    [TestCase(true, 80f)]
+    [TestCase(false, 100f)]
+    public void Frame_AMapsOwnDecalOnADoor_IsInItsOwnFrame(bool message, float y)
+    {
+        const int door = 61;
+        BspModel whole = new(default, default, default, 0, 0, 0);
+        ClientDecalWorld at = World() with { Level = Level() with { BrushModels = [whole, whole] } };
+
+        using DemoHost host = Played(
+            message
+                ? []
+                : [new SyntheticEffects.Effect(100, DecalFeed.BrushClassName, Values(
+                    ("m_vecOrigin", PropertyValue.FromVector(50f, y, 100f)), ("m_nEntity", Int(door)), ("m_nIndex", Int(1))))],
+            more:
+            [
+                new SyntheticEffects.Placed(
+                    door, SyntheticEffects.DoorClass, Values(("m_nModelIndex", Int(1)), ("m_vecOrigin", PropertyValue.FromVector(50f, 20f, 0f)))),
+            ],
+            world: () => at,
+            signon: message ? [new BspDecalMessage(true, door, 1, Y: y, Z: 100f, TextureIndex: 1)] : null);
+
+        List<PlacedDecal> placed = [];
+        DecalsOf(host).World.ShouldNotBeNull().Placed(placed);
+        PlacedDecal mark = placed.ShouldHaveSingleItem();
+        (mark.Entity, MathF.Round(mark.Polygon.Average(static one => one.Position.Y))).ShouldBe((door, 80f));
+    }
+
+    /// <remarks>A mark of low priority is one like a bullet's: a later one on it takes its place, where a permanent one stays (`0x180119b60`).</remarks>
+    [TestCase(false, 2)]
+    [TestCase(true, 1)]
+    public void Frame_AMarkOverAMapsOwnDecal_TakesItsPlaceOnlyAtLowPriority(bool low, int held)
+    {
+        using DemoHost host = Played(
+            [WorldDecal(100, 300f)], signon: [new BspDecalMessage(false, 0, 0, Y: 300f, Z: 100f, TextureIndex: 1, IsLowPriority: low)]);
+
+        WallHeld(DecalsOf(host)).Length.ShouldBe(held);
     }
 
     /// <remarks>`AddDecal` on a brush model is `AddBrushModelDecal`: a decal event on a door goes into the door's own model, in its own frame.</remarks>

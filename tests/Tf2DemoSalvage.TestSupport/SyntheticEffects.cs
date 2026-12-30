@@ -99,6 +99,10 @@ internal static class SyntheticEffects
         [
             Vector("m_vecOrigin"), Vector("m_vecStart"), Int("m_nEntity"), Int("m_nHitbox"), Int("m_nIndex"),
         ])),
+        (DecalFeed.BrushClassName, new SendTable("DT_TEBSPDecal", NeedsDecoder: true,
+        [
+            Vector("m_vecOrigin"), Int("m_nEntity"), Int("m_nIndex"),
+        ])),
         (DecalFeed.PlayerClassName, new SendTable("DT_TEPlayerDecal", NeedsDecoder: true,
             [Vector("m_vecOrigin"), Int("m_nEntity"), Int("m_nPlayer")])),
     ];

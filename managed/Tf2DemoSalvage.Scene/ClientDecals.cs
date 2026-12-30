@@ -470,7 +470,32 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
             return;
         }
 
-        if (decal.Kind == SceneDecalKind.World || (decal.Entity == 0 && decal.Hitbox == 0))
+        if (decal.Kind == SceneDecalKind.Placed)
+        {
+            // `r_decals 0` takes none, and the place is in the model's own frame already (`0x1801fce90`, with no origin and no angles).
+            if (frame.At.MaxDecals == 0)
+            {
+                return;
+            }
+
+            if (decal.Entity == 0)
+            {
+                pool.Shoot(material, end, 0, -1, decal.IsPermanent);
+            }
+            else if (decal.Model is null)
+            {
+                // `CTEBSPDecal`'s is in the world, and its model is whatever the entity has (`c_te_bspdecal.cpp:112-115`).
+                if (frame.Doors.Of(decal.Entity) is { } brush)
+                {
+                    pool.Shoot(material, brush.ToModel(end), brush.HeadNode, brush.Entity, decal.IsPermanent);
+                }
+            }
+            else if (frame.At.Level?.BrushModels is { } models && SolidBrushEntities.HeadNode(decal.Model, models) is { } head)
+            {
+                pool.Shoot(material, end, head, decal.Entity, decal.IsPermanent);
+            }
+        }
+        else if (decal.Kind == SceneDecalKind.World || (decal.Entity == 0 && decal.Hitbox == 0))
         {
             pool.Shoot(material, end);
         }
