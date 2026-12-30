@@ -30,7 +30,7 @@ public sealed class ImpactRenderables
     /// </summary>
     private const int FirstRenderable = int.MinValue / 2;
 
-    private readonly List<(TranslucentPlacement? Placement, string Material, List<DetailSpriteVertex> Corners)> _entries = [];
+    private readonly List<(TranslucentPlacement? Placement, string Material, List<DetailSpriteVertex> Corners, bool OnViewModel)> _entries = [];
     private readonly Dictionary<string, List<DetailSpriteVertex>> _singleton = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<DetailSpriteVertex>> _quads = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<ParticleBatch> _batches = [];
@@ -41,6 +41,7 @@ public sealed class ImpactRenderables
     private int _renderable;
     private bool _handed;
     private TranslucentPlacement? _placement;
+    private bool _onViewModel;
 
     /// <summary>A view's renderables, built each frame.</summary>
     public ImpactRenderables()
@@ -278,6 +279,27 @@ public sealed class ImpactRenderables
         }
     }
 
+    /// <summary>The face of a spy's watch, `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (`c_vguiscreen.cpp:213-219`, B1318): no view collates it.</summary>
+    /// <param name="screen">The screen.</param>
+    /// <param name="place">Its attachment, posed, as the view models' camera sees it.</param>
+    /// <param name="eye">The view's origin.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public void AddToViewModel(ClientVguiScreen screen, ParticleControlPoint place, Vector3 eye)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+
+        place = VguiScreenDraw.ThroughAngles(place);
+
+        if (!VguiScreenDraw.FacesAway(place, eye))
+        {
+            _placement = null;
+            _start = _used;
+            _onViewModel = true;
+            VguiScreenDraw.Build(screen, place, _cornersFor);
+            _onViewModel = false;
+        }
+    }
+
     /// <summary>A map's smoke volume, likewise (B990).</summary>
     /// <param name="volume">The volume.</param>
     /// <param name="at">Where its entity is, which moves its box and not its puffs.</param>
@@ -422,12 +444,18 @@ public sealed class ImpactRenderables
 
         for (int at = 0; at < _used; at++)
         {
-            (TranslucentPlacement? placement, string name, List<DetailSpriteVertex> corners) = _entries[at];
+            (TranslucentPlacement? placement, string name, List<DetailSpriteVertex> corners, bool onViewModel) = _entries[at];
 
             if (corners.Count > 0 && materials.TryGetValue(name, out ParticleMaterial material))
             {
+                if (onViewModel)
+                {
+                    // `DrawSetColor` weighs every material of a panel's, whether or not it states `$vertexcolor` (`VguiRenderer`).
+                    material = material with { Unlit = (true, true) };
+                }
+
                 material.ToShader(corners);
-                _batches.Add(new ParticleBatch(corners, material, placement));
+                _batches.Add(new ParticleBatch(corners, material, placement, onViewModel ? ParticlePass.ViewModel : ParticlePass.Translucent));
             }
         }
 
@@ -458,13 +486,13 @@ public sealed class ImpactRenderables
 
         if (_entries.Count == _used)
         {
-            _entries.Add((null, material, []));
+            _entries.Add((null, material, [], false));
         }
 
         List<DetailSpriteVertex> corners = _entries[_used].Corners;
 
         corners.Clear();
-        _entries[_used] = (_placement, material, corners);
+        _entries[_used] = (_placement, material, corners, _onViewModel);
         _used++;
 
         return corners;

@@ -125,6 +125,150 @@ public sealed class VguiScreenConformanceTests
         MathF.Abs(tip.X - foot.X).ShouldBeGreaterThan(7f, "181 pixels of 480, most of it sideways at 85 degrees");
     }
 
+    /// <summary>`CTFWeaponInvis::GetControlPanelInfo` (`tf_weapon_invis.cpp:351-370`), and what `ShouldDraw` and `IsActive` leave (B1318).</summary>
+    [TestCase("models/weapons/v_models/v_watch_spy.mdl", ClientVguiScreen.Face.Bars)]
+    [TestCase("models/weapons/v_models/v_watch_leather_spy.mdl", ClientVguiScreen.Face.Bars)]
+    [TestCase("models/weapons/v_models/v_watch_pocket_spy.mdl", ClientVguiScreen.Face.Pocket)]
+    [TestCase("models/weapons/v_models/v_ttg_watch_spy.mdl", ClientVguiScreen.Face.Timepiece)]
+    [TestCase("models/workshop_partner/weapons/v_models/v_hm_watch/v_hm_watch.mdl", ClientVguiScreen.Face.Quackenbirdt)]
+    public void Think_AWatch_HasTheFaceOfItsModel(string model, ClientVguiScreen.Face face)
+    {
+        Client client = new(Blue);
+
+        client.Wear(100, model, cloak: 60f, Active | OnViewModel);
+
+        (client.Screen.On, client.Screen.Watch, client.Screen.Cloak).ShouldBe((Machine, face, 60f));
+    }
+
+    [TestCase("CTFWeaponInvis", Active | OnViewModel, true)]
+    [TestCase("CTFWeaponInvis", OnViewModel, false)]
+    [TestCase("CTFWeaponPDA_Spy", Active | OnViewModel, false)]
+    public void Think_AScreenInTheHand_IsDrawnForAWatchThatIsOut(string weapon, int flags, bool drawn)
+    {
+        Client client = new(Blue);
+
+        client.Wear(100, "models/weapons/v_models/v_watch_spy.mdl", cloak: 60f, flags, weapon);
+
+        (client.Screen.On is not null).ShouldBe(drawn);
+    }
+
+    /// <summary>21 bars fit in 260 pixels at 12 each (`ProgressBar.cpp:111-160`): the teal *seen* in TF2, the first from pixel 16 to 24 of 280, its border's inset among them.</summary>
+    [TestCase(100f, 21)]
+    [TestCase(60f, 12)]
+    [TestCase(4f, 0)]
+    public void Build_AWatch_IsARowOfTealBars(float cloak, int bars)
+    {
+        Client client = new(Blue);
+        client.Wear(100, "models/weapons/v_models/v_watch_spy.mdl", cloak, Active | OnViewModel);
+
+        Dictionary<string, List<DetailSpriteVertex>> drawn = Built(client.Screen, new(Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ));
+
+        List<DetailSpriteVertex> row = drawn.GetValueOrDefault("vgui/white") ?? [];
+        row.Count.ShouldBe(bars * 6);
+
+        if (bars > 0)
+        {
+            row.Take(6).Select(static corner => (MathF.Round(corner.X * 14f), MathF.Round(corner.Y * 100f / 11f), MathF.Round(corner.Red * 255f), MathF.Round(corner.Blue * 255f))).Distinct().ShouldBe(
+                [(16f, 85f, 64f, 224f), (24f, 85f, 64f, 224f), (24f, 13f, 64f, 224f), (16f, 13f, 64f, 224f)], ignoreOrder: true);
+        }
+    }
+
+    /// <summary>
+    /// `CPDAPanel_Spy_Invis_Pocket::OnTick`'s colors, over what is spent (`SetReverseProgress`); the Timepiece's first wedge is the second
+    /// (`SetStartSegment( 7 )`), which "does the pellet first".
+    /// </summary>
+    [TestCase("v_watch_pocket_spy", 75f, 2, 255, 178, 0, 1f)]
+    [TestCase("v_watch_pocket_spy", 40f, 5, 255, 178, 0, 1f)]
+    [TestCase("v_watch_pocket_spy", 25f, 6, 255, 64, 64, 1f)]
+    [TestCase("v_watch_pocket_spy", 85f, 2, 255, 178, 0, 1f)]
+    [TestCase("v_ttg_watch_spy", 87.5f, 1, 255, 178, 0, 2f)]
+    [TestCase("v_hm_watch", 20f, 7, 255, 64, 64, 1f)]
+    [TestCase("v_watch_pocket_spy", 100f, 0, 0, 0, 0, 0f)]
+    public void Build_APocketWatch_IsAPieOfWhatIsSpent(string model, float cloak, int wedges, int red, int green, int blue, float side)
+    {
+        Client client = new(Blue);
+        client.Wear(100, $"models/weapons/v_models/{model}.mdl", cloak, Active | OnViewModel);
+
+        Dictionary<string, List<DetailSpriteVertex>> drawn = Built(client.Screen, new(Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ));
+
+        string art = model switch { "v_ttg_watch_spy" => "ttg", "v_hm_watch" => "workshop_partner/hm_watch/hm", _ => "pocket" };
+        drawn[$"vgui/{art}_watch_bg"].Count.ShouldBe(6);
+        drawn.ContainsKey($"vgui/{art}_watch_fg").ShouldBe(wedges > 0);
+
+        if (wedges > 0)
+        {
+            List<DetailSpriteVertex> pie = drawn[$"vgui/{art}_watch_fg"];
+            pie.Count.ShouldBeGreaterThanOrEqualTo(wedges * 3);
+
+            // Cut to the bar, 260 by 80 from (10, 10) of 280 by 100, though its wedges are a square's.
+            pie.Min(static corner => corner.Y).ShouldBeGreaterThanOrEqualTo(1.0999f);
+            pie.Max(static corner => corner.Y).ShouldBeLessThanOrEqualTo(9.9001f);
+            pie.ShouldAllBe(static corner => corner.X > 10f / 14f - 0.001f && corner.X < (270f / 14f) + 0.001f);
+            (MathF.Round(pie[0].Red * 255f), MathF.Round(pie[0].Green * 255f), MathF.Round(pie[0].Blue * 255f)).ShouldBe((red, green, blue));
+
+            // The first wedge starts at the top's middle, the second at the top right corner.
+            pie.Any(corner => MathF.Abs(corner.U - (side * 0.5f)) < 0.001f && corner.V < 0.001f).ShouldBeTrue();
+            pie.Any(static corner => corner.U < 0.501f && corner.V < 0.001f).ShouldBe(side < 2f, "the top's middle");
+        }
+    }
+
+    /// <summary>A spy the client no longer hears of leaves the meter where it was (`!pPlayer->IsDormant()`), and a watch is shown where there is no local player, as to SourceTV's.</summary>
+    [Test]
+    public void Think_AWatchOfASpyGone_KeepsItsMeter()
+    {
+        Client client = new(Blue);
+        client.Wear(100, "models/weapons/v_models/v_watch_spy.mdl", cloak: 60f, Active | OnViewModel);
+
+        client.Forget(110);
+        client.Screen.Cloak.ShouldBe(60f);
+        client.Screen.On.ShouldBe(Machine);
+    }
+
+    /// <summary>
+    /// `GetAttachment`'s three angles hold no mirror image: of a view model `cl_flipviewmodels` turned over, forward stays and the rest is what `MatrixAngles`
+    /// and `AngleVectors` make of its left and its up; one not turned over stays as it is.
+    /// </summary>
+    [Test]
+    public void ThroughAngles_AMirroredAttachment_ComesOutRightHanded()
+    {
+        Vector3 forward = Vector3.Normalize(new Vector3(0.6f, 0.7f, 0.3f)), left = Vector3.Normalize(Vector3.Cross(new Vector3(0.2f, -0.1f, 1f), forward));
+        ParticleControlPoint straight = new(Vector3.One, forward, -left, Vector3.Cross(forward, left));
+        ParticleControlPoint mirrored = straight with { Up = -straight.Up };
+
+        ParticleControlPoint same = VguiScreenDraw.ThroughAngles(straight), turned = VguiScreenDraw.ThroughAngles(mirrored);
+
+        (same.Right - straight.Right).Length().ShouldBeLessThan(0.0001f);
+        (same.Up - straight.Up).Length().ShouldBeLessThan(0.0001f);
+        (turned.At, turned.Forward).ShouldBe((straight.At, straight.Forward));
+        (Vector3.Cross(turned.Forward, -turned.Right) - turned.Up).Length().ShouldBeLessThan(0.0001f);
+
+        // `roll = atan2( left.z, up.z )`, so both keep their height.
+        turned.Right.Z.ShouldBe(mirrored.Right.Z, 0.0001f);
+        turned.Up.Z.ShouldBe(mirrored.Up.Z, 0.0001f);
+    }
+
+    /// <summary>`RENDER_GROUP_VIEW_MODEL_TRANSLUCENT`, its colors taken though its material states no `$vertexcolor`.</summary>
+    [Test]
+    public void AddToViewModel_AWatch_IsDrawnWithTheViewModels()
+    {
+        Client client = new(Blue);
+        client.Wear(100, "models/weapons/v_models/v_watch_pocket_spy.mdl", 20f, Active | OnViewModel);
+        ParticleControlPoint at = new(Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ);
+        Dictionary<string, ParticleMaterial> loaded = LoadedMap.EffectMaterials.ToDictionary(
+            static name => name, static _ => new ParticleMaterial(null, [], SpriteBlend.Translucent) { Unlit = (false, false) }, StringComparer.OrdinalIgnoreCase);
+        ImpactRenderables view = new();
+
+        view.Begin();
+        view.AddToViewModel(client.Screen, at, new Vector3(0f, 0f, 100f));
+        IReadOnlyList<ParticleBatch> batches = view.Batches(loaded);
+        batches.Select(static batch => batch.Pass).ShouldBe([ParticlePass.ViewModel, ParticlePass.ViewModel]);
+        batches[1].Corners[0].Green.ShouldBeLessThan(0.1f, "64 of 255 in linear light");
+
+        view.Begin();
+        view.AddToViewModel(client.Screen, at, new Vector3(0f, 0f, -100f));
+        view.Batches(loaded).ShouldBeEmpty();
+    }
+
     private static Dictionary<string, List<DetailSpriteVertex>> Built(ClientVguiScreen screen, ParticleControlPoint at)
     {
         Dictionary<string, List<DetailSpriteVertex>> drawn = [];
@@ -142,8 +286,10 @@ public sealed class VguiScreenConformanceTests
         public Client(int own)
         {
             _packets = new ClientEntityPackets(
-                _list, static _ => false, animating: static _ => true, protocol: 24, player: static state => state.EntityIndex < Machine);
+                _list, static _ => false, animating: static _ => true, protocol: 24, player: static state => state.EntityIndex < Machine,
+                viewModel: static state => state.ClassName == "CTFViewModel");
             _list.LocalPlayer = 1;
+            _table.SetClassName(11, "CTFViewModel");
             _table.SetClassName(9, "CObjectDispenser");
             _table.SetClassName(10, ClientVguiScreen.ClassName);
             Apply(50, 1, 5, [Of("DT_BaseEntity", "m_iTeamNum", PropertyValue.FromInt(own), SendPropType.Int)]);
@@ -175,6 +321,40 @@ public sealed class VguiScreenConformanceTests
                 Apply(tick, Machine, 9, [], EntityUpdateType.Leave);
             }
 
+            Frames(tick, 1);
+        }
+
+        /// <summary>The view model, 40, of the recorder with a weapon, 42, in it.</summary>
+        public void Wear(int tick, string model, float cloak, int flags, string weapon = "CTFWeaponInvis")
+        {
+            const int EdictBits = 11;
+
+            _table.SetClassName(12, weapon);
+            Apply(tick, 1, 5, [Of("DT_TFPlayerShared", "m_flCloakMeter", PropertyValue.FromFloat(cloak), SendPropType.Float)]);
+            Apply(tick, Machine + 2, 12, []);
+            Apply(tick, Machine, 11,
+            [
+                Of("DT_BaseViewModel", "m_hOwner", PropertyValue.FromInt(1 | (6 << EdictBits)), SendPropType.Int),
+                Of("DT_BaseViewModel", "m_hWeapon", PropertyValue.FromInt((Machine + 2) | (6 << EdictBits)), SendPropType.Int),
+            ]);
+            Apply(tick, Machine + 1, 10,
+            [
+                Of("DT_BaseEntity", "moveparent", PropertyValue.FromInt(Machine | (6 << EdictBits)), SendPropType.Int),
+                Of("DT_VGuiScreen", "m_fScreenFlags", PropertyValue.FromInt(flags), SendPropType.Int),
+                Of("DT_VGuiScreen", "m_nAttachmentIndex", PropertyValue.FromInt(1), SendPropType.Int),
+                Of("DT_VGuiScreen", "m_flWidth", PropertyValue.FromFloat(20f), SendPropType.Float),
+                Of("DT_VGuiScreen", "m_flHeight", PropertyValue.FromFloat(11f), SendPropType.Float),
+            ]);
+            _list.Get(Machine)!.ModelPath = model;
+            Frames(tick, 1);
+        }
+
+        /// <summary>The recorder's entity leaves, his meter changed first.</summary>
+        public void Forget(int tick)
+        {
+            _list.Get(1)!.CloakMeter = 10f;
+            Apply(tick, 1, 5, [], EntityUpdateType.Leave);
+            _list.LocalPlayer = 7;
             Frames(tick, 1);
         }
 

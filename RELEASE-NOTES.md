@@ -59,6 +59,7 @@
 - **The chat tells who joins, leaves and changes team (B1313).** So it does who finds an item, who earns an achievement and which server setting changed, each only as `cl_chatfilters` lets it.
 - **Dry stems and other plants no longer shine in the shade (B1317).** On `cp_granary` and other maps some were as bright as in full sun.
 - **A dispenser's screen shows its metal (B1315).** It was a black hollow; now the gauge is lit and its needle swings to what is in it, as in TF2.
+- **A Spy's watch shows his cloak (B1318).** In first person its face was empty; now the bars on it, or the pie of the Dead Ringer and the other pocket watches, tell how much is left. The bars were compared with TF2, the pocket watches follow its source.
 - **Fire licks in from the edges of the screen while the recorder burns (B1312).** Compared with TF2 at two moments of one demo: the same fire in the same places.
 - **What hangs from a player turns as TF2 turns it (B1265).** The far end of a heal beam and the pluses of an overheal had the axes of his body. It follows TF2's source, was not compared with TF2 on screen, and is hard to see.
 - **The scoreboard counts each team's players (B1311).** It said 0 on both sides. The time until a dead player is back was wrong by it too, on servers with long respawns.

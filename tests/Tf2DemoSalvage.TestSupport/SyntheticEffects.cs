@@ -123,6 +123,9 @@ internal static class SyntheticEffects
     /// <summary>A sniper rifle, by its class's name alone: its table is <see cref="WeaponClass"/>'s.</summary>
     public const string RifleClass = "CTFSniperRifle";
 
+    /// <summary>A spy's watch, by its class's name alone: its table is <see cref="WeaponClass"/>'s.</summary>
+    public const string WatchClass = "CTFWeaponInvis";
+
     /// <summary>The corpses' class (<see cref="SyntheticPlayer.DemoOfACorpse"/> has every field of it).</summary>
     public const string RagdollClass = "CTFRagdoll";
 
@@ -201,6 +204,8 @@ internal static class SyntheticEffects
                 Vector("m_vecOrigin"), Float("m_MinFalloff"), Float("m_MaxFalloff"), Float("m_flCurWeight"), Text("m_netlookupFilename"),
                 Int("m_bEnabled"),
             ]),
+            new("DT_VGuiScreen", NeedsDecoder: true,
+                [Table("baseclass", "DT_BaseEntity"), Float("m_flWidth"), Float("m_flHeight"), Int("m_fScreenFlags"), Int("m_nAttachmentIndex")]),
             new("DT_Precipitation", NeedsDecoder: true,
                 [Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"), Int("m_nPrecipType")]),
 
@@ -281,6 +286,8 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 15 + EffectTables.Length, ClientSteamJet.ClassName, ClientSteamJet.Table),
                 new ServerClass(players.ServerClasses.Count + 16 + EffectTables.Length, ClientWorldText.ClassName, ClientWorldText.Table),
                 new ServerClass(players.ServerClasses.Count + 17 + EffectTables.Length, ColorCorrectionFeed.ClassName, ColorCorrectionFeed.Table),
+                new ServerClass(players.ServerClasses.Count + 18 + EffectTables.Length, ClientVguiScreen.ClassName, "DT_VGuiScreen"),
+                new ServerClass(players.ServerClasses.Count + 19 + EffectTables.Length, WatchClass, "DT_TFScattergun"),
             ]);
     }
 

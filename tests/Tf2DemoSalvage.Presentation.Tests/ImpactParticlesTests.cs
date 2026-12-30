@@ -229,6 +229,55 @@ public sealed class ImpactParticlesTests
     }
 
     /// <summary>
+    /// A spy's watch through a frame's own path (B1318): its face among the view models, at the attachment of the view model in his other hand, for whom
+    /// the view follows and nobody else.
+    /// </summary>
+    [TestCase(Shooter, true)]
+    [TestCase(Victim, false)]
+    public void WithOver_ASpysWatch_IsDrawnInTheHandOfWhomTheViewFollows(int followed, bool shown)
+    {
+        static PropertyValue Handle(int entity) => PropertyValue.FromInt((entity << 11) | entity);
+        static Dictionary<string, PropertyValue> With(params (string Name, PropertyValue Value)[] values) =>
+            values.ToDictionary(static value => value.Name, static value => value.Value, StringComparer.Ordinal);
+
+        DemoMoments played = Timeline(
+            [
+                new(50, SyntheticEffects.ViewmodelClass, With(
+                    ("DT_BaseViewModel.m_hWeapon", Handle(51)), ("DT_BaseViewModel.m_hOwner", Handle(Shooter)))),
+                new(51, SyntheticEffects.WatchClass, With()),
+                new(52, ClientVguiScreen.ClassName, With(
+                    ("DT_BaseEntity.moveparent", Handle(50)), ("DT_VGuiScreen.m_fScreenFlags", PropertyValue.FromInt(5)),
+                    ("DT_VGuiScreen.m_nAttachmentIndex", PropertyValue.FromInt(2)), ("DT_VGuiScreen.m_flWidth", PropertyValue.FromFloat(2.8f)),
+                    ("DT_VGuiScreen.m_flHeight", PropertyValue.FromFloat(1f)))),
+            ],
+            [],
+            Effect(600, "CTETFBlood"));
+        DemoHost host = new Hosted.Walk(Hosted.DemoOf(played)!).To(400);
+        (ImpactParticles impacts, FakePosedEntities models) = Presenter();
+        ImpactMap map = new Map().Data();
+        ImpactFrame frame = Frame(played, 400) with { Host = host, Followed = followed };
+
+        host.Entities!.Get(Shooter)!.CloakMeter = 50f;
+        host.Entities.Get(52)!.Screen!.On.ShouldBe(50, "the control");
+        host.Entities.PerformThinkFunctions(host.CurTime + 0.015f, 0.015f, 401);
+
+        // Before the eye, facing it.
+        Vector3 at = new(500f, -290f, 64f);
+        models.Numbered[(ViewmodelScene.OffHandEntityIndex, 2)] = new ParticleControlPoint(at, Vector3.UnitX, -Vector3.UnitZ, -Vector3.UnitY);
+
+        impacts.StepOver(frame, map);
+        IReadOnlyList<ParticleBatch> drawn = impacts.WithOver([], frame, map);
+
+        drawn.Select(static batch => batch.Pass).ShouldBe(shown ? [ParticlePass.ViewModel] : []);
+
+        if (shown)
+        {
+            drawn[0].Corners.Count.ShouldBe(10 * 6, "half of 21 bars");
+            drawn[0].Corners.ShouldAllBe(corner => corner.X >= at.X && corner.X <= at.X + 1.5f && corner.Z >= at.Z && corner.Z <= at.Z + 1f);
+        }
+    }
+
+    /// <summary>
     /// A text hung in the world through a frame's own path (B1201): where its entity is, in the rainbow of the host's time, 100 degrees a second and 15 a
     /// letter (`c_point_worldtext.cpp:785-786`, `:857`); none with `EF_NODRAW`.
     /// </summary>
