@@ -48495,6 +48495,24 @@ made the commonest). Each is *read* as to where it is made and not further:
 
 *Not in the list*: what the server sends by name, which any demo carries, and Pyrovision's other names for all of them (not built).
 
+## B1320 — a SourceTV demo that lacks the starting state of some weapons shows them on nobody (2026-12-30) — OPEN
+
+**The owner's friend Beater sent one that TF2 does not play**: `puke-lego-map1-snakewater-broken.dem`, Copenhagen Games, with its second map, which is whole. It
+is sound from its first byte to its stop. *Measured*: its first full packet has five entities of classes that have no entry in the `instancebaseline` table, then
+or ever: `CTFRevolver` (285), `CTFKnife` (225), `CTFWeaponBuilder` (325), `CTFWeaponPDA_Spy` (331), `CTFWeaponInvis` (327), a Spy's whole kit, he being there as
+the recording began. TF2 ends at the first (`CL_CopyNewEntity: GetClassBaseline(%d) failed.`, a fatal `Error`). This is the first real recording to lack one:
+B896 found none and closed.
+
+Here each such entity is refused and the demo plays on (B880 review 9, above Valve), 122 times in a run to tick 100,000: every Spy's weapons, and every
+Engineer's builder, which draws nothing. So a Spy has no weapon in his hand, and in his own view none either.
+
+*Why nothing of them stands in the file*: a class's baseline is the state of the first entity of it the server packs, so that one is sent as `props 0`, equal to
+it, and every later one as what differs from it.
+
+**What would mend it**, by the owner's ruling that a mend takes no second demo: a baseline made of the demo's own, a sibling class's (`DT_TFWeaponBase`'s
+properties are the same in every weapon of the file), with what is the class's own put in: the stock item's index, its models by the `modelprecache`, its owner by
+the player's `m_hMyWeapons`. Then `--mend` can write it into the copy's string table, and whether today's TF2 plays the copy is to be tried.
+
 ## B1318 — a spy's watch and his disguise kit have no panel in his own eyes (2026-12-30) — OPEN, gated parts merge (D278): the watch FIXED
 
 **The watch** (branch `fix/b1318-watch-meter`): `ClientVguiScreen.Watch` is its face, by the view model as `GetControlPanelInfo` chooses it, and

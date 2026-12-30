@@ -1566,6 +1566,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   on a SourceTV demo, switching the camera or the player leaves the auto-director on, where TF2 turns it off (B855);
   the free camera starts where you last left it, where TF2's starts from the view before it (B1237).
 - **The world (beta.77), open:**
+  a SourceTV demo can lack the starting state of some weapons; TF2 quits on such a demo, the viewer plays it and leaves those weapons out, a Spy's in the one at hand (B1320);
   naming the players of a mended demo by a server log was tried on made-up logs only, since no real one is at hand (B1298);
   the panels after a lost wave and a won mission, and Mann vs. Machine's own scoreboard, are missing (B1235);
   with outlines on, what Mannpower and a coach outline has none, and all go for a moment while a jump runs (B1228);
