@@ -48392,6 +48392,16 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 run beside `vphysics.dll`: `docs/findings/51`, "Water". *Left out, each by what is read*: a ball in water, which TF2's client never makes; the current, which `vbsp` always writes as zero; virtual terrain as a
 phantom. *Not looked at*: a corpse in a map's water beside TF2 itself. The loose body's splash as it falls in is the rest of B1074.
 
+## B1268 — a render test's picture differed from itself (2026-12-30) — FIXED (branch `fix/b1268-repeatable-draw`)
+
+*Measured*: `FaceFlexDemoRenderTests` failed its control, one draw repeated, in 5 of 7 runs: 5 pixels at the soldier's eyes, by at most 2 steps of
+the summed colors. It was no state of ours. On five fresh devices, three draws each, it was nearly always a device's **first** draw that differed,
+once a later one; WARP never differed; and with `D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS` all fifteen draws were equal. So the
+driver changes something from its own thread while the test draws, *taken to be* a better build of a shader for its first one; what it changes was not read.
+
+**What was done**: the tests' device (`OffscreenTarget`) is made with that flag. The viewer's is not: there it would cost the driver's threads, and two
+steps in five pixels of one frame are not seen. `DrawModelPose_OnFreshDevices_DrawsOnePictureFromTheFirstDrawOn` holds it on a machine with such a card.
+
 ## B1266 — a capture point's hologram pulses, where TF2's shines all along (2026-12-30) — FIXED (branch `fix/b1266-model-proxies`)
 
 *Seen* in two films of the same demo (`bagel.dem`, recorded for B1074, frag-max in both): the "?" over `koth_bagel_event`'s cauldron, which is the

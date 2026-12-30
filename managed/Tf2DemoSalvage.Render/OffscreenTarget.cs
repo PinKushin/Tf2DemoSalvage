@@ -108,13 +108,15 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         // Hardware first, then WARP. WARP is a full software implementation of the same feature
         // levels, so the same assertions hold on a machine with no adapter.
         // `TF2VIEW_WARP` here too, so one test can be run as a machine with no GPU runs it.
+        // PreventInternalThreadingOptimizations: the driver may not swap a shader for a better build of it from its own thread, so one draw is one
+        // picture however often it is drawn (B1268). Only here: the viewer's device keeps the driver's threads.
         foreach (D3DDriverType driver in Device3D.SoftwareRasteriserWanted ? [D3DDriverType.Warp] : new[] { D3DDriverType.Hardware, D3DDriverType.Warp })
         {
             int result = d3d.CreateDevice(
                 default(ComPtr<IDXGIAdapter>),
                 driver,
                 0,
-                0u,
+                (uint)CreateDeviceFlag.PreventInternalThreadingOptimizations,
                 null,
                 0u,
                 D3D11.SdkVersion,
