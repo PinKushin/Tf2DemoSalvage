@@ -3,14 +3,14 @@ using System.Collections.Generic;
 
 namespace Tf2DemoSalvage.Animation.Animating;
 
-/// <summary>What a phantom tells of the cores inside it — <c>IVP_Listener_Phantom</c>'s slots 2 and 3 (B1302).</summary>
+/// <summary>What a phantom tells of the cores inside it: its core set's listener, `added` and `removed` (<c>+0x68</c>, B1302).</summary>
 public interface IIvpPhantomListener
 {
     /// <summary>A core came in: the first of its objects' pairs with the phantom reached into it.</summary>
     /// <param name="core">The core.</param>
     public void CoreEntered(IvpRigidBody core);
 
-    /// <summary>A core went out: the last such pair is clear or gone, and the core is awake.</summary>
+    /// <summary>A core went out: the last such pair is clear or gone, as it is when the core falls asleep.</summary>
     /// <param name="core">The core.</param>
     public void CoreLeft(IvpRigidBody core);
 }
@@ -33,8 +33,9 @@ public interface IIvpPhantomListener
 /// **A larger mindist counts as it is**: slot 6, which says so, is called and its answer thrown away (`TEST EAX,EAX` at `180098828`, with no jump behind
 /// it), so what reaches into the hull round several pieces is inside, though it touch none of them.
 ///
-/// **A core that falls asleep inside stays**: its pairs go with the broad phase, but it is set aside (`+0x70`) and nobody is told, until it is revived
-/// and has no pair inside (`FUN_18008ad40`).
+/// **A core that falls asleep inside is out**: its pairs go with the broad phase, and the core set (`+0x68`) and who listens to it, a fluid's attacher, are
+/// told (`FUN_18008b0a0`); woken, it comes in anew. *Not kept*: the phantom's own listeners (`+0x20`), the game's touch events, are not told of either;
+/// it is set aside for them meanwhile (`+0x70`, `FUN_18008ad40`).
 /// </remarks>
 /// <param name="listener">Who is told.</param>
 /// <param name="extraGap"><c>+0x10</c>: 0.1 metres from <c>BecomeTrigger</c>.</param>
@@ -46,13 +47,9 @@ public sealed class IvpPhantom(IIvpPhantomListener listener, float extraGap = 0.
     private const int EnteringKeeps = unchecked((int)0xfffdf7ff);
     private const int EnteringSets = 0x10400;
     private const int FrozenBits = 0xC000;
-    private const int AsleepState = 8;
 
     /// <summary><c>+0x60</c>: how many pairs of each core are inside.</summary>
     private readonly Dictionary<IvpRigidBody, int> _inside = [];
-
-    /// <summary><c>+0x70</c>: the cores that fell asleep inside.</summary>
-    private readonly HashSet<IvpRigidBody> _asleep = [];
 
     /// <summary>A pair with a phantom becoming exact or filed — <c>FUN_180097940</c>.</summary>
     /// <param name="mindist">The pair, on no list.</param>
@@ -136,20 +133,10 @@ public sealed class IvpPhantom(IIvpPhantomListener listener, float extraGap = 0.
         second.Phantom?.PairLeft(first);
     }
 
-    /// <summary>A core revived, its pairs made again — the listener's slot 2, <c>FUN_18008ad40</c>.</summary>
-    /// <param name="core">The core.</param>
-    internal void Revived(IvpRigidBody core)
-    {
-        if (_asleep.Remove(core) && !_inside.ContainsKey(core))
-        {
-            listener.CoreLeft(core);
-        }
-    }
-
-    /// <summary>Whether a core is inside, or fell asleep there.</summary>
+    /// <summary>Whether a core is inside, and awake.</summary>
     /// <param name="core">The core.</param>
     /// <returns>Whether it is.</returns>
-    public bool Holds(IvpRigidBody core) => _inside.ContainsKey(core) || _asleep.Contains(core);
+    public bool Holds(IvpRigidBody core) => _inside.ContainsKey(core);
 
     private float ExtraGap => extraGap;
 
@@ -193,12 +180,7 @@ public sealed class IvpPhantom(IIvpPhantomListener listener, float extraGap = 0.
         }
 
         _inside[core] = 1;
-
-        // One that fell asleep in here was never told to have left.
-        if (!_asleep.Remove(core))
-        {
-            listener.CoreEntered(core);
-        }
+        listener.CoreEntered(core);
     }
 
     private void PairLeft(IvpCollisionObject other)
@@ -213,13 +195,6 @@ public sealed class IvpPhantom(IIvpPhantomListener listener, float extraGap = 0.
         }
 
         _inside.Remove(core);
-
-        if (other.MovementState == AsleepState)
-        {
-            _asleep.Add(core);
-            return;
-        }
-
         listener.CoreLeft(core);
     }
 

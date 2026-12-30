@@ -8703,7 +8703,9 @@ trigger and hangs an IVP buoyancy attacher on it.
 and minimized as any other, carry `0x1000` in their flags, and never reach the scheduler, so nothing strikes the water. A pair whose length is over
 zero is clear. One that is not is *inside* (`0x10400`), its phantom is told, and it is filed to be asked again when its hulls have moved as far as it
 is deep plus the gap (`FUN_180097940`, `FUN_1800983e0`). The phantom counts pairs per core: the first brings the core in, the last lets it out
-(`FUN_18008ae50`, `FUN_18008b0a0`). A core that falls asleep inside loses its pairs and is set aside instead, until it is revived (`FUN_18008ad40`).
+(`FUN_18008ae50`, `FUN_18008b0a0`). It has two kinds of listener. The core set's (`+0x68`), which the buoyancy is one of (`FUN_18008b450`), are told of a core that falls
+asleep as of any other that goes: its controller ends with its pairs, and the one it gets as it wakes knows nothing of the water dragged before. The phantom's own (`+0x20`), the
+game's touch events, are not: for them it is set aside until it is revived (`FUN_18008ad40`). *The first port kept the controller through the sleep, reading the second for both.*
 
 **A larger mindist counts as inside by its hull alone.** Slot 6 is called to say it is one, and its answer is thrown away: `TEST EAX,EAX` at
 `180098828` with no jump after it.
@@ -8715,7 +8717,8 @@ The impulse is that volume times the density times the step times gravity, upwar
 **The density is the water's times the body's own ratio** (`FUN_180017830`), and the ratio is what `SetVolume` makes of `volume` in the `.phy`:
 `mass / (0.0254³ · max( volume, 5 )) / the surface property's density` (`FUN_18001e290`), 1 without a `volume`. A corpse's limb weighs what its model's
 author wrote, not what flesh of its size would; the ratio takes that out again, so everything floats as its *stuff* would. A cube at rest has its
-stuff's density over 1000 of it under, whatever it weighs, which is what the conformance tests ask.
+stuff's density over 1000 of it under, whatever it weighs, which is what the conformance tests ask. An object with a shadow controller, or without
+`CALLBACK_DO_FLUID_SIMULATION`, has no density at all and is left alone; the client's own bodies are never such, so the port does not ask.
 
 **The grip** (`FUN_1800adab0`, `FUN_18008b8c0`). Each face the water runs against is pushed along the stream by half the density times the speed squared times
 ( `damping` · its area as the stream sees it + 0.05 · its area ), and turned back by a hundredth of what the stream along the face would turn. It is a small

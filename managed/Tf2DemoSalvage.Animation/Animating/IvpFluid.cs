@@ -101,6 +101,7 @@ public sealed class IvpFluid : IIvpPhantomListener
 /// <remarks>
 /// <code>
 /// density = the core's buoyancy ratio · the water's (FUN_180017830);  none → nothing
+///           (none, too, for one with a shadow controller or no CALLBACK_DO_FLUID_SIMULATION, which no body of the client's is: not asked here)
 /// a visible surface that grew scales the held current down (+0x34 / +0x30)
 /// each object:  the plane and the current in its frame;  FUN_1800ad720 over every triangle of its ledges
 ///     volume over 1e-10 →  −(volume · density) · step · gravity, pushed at the middle of what is under
@@ -119,7 +120,7 @@ public sealed class IvpBuoyancyController(IvpFluid fluid, IvpRigidBody core) : I
     /// <summary>The template's `friction_damp_factor`, <c>0x3d4ccccd</c>.</summary>
     private const float FrictionFactor = 0.05f;
 
-    /// <summary>The template's `torque_factor`, <c>0x3c23d70a</c>.</summary>
+    /// <summary>The template's `torque_factor`, its <c>+0x10</c>, <c>0x3c23d70a</c>; the same number at <c>+0x18</c> is a ball's.</summary>
     private const float TorqueFactor = 0.01f;
 
     /// <summary>The template's `viscosity_input_factor`, <c>0x3dcccccd</c>; its `viscosity_factor` is zero, so the held current never fades by itself.</summary>

@@ -112,7 +112,101 @@ public sealed class IvpFluidConformanceTests
         world.Simulation.Environment.Impacts.ShouldBe(0);
     }
 
-    /// <summary>One thrown out of the water is let go, and one taken out of the world leaves nothing behind.</summary>
+    /// <summary>What one step does to a cube wholly under that falls at 2 m/s, part by part.</summary>
+    /// <remarks>
+    /// Arithmetic from <c>FUN_1800adab0</c> and <c>FUN_18008bce0</c>. Its bottom, 0.04 m², faces the stream; its four sides lie along it, and the friction takes all five whole:
+    /// `500 · 2² · ( 0.01 · 0.04 + 0.05 · 5 · 0.04 )` = 20.8 N, beside the lift of 8 kg of water. The dragged water is a tenth of a second's share of 2 m/s, and is
+    /// scaled to nothing in the second step, whose surface is all new; so only the third runs past less.
+    /// </remarks>
+    [Test]
+    public void Advance_ACubeFallingUnderWater_IsLiftedAndHeldByArithmetic()
+    {
+        const float Step = 1f / 66f;
+        const float Gravity = 800f * IvpTransform.MetresPerInch;
+        const float Mass = 4f;
+        IvpRagdollWorld world = World(500f);
+        IvpRagdoll cube = Cube(world, Mass, 0f);
+        Run(world, 1);
+        IvpRigidBody core = cube.Bodies[0];
+        core.BuoyancyRatio.ShouldBe(1f, 1e-3f, "the control: it weighs what its stuff does");
+        core.Velocity = (0f, 2f, 0f);
+        IvpFluid water = new(1000f, 0.01f, (0f, 1f, 0f), 10f, (0f, Gravity, 0f));
+        water.CoreEntered(core);
+        IIvpUnitController controller = core.Controllers.Find(static one => one is IvpBuoyancyController).ShouldNotBeNull();
+
+        float lift = 8f * Gravity * Step / Mass;
+        Pushed().ShouldBe(-(lift + (20.8f * Step / Mass)), 1e-3f);
+        Pushed().ShouldBe(-(lift + (20.8f * Step / Mass)), 1e-3f);
+        float past = 1f - (0.1f * Step);
+        Pushed().ShouldBe(-(lift + (20.8f * past * past * Step / Mass)), 1e-3f);
+
+        // And it does not turn it: every push is through its middle.
+        core.PendingAngularVelocity.X.ShouldBe(0f, 1e-3f);
+        core.PendingAngularVelocity.Z.ShouldBe(0f, 1e-3f);
+
+        float Pushed()
+        {
+            core.PendingVelocity = (0f, 0f, 0f);
+            controller.Advance(core.Unit.ShouldNotBeNull(), [core], Step);
+            return core.PendingVelocity.Y;
+        }
+    }
+
+    /// <summary>One of two pieces is held once, from the first that comes in to the last that goes out.</summary>
+    [Test]
+    public void Simulate_ABodyOfTwoPieces_IsHeldOnceUntilBothAreOut()
+    {
+        // Eight kilograms that are lifted by as much when both are under, so it goes in whole. One 40 inches over the other.
+        IvpRagdollWorld world = World(2000f);
+        IvpPhantom water = world.AddMap([Water()], new Dictionary<int, Vector3>())[^1].Phantom.ShouldNotBeNull();
+        IvpRagdoll body = Of(world, 8f,Surface + 30f, (new Vector3(0f, 0.508f, 0f), new Vector3(Half)), (new Vector3(0f, -0.508f, 0f), new Vector3(Half)));
+        bool halfIn = false;
+        bool wholeIn = false;
+        for (int tick = 0; tick < 40; tick++)
+        {
+            Run(world, 1);
+            float middle = body.State()[0].Position.Z;
+            halfIn |= middle is < Surface + 10f and > Surface - 10f && Held() == 1;
+            wholeIn |= middle < Surface - 30f && Held() == 1;
+            Held().ShouldBeLessThan(2);
+        }
+
+        (halfIn, wholeIn).ShouldBe((true, true), "the control: it went in, a piece at a time");
+
+        body.AddVelocity(new Vector3(0f, 0f, 900f), Vector3.Zero);
+        Run(world, 25);
+        body.State()[0].Position.Z.ShouldBeGreaterThan(Surface + 40f, "the control: it is out");
+        Held().ShouldBe(0);
+        water.Holds(body.Bodies[0]).ShouldBeFalse();
+
+        int Held() => body.Bodies[0].Controllers.FindAll(static controller => controller is IvpBuoyancyController).Count;
+    }
+
+    /// <summary>One taken out of the world while it is in the water, awake or asleep there, leaves nothing behind.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Destroy_ACubeInWater_IsLetGo(bool asleep)
+    {
+        IvpRagdollWorld world = World(500f);
+        IvpPhantom water = world.AddMap([Water()], new Dictionary<int, Vector3>())[^1].Phantom.ShouldNotBeNull();
+        IvpRagdoll cube = Cube(world, 4f, Surface);
+        Run(world, 3);
+        IvpRigidBody core = cube.Bodies[0];
+
+        water.Holds(core).ShouldBeTrue("the control: it is in it");
+
+        if (asleep)
+        {
+            world.Simulation.Sleep(core.Unit.ShouldNotBeNull());
+        }
+
+        cube.Destroy();
+
+        water.Holds(core).ShouldBeFalse();
+        core.Controllers.ShouldNotContain(controller => controller is IvpBuoyancyController);
+    }
+
+    /// <summary>One thrown out of the water is let go.</summary>
     [Test]
     public void Simulate_ACubeThrownOutOfWater_IsLetGo()
     {
@@ -130,9 +224,9 @@ public sealed class IvpFluidConformanceTests
         cube.Bodies[0].Controllers.ShouldNotContain(controller => controller is IvpBuoyancyController);
     }
 
-    /// <summary>One that comes to rest in the water sleeps there, held, and floats on where it is when it is woken.</summary>
+    /// <summary>One that falls asleep in the water is let go, as its last pair ends, and held anew when it is woken.</summary>
     [Test]
-    public void Simulate_ACubeAsleepInWater_StaysHeldAndFloatsWhenWoken()
+    public void Simulate_ACubeAsleepInWater_IsLetGoAndFloatsWhenWoken()
     {
         IvpRagdollWorld world = World(500f);
         IvpPhantom water = world.AddMap([Water()], new Dictionary<int, Vector3>())[^1].Phantom.ShouldNotBeNull();
@@ -141,8 +235,8 @@ public sealed class IvpFluidConformanceTests
 
         world.Simulation.Sleep(cube.Bodies[0].Unit.ShouldNotBeNull());
         cube.Bodies[0].Unit.ShouldNotBeNull().State.ShouldBe(8, "the control: it sleeps");
-        water.Holds(cube.Bodies[0]).ShouldBeTrue();
-        cube.Bodies[0].Controllers.FindAll(static controller => controller is IvpBuoyancyController).Count.ShouldBe(1);
+        water.Holds(cube.Bodies[0]).ShouldBeFalse();
+        cube.Bodies[0].Controllers.ShouldNotContain(controller => controller is IvpBuoyancyController);
 
         world.Simulation.Wake(cube.Bodies[0].Unit.ShouldNotBeNull());
         Middle(world, cube).ShouldBe(Surface, 0.1f);
@@ -183,9 +277,11 @@ public sealed class IvpFluidConformanceTests
         };
     }
 
-    private static IvpRagdoll Cube(IvpRagdollWorld world, float mass, float height)
+    private static IvpRagdoll Cube(IvpRagdollWorld world, float mass, float height) => Of(world, mass, height, (Vector3.Zero, new Vector3(Half)));
+
+    private static IvpRagdoll Of(IvpRagdollWorld world, float mass, float height, params (Vector3 Centre, Vector3 Half)[] boxes)
     {
-        byte[] surface = IvpTestSurface.Bytes((Vector3.Zero, new Vector3(Half)));
+        byte[] surface = IvpTestSurface.Bytes(boxes);
         byte[] file =
         [
             .. BitConverter.GetBytes(16),

@@ -178,11 +178,6 @@ public sealed class IvpSimulation
             core.Offset08 = (float)((double)(surface.Deviation * 0.004f * surface.Radius) + distance);
         }
 
-        if (phantom is not null)
-        {
-            _phantoms.Add(phantom);
-        }
-
         return File(core, new IvpPolygonSurfaceManager(surface), material, phantom);
     }
 
@@ -467,12 +462,6 @@ public sealed class IvpSimulation
         }
 
         core.Objects.Clear();
-
-        // One that slept in water was never told to have left it (`IVP_Controller_Phantom`'s listener, slot 0).
-        foreach (IvpPhantom phantom in _phantoms)
-        {
-            phantom.Revived(core);
-        }
 
         // `CPhysicsEnvironment::DestroyObject`'s own swap-with-last out of `env+0x20`, and the drop of the core from the
         // active bucket that `FUN_180073700` opens with (`FUN_180075610` small-array, `FUN_1800758e0` hashed).
@@ -781,22 +770,11 @@ public sealed class IvpSimulation
         _units.Wake(unit, core =>
         {
             IvpUnitManager.Revive(core, Environment);
-            bool rebuilt = RebuildRestingContacts(core);
-
-            // "every object's listeners told": a phantom that kept it as it slept asks whether it is inside still.
-            foreach (IvpPhantom phantom in _phantoms)
-            {
-                phantom.Revived(core);
-            }
-
-            return rebuilt;
+            return RebuildRestingContacts(core);
         });
 
     private void BecomePhantom(IvpMindist mindist) =>
         IvpPhantom.Become(mindist, Collisions, MinimizeWithoutBudget, clear => Examine(clear, IvpRecheck.AfterMiss));
-
-    /// <summary>The map's water volumes.</summary>
-    private readonly List<IvpPhantom> _phantoms = [];
 
     /// <summary>The flags of a pair with a phantom, and their mask.</summary>
     private const int PhantomPairMask = 0x3000, PhantomPair = 0x1000;
