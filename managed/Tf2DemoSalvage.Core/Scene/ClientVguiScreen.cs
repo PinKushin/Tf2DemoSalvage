@@ -143,9 +143,18 @@ public sealed class ClientVguiScreen
     }
 
     /// <summary>`CTFWeaponInvis::GetControlPanelInfo` (`tf_weapon_invis.cpp:351-370`).</summary>
-    private static Face FaceOf(string model) =>
-        model.Contains("pocket", StringComparison.OrdinalIgnoreCase) ? Face.Pocket
-        : model.Contains("ttg_watch_spy", StringComparison.OrdinalIgnoreCase) ? Face.Timepiece
-        : model.Contains("hm_watch", StringComparison.OrdinalIgnoreCase) ? Face.Quackenbirdt
-        : Face.Bars;
+    private static Face FaceOf(string model)
+    {
+        if (model.Contains("pocket", StringComparison.OrdinalIgnoreCase))
+        {
+            return Face.Pocket;
+        }
+
+        if (model.Contains("ttg_watch_spy", StringComparison.OrdinalIgnoreCase))
+        {
+            return Face.Timepiece;
+        }
+
+        return model.Contains("hm_watch", StringComparison.OrdinalIgnoreCase) ? Face.Quackenbirdt : Face.Bars;
+    }
 }

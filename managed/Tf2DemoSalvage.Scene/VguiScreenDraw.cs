@@ -180,7 +180,7 @@ internal static class VguiScreenDraw
             return;
         }
 
-        Vector3 color = meter < 40f ? RedColor : meter < 100f ? YellowColor : GreenColor;
+        Vector3 color = meter switch { < 40f => RedColor, < 100f => YellowColor, _ => GreenColor };
         List<DetailSpriteVertex> into = cornersFor(front);
 
         // Its wedges are a square's, so on this one they reach past its edges, where the surface cuts them.

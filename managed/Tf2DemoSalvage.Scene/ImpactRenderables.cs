@@ -279,27 +279,6 @@ public sealed class ImpactRenderables
         }
     }
 
-    /// <summary>The face of a spy's watch, `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (`c_vguiscreen.cpp:213-219`, B1318): no view collates it.</summary>
-    /// <param name="screen">The screen.</param>
-    /// <param name="place">Its attachment, posed, as the view models' camera sees it.</param>
-    /// <param name="eye">The view's origin.</param>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public void AddToViewModel(ClientVguiScreen screen, ParticleControlPoint place, Vector3 eye)
-    {
-        ArgumentNullException.ThrowIfNull(screen);
-
-        place = VguiScreenDraw.ThroughAngles(place);
-
-        if (!VguiScreenDraw.FacesAway(place, eye))
-        {
-            _placement = null;
-            _start = _used;
-            _onViewModel = true;
-            VguiScreenDraw.Build(screen, place, _cornersFor);
-            _onViewModel = false;
-        }
-    }
-
     /// <summary>A map's smoke volume, likewise (B990).</summary>
     /// <param name="volume">The volume.</param>
     /// <param name="at">Where its entity is, which moves its box and not its puffs.</param>
@@ -328,6 +307,27 @@ public sealed class ImpactRenderables
             Collates((volume.Box.Min + at, volume.Box.Max + at), at, sees, placeOf))
         {
             ImpactDraw.Volume(volume, cells, eye, forward, right, up, CornersFor(material));
+        }
+    }
+
+    /// <summary>The face of a spy's watch, `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (`c_vguiscreen.cpp:213-219`, B1318): no view collates it.</summary>
+    /// <param name="screen">The screen.</param>
+    /// <param name="place">Its attachment, posed, as the view models' camera sees it.</param>
+    /// <param name="eye">The view's origin.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public void AddToViewModel(ClientVguiScreen screen, ParticleControlPoint place, Vector3 eye)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+
+        place = VguiScreenDraw.ThroughAngles(place);
+
+        if (!VguiScreenDraw.FacesAway(place, eye))
+        {
+            _placement = null;
+            _start = _used;
+            _onViewModel = true;
+            VguiScreenDraw.Build(screen, place, _cornersFor);
+            _onViewModel = false;
         }
     }
 
