@@ -199,6 +199,9 @@ public readonly record struct HudState(
     /// <summary>The local player's `GetNumActivePipebombs()` (tf_player_shared.cpp:13065; B1309).</summary>
     public int Pipebombs { get; init; }
 
+    /// <summary>The local Engineer's or Spy's `m_aObjects`, in its order (`DemoHost.LocalObjects`); null for another, and where the demo has none (B1309).</summary>
+    public IReadOnlyList<int>? OwnObjects { get; init; }
+
     /// <summary>The local player's `m_Shared.IsShieldEquipped()` (B1309).</summary>
     public bool ShieldEquipped { get; init; }
 
@@ -291,11 +294,14 @@ public readonly record struct HudState(
     /// <param name="index">The entity index.</param>
     public Core.Scene.SceneBuilding? Building(int index)
     {
-        foreach (Core.Scene.SceneBuilding building in Buildings ?? [])
+        // By index: an interface's enumerator is made anew each time, and a building's panel asks each frame.
+        IReadOnlyList<Core.Scene.SceneBuilding> all = Buildings ?? [];
+
+        for (int at = 0; at < all.Count; at++)
         {
-            if (building.EntityIndex == index)
+            if (all[at].EntityIndex == index)
             {
-                return building;
+                return all[at];
             }
         }
 

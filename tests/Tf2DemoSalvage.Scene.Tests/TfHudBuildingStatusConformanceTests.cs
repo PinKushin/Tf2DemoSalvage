@@ -71,7 +71,67 @@ public sealed class TfHudBuildingStatusConformanceTests
 
         parts.AddRange(Enumerable.Range(1, 3).Where(at => Shown(item, $"Icon_Sentry_{at}") && Shown(item, $"Icon_Upgrade_{at}")).Select(static at => $"level {at}"));
         string.Join(' ', parts).ShouldBe(shown);
-        ((VguiEditablePanel)item.FindChildByName("RunningPanel", recurseDown: true)!).DialogVariable("numkills").ShouldBe("5");
+        VguiEditablePanel running = (VguiEditablePanel)item.FindChildByName("RunningPanel", recurseDown: true)!;
+        (running.DialogVariable("numkills"), running.DialogVariable("numassists")).ShouldBe(("5", "2"));
+    }
+
+    /// <summary>Fewer than a quarter of its rockets are red (:710-717).</summary>
+    [TestCase(5, 255)]
+    [TestCase(4, 0)]
+    public void OnTick_FewRockets_AreRed(int rockets, int green)
+    {
+        (TfHudEngineerBuildings hud, HudViewport viewport) = Built();
+        Tick(hud, viewport, State(Sentry() with { UpgradeLevel = 3, SentryAmmoRockets = rockets }));
+        ((VguiProgressBar)hud.Items[0].FindChildByName("Rockets", recurseDown: true)!).FgColor.Green.ShouldBe((byte)green);
+    }
+
+    /// <summary>
+    /// One he carries is still his (tf_obj.cpp:883 has it "placing"; c_tf_player.cpp:7674 does not ask), and he has no other's; a blueprint is none of his yet,
+    /// for it is not in his list. Where a demo has no list it is whose he built.
+    /// </summary>
+    [TestCase(true, true, 1, true)]
+    [TestCase(true, false, 2, true)]
+    [TestCase(false, true, 1, true)]
+    [TestCase(false, false, 1, false)]
+    [TestCase(false, true, 2, false)]
+    public void OnTick_OneHeCarries_IsStillHis(bool listed, bool carried, int builder, bool shown)
+    {
+        (TfHudEngineerBuildings hud, HudViewport viewport) = Built();
+        HudState state = State(Sentry() with { Placing = true, Carried = carried, BuilderEntityIndex = builder });
+        Tick(hud, viewport, state with { OwnObjects = listed ? [55] : null });
+        Shown(hud.Items[0], "BuiltPanel").ShouldBe(shown);
+        Tick(hud, viewport, state with { OwnObjects = [] });
+        Shown(hud.Items[0], "BuiltPanel").ShouldBeFalse("a list without it");
+    }
+
+    /// <summary>An Engineer who carries his sentry is not told it has no ammunition (c_obj_sentrygun.cpp:570).</summary>
+    [Test]
+    public void AlertOf_ACarriedSentry_IsNotItsAmmunition() =>
+        TfHudBuildingStatusContainer.AlertOf(Sentry() with { Health = 150, SentryAmmoShells = 0, Carried = true }).ShouldBe(BuildingAlert.None);
+
+    /// <summary>The second sentry's health and ammunition stand in its own place, and no alarm slides out behind it (:409).</summary>
+    [Test]
+    public void OnTick_TheSecondSentry_HasItsOwnPlaceAndNoAlarm()
+    {
+        (TfHudEngineerBuildings hud, HudViewport viewport) = Built();
+        hud.SeekReset();
+        Tick(hud, viewport, State(Sentry() with { ObjectMode = 1, DisposableBuilding = true, Health = 10, SentryAmmoShells = 75 }));
+        viewport.Animations.UpdateAnimations(10f, viewport.Context!);
+        TfBuildingStatusItem item = hud.Items[4];
+        (Shown(item, "BuiltPanel"), Shown(hud.Items[0], "BuiltPanel"), Bar(item, "Shells"), Shown(item, "Icon_Sentry_1")).ShouldBe((true, false, 0.5f, true));
+        (((TfBuildingAlertTray)item.FindChildByName("AlertTray", recurseDown: true)!).Deployed, Shown(item, "WrenchIcon")).ShouldBe((0f, false));
+    }
+
+    /// <summary>Without a local player, or of another class, nothing warns (:1576).</summary>
+    [TestCase(false, Engineer)]
+    [TestCase(true, 3)]
+    public void OnTick_WithNobodyToWarn_IsSilent(bool local, int playerClass)
+    {
+        (TfHudEngineerBuildings hud, HudViewport viewport) = Built();
+        viewport.SoundEmitter = static _ => throw new System.InvalidOperationException("nobody is there to hear it");
+        HudState state = State(Sentry() with { Sapped = true }) with { HasLocalPlayer = local, PlayerClass = playerClass };
+        Tick(hud, viewport, state);
+        hud.ShouldDraw(state).ShouldBeFalse();
     }
 
     /// <summary>A mini has no level (:216).</summary>
@@ -171,6 +231,9 @@ public sealed class TfHudBuildingStatusConformanceTests
         viewport.Animations.UpdateAnimations(10f, viewport.Context!);
         TfBuildingAlertTray tray = (TfBuildingAlertTray)hud.Items[0].FindChildByName("AlertTray", recurseDown: true)!;
         (tray.Deployed, Shown(hud.Items[0], "SapperIcon")).ShouldBe((1f, true));
+
+        viewport.SetState(State() with { CurTime = 10.1f });
+        Painted(tray, viewport).Calls.ShouldContain("color 255 201 201 255", "a sapper's flashes three times as fast (:556)");
     }
 
     /// <summary>The dispenser's metal, of half as much in a mini one, and the way to its next level (:930-962).</summary>
@@ -199,7 +262,7 @@ public sealed class TfHudBuildingStatusConformanceTests
         (Shown(item, "FullyChargedPanel"), Shown(item, "ChargingPanel"), Bar(item, "Recharge")).ShouldBe((false, true, 0.6f));
 
         Tick(hud, viewport, State(entrance with { ObjectMode = SceneBuilding.TeleporterExit }));
-        (Shown(item, "BuiltPanel"), Shown(hud.Items[3], "BuiltPanel")).ShouldBe((false, true));
+        (Shown(item, "BuiltPanel"), Shown(hud.Items[3], "BuiltPanel"), Bar(hud.Items[3], "Upgrade")).ShouldBe((false, true, 0.25f));
     }
 
     /// <summary>The second sentry's place is there only where he bought one (:1223-1262).</summary>
@@ -226,6 +289,7 @@ public sealed class TfHudBuildingStatusConformanceTests
         hud.ShouldDraw(state with { ObserverMode = ObserverModes.FreezeCam }).ShouldBeFalse();
         hud.ShouldDraw(state with { HideHud = HudVisibility.HideBuildingStatus }).ShouldBeFalse();
         hud.ShouldDraw(state with { Rules = default(SceneGameRules) with { ShowMatchSummary = true } }).ShouldBeFalse();
+        hud.ShouldDraw(state with { Rules = default(SceneGameRules) with { ActiveMinigame = true } }).ShouldBeFalse();
     }
 
     /// <summary>A Spy's sapper shows what it is on, by its picture and health, and nothing while he has none out (:1106-1142).</summary>
@@ -244,8 +308,15 @@ public sealed class TfHudBuildingStatusConformanceTests
         SceneBuilding theirs = Sentry() with { EntityIndex = 90, BuilderEntityIndex = 2, Health = 54, MaxHealth = 216, UpgradeLevel = 3 };
         Tick(hud, viewport, his with { Buildings = [theirs, sapper] });
         (item.Visible, Bar(item, "TargetHealth"), Icon(item, "TargetIcon")).ShouldBe((true, 0.25f, "obj_status_sentrygun_3"));
+        Tick(hud, viewport, his with { Buildings = [theirs with { UpgradeLevel = 1 }, sapper] });
+        Icon(item, "TargetIcon").ShouldBe("obj_status_sentrygun_3", "only another kind of building changes it (:1131)");
         Tick(hud, viewport, his with { Buildings = [theirs with { ObjectType = SceneBuilding.Dispenser }, sapper] });
         Icon(item, "TargetIcon").ShouldBe("obj_status_dispenser");
+
+        // Of two it is the first in his list, whatever their entities.
+        SceneBuilding[] two = [theirs, theirs with { EntityIndex = 91, Health = 108 }, sapper, sapper with { EntityIndex = 57, Parent = 91 }];
+        Tick(hud, viewport, his with { Buildings = two, OwnObjects = [57, 56] });
+        Bar(item, "TargetHealth").ShouldBe(0.5f);
         Tick(hud, viewport, his with { Buildings = [sapper] });
         Bar(item, "TargetHealth").ShouldBe(0f);
         (hud.ShouldDraw(his), hud.ShouldDraw(State())).ShouldBe((true, false));

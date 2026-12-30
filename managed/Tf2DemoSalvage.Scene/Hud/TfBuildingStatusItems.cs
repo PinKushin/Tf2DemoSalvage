@@ -15,6 +15,8 @@ public sealed class TfSentryStatusItem(VguiPanel parent, bool disposable) : TfBu
     /// <summary>`SENTRYGUN_MAX_ROCKETS` (tf_shareddefs.h:1357).</summary>
     private const float MaxRockets = 20f;
 
+    private static readonly string[] LevelIcons = ["Icon_Sentry_1", "Icon_Sentry_2", "Icon_Sentry_3"];
+
     private (byte, byte, byte, byte) _low = (255, 0, 0, 255), _normal = (255, 255, 255, 255);
 
     /// <inheritdoc/>
@@ -40,13 +42,13 @@ public sealed class TfSentryStatusItem(VguiPanel parent, bool disposable) : TfBu
             return;
         }
 
-        Running?.SetDialogVariable("numkills", sentry.Kills);
-        Running?.SetDialogVariable("numassists", sentry.Assists);
+        Say(RunningPanel, "numkills", sentry.Kills);
+        Say(RunningPanel, "numassists", sentry.Assists);
         ShowAmmo("Shells", (sentry.SentryAmmoShells ?? 0) / (float)TfHudBuildingStatusContainer.MaxShells(sentry));
 
         for (int level = 1; level <= 3; level++)
         {
-            SetVisible(this, $"Icon_Sentry_{level}", sentry.UpgradeLevel == level);
+            SetVisible(LevelIcons[level - 1], sentry.UpgradeLevel == level);
         }
 
         if (disposable)
@@ -56,13 +58,13 @@ public sealed class TfSentryStatusItem(VguiPanel parent, bool disposable) : TfBu
 
         ShowAmmo("Rockets", (sentry.SentryAmmoRockets ?? 0) / MaxRockets);
         ShowUpgrade(sentry);
-        SetVisible(Running, "RocketIcon", sentry.UpgradeLevel == 3);
-        SetVisible(Running, "Rockets", sentry.UpgradeLevel == 3);
+        SetVisible("RocketIcon", sentry.UpgradeLevel == 3);
+        SetVisible("Rockets", sentry.UpgradeLevel == 3);
     }
 
     private void ShowAmmo(string bar, float share)
     {
-        if (SetProgress(Running, bar, share) is { } shown)
+        if (SetProgress(bar, share) is { } shown)
         {
             shown.FgColor = share < 0.25f ? _low : _normal;
         }
@@ -85,7 +87,7 @@ public sealed class TfDispenserStatusItem(VguiPanel parent)
         if (building is { } dispenser)
         {
             // `MINI_DISPENSER_MAX_METAL` and `DISPENSER_MAX_METAL_AMMO` (tf_shareddefs.h:1360-1361).
-            SetProgress(Running, "Ammo", (dispenser.DispenserAmmoMetal ?? 0) / (dispenser.MiniBuilding ? 200f : 400f));
+            SetProgress("Ammo", (dispenser.DispenserAmmoMetal ?? 0) / (dispenser.MiniBuilding ? 200f : 400f));
             ShowUpgrade(dispenser);
         }
     }
@@ -122,15 +124,15 @@ public sealed class TfTeleporterStatusItem(VguiPanel parent, bool exit) : TfBuil
         }
 
         bool charges = teleporter.TeleporterState == Recharging;
-        SetVisible(Running, "ChargingPanel", charges);
-        SetVisible(Running, "FullyChargedPanel", !charges);
-        (Running?.FindChildByName("FullyChargedPanel") as VguiEditablePanel)?.SetDialogVariable("timesused", teleporter.TimesUsed);
+        SetVisible("ChargingPanel", charges);
+        SetVisible("FullyChargedPanel", !charges);
+        Say("FullyChargedPanel", "timesused", teleporter.TimesUsed);
 
         if (charges && teleporter.TeleporterRechargeDuration is { } duration and > 0f)
         {
             // `GetChargeTime` (c_obj_teleporter.cpp): what is left, never below 0.
             float left = Math.Max((teleporter.TeleporterRechargeTime ?? 0f) - state.CurTime, 0f);
-            SetProgress(Running?.FindChildByName("ChargingPanel"), "Recharge", 1f - (left / duration));
+            SetProgress("Recharge", 1f - (left / duration));
         }
     }
 }
@@ -140,6 +142,9 @@ public sealed class TfTeleporterStatusItem(VguiPanel parent, bool exit) : TfBuil
 public sealed class TfSapperStatusItem(VguiPanel parent)
     : TfBuildingStatusItem(parent, "resource/UI/hud_obj_sapper.res", SceneBuilding.Sapper, 0, tall: false)
 {
+    // `m_iTargetType`.
+    private int _targetType = -1;
+
     /// <inheritdoc/>
     public override string ClassName => "CBuildingStatusItem_Sapper";
 
@@ -156,20 +161,29 @@ public sealed class TfSapperStatusItem(VguiPanel parent)
 
         if (sapper.Parent is not { } on || state.Building(on) is not { } target)
         {
-            SetProgress(Running, "TargetHealth", 0f);
+            SetProgress("TargetHealth", 0f);
             return;
         }
 
-        SetProgress(Running, "TargetHealth", target.Health / (float)Math.Max(target.MaxHealth, 1));
+        SetProgress("TargetHealth", target.Health / (float)Math.Max(target.MaxHealth, 1));
 
-        // `GetHudStatusIcon` (c_baseobject.cpp, c_obj_sentrygun.cpp; scripts/objects.txt).
-        (Running?.FindChildByName("TargetIcon") as VguiIconPanel)?.SetIcon(target.ObjectType switch
+        // **Only another kind of building changes the picture** (:1131), so a sentry sapped after a lesser one keeps that one's.
+        if (atOnce || _targetType != target.ObjectType)
         {
-            SceneBuilding.Dispenser => "obj_status_dispenser",
-            SceneBuilding.Teleporter => "obj_status_tele_entrance",
-            _ => $"obj_status_sentrygun_{(target.UpgradeLevel is 2 or 3 ? target.UpgradeLevel : 1)}",
-        });
+            _targetType = target.ObjectType;
+            (Part("TargetIcon") as VguiIconPanel)?.SetIcon(IconOf(target));
+        }
     }
+
+    /// <summary>`GetHudStatusIcon` (c_baseobject.cpp:1044, c_obj_sentrygun.cpp:536; scripts/objects.txt).</summary>
+    private static string IconOf(SceneBuilding target) => (target.ObjectType, target.UpgradeLevel) switch
+    {
+        (SceneBuilding.Dispenser, _) => "obj_status_dispenser",
+        (SceneBuilding.Teleporter, _) => "obj_status_tele_entrance",
+        (_, 2) => "obj_status_sentrygun_2",
+        (_, 3) => "obj_status_sentrygun_3",
+        _ => "obj_status_sentrygun_1",
+    };
 }
 
 /// <summary>`CBuildingHealthBar` (tf_hud_building_status.cpp:49-101): a bar of segments from the foot up, with an empty one behind it.</summary>

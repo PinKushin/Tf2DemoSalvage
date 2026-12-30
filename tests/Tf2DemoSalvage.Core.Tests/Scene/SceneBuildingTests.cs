@@ -72,7 +72,7 @@ public sealed class SceneBuildingTests
             Int("DT_SentrygunLocalData", "m_iAssists", 2));
         Put(table, 56, 2, "CObjectTeleporter", Int("DT_BaseObject", "m_iObjectType", 1), Int("DT_ObjectTeleporter", "m_iTimesUsed", 7));
 
-        ClientReads.ReadFrame(1, table, null, null, static _ => false, static _ => null, new NameTable(), 0f).Buildings.ShouldNotBeNull()
+        ClientReads.ReadFrame(1, table, null, null, static _ => false, static _ => null, new NameTable(), 0f, new MannVsMachineTally(), 0).Buildings.ShouldNotBeNull()
             .Select(static building => (building.Kills, building.Assists, building.TimesUsed)).ShouldBe([(5, 2, 0), (0, 0, 7)]);
     }
 

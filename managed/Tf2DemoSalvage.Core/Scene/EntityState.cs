@@ -1646,6 +1646,11 @@ public sealed partial class EntityState
             ? value.AsArray[element].AsVector
             : null;
 
+    /// <summary>Whether an array was sent, be it empty.</summary>
+    /// <param name="key">Qualified name.</param>
+    /// <returns>True where it was.</returns>
+    public bool HasElements(string key) => _properties.TryGetValue(key, out PropertyValue value) && value.Kind == PropertyValueKind.Array;
+
     /// <summary>Reads an array of whole numbers, which arrives as one value like <see cref="VectorElement"/>'s.</summary>
     /// <param name="key">Qualified name.</param>
     /// <returns>Its elements; empty if absent or of another kind.</returns>

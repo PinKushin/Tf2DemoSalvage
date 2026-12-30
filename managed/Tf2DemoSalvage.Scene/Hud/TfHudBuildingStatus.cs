@@ -96,10 +96,19 @@ public abstract class TfHudBuildingStatusContainer : VguiPanel, IHudElement, IVg
         }
 
         HudState state = viewport.State;
+
+        // Of another class he has none of these, so there is nothing to lay out and nothing to warn of.
+        if (!state.HasLocalPlayer || state.PlayerClass != PlayerClass)
+        {
+            (_alert, _sought) = (BuildingAlert.None, false);
+            return;
+        }
+
         BuildingAlert worst = BuildingAlert.None;
 
-        foreach (TfBuildingStatusItem item in Items)
+        for (int at = 0; at < Items.Count; at++)
         {
+            TfBuildingStatusItem item = Items[at];
             SceneBuilding? building = item.Of(state);
             item.Show(building, state, _sought);
 
@@ -127,7 +136,7 @@ public abstract class TfHudBuildingStatusContainer : VguiPanel, IHudElement, IVg
             _sought = false;
         }
 
-        if (_alert >= BuildingAlert.VeryLowAmmo && state.CurTime >= _nextBeep && _beeps > 0 && state.HasLocalPlayer)
+        if (_alert >= BuildingAlert.VeryLowAmmo && state.CurTime >= _nextBeep && _beeps > 0)
         {
             viewport.SoundEmitter?.Invoke("Hud.Warning");
 
@@ -210,7 +219,7 @@ public sealed class TfHudEngineerBuildings : TfHudBuildingStatusContainer
     {
         base.OnTick();
 
-        if (HudViewport.Of(this) is { } viewport)
+        if (HudViewport.Of(this) is { } viewport && ShouldDraw(viewport.State))
         {
             HudState state = viewport.State;
             _disposable.Visible = state.Rules.UsesUpgrades && state.Player(state.LocalIndex) is { } player
@@ -239,7 +248,14 @@ public abstract class TfBuildingStatusItem : VguiEditablePanel
 {
     private readonly string _resFile;
     private readonly int _type, _mode;
-    private readonly string _background;
+    private readonly (string None, string Red, string Blue) _grounds;
+    private readonly Dictionary<string, VguiPanel?> _parts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _said = new(StringComparer.Ordinal);
+
+    /// <summary>`m_pRunningPanel`'s name.</summary>
+    protected const string RunningPanel = "RunningPanel";
+
+    private static readonly string[] UpgradeIcons = ["Icon_Upgrade_1", "Icon_Upgrade_2", "Icon_Upgrade_3"];
 
     /// <summary>`CBuildingStatusItem( parent, szLayout, iObjectType, iObjectMode )`.</summary>
     /// <param name="parent">The container.</param>
@@ -251,14 +267,10 @@ public abstract class TfBuildingStatusItem : VguiEditablePanel
         : base(parent, "BuildingStatusItem")
     {
         (_resFile, _type, _mode) = (resFile, type, mode);
-        _background = tall ? "obj_status_background_tall_" : "obj_status_background_";
+        _grounds = tall
+            ? ("obj_status_background_tall_disabled", "obj_status_background_tall_red", "obj_status_background_tall_blue")
+            : ("obj_status_background_disabled", "obj_status_background_red", "obj_status_background_blue");
     }
-
-    /// <summary>`m_pBuiltPanel`.</summary>
-    protected VguiPanel? Built => FindChildByName("BuiltPanel");
-
-    /// <summary>`m_pRunningPanel`.</summary>
-    protected VguiEditablePanel? Running => Built?.FindChildByName("RunningPanel") as VguiEditablePanel;
 
     /// <inheritdoc/>
     /// <remarks>`ApplySchemeSettings` (:159) keeps its place over the `.res`'.</remarks>
@@ -267,17 +279,40 @@ public abstract class TfBuildingStatusItem : VguiEditablePanel
         (int x, int y) = (X, Y);
         LoadControlSettings(_resFile, context);
         (X, Y) = (x, y);
+        _parts.Clear();
+        _said.Clear();
         base.ApplySchemeSettings(context);
     }
 
-    /// <summary>`GetObjectOfType` (c_tf_player.cpp): his own of this kind.</summary>
+    /// <summary>
+    /// `GetObjectOfType` (c_tf_player.cpp:7674): the first of this kind in `m_aObjects`, one he carries among them. **Where a demo sends no such list** it is
+    /// the first he built, less a blueprint that is not placed yet.
+    /// </summary>
     /// <param name="state">The game state.</param>
     /// <returns>It, or null.</returns>
     public SceneBuilding? Of(HudState state)
     {
-        foreach (SceneBuilding building in state.Buildings ?? [])
+        if (state.OwnObjects is { } own)
         {
-            if (building.BuilderEntityIndex == state.LocalIndex && building.ObjectType == _type && building.ObjectMode == _mode && !building.Placing)
+            // By index, here and below: an interface's enumerator is made anew each frame.
+            for (int at = 0; at < own.Count; at++)
+            {
+                if (state.Building(own[at]) is { } his && IsOfThisKind(his))
+                {
+                    return his;
+                }
+            }
+
+            return null;
+        }
+
+        IReadOnlyList<SceneBuilding> all = state.Buildings ?? [];
+
+        for (int at = 0; at < all.Count; at++)
+        {
+            SceneBuilding building = all[at];
+
+            if (building.BuilderEntityIndex == state.LocalIndex && IsOfThisKind(building) && (building.Carried || !building.Placing))
             {
                 return building;
             }
@@ -286,39 +321,41 @@ public abstract class TfBuildingStatusItem : VguiEditablePanel
         return null;
     }
 
+    private bool IsOfThisKind(SceneBuilding building) => building.ObjectType == _type && building.ObjectMode == _mode;
+
     /// <summary>`PerformLayout` (:175) and `OnTick` (:319).</summary>
     /// <param name="building">The building, or null.</param>
     /// <param name="state">The game state.</param>
     /// <param name="atOnce">Whether its tray stands where it would end, as after a seek.</param>
     public virtual void Show(SceneBuilding? building, HudState state, bool atOnce)
     {
-        SetVisible(this, "NotBuiltPanel", building is null);
-        SetVisible(this, "BuiltPanel", building is not null);
+        SetVisible("NotBuiltPanel", building is null);
+        SetVisible("BuiltPanel", building is not null);
 
-        TfBuildingAlertTray? tray = Built?.FindChildByName("AlertTray") as TfBuildingAlertTray;
+        TfBuildingAlertTray? tray = Part("AlertTray") as TfBuildingAlertTray;
 
         if (building is not { } mine)
         {
-            (FindChildByName("Background") as VguiIconPanel)?.SetIcon(_background + "disabled");
+            (Part("Background") as VguiIconPanel)?.SetIcon(_grounds.None);
             tray?.Forget();
             ShowAlert(tray, BuildingAlert.None, atOnce);
             return;
         }
 
-        (FindChildByName("Background") as VguiIconPanel)?.SetIcon(_background + (state.Team == SceneTeams.Red ? "red" : "blue"));
-        SetVisible(Built, "BuildingPanel", mine.Building);
-        SetVisible(Built, "RunningPanel", !mine.Building);
+        (Part("Background") as VguiIconPanel)?.SetIcon(state.Team == SceneTeams.Red ? _grounds.Red : _grounds.Blue);
+        SetVisible("BuildingPanel", mine.Building);
+        SetVisible(RunningPanel, !mine.Building);
 
         for (int level = 1; level <= 3; level++)
         {
-            SetVisible(Built, $"Icon_Upgrade_{level}", !mine.Building && !mine.MiniBuilding && mine.UpgradeLevel == level);
+            SetVisible(UpgradeIcons[level - 1], !mine.Building && !mine.MiniBuilding && mine.UpgradeLevel == level);
         }
 
-        SetProgress(Built, "Health", mine.Health / (float)Math.Max(mine.MaxHealth, 1));
+        SetProgress("Health", mine.Health / (float)Math.Max(mine.MaxHealth, 1));
 
         if (mine.Building)
         {
-            SetProgress(Built?.FindChildByName("BuildingPanel"), "BuildingProgress", mine.PercentageConstructed);
+            SetProgress("BuildingProgress", mine.PercentageConstructed);
         }
 
         ShowAlert(tray, mine.DisposableBuilding ? BuildingAlert.None : TfHudBuildingStatusContainer.AlertOf(mine), atOnce);
@@ -328,8 +365,8 @@ public abstract class TfBuildingStatusItem : VguiEditablePanel
     private void ShowAlert(TfBuildingAlertTray? tray, BuildingAlert alert, bool atOnce)
     {
         bool ready = atOnce || tray?.Deployed >= 1f;
-        SetVisible(Built, "WrenchIcon", ready && alert is not (BuildingAlert.None or BuildingAlert.Sapper));
-        SetVisible(Built, "SapperIcon", ready && alert == BuildingAlert.Sapper);
+        SetVisible("WrenchIcon", ready && alert is not (BuildingAlert.None or BuildingAlert.Sapper));
+        SetVisible("SapperIcon", ready && alert == BuildingAlert.Sapper);
         tray?.Show(alert, atOnce);
     }
 
@@ -337,31 +374,55 @@ public abstract class TfBuildingStatusItem : VguiEditablePanel
     /// <param name="building">The building.</param>
     protected void ShowUpgrade(SceneBuilding building)
     {
-        SetProgress(Running, "Upgrade", building.UpgradeMetal / (float)Math.Max(building.UpgradeMetalRequired, 1));
-        SetVisible(Running, "Upgrade", building.UpgradeLevel < 3);
-        SetVisible(Running, "UpgradeIcon", building.UpgradeLevel < 3);
+        SetProgress("Upgrade", building.UpgradeMetal / (float)Math.Max(building.UpgradeMetalRequired, 1));
+        SetVisible("Upgrade", building.UpgradeLevel < 3);
+        SetVisible("UpgradeIcon", building.UpgradeLevel < 3);
     }
 
-    /// <summary>Shows or hides a child.</summary>
-    /// <param name="parent">The parent.</param>
-    /// <param name="name">The child.</param>
-    /// <param name="visible">Whether it shows.</param>
-    protected static void SetVisible(VguiPanel? parent, string name, bool visible)
+    /// <summary>A panel of its file, wherever it stands in it: looked for once a layout, as the engine holds each from its constructor.</summary>
+    /// <param name="name">The panel's name.</param>
+    /// <returns>It, or null.</returns>
+    protected VguiPanel? Part(string name)
     {
-        if (parent?.FindChildByName(name) is { } child)
+        if (!_parts.TryGetValue(name, out VguiPanel? part))
         {
-            child.Visible = visible;
+            _parts[name] = part = FindChildByName(name, recurseDown: true);
+        }
+
+        return part;
+    }
+
+    /// <summary>`SetDialogVariable( name, int )`, where it is another number than before: it writes out the number and goes through every label.</summary>
+    /// <param name="panel">The panel whose labels it is for.</param>
+    /// <param name="variable">The variable.</param>
+    /// <param name="value">Its value.</param>
+    protected void Say(string panel, string variable, int value)
+    {
+        if ((!_said.TryGetValue(variable, out int before) || before != value) && Part(panel) is VguiEditablePanel labels)
+        {
+            _said[variable] = value;
+            labels.SetDialogVariable(variable, value);
+        }
+    }
+
+    /// <summary>Shows or hides a part.</summary>
+    /// <param name="name">The part.</param>
+    /// <param name="visible">Whether it shows.</param>
+    protected void SetVisible(string name, bool visible)
+    {
+        if (Part(name) is { } part)
+        {
+            part.Visible = visible;
         }
     }
 
     /// <summary>Sets a bar.</summary>
-    /// <param name="parent">The parent.</param>
     /// <param name="name">The bar.</param>
     /// <param name="progress">How full.</param>
     /// <returns>The bar.</returns>
-    protected static VguiProgressBar? SetProgress(VguiPanel? parent, string name, float progress)
+    protected VguiProgressBar? SetProgress(string name, float progress)
     {
-        VguiProgressBar? bar = parent?.FindChildByName(name) as VguiProgressBar;
+        VguiProgressBar? bar = Part(name) as VguiProgressBar;
         bar?.SetProgress(progress);
         return bar;
     }

@@ -91,9 +91,13 @@ public static class HudStates
             KeyLookupBinding = bindings is null ? null : bindings.KeyForCommand,
             PlaceOf = index => PlaceOf(host.Entities?.Get(index)),
             Pipebombs = PipebombsOf(host, players),
+            OwnObjects = host.Entities?.Get(host.LocalPlayer ?? 0)?.PlayerClass is Spy or Engineer ? host.LocalObjects() : null,
             ShieldEquipped = host.LocalShieldEquipped,
         };
     }
+
+    /// <summary>`TF_CLASS_SPY` and `TF_CLASS_ENGINEER`, who alone have objects.</summary>
+    private const int Spy = 8, Engineer = 9;
 
     /// <summary>`GetNumActivePipebombs` (tf_player_shared.cpp:13065): a Demoman's, by the launcher he has.</summary>
     private static int PipebombsOf(DemoHost host, List<ScenePlayer> players)
