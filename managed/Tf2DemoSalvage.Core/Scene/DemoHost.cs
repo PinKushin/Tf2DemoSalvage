@@ -2904,13 +2904,7 @@ public sealed partial class DemoHost : IDisposable
     {
         DemoSchema schema = SendTableParser.Parse(command.Payload.Span, _state.NetworkProtocol);
         _decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
-        _table = new EntityStateTable(_decoder)
-        {
-            HasOldObjectNumbers = ObjectNumbers.AreOld(schema),
-            HealedCondition = ConditionNumbers.HealedOf(schema),
-            HasOldObserverModes = ObserverModes.AreOld(schema),
-            Weapons = WeaponNumbers.Of(schema, _state.NetworkProtocol),
-        };
+        _table = EntityStateTable.Of(_decoder, schema, _state.NetworkProtocol);
         _cameras = new PointCameraFeed();
         _occluders = new OccluderFeed();
         _table.Clock.IntervalPerTick = IntervalPerTick;

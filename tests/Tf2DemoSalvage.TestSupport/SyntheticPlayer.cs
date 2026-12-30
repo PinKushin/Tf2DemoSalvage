@@ -254,7 +254,8 @@ internal static class SyntheticPlayer
     /// **32 bits unsigned, because the conditions are a bitfield and bit 31 is a real condition.**
     /// A signed 32-bit read makes the top bit negative, and `InCond` tests it by mask.
     /// </remarks>
-    public static DemoSchema SchemaWithConditions()
+    /// <param name="bits">How wide <c>m_nPlayerCond</c> is.</param>
+    public static DemoSchema SchemaWithConditions(int bits = 32)
     {
         DemoSchema baseline = Schema(OriginTable.NonLocal);
 
@@ -277,7 +278,7 @@ internal static class SyntheticPlayer
 
         tables.Add(new SendTable("DT_TFPlayerShared", NeedsDecoder: true,
         [
-            UnsignedInt("m_nPlayerCond", bits: 32),
+            UnsignedInt("m_nPlayerCond", bits),
             UnsignedInt("m_nPlayerCondEx", bits: 32),
             UnsignedInt("m_nPlayerCondEx2", bits: 32),
             UnsignedInt("m_nPlayerCondEx3", bits: 32),
@@ -459,11 +460,22 @@ internal static class SyntheticPlayer
     /// <param name="sourceTv">Whether <c>svc_ServerInfo</c> says SourceTV recorded it.</param>
     /// <param name="states">One entry per snapshot: the tick, the <c>m_nPlayerCond</c> word and the list's bits.</param>
     public static byte[] DemoOfConditionListOverTicks(
-        float intervalPerTick, byte playerSlot, bool sourceTv, params (int Tick, int Conditions, int List)[] states)
+        float intervalPerTick, byte playerSlot, bool sourceTv, params (int Tick, int Conditions, int List)[] states) =>
+        DemoOfConditionsByWidth(32, intervalPerTick, playerSlot, sourceTv, states);
+
+    /// <summary>The same with <c>m_nPlayerCond</c> as wide as a demo of its time had it (B1301).</summary>
+    /// <param name="width">How many bits it has.</param>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="playerSlot">The recording's slot, 0 for the player's own.</param>
+    /// <param name="sourceTv">Whether <c>svc_ServerInfo</c> says SourceTV recorded it.</param>
+    /// <param name="states">One entry per snapshot: the tick, the <c>m_nPlayerCond</c> word and the list's bits.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfConditionsByWidth(
+        int width, float intervalPerTick, byte playerSlot, bool sourceTv, params (int Tick, int Conditions, int List)[] states)
     {
         ArgumentNullException.ThrowIfNull(states);
 
-        DemoSchema schema = SchemaWithConditions();
+        DemoSchema schema = SchemaWithConditions(width);
         EntityDecoder decoder = new(
             schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 

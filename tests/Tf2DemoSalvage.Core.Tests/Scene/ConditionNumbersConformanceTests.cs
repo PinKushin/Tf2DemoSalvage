@@ -62,6 +62,13 @@ public sealed class ConditionNumbersConformanceTests
         now.ShouldBe(default(PlayerConditions).With(condition, true));
     }
 
+    /// <summary>A played demo of autumn 2008 has him burn by bit 14, and one of a width nobody has seen is left as it was sent.</summary>
+    [TestCase(15, Burning)]
+    [TestCase(17, 14)]
+    public void Play_APlayerWithBit14_HasTheConditionOfThatWidth(int width, int condition) =>
+        PlayedDemo.Build(SyntheticPlayer.DemoOfConditionsByWidth(width, 0.015f, playerSlot: 32, sourceTv: true, (100, 1 << 14, 0)))
+            .PlayersAt(100).ShouldHaveSingleItem().Conditions.ShouldBe(default(PlayerConditions).With(condition, true));
+
     /// <summary>`OBS_MODE_ROAMING` was 6 until Pass Time's point of interest took that (shareddefs.h:499); the modes before it did not move.</summary>
     [TestCase("CTFPlayer", 6, ObserverModes.Roaming)]
     [TestCase("CTFPlayer", 5, ObserverModes.Chase)]

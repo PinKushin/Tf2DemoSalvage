@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </code>
 /// *Read* in `CTFPlayerShared::OnConditionAdded` and `OnConditionRemoved` of the clients of 2007, March 2008, July 2009 and July 2010: those before the healed one have
 /// today's numbers in each. *Measured*: `m_nNumHealers` rises with the healed one in the others, and ten matches of 2008 beside their copies rewritten for today's TF2 have
-/// 13 and 14 where those have 21 and 22.
+/// 13 and 14 where those have 21 and 22. *Interpolated*: jarate in the first half of 2010 and bleeding in May and June, by the width and the order on both sides.
 /// **The width of `m_nPlayerCond` tells which**, a bit for each there was; the protocol is 15 on both sides of three of these. No demo at hand has another width below 26, and
 /// one that had is left as it is.
 /// </remarks>

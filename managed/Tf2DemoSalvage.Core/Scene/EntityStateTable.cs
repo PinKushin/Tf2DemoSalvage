@@ -41,6 +41,18 @@ public sealed class EntityStateTable
         _baselines = baselines;
     }
 
+    /// <summary>The table of a demo, which knows what TF2 of its time numbered otherwise.</summary>
+    /// <param name="baselines">As the constructor's.</param>
+    /// <param name="schema">Its schema.</param>
+    /// <param name="protocol">Its network protocol.</param>
+    internal static EntityStateTable Of(IEntityBaselines baselines, DemoSchema schema, int protocol) => new(baselines)
+    {
+        HasOldObjectNumbers = ObjectNumbers.AreOld(schema),
+        HealedCondition = ConditionNumbers.HealedOf(schema),
+        HasOldObserverModes = ObserverModes.AreOld(schema),
+        Weapons = WeaponNumbers.Of(schema, protocol),
+    };
+
     /// <summary>Whether the demo has the old numbers of what an engineer builds (<see cref="ObjectNumbers.AreOld"/>).</summary>
     public bool HasOldObjectNumbers { get; init; }
 
