@@ -64,6 +64,21 @@ public sealed class VguiDrawListConformanceTests
         list.Quads.ShouldBeEmpty();
     }
 
+    /// <summary>A quad's detail has its own coordinates only where they are given (tf_hud_building_status.cpp:572, B1309), and none is drawn at no alpha.</summary>
+    [Test]
+    public void DrawTexturedQuadSeparateDetail_WithItsOwnCoordinates_CarriesThem()
+    {
+        VguiDrawList list = Current(out _, useInset: false);
+
+        list.DrawSetColor((255, 255, 255, 255));
+        list.DrawTexturedQuad(0f, 0f, 5f, 5f, 0.25f, 0f, 0.75f, 1f);
+        list.DrawTexturedQuadSeparateDetail(0f, 0f, 5f, 5f, 0.25f, 0f, 0.75f, 1f, (0f, 0.125f, 0.5f, 0.875f));
+        list.DrawSetColor((255, 255, 255, 0));
+        list.DrawTexturedQuadSeparateDetail(0f, 0f, 5f, 5f, 0f, 0f, 1f, 1f, (0f, 0f, 1f, 1f));
+
+        System.Linq.Enumerable.Select(list.Quads, static quad => (quad.S0, quad.S1, quad.DetailUvs)).ShouldBe([(0.25f, 0.75f, null), (0.25f, 0.75f, (0f, 0.125f, 0.5f, 0.875f))]);
+    }
+
     [Test]
     public void DrawTexturedRect_CutByTheClip_InterpolatesItsTextureCoordinates()
     {

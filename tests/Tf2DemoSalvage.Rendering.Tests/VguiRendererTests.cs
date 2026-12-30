@@ -23,12 +23,18 @@ public sealed class VguiRendererTests
         data[4].ShouldBe(1f, "red");
     }
 
-    /// <summary>The capture arrow (hud_controlpointicons.cpp:1742): the first coordinate slides, the second spans the quad.</summary>
-    [TestCase(true, 0f, 1f)]
+    /// <summary>
+    /// The capture arrow (hud_controlpointicons.cpp:1742) and a building's alarm (tf_hud_building_status.cpp:572): the first coordinate slides, the second
+    /// is its own.
+    /// </summary>
+    [TestCase(true, 0f, 0.625f)]
     [TestCase(false, 0.25f, 0.75f)]
-    public void BuildVertices_SeparateDetailUvs_SpanTheQuadOnlyWhenAsked(bool separate, float near, float far)
+    public void BuildVertices_DetailUvs_AreTheirOwnOnlyWhereGiven(bool separate, float near, float far)
     {
-        VguiQuad quad = new(null, 0f, 0f, 1f, 1f, 0.25f, 0.25f, 0.75f, 0.75f, 255, 255, 255, 255, 255, 255, 255) { SeparateDetailUvs = separate };
+        VguiQuad quad = new(null, 0f, 0f, 1f, 1f, 0.25f, 0.25f, 0.75f, 0.75f, 255, 255, 255, 255, 255, 255, 255)
+        {
+            DetailUvs = separate ? (0f, 0f, 0.625f, 0.625f) : null,
+        };
 
         float[] data = VguiRenderer.BuildVertices([quad], 1, 1);
 

@@ -217,6 +217,34 @@ public sealed partial class DemoHost : IDisposable
     /// <summary>The local player's `m_Shared.IsShieldEquipped()` (tf_player_shared.cpp:555, B1309).</summary>
     public bool LocalShieldEquipped => TryLocal(out EntityState? local) && local!.Integer("DT_TFPlayerShared.m_bShieldEquipped") is > 0;
 
+    /// <summary>
+    /// The local player's `m_aObjects` in its order, less what the client has dormant, as `GetObjectOfType` goes through it (c_tf_player.cpp:7674): what he
+    /// built or carries, and his sappers. The server sends it to him alone (tf_player.cpp:723). Null where the demo has none (B1309).
+    /// </summary>
+    /// <returns>The entities' indices.</returns>
+    public IReadOnlyList<int>? LocalObjects()
+    {
+        if (!TryLocal(out EntityState? local) || !local!.HasElements(OwnObjectsProperty))
+        {
+            return null;
+        }
+
+        List<int> objects = [];
+
+        foreach (int handle in local.WholeElements(OwnObjectsProperty))
+        {
+            if (_table!.Resolve(handle) is { } index && Entities!.Get(index) is { IsDormant: false })
+            {
+                objects.Add(index);
+            }
+        }
+
+        return objects;
+    }
+
+    // `SendPropArray2`'s name has quotation marks, as `player_array`'s.
+    private const string OwnObjectsProperty = "DT_TFLocalPlayerExclusive.\"player_object_array\"";
+
     /// <summary>`host_state.interval_per_tick`, from `svc_ServerInfo`.</summary>
     public float IntervalPerTick { get; private set; } = (float)SceneMath.Tf2TickInterval;
 

@@ -76,6 +76,8 @@ public sealed class VguiHud
         DamageAccount = new TfDamageAccountPanel(Viewport);
         DamageIndicator = new TfHudDamageIndicator(Viewport);
         DemomanPipes = new TfHudDemomanPipes(Viewport);
+        EngineerBuildings = new TfHudEngineerBuildings(Viewport);
+        SpyBuildings = new TfHudSpyBuildings(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
@@ -109,6 +111,12 @@ public sealed class VguiHud
 
     /// <summary>`CHudDemomanPipes` (B1309).</summary>
     public TfHudDemomanPipes DemomanPipes { get; }
+
+    /// <summary>`CHudBuildingStatusContainer_Engineer` (B1309).</summary>
+    public TfHudEngineerBuildings EngineerBuildings { get; }
+
+    /// <summary>`CHudBuildingStatusContainer_Spy` (B1309).</summary>
+    public TfHudSpyBuildings SpyBuildings { get; }
 
     /// <summary>`g_ItemEffectMeterManager`.</summary>
     public TfItemEffectMeterManager ItemEffectMeters { get; }
@@ -479,6 +487,8 @@ public sealed class VguiHud
             HealthAccount.SeekReset();
             DamageAccount.SeekReset();
             DemomanPipes.SeekReset();
+            EngineerBuildings.SeekReset();
+            SpyBuildings.SeekReset();
 
             Crosshair.LevelShutdown();
             VoiceStatus.LevelShutdown();

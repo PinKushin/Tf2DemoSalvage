@@ -3103,15 +3103,30 @@ internal static class SyntheticPlayer
     /// </param>
     /// <returns>A demo's bytes.</returns>
     /// <param name="old">Whether objects have no mode and a sentry is 3, as before July 2010 (B1299); where it is said at all one is also said to be destroyed, as 3.</param>
-    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null, bool? old = null)
+    /// <param name="own">The entities whose handles are in the builder's own `player_object_array`, who is then an Engineer; null sends neither.</param>
+    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null, bool? old = null, IReadOnlyList<int>? own = null)
     {
         string mode = old == true ? "m_iNoMode" : "m_iObjectMode";
         const int BuilderClassId = PlayerClassId;
         const int SentrygunClassId = 1;
+
+        // `SPROP_INSIDEARRAY`, and the array's name as `SendPropArray2` writes it (B1311).
+        const int InsideArray = 1 << 8;
+        const string Objects = "\"player_object_array\"";
         DemoSchema baseline = Schema(OriginTable.NonLocal);
         List<SendTable> tables =
         [
-            .. baseline.Tables,
+            .. baseline.Tables.Select(table => own is not null && table.Name == "DT_TFPlayer"
+                ? table with { Properties = [.. table.Properties, Table("m_PlayerClass", "DT_TFPlayerClassShared"), Table("tflocaldata", "DT_TFLocalPlayerExclusive")] }
+                : table),
+            new SendTable("DT_TFPlayerClassShared", NeedsDecoder: true, [UnsignedInt("m_iClass", bits: 4)]),
+            new SendTable(
+                "DT_TFLocalPlayerExclusive",
+                NeedsDecoder: true,
+                [
+                    UnsignedInt("player_object_array_element", bits: 21) with { Flags = SendPropDecoder.UnsignedFlag | InsideArray },
+                    new SendProperty(SendPropType.Array, Objects, 0, string.Empty, 0f, 0f, 0, 6),
+                ]),
             new SendTable(
                 "DT_BaseObject",
                 NeedsDecoder: true,
@@ -3145,16 +3160,20 @@ internal static class SyntheticPlayer
             ]);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 
-        List<DecodedEntity> entities =
-        [
-            Entity(decoder, BuilderClassId, 1, new Dictionary<string, PropertyValue>
-            {
-                ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
-                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
-                ["m_lifeState"] = PropertyValue.FromInt(0),
-            }),
-            Sentry(128.5f),
-        ];
+        Dictionary<string, PropertyValue> builder = new()
+        {
+            ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
+            ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+            ["m_lifeState"] = PropertyValue.FromInt(0),
+        };
+
+        if (own is not null)
+        {
+            builder["m_iClass"] = PropertyValue.FromInt(9);
+            builder[Objects] = PropertyValue.FromArray([.. own.Select(static entity => LoadoutHandle(entity))]);
+        }
+
+        List<DecodedEntity> entities = [Entity(decoder, BuilderClassId, 1, builder), Sentry(128.5f)];
 
         DecodedEntity Sentry(float x) => Entity(decoder, SentrygunClassId, 55, new Dictionary<string, PropertyValue>
             {

@@ -287,6 +287,23 @@ public sealed class HudStatesTests
         (state.Pipebombs, state.ShieldEquipped).ShouldBe((counted, shield));
     }
 
+    /// <summary>
+    /// An Engineer's `m_aObjects` is `player_object_array`, sent to him alone (tf_player.cpp:723), less what the client has dormant or no more
+    /// (c_tf_player.cpp:7678-7686); where it was never sent there is none, which is not the same as an empty one (B1309).
+    /// </summary>
+    [Test]
+    public void For_AnEngineersObjects_AreHisListsInItsOrder()
+    {
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoWithBuilding(own: [1999, 55]), 100);
+        HudStates.For(host).OwnObjects.ShouldBe([55]);
+        host.Entities.ShouldNotBeNull().Get(55).ShouldNotBeNull().IsDormant = true;
+        HudStates.For(host).OwnObjects.ShouldNotBeNull().ShouldBeEmpty();
+
+        HudStates.For(Hosted.At(SyntheticPlayer.DemoWithBuilding(own: []), 100)).OwnObjects.ShouldNotBeNull().ShouldBeEmpty();
+        Hosted.At(SyntheticPlayer.DemoWithBuilding(), 100).LocalObjects().ShouldBeNull();
+        HudStates.For(Hosted.At(SyntheticPlayer.DemoOfASticky(1, playerClass: 4, shield: false), 100)).OwnObjects.ShouldBeNull("a Demoman has none");
+    }
+
     /// <summary>A damage number asks of an entity its `GetAbsOrigin()` and `WorldSpaceCenter()` (tf_hud_account.cpp:624-630, B1309); there is none of no entity.</summary>
     [Test]
     public void PlaceOf_AnEntity_IsWhereTheClientHasIt()

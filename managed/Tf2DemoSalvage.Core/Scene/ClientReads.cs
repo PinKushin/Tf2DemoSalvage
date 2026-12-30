@@ -166,6 +166,7 @@ internal static partial class ClientReads
             .Concat(entities.OfClass(SceneBuilding.SapperClass)))
         {
             (int type, int mode) = building.BuildingType();
+            int? parent = entities.Resolve(building.MoveParent());
 
             (buildings ??= []).Add(new SceneBuilding(building.EntityIndex)
             {
@@ -202,7 +203,11 @@ internal static partial class ClientReads
                 SolidType = building.Integer("DT_CollisionProperty.m_nSolidType") ?? 0,
                 SolidFlags = building.Integer("DT_CollisionProperty.m_usSolidFlags") ?? 0,
                 Position = building.Origin(),
-                Hangs = entities.Resolve(building.MoveParent()) is not null,
+                Hangs = parent is not null,
+                Parent = parent,
+                Kills = building.Integer("DT_SentrygunLocalData.m_iKills") ?? 0,
+                Assists = building.Integer("DT_SentrygunLocalData.m_iAssists") ?? 0,
+                TimesUsed = building.Integer("DT_ObjectTeleporter.m_iTimesUsed") ?? 0,
             });
         }
 
