@@ -49,10 +49,11 @@ public sealed partial class EntityModelSet
         }
 
         // **An unparented object's placement is its own pose, which cannot change** (finding 82): computed once and copied
-        // in, the engine's clear `EFL_DIRTY_ABSTRANSFORM`. A parented one follows its parent and is composed every time.
+        // in, the engine's clear `EFL_DIRTY_ABSTRANSFORM`. A parented one follows its parent and is composed every time, and so is one the physics moves.
         ResolvedModel resolved = ResolvedFor(prop);
+        bool stands = StandsAtItsPose(prop);
 
-        if (prop.AttachedTo is null && resolved.Placement is { } known)
+        if (stands && resolved.Placement is { } known)
         {
             known.CopyTo(placement, 0);
             return placement;
@@ -71,13 +72,20 @@ public sealed partial class EntityModelSet
             new PropTransform(pose.X, pose.Y, pose.Z, pose.Pitch, pose.Yaw, pose.Roll, pose.Scale),
             placement);
 
-        if (prop.AttachedTo is null)
+        if (stands)
         {
             resolved.Placement = [.. placement];
         }
 
         return placement;
     }
+
+    /// <summary>
+    /// Whether a prop is where its own pose says, so that the same pose is the same place: one hung on nothing, that the client's physics does not hold.
+    /// Each move of one it holds marks its render handle in TF2 (`InvalidatePhysicsRecursive`, `baseentity_shared.cpp:1439`, to
+    /// `MarkPartitionHandleDirty`, `collisionproperty.cpp:1389`; B1219).
+    /// </summary>
+    private bool StandsAtItsPose(SceneProp prop) => prop.AttachedTo is null && SimulatedShadow(prop) is null;
 
     /// <summary>The pose a prop is actually AT, following its parent chain up.</summary>
     /// <remarks>
@@ -123,8 +131,10 @@ public sealed partial class EntityModelSet
         return pose;
     }
 
-    /// <summary>An entity's prop: this pass's copy, else the frame's (<see cref="PlaceFrame"/>).</summary>
-    private SceneProp? ParentOf(int entity) =>
+    /// <summary>An entity's prop: this pass's copy, else the frame's (<see cref="PlaceFrame"/>), drawn or not.</summary>
+    /// <param name="entity">The entity.</param>
+    /// <returns>The prop, or null when the frame does not hold it.</returns>
+    public SceneProp? ParentOf(int entity) =>
         _propsByEntity.TryGetValue(entity, out SceneProp? inPass) ? inPass : _frameProps.GetValueOrDefault(entity);
 
     /// <summary><see cref="Absolute"/>'s parent lookup, made once rather than per call.</summary>
@@ -222,18 +232,74 @@ public sealed partial class EntityModelSet
     /// A parent missing from the child's pass gave it its LOCAL pose, which is B551 again.
     ///
     /// **They live until the next call, and nothing else ends them.** `MomentScene` calls this every frame.
+    ///
+    /// **A parent no view is ever handed is in no list at all** (B1254): a setup gate's grate hangs from a `func_door` of
+    /// `kRenderNone`, which `UpdateVisibility` keeps out of the leaf system (`c_baseentity.cpp:1422-1431`). It is asked for,
+    /// and whatever it hangs from in turn.
     /// </remarks>
-    public void PlaceFrame(IEnumerable<SceneProp> props)
+    /// <param name="undrawn">An entity the frame's props lack, or null for one the client does not hold; null asks for none.</param>
+    public void PlaceFrame(IReadOnlyList<SceneProp> props, Func<int, SceneProp?>? undrawn = null)
     {
         ArgumentNullException.ThrowIfNull(props);
 
         _frameProps.Clear();
+        _frameLacks.Clear();
         _absolute.Clear();
 
-        foreach (SceneProp prop in props)
+        // Indexed: a `foreach` over the interface boxes an enumerator every frame.
+        for (int at = 0; at < props.Count; at++)
         {
-            _frameProps[prop.EntityIndex] = prop;
+            _frameProps[props[at].EntityIndex] = props[at];
         }
+
+        for (int at = 0; undrawn is not null && at < props.Count; at++)
+        {
+            SceneProp? below = props[at];
+
+            // Each turn adds an entity or a miss, or ends, so a chain that loops ends too.
+            while (below?.AttachedTo is { } parent && !_frameProps.ContainsKey(parent) && !_frameLacks.Contains(parent))
+            {
+                below = undrawn(parent);
+
+                if (below is null)
+                {
+                    _frameLacks.Add(parent);
+                }
+                else
+                {
+                    _frameProps[parent] = below;
+                }
+            }
+        }
+    }
+
+    /// <summary>The parents <see cref="PlaceFrame"/> asked for and did not get, so that each is asked for once a frame.</summary>
+    private readonly HashSet<int> _frameLacks = [];
+
+    /// <inheritdoc/>
+    public ScenePose? PlaceOf(SceneProp prop)
+    {
+        ArgumentNullException.ThrowIfNull(prop);
+
+        SceneProp above = prop;
+
+        for (int budget = AnimatingEntity.MaximumFollowDepth; budget > 0 && above.AttachedTo is { } parent; budget--)
+        {
+            if (ParentOf(parent) is not { } next)
+            {
+                return null;
+            }
+
+            above = next;
+        }
+
+        // Still hanging at the end of the budget: a chain that loops, which stands nowhere.
+        if (above.AttachedTo is not null)
+        {
+            return null;
+        }
+
+        return prop.AttachedTo is null ? prop.Pose : Absolute(prop, AnimatingEntity.MaximumFollowDepth);
     }
 
     /// <summary>Rewrites the frame's props (<see cref="PlaceFrame"/>) through a function, keeping each one it returns unchanged.</summary>

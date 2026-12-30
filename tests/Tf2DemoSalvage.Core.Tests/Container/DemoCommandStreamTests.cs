@@ -77,36 +77,41 @@ public sealed class DemoCommandStreamTests
             DemoCommandReader.ReadWhole(body, reason => memoryReason = reason);
 
         string? streamReason = null;
-        ReadOnlyMemory<byte> tail = ReadOnlyMemory<byte>.Empty;
+        ReadOnlyMemory<byte> whole = body;
+        long tail = whole.Length;
         using MemoryStream stream = new(body, writable: false);
-        List<DemoCommand> actual = [.. DemoCommandReader.Read(stream, (bytes, reason) =>
+        List<DemoCommand> actual = [.. DemoCommandReader.Read(stream, (start, reason) =>
         {
-            tail = bytes;
+            tail = start;
             streamReason = reason;
         })];
 
         ShouldMatch(actual, expected);
-        tail.ToArray().ShouldBe(expectedTail.ToArray());
+        whole[(int)tail..].ToArray().ShouldBe(expectedTail.ToArray());
         streamReason.ShouldBe(memoryReason);
     }
 
-    [Test]
-    public void Read_UnrecognisedCommand_ThrowsLikeTheArrayReader()
+    /// <summary>Damage ends both walks at the same command, with the same words and the same tail (B1293).</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Read_ADamagedCommand_EndsLikeTheArrayReader(bool negativeLength)
     {
-        using MemoryStream stream = new([0x63]);
+        byte[] good = [(byte)DemoCommandType.SyncTick, .. BitConverter.GetBytes(1)];
+        byte[] bad = negativeLength
+            ? [(byte)DemoCommandType.DataTables, .. BitConverter.GetBytes(1), .. BitConverter.GetBytes(-8), 1, 2, 3, 4]
+            : [0x63, 5, 6, 7, 8, 9];
+        using MemoryStream stream = new([.. good, .. bad]);
+        string? fromStream = null, fromArray = null;
+        long tail = 0;
 
-        Should.Throw<InvalidDataException>(() => DemoCommandReader.Read(stream).ToList())
-            .Message.ShouldBe(Should.Throw<InvalidDataException>(() => DemoCommandReader.Read(new byte[] { 0x63 }).ToList()).Message);
-    }
+        DemoCommandReader.Read(stream, (start, reason) => (tail, fromStream) = (start, reason)).Count().ShouldBe(1);
+        (IReadOnlyList<DemoCommand> commands, ReadOnlyMemory<byte> arrayTail) =
+            DemoCommandReader.ReadWhole(new byte[][] { good, bad }.SelectMany(static part => part).ToArray(), reason => fromArray = reason);
 
-    [Test]
-    public void Read_NegativeLength_ThrowsLikeTheArrayReader()
-    {
-        byte[] body = [(byte)DemoCommandType.DataTables, .. BitConverter.GetBytes(1), .. BitConverter.GetBytes(-8), 1, 2, 3, 4];
-        using MemoryStream stream = new(body);
-
-        Should.Throw<InvalidDataException>(() => DemoCommandReader.Read(stream, (_, _) => { }).ToList())
-            .Message.ShouldBe(Should.Throw<InvalidDataException>(() => DemoCommandReader.Read(body, _ => { }).ToList()).Message);
+        commands.Count.ShouldBe(1);
+        fromStream.ShouldNotBeNull().ShouldBe(fromArray);
+        tail.ShouldBe(good.Length);
+        arrayTail.ToArray().ShouldBe(bad);
     }
 
     [Test]
@@ -118,10 +123,10 @@ public sealed class DemoCommandStreamTests
         using CountingStream stream = new(body, seekable: false);
 
         string? reason = null;
-        ReadOnlyMemory<byte> tail = default;
-        DemoCommandReader.Read(stream, (bytes, why) => (tail, reason) = (bytes, why)).ShouldBeEmpty();
+        long tail = -1;
+        DemoCommandReader.Read(stream, (start, why) => (tail, reason) = (start, why)).ShouldBeEmpty();
 
-        tail.ToArray().ShouldBe(body);
+        tail.ShouldBe(0);
         reason.ShouldNotBeNull().ShouldContain(int.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
@@ -160,11 +165,19 @@ public sealed class DemoCommandStreamTests
         stream.LargestRead.ShouldBeLessThanOrEqualTo(LargestCommand(body));
     }
 
-    [Test]
-    public void File_CutDemo_CountsAndCarriesTheTailLikeReadWhole()
+    /// <summary>A cut file, or one damaged at its second packet (B1293).</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void File_CutOrDamagedDemo_CountsAndCarriesTheTailLikeReadWhole(bool damaged)
     {
         byte[] two = TwoPackets();
-        byte[] cut = two[..(two.Length - 7)];
+        byte[] cut = damaged ? two : two[..(two.Length - 7)];
+
+        if (damaged)
+        {
+            two[two.Length - LastPacketBytes(two)] = 0x63;
+        }
+
         string path = Path.GetTempFileName();
 
         try

@@ -21,13 +21,14 @@ public static class GlowSight
     /// <param name="forward">`CurrentViewForward()`, a unit vector.</param>
     /// <param name="glow">The glow's origin.</param>
     /// <param name="reaches">Whether a world trace from the first point reaches the second.</param>
+    /// <param name="distanceFactor">The local player's `GetFOVDistanceAdjustFactor()`, which the distance is multiplied by before it is asked (`:786-794`; B1247).</param>
     /// <returns>True when nothing stops the trace.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="reaches"/> is null.</exception>
-    public static bool Visible(Vector3 eye, Vector3 forward, Vector3 glow, Func<Vector3, Vector3, bool> reaches)
+    public static bool Visible(Vector3 eye, Vector3 forward, Vector3 glow, Func<Vector3, Vector3, bool> reaches, float distanceFactor = 1f)
     {
         ArgumentNullException.ThrowIfNull(reaches);
 
-        Vector3 end = Vector3.Distance(glow, eye) > Allowance ? glow - (forward * Allowance) : glow;
+        Vector3 end = Vector3.Distance(glow, eye) * distanceFactor > Allowance ? glow - (forward * Allowance) : glow;
 
         return reaches(eye, end);
     }

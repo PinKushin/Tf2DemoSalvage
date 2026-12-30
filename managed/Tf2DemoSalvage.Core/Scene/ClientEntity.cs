@@ -130,6 +130,21 @@ public sealed class ClientEntity
         RemoveVar(Cycle);
     }
 
+    /// <summary>
+    /// `m_flPoseParameter` as `Interpolate( flTime )` leaves it (`ForceSetupBonesAtTime`, `c_baseanimating.cpp:4760-4772`); as it is while it is not
+    /// interpolated, the recorder's (`UpdateRelevantInterpolatedVars`).
+    /// </summary>
+    internal float[] PoseParametersAt(float time, float interpolation)
+    {
+        float[] at = [.. PoseParameters];
+        if (_poseParameters is { } watcher && Vars.Any(entry => ReferenceEquals(entry.Watcher, watcher)))
+        {
+            watcher.Interpolate(time, interpolation, at, watcher.Looping, default, extrapolation: null);
+        }
+
+        return at;
+    }
+
     /// <summary>The entity index.</summary>
     public int Index { get; }
 
@@ -372,11 +387,11 @@ public sealed class ClientEntity
     /// <summary>A sent body with the edits in it.</summary>
     private int BodyOver(int body)
     {
-        if (Model?.SetBodygroup is { } set)
+        if (Model is { FindBodygroup: { } find, SetBodygroup: { } set })
         {
             foreach ((string group, int value) in BodyEdits)
             {
-                body = set(group, value, body);
+                body = set(find(group), value, body);
             }
         }
 
@@ -674,6 +689,12 @@ public sealed class ClientEntity
     /// <summary>A player's eyes on a kill streak, made at his first think (B1056).</summary>
     public KillStreakEyes? KillStreakEyes { get; internal set; }
 
+    /// <summary>A robot's eyes, made at his first think (B1102).</summary>
+    internal RobotEyes? RobotEyes { get; set; }
+
+    /// <summary>A TF player's `m_nBotSkill` (`DT_TFPlayer`, `c_tf_player.cpp:3781`), 0 for one who is no bot.</summary>
+    public int BotSkill { get; set; }
+
     /// <summary>`m_PlayerClass.m_iClass` (`DT_TFPlayerClassShared`).</summary>
     public int PlayerClass { get; set; }
 
@@ -853,6 +874,9 @@ public sealed class ClientEntity
 
     /// <summary>`m_Shared.m_flStunMid`: when the part of the stun animation playing now is over.</summary>
     internal float StunMid { get; set; }
+
+    /// <summary>`m_Shared.m_iPasstimeThrowAnimState` and `m_flPasstimeThrowAnimStateTime`, when the part playing now is over; the client's own.</summary>
+    internal (ThrowAnimState State, float Until) ThrowAnim { get; set; }
 
     /// <summary>`m_flStunLerpTarget`: client state `StunMove` keeps across predictions (`tf_gamemovement.cpp:569-607`).</summary>
     public float StunLerpTarget { get; set; }
@@ -1153,6 +1177,16 @@ public sealed class ClientEntity
     /// <summary>A TF player's `m_bIsMiniBoss` (`DT_TFPlayer`, `c_tf_player.cpp:3779`): a giant robot.</summary>
     public bool IsMiniBoss { get; set; }
 
+    /// <summary>`m_PlayerClass.m_vecCustomModelOffset`; zero unsent.</summary>
+    public (float X, float Y, float Z) CustomModelOffset { get; set; }
+
+    /// <summary>`C_TFPlayer::GetRenderOrigin` of a player at a place, which adds a custom model's offset (`c_tf_player.cpp:10697-10706`).</summary>
+    /// <param name="at">The place.</param>
+    /// <returns>Where he is drawn.</returns>
+    internal (float X, float Y, float Z) RenderOrigin((float X, float Y, float Z) at) => CustomModel is null
+        ? at
+        : (at.X + CustomModelOffset.X, at.Y + CustomModelOffset.Y, at.Z + CustomModelOffset.Z);
+
     /// <summary>A TF player's `m_bViewingCYOAPDA` (`DT_TFPlayer`, `c_tf_player.cpp:3834`).</summary>
     public bool ViewingCyoaPda { get; set; }
 
@@ -1247,6 +1281,20 @@ public sealed class ClientEntity
 
     /// <summary>A `C_SmokeStack`'s smoke, set on creation; null for every other class (B990).</summary>
     public ClientSmokeStackEntity? SmokeStack { get; internal set; }
+
+    /// <summary>A `C_SteamJet`'s steam, set on creation; null for every other class (B990).</summary>
+    public ClientSteamJet? SteamJet { get; internal set; }
+
+    /// <summary>A `C_PointWorldText`'s text, set on creation; null for every other class (B1201).</summary>
+    public ClientWorldText? WorldText { get; internal set; }
+
+    /// <summary>
+    /// Whether a view is handed its text: there, and no `EF_NODRAW`, which is all its `ShouldDraw` asks (`c_point_worldtext.cpp:626-629`), so
+    /// `kRenderNone` does not hide it. A blend of 0 does, and `kRenderEnvironmental`, which is in no list a view draws (`c_baseentity.cpp:5661-5701`).
+    /// *Not carried*: a render effect that blinks it, and that a `kRenderNone` one is drawn unsorted among what is opaque (`:5663-5665`).
+    /// </summary>
+    public bool ShowsText => WorldText is not null && !IsDormant && (Effects & NoDrawEffect) == 0 &&
+        (RenderMode == RenderModes.Normal || (RenderMode != RenderModes.Environmental && RenderAlpha != 0));
 
     /// <summary>A `C_FuncSmokeVolume`'s puffs, set on creation; null for every other class (B990).</summary>
     public ClientSmokeVolume? SmokeVolume { get; internal set; }
@@ -1408,6 +1456,22 @@ public sealed class ClientEntity
     /// <summary>`m_pMoveParent`: the entity `HierarchySetParent` linked this one under (`:2385-2408`).</summary>
     public ClientEntity? MoveParent { get; internal set; }
 
+    /// <summary>`GetRootMoveParent()`: the topmost of its parents, or itself (`c_baseentity.cpp`); a chain that loops ends.</summary>
+    internal ClientEntity RootMoveParent
+    {
+        get
+        {
+            ClientEntity root = this;
+
+            for (int parents = 0; parents < MaximumParents && root.MoveParent is { } above; parents++)
+            {
+                root = above;
+            }
+
+            return root;
+        }
+    }
+
     /// <summary>`EF_BONEMERGE` (`const.h`).</summary>
     internal const int BoneMergeEffect = 0x001;
 
@@ -1487,6 +1551,17 @@ public sealed class ClientEntity
     /// (<see cref="AttachmentFrame"/>), and a looping chain ends.
     /// </summary>
     public (float X, float Y, float Z) AbsOrigin => AbsOriginWithin(MaximumParents);
+
+    /// <summary><see cref="AbsOrigin"/> as a vector.</summary>
+    internal System.Numerics.Vector3 AbsPlace
+    {
+        get
+        {
+            (float x, float y, float z) = AbsOrigin;
+
+            return new System.Numerics.Vector3(x, y, z);
+        }
+    }
 
     /// <summary>`GetAbsAngles()`, as <see cref="EntityToWorld"/> answers it.</summary>
     public (float Pitch, float Yaw, float Roll) AbsAngles => MoveParent is null
@@ -1674,7 +1749,7 @@ public sealed class ClientEntity
 
     /// <summary>The fields prediction copies, as they are now.</summary>
     internal PredictedFields SavePredicted() =>
-        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity, ResetEventsParity, MuzzleFlashParity);
+        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity, ResetEventsParity, MuzzleFlashParity, Cycle[0]);
 
     /// <summary>
     /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): a view model's, a TF weapon's
@@ -1713,6 +1788,7 @@ public sealed class ClientEntity
             {
                 Sequence = from.Sequence;
                 PlaybackRate = from.PlaybackRate;
+                Cycle[0] = from.Cycle;
             }
 
             _weapon = networked ? from.Weapon : _weapon;

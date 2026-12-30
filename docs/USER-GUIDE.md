@@ -91,6 +91,10 @@ TF2; `tf_taunt_first_person 1` keeps it in their eyes.
 A SourceTV demo keeps the free camera. So does a demo recorded by a player watching through a SourceTV relay (the PC
 Gamer 2008 tournament demos): TF2 plays it as SourceTV, because the server info says so, and so does the viewer.
 
+**Names and outlines through walls.** In a SourceTV demo every player and building has a name and a health bar over it, walls or no walls, but for
+the player you watch; a dead recorder has them over his own team. `tf_spec_xray_disable 1` in your config turns them off.
+`replay_rendersetting_renderglow 1` adds TF2's colored outlines, round players, buildings, the payload cart and the flag; it is off by default, as in TF2.
+
 ## Use your own TF2 config
 
 A real TF2 config works as is: `config.cfg`, `autoexec.cfg`, or a mastercomfig-style `.vpk`. Your key
@@ -107,6 +111,8 @@ Without a config, the defaults apply. A bind in your config replaces the default
 | `MOUSE1`, `MOUSE2` | `+attack`, `+attack2`: next and previous player |
 | `CTRL+e`, `CTRL+b` | `firstperson`, `thirdperson` (`spec_mode 4` and `spec_mode 5` do the same) |
 | `CTRL+g` | `spec_mode 7`: the free camera |
+| (none; bind it) | `spec_mode 3`: the camera stays where it is and turns to the player you follow (SourceTV demos) |
+| (none; bind it) | `spec_player gummo`: follow the player with that in his name; a Steam ID, or `#` and a user ID, works too (SourceTV demos) |
 | `CTRL+r` | `resetcamera` |
 | `w`, `s`, `a`, `d` | `+forward`, `+back`, `+moveleft`, `+moveright` |
 | `'`, `/` | `+moveup`, `+movedown` |
@@ -263,7 +269,7 @@ and `CTRL+w` do not.
 
 `r_3dsky`, `cl_detaildist` and `cl_detailfade` take effect the moment they are set, from your config, the console, an
 exec'd cfg or a key, as do `r_lightmap_bicubic`, `mat_filterlightmaps`, `mat_disable_bloom`, `r_shader_srgb`, `cl_drawmonitors`,
-`mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
+`mat_colorcorrection` (a map's own coloring of the picture; `0` turns it off), `mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
 A live `cl_detaildist` or `cl_detailfade` stays under a map's own detail cap and lasts until the next level load, where
 TF2's overrides the cap and reverts at the next level (B800).
 
@@ -414,7 +420,7 @@ affect every user:
   reads them. They have not been tried on the current player.
 - A first jump into a part of the demo the viewer has not read yet freezes the last frame until it has, as TF2's
   does.
-- A hat that falls off a dying player is not drawn, and a map's dust, smoke stacks, rain and wind are not drawn.
+- A map's rain is not drawn (no map of TF2's own has any). Its dust, smoke, steam, snow and wind are.
 - Some options of TF2's highest-quality setups are missing: edge smoothing (`mat_antialias`),
   the flashlight's shadows, water quality options and a few effect options (B701 to B705). They are planned for after the viewer is faster.
 - With `demo_retimeview` on (the default), a point-of-view camera can stall or snap more often in places than TF2's
@@ -434,6 +440,23 @@ plays, without the game's maps and models. File > TF2 folder sets the folder.
 If you have an old copy of TF2, choose its `tf` folder with File > Old TF2 folder for old demos, then restart the
 viewer: such a model is then read from there. Choose the menu item again to stop using it. The copy must have a
 `models` folder or files ending in `_dir.vpk`; one with `.gcf` files has to be unpacked first. The viewer does not download one.
+Other people have put old copies of TF2 on archive.org, and these have the folders the viewer needs:
+
+- [version 3862, June 2009](https://archive.org/details/team-fortress-2-3862), a 3.9 GB download
+- [version 1.0.9.5, 2010](https://archive.org/details/team-fortress-2-v-1.0.9.5.7z_20251228), 1.8 GB
+- [version 1.1.0.0, July 2010](https://archive.org/details/tf-2-1.1.0.0-19-jul-2010), 3 GB
+
+They are not ours and not Valve's own downloads. Unpack one into a folder of its own, outside your TF2 install, and do not start any program in
+it: the viewer only reads its models, and some of these copies come with a changed Steam program.
+
+**The status bar says *this file is damaged*.** The file breaks off, or holds something that is no part of a demo, well before the end it states. The
+viewer plays up to that place and ends there, as TF2 does. Another copy of the file may be whole. If it says *this file could not be read*, nothing plays,
+and the log says why.
+
+**The status bar says *mended*.** The file is damaged in a way the viewer can put right: two servers recorded into it at once, so that a few bytes near its
+start are lost or doubled. It plays whole. A lost byte is stood in for, so a few of the game's own names may have a wrong letter, and the list of players near the start of the file is left
+out, since it is the other server's: whoever joined after the recording began has his name, and one who was there before has none. File > Save mended copy writes
+the mended demo to a new file, which other programs can read. The damaged file is never changed.
 
 **The map is missing.** If your install lacks the map, the viewer downloads it to
 `%LOCALAPPDATA%\Tf2DemoSalvage\maps`. It also downloads the older version of a map when your demo was recorded on

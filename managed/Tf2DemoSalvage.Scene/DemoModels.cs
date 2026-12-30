@@ -373,9 +373,10 @@ public static class DemoModels
         // **Every `DynamicModels` entry an entity of the recording names** (finding 118): the items' and any other entity's,
         // as the look-ahead's entity pass saw them. Only those: the engine reads an entry when an entity references it, so
         // one no entity names is never loaded, and holding it would be heap the engine does not spend (z1800 registers 20
-        // such, f12 3).
+        // such, f12 3). And what an attached one draws only for a watcher of some vision, whether or not this
+        // one has it, where TF2 reads it as he does: a fallen hat asks for its model once and never again (B1232).
         HashSet<string> dynamic = Dynamic(precached);
-        paths.UnionWith(items.EntityModels.Where(dynamic.Contains));
+        paths.UnionWith(items.EntityModels.Concat(items.AttachedModels).Where(dynamic.Contains));
 
         // **The extra models an item hangs on itself, which appear in no track and no string
         // table.** `attached_models` names them in the item schema and the entity networks only its

@@ -42,7 +42,7 @@ public sealed partial class EntityModelSet
     /// ratio look flat whatever the camera did and nearly sent this audit after the frustum.
     /// </remarks>
 
-    /// <summary>Which entities the frustum and the leaf cull accepted, for the corpse fade.</summary>
+    /// <summary>Which entities the main view drew, or would with a model: by the frustum, the leaf cull and the map's occluders.</summary>
     /// <remarks>
     /// **This was `PosedEntities`, it was filled at bone setup, and it served two questions that are
     /// not the same question** (B385). Its own remark claimed *"the engine gates interpolation on
@@ -59,6 +59,14 @@ public sealed partial class EntityModelSet
     /// admits the brushless and the baked.
     /// </remarks>
     public IReadOnlySet<int> InView => _inView;
+
+    /// <summary>
+    /// <see cref="InView"/> and what an occluder hid from it: what `IsBoxInViewCluster` and `CullBox` keep, which is all a corpse's fade asks
+    /// (`c_tf_player.cpp:1350-1366`, B1229).
+    /// </summary>
+    public IReadOnlySet<int> InCluster => _inCluster;
+
+    private readonly HashSet<int> _inCluster = [];
 
     /// <summary>The world pass's name, which decides whether <see cref="InView"/> is cleared.</summary>
     /// <remarks>
@@ -92,6 +100,9 @@ public sealed partial class EntityModelSet
     /// The pass for shadow casters no view drew, posed for their cells (<see cref="ShadowInstances"/>, B723): it puts nothing in <see cref="InView"/>, since no view drew them.
     /// </summary>
     public const string ShadowPass = "shadow";
+
+    /// <summary>The same for what is outlined through a wall (B1228): a pass of its own, since one run twice in a frame is taken for a new frame.</summary>
+    public const string GlowPass = "glow";
 
     /// <summary>The viewmodel's pass — the arms and the gun, posed after the world (`MomentScene.AddViewmodel`).</summary>
     public const string ViewmodelPass = "viewmodel";
@@ -192,7 +203,10 @@ public sealed partial class EntityModelSet
                 continue;
             }
 
-            bool fixedProp = prop.AttachedTo is null;
+            // One the physics holds can move and stay the same object, so it is filed by where it is and never by which it is (B1219).
+            bool unparented = prop.AttachedTo is null;
+            ProjectedShadows.ShadowPhysics? held = unparented ? SimulatedShadow(prop) : null;
+            bool fixedProp = unparented && held is null;
 
             if (fixedProp)
             {
@@ -230,11 +244,11 @@ public sealed partial class EntityModelSet
             // over the same frames IS an unchanged box; a parented one follows its parent and is placed every frame.
             _frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? filedFrames);
             FiledPlacement placement = new(
-                prop.Pose.X, prop.Pose.Y, prop.Pose.Z, prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll, prop.Pose.Scale, prop.Pose.Sequence);
+                prop.Pose.X, prop.Pose.Y, prop.Pose.Z, prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll, prop.Pose.Scale, prop.Pose.Sequence, held);
             bool unmoved = false;
             (float, float, float, float, float, float) box = default;
 
-            if (fixedProp &&
+            if (unparented &&
                 _filedBoxes.TryGetValue(key, out (FiledPlacement Placement, PropModels.ModelFrames? Frames, (float, float, float, float, float, float) Box) filed) &&
                 filed.Placement == placement && ReferenceEquals(filed.Frames, filedFrames))
             {
@@ -245,13 +259,13 @@ public sealed partial class EntityModelSet
             {
                 box = WorldBoxFor(prop);
 
-                if (fixedProp)
+                if (unparented)
                 {
                     _filedBoxes[key] = (placement, filedFrames, box);
                 }
             }
 
-            if (!fixedProp)
+            if (!unparented)
             {
                 // A parented prop follows its parent: nothing filed for it may outlive the parenting.
                 _filedBoxes.Remove(key);
@@ -267,7 +281,7 @@ public sealed partial class EntityModelSet
             }
             else
             {
-                handle = _leafSystem.AddRenderable(box);
+                handle = _leafSystem.AddRenderable(box, prop.Kind == SceneModelKind.Studio);
                 _handleOf[key] = handle;
             }
 
@@ -340,6 +354,14 @@ public sealed partial class EntityModelSet
 
         int collated = Gathered(_mainCollated, byHandle, inSky: false, outsideMain: false);
 
+        foreach (int hidden in _mainCollated.Hidden)
+        {
+            if (byHandle.TryGetValue(hidden, out (SceneProp Prop, (float, float, float, float, float, float) Box) behind))
+            {
+                _inCluster.Add(behind.Prop.EntityIndex);
+            }
+        }
+
         if (sky)
         {
             collated += Gathered(_skyCollated, byHandle, inSky: true, outsideMain: false);
@@ -369,11 +391,11 @@ public sealed partial class EntityModelSet
             collated += Gathered(_monitorCollated[at], byHandle, inSky: false, outsideMain: true);
         }
 
-        // **Carried from the collation, not re-derived** (B243): what no view collated, split by whether the frustum
+        // **Carried from the collation, not re-derived** (B243): what no view collated, split by whether the frustum, the occluders
         // or the leaf list turned it away. The static props count only on a frame that gathers them.
         int offered = byHandle.Count + _staticByHandle.Count;
         Culled = Math.Max(offered - collated, 0);
-        CulledByVisibility = Math.Max(Culled - _mainCollated.FrustumRejected, 0);
+        CulledByVisibility = Math.Max(Culled - _mainCollated.FrustumRejected - _mainCollated.Occluded, 0);
         Unjudgeable = _mainCollated.Unplaced;
 
         for (int at = 0; at < Culled; at++)
@@ -553,7 +575,7 @@ public sealed partial class EntityModelSet
         ScreenFadeView? lens = LensOf(view);
 
         byte fade = StaticPropFade.Opacity(
-            prop.StaticFade, prop.StaticScreen ?? default, (prop.Pose.X, prop.Pose.Y, prop.Pose.Z), view.Origin, 1f,
+            prop.StaticFade, prop.StaticScreen ?? default, (prop.Pose.X, prop.Pose.Y, prop.Pose.Z), view.Origin, DistanceFactor,
             lens, LevelScreenFade, ViewScreenFade);
 
         return FxBlend.Compute(
@@ -598,8 +620,7 @@ public sealed partial class EntityModelSet
     /// computed this frame for the same view id (`clientleafsystem.cpp:1403-1436`, <c>m_TranslucencyCalculated</c> and
     /// <c>m_TranslucencyCalculatedView</c>), and its distance fade is measured from <c>CurrentViewOrigin()</c>
     /// (`ComputeDistanceFade`, `cdll_util.cpp:1078`). So each sub-view fades an entity from its own eye, and a later view
-    /// sharing its id keeps the first one's blend. *Interpolated:* the fade point is the illumination point, as the main
-    /// view's is. An areaportal window's blend is its own distance blend (B358), so it keeps the instance's.
+    /// sharing its id keeps the first one's blend. The fade point is the main view's (<see cref="FadePointOf"/>). An areaportal window's blend is its own distance blend (B358), so it keeps the instance's.
     /// </remarks>
     private int? EntityAlphaFrom(SceneProp prop, int ordered, RenderableView view)
     {
@@ -709,7 +730,7 @@ public sealed partial class EntityModelSet
             }
 
             (float, float, float, float, float, float) box = WorldBoxFor(prop);
-            _staticByHandle[_leafSystem.AddRenderable(box)] = (prop, box);
+            _staticByHandle[_leafSystem.AddRenderable(box, studio: true)] = (prop, box);
             StaticPropsFiled++;
         }
     }
@@ -782,9 +803,10 @@ public sealed partial class EntityModelSet
     /// <remarks>
     /// **Every input of <c>WorldBoxFor</c> for a prop with no parent, and nothing else**: `Placed(prop)` reads the model's
     /// frames (compared by reference beside this), `RenderBoundsFor(Pose.Sequence)`, `Pose.Scale`, and the origin and
-    /// angles. A parent adds `_propsByEntity`, which is why a parented prop is never filed. Pinned by
-    /// `Instances_AnUnparentedPropChangingAnyPlacementField_IsRelinked`; a new input to `WorldBoxFor` belongs here too.
+    /// angles, or for a body the physics holds where that has it. That changes only on a `CRagdoll::VPhysicsUpdate`
+    /// (`ragdoll.cpp:189-225`), so one asleep is not filed again. A parent adds `_propsByEntity`, which is why a parented prop is never filed. Pinned by
+    /// `Instances_AnUnparentedPropChangingAnyPlacementField_IsRelinked` and `Show_ABodyAtRest_IsNotFiledAgain`; a new input to `WorldBoxFor` belongs here too.
     /// </remarks>
     private readonly record struct FiledPlacement(
-        float X, float Y, float Z, float Pitch, float Yaw, float Roll, float Scale, int Sequence);
+        float X, float Y, float Z, float Pitch, float Yaw, float Roll, float Scale, int Sequence, ProjectedShadows.ShadowPhysics? Held);
 }

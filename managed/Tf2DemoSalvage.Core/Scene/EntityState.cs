@@ -132,6 +132,15 @@ public sealed partial class EntityState
                 "m_flRollSpeed", "m_iMaterialModel", "m_vWind", "m_AmbientLight.m_vPos", "m_AmbientLight.m_vColor",
                 "m_AmbientLight.m_flIntensity", "m_DirLight.m_vPos", "m_DirLight.m_vColor", "m_DirLight.m_flIntensity",
             ],
+            [ClientSteamJet.Table] =
+            [
+                "m_SpreadSpeed", "m_Speed", "m_StartSize", "m_EndSize", "m_Rate", "m_JetLength", "m_bEmit", "m_bFaceLeft", "m_nType",
+                "m_spawnflags", "m_flRollSpeed",
+            ],
+            [ClientWorldText.Table] =
+            [
+                "m_szText", "m_colTextColor", "m_flTextSize", "m_flTextSpacingX", "m_flTextSpacingY", "m_nOrientation", "m_nFont", "m_bRainbow",
+            ],
             [ClientSmokeVolume.Table] =
             [
                 "m_Color1", "m_Color2", "m_MaterialName", "m_ParticleDrawWidth", "m_ParticleSpacingDistance", "m_DensityRampSpeed",
@@ -154,6 +163,10 @@ public sealed partial class EntityState
 
             // The mapmaker's exposure range and bloom scale (B514).
             [TonemapFeed.Table] = TonemapFeed.Properties,
+
+            // A map's color tables and their weights (B1253).
+            [ColorCorrectionFeed.Table] = ColorCorrectionFeed.Properties,
+            [ColorCorrectionFeed.VolumeTable] = ColorCorrectionFeed.VolumeProperties,
 
             // What the client shadow manager is told (B702), `c_shadowcontrol.cpp:37-42`.
             [ShadowControlFeed.Table] = ShadowControlFeed.Properties,
@@ -1622,6 +1635,18 @@ public sealed partial class EntityState
             ? value.AsArray[element].AsVector
             : null;
 
+    /// <summary>Reads an element of an array of strings, which arrives as one value like <see cref="VectorElement"/>'s.</summary>
+    /// <param name="key">Qualified name.</param>
+    /// <param name="element">The element, from 0.</param>
+    /// <returns>The element, or <c>null</c> if absent, out of range or not a string.</returns>
+    public string? TextElement(string key, int element) =>
+        _properties.TryGetValue(key, out PropertyValue value)
+        && value.Kind == PropertyValueKind.Array
+        && element < value.AsArray.Count
+        && value.AsArray[element].Kind == PropertyValueKind.String
+            ? value.AsArray[element].AsString
+            : null;
+
     /// <summary>Reads a float property.</summary>
     /// <param name="key">Qualified name.</param>
     /// <returns>The value, or <c>null</c> if absent or not a float.</returns>
@@ -2432,6 +2457,9 @@ public sealed partial class EntityState
     /// every entity alive at that tick.
     /// </remarks>
     public (int Entity, int Serial)? WeaponAssociatedWith() => Handle($"{WearableTable}.m_hWeaponAssociatedWith");
+
+    /// <summary>The entity it is lit at, <c>m_hLightingOrigin</c> (`c_baseanimating.cpp:197`), undereferenced; null when never sent (B272).</summary>
+    public int? LightingOriginHandle() => Integer($"{AnimatingTable}.m_hLightingOrigin");
 
     /// <summary>A weapon's <c>m_hExtraWearable</c>, slot and serial; null when none (B69).</summary>
     /// <remarks>

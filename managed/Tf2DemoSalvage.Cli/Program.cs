@@ -84,19 +84,31 @@ public static class Program
             return Compile(line, logger);
         }
 
+        if (line.Mend && line.OutputPath is { } target)
+        {
+            return Mend(line.DemoPath, target);
+        }
+
         // Streamed, never held (B449): each writer pass re-reads the file a command at a time, so
         // a 2 GB idle-server recording costs what its state costs, not what its file costs.
+        //
+        // The assembly text is the file's own bytes, damage and all; every other form is of the demo as it can be read (D309).
         Stopwatch clock = Stopwatch.StartNew();
-        DemoCommandCollection commands = DemoCommandCollection.Open(line.DemoPath);
+        DemoCommandCollection commands = DemoCommandCollection.Open(line.DemoPath, mended: line.Format != OutputFormat.Assembly);
         DemoHeader header = commands.Header;
-        ReadOnlyMemory<byte> tail = commands.Tail;
 
         string name = Path.GetFileName(line.DemoPath);
+
+        if (commands.Mend is { } mend)
+        {
+            logger.LogWarning("{Name} is damaged and is read {Mended}", name, mend.Said);
+        }
+
         Report(logger, name, new FileInfo(line.DemoPath).Length, header, commands, clock);
 
         if (line.OutputPath is null)
         {
-            Write(Console.Out, line, name, header, commands, tail, null);
+            Write(Console.Out, line, name, header, commands, null);
             return ExitSuccess;
         }
 
@@ -108,7 +120,7 @@ public static class Program
         using (ProgressBar bar = new(Console.Error))
         using (StreamWriter writer = new(line.OutputPath))
         {
-            Write(writer, line, name, header, commands, tail, bar);
+            Write(writer, line, name, header, commands, bar);
         }
 
         if (logger.IsEnabled(LogLevel.Information))
@@ -119,6 +131,19 @@ public static class Program
         }
 
         return ExitSuccess;
+    }
+
+    /// <summary>Writes a mended copy of a damaged demo to a new file (D309).</summary>
+    private static int Mend(string path, string target)
+    {
+        if (DemoFile.WriteMended(path, target) is { } mend)
+        {
+            Console.Error.WriteLine($"{target}: {mend.Said}");
+            return ExitSuccess;
+        }
+
+        Console.Error.WriteLine($"{path}: nothing written. It is whole, or damaged in a way that cannot be mended.");
+        return ExitFailure;
     }
 
     /// <summary>Reports what was read, and anything about it worth knowing before it is written.</summary>
@@ -208,6 +233,12 @@ public static class Program
                 "{Name} has no dem_stop: the recording was truncated, not ended", name);
         }
 
+        // Where and why the reading stopped, which tells a cut file from a damaged one (B1293).
+        if (commands is DemoCommandCollection { Truncated: { } why })
+        {
+            logger.LogWarning("{Name}: read up to a place that is no whole command. {Why}", name, why);
+        }
+
         // The header states the frame count and the stream contains it, by completely different
         // paths. They disagree when a demo was cut mid-write.
         //
@@ -252,8 +283,7 @@ public static class Program
         CommandLine line,
         string name,
         DemoHeader header,
-        IReadOnlyCollection<DemoCommand> commands,
-        ReadOnlyMemory<byte> tail,
+        DemoCommandCollection commands,
         IProgress<DumpProgress>? progress)
     {
         switch (line.Format)
@@ -271,7 +301,7 @@ public static class Program
                 break;
 
             case OutputFormat.Assembly:
-                DemoAssembly.Write(writer, header, commands, tail);
+                DemoAssembly.Write(writer, header, commands, commands.Tail);
                 break;
 
             default:
@@ -301,6 +331,8 @@ public static class Program
         writer.WriteLine();
         writer.WriteLine("  -c, --compile           read assembly text and write a demo (needs -o)");
         writer.WriteLine("                          (default: the summary plus a per-command listing)");
+        writer.WriteLine();
+        writer.WriteLine("  -m, --mend              write a mended copy of a damaged demo to a new file (needs -o)");
         writer.WriteLine();
         writer.WriteLine("  -e, --entities          expand entity snapshots into properties (trace only)");
         writer.WriteLine("      --entity-limit <n>  expand only the first n snapshots; implies -e");

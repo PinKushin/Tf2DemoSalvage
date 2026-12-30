@@ -731,7 +731,8 @@ public sealed class ShadowCasters
         }
     }
 
-    /// <summary><c>ShouldUseParentShadow</c> (`:2845-2865`): a parent that casts takes the child; one that does not is passed through.</summary>
+    /// <summary><c>ShouldUseParentShadow</c> (`:2845-2865`): a parent drawn into a texture takes the child, one with no shadow is passed
+    /// through, and "can't render into the parent if the parent is blobby" (`:2853-2855`).</summary>
     private bool UsesParentShadow(ShadowEntity entity, int depth)
     {
         if (depth >= MaxDepth || entity.ShadowParent is not { } parent || !_byIndex.TryGetValue(parent, out ShadowEntity above))
@@ -739,7 +740,7 @@ public sealed class ShadowCasters
             return false;
         }
 
-        return above.Cast != ShadowCast.None || UsesParentShadow(above, depth + 1);
+        return above.Cast == ShadowCast.None ? UsesParentShadow(above, depth + 1) : above.Cast != ShadowCast.Simple;
     }
 
     /// <summary><c>DrawShadowHierarchy</c> (`:3650-3704`): the caster, then each move child that casts, through any that do not.</summary>
@@ -752,6 +753,12 @@ public sealed class ShadowCasters
 
     private void Visit(int entity, List<int> drawn, int depth)
     {
+        // "Stop traversing when we hit a blobby shadow": it has its own.
+        if (_byIndex[entity].Cast == ShadowCast.Simple)
+        {
+            return;
+        }
+
         if (_byIndex[entity].Cast != ShadowCast.None)
         {
             drawn.Add(entity);

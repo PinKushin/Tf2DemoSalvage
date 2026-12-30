@@ -166,6 +166,9 @@ public sealed record MapLevel(
     /// <summary>The map's areas and the portals between them (B1214).</summary>
     public BspAreas Areas { get; init; } = BspAreas.None;
 
+    /// <summary>The map's `func_occluder`s (B1229).</summary>
+    public IReadOnlyList<BspOccluder> Occluders { get; init; } = [];
+
     /// <summary>The map's texinfo, which says what a trace's struck brush side is — `SURF_SKY` among it.</summary>
     public IReadOnlyList<BspTexinfo> Texinfo { get; init; } = [];
 
@@ -179,7 +182,7 @@ public sealed record MapLevel(
     /// `MASK_OPAQUE` — `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_OPAQUE`, "everything that blocks lighting"
     /// (`bspflags.h:113-114`): the `0x4081` the light cache's traces pass (`engine.dll` `0x1801b9570`, `0x1801b8e20`).
     /// </summary>
-    public const int MaskOpaque = 0x4081;
+    public const int MaskOpaque = BspLeafTree.MaskOpaque;
 
     /// <summary>Whether a world-only trace strikes sky before anything else.</summary>
     /// <param name="from">Where the trace starts.</param>
@@ -509,6 +512,7 @@ public sealed record MapLevel(
         {
             SkyArea = SkyArea(tree),
             Portals = new AreaPortals(Areas, tree),
+            Occluders = new MapOccluders(Occluders),
         };
 
         return culling.CanCull ? culling : null;
@@ -520,7 +524,9 @@ public sealed record MapLevel(
     /// </summary>
     /// <returns>The map's own, with working state of its own; null with no tree.</returns>
     public ViewLeaves? ViewLeaves() =>
-        Leaves is { IsEmpty: false } tree ? new ViewLeaves(tree, Visibility ?? BspVisibility.None, SkyArea(tree), new AreaPortals(Areas, tree)) : null;
+        Leaves is { IsEmpty: false } tree
+            ? new ViewLeaves(tree, Visibility ?? BspVisibility.None, SkyArea(tree), new AreaPortals(Areas, tree), new MapOccluders(Occluders))
+            : null;
 
     /// <summary>
     /// **Which AREA the 3D skybox room is, found once from the map's own `sky_camera`.** The engine sets exactly that area's
@@ -651,6 +657,18 @@ public sealed record MapLevel(
             assets.LogWarning(failure, "{Message}", "reading the map's areas");
         }
 
+        IReadOnlyList<BspOccluder> occluders = [];
+
+        try
+        {
+            occluders = BspOccluders.Read(bytes);
+        }
+        catch (InvalidDataException failure)
+        {
+            // Nothing is hidden then, which draws more and never less.
+            assets.LogWarning(failure, "{Message}", "reading the map's occluders");
+        }
+
         MapLevel level = new(
             terrain,
             overlays,
@@ -671,6 +689,7 @@ public sealed record MapLevel(
             BspVertexNormals.Read(bytes))
         {
             Areas = areas,
+            Occluders = occluders,
             Texinfo = BspMaterials.ReadTexinfo(bytes),
             LightSamples = BspLightmaps.ReadSamples(bytes),
             Materials = BspMaterials.Read(bytes),

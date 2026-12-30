@@ -270,6 +270,16 @@ public readonly record struct ModelInstance(
     /// <summary>What <c>InvulnLevel</c> and <c>ShieldFalloff</c> write for this entity (B991); null for both at 1.</summary>
     public ConditionProxies? Conditions { get; init; }
 
+    /// <summary>`IsFollowingEntity()`: merged onto another's bones, so drawn whole in every pass it is in (`c_baseanimating.cpp:3232-3252`, B1206).</summary>
+    public bool Follows { get; init; }
+
+    /// <summary>
+    /// For a model attached to an item, the item's own, which decides the lists: `DrawEconEntityAttachedModels` runs inside the item's draw
+    /// (`econ_entity.cpp:103-147`), so an attachment is in the item's passes, in halves as the item is (B1206). Its <see cref="TwoPass"/> is the item's.
+    /// Null for a model listed for itself. A reference, since this struct is copied on every sort.
+    /// </summary>
+    public ListedModel? DrawnInside { get; init; }
+
     /// <summary>`m_clrRender`'s red, green and blue, kept as sent since this struct is copied on every sort; null for none.</summary>
     public (byte Red, byte Green, byte Blue)? RenderColor { get; init; }
 
@@ -282,6 +292,11 @@ public readonly record struct ModelInstance(
             ? (color.Red / 255f, color.Green / 255f, color.Blue / 255f)
             : null;
 }
+
+/// <summary>The model whose materials decide a draw's lists, where it is not the one drawn (<see cref="ModelInstance.DrawnInside"/>).</summary>
+/// <param name="ModelPath">Its path.</param>
+/// <param name="BodyParts">Its body parts, for reading its body number.</param>
+public sealed record ListedModel(string ModelPath, IReadOnlyList<(int Base, int Count)>? BodyParts);
 
 /// <summary>What the studio render writes into a model's face materials for one draw (B725).</summary>
 /// <remarks>

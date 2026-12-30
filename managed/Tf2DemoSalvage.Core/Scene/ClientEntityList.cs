@@ -668,6 +668,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.LightGlow?.DataChanged(entity);
             entity.Dust?.DataChanged(this, created);
             entity.SmokeStack?.DataChanged(created);
+            entity.SteamJet?.DataChanged(entity, created);
             entity.SmokeVolume?.DataChanged(this, created);
             entity.Wind?.DataChanged();
             entity.Building?.DataChanged(this, entity);
@@ -969,6 +970,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
 
             entity.SmokeStack?.Update(this, entity, frameTime);
+            entity.SteamJet?.Update(this, entity, frameTime);
             entity.SmokeVolume?.Update(this, frameTime);
         }
     }
@@ -1006,7 +1008,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             foreach (ClientEntity entity in _entities.Values)
             {
-                held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0) + (entity.SmokeVolume?.Puffs.Count ?? 0);
+                held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0) + (entity.SteamJet?.Puffs.Count ?? 0) +
+                    (entity.SmokeVolume?.Puffs.Count ?? 0);
             }
 
             _particles = held;
@@ -1239,6 +1242,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             {
                 entity.KillStreakEyes ??= new KillStreakEyes();
                 entity.KillStreakEyes.Think(this, entity);
+
+                // `UpdateMVMEyeGlowEffect`'s own first test (`:10614`), asked before one is made.
+                if (GameRules.MannVsMachine)
+                {
+                    entity.RobotEyes ??= new RobotEyes();
+                    entity.RobotEyes.Think(this, entity);
+                }
             }
 
             // `C_SceneEntity::ClientThink`, at `CLIENT_THINK_ALWAYS` from its creation (`c_sceneentity.cpp:317`, `:995-998`).
@@ -1741,12 +1751,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// animating variables are added, the cycle excluded from automatic interpolation for client-side animation; without
     /// one they are removed. `CStudioHdr::SequencesAvailable` (`studio.cpp:794-808`, called at `c_baseanimating.cpp:876`)
     /// is false only for a header with include models whose virtual model does not compose; that case is not ported, and
-    /// whether the model cache ever fails to compose one is not read. A demo plays no predicted or client-created entity,
-    /// and one marked for deletion is not updated.
+    /// whether the model cache ever fails to compose one is not read. A predicted one has none: the recorder, his view
+    /// models and his weapons (B1227). A demo plays no client-created entity, and one marked for deletion is not updated.
     /// </summary>
     private static void UpdateRelevantInterpolatedVars(ClientEntity entity)
     {
-        if (entity.Model is not null)
+        if (entity.Model is not null && !entity.Predictable)
         {
             entity.AddBaseAnimatingInterpolatedVars();
         }
@@ -2498,8 +2508,18 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>`C_BaseEntity::ShutdownPredictable` (`c_baseentity.cpp:4547-4556`): its slots destroyed, no longer predictable.</summary>
     private static void ShutdownPredictable(ClientEntity entity)
     {
-        entity.Predictable = false;
         entity.DestroyPredicted();
+        SetPredictable(entity, false);
+    }
+
+    /// <summary>`C_BaseAnimating::SetPredictable` (`c_baseanimating.cpp:857-862`): what is predicted is not interpolated.</summary>
+    private static void SetPredictable(ClientEntity entity, bool state)
+    {
+        entity.Predictable = state;
+        if (entity.IsAnimating)
+        {
+            UpdateRelevantInterpolatedVars(entity);
+        }
     }
 
     /// <summary>
@@ -2521,7 +2541,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         {
             // `InitPredictable` (`:4561-4585`): its `PostNetworkDataReceived( 0 )` saves the original, then every slot
             // takes a copy.
-            entity.Predictable = true;
+            SetPredictable(entity, true);
             foreach (VarMapEntry entry in entity.Vars)
             {
                 entry.Original ??= new float[entry.Data.Length];
@@ -2814,7 +2834,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                             tick,
                             TranslateActivity,
                             WeaponPoseParameters,
-                            ground)
+                            ground,
+                            ClientReads.ChargesPasstimeThrow(entity.Index, entities, clock.CurTime, entity.ThrowAnim.State != ThrowAnimState.None))
                         : null;
                 (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);

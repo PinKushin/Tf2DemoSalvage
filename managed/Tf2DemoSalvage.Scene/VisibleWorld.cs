@@ -88,12 +88,10 @@ public sealed class VisibleWorld
         _stamped = new int[highest + 1];
 
         // **Which spans no leaf can reach, worked out once.** `EmitLeaf` builds a leaf's face list
-        // from its portals and its detail faces; a DISPLACEMENT is neither, so not one of them
-        // appears. Measured on cp_process: 12,306 of 12,306 brush spans reachable, 0 of 60 terrain
-        // spans — 36,864 corners, a quarter of the world's geometry, and all of the ground.
-        //
-        // These are culled by their own box against the frustum and never by the PVS, which is the
-        // only safe thing to do with a surface whose visibility the tree cannot answer for.
+        // from its portals and its detail faces; a DISPLACEMENT is neither, and is found below by the
+        // leaves its box touches. Whatever is in neither list is culled by its own box against the
+        // frustum alone, which is the only safe thing to do with a surface whose visibility the tree
+        // cannot answer for.
         HashSet<int> named = [];
 
         for (int leaf = 0; leaf < tree.LeafCount; leaf++)
@@ -110,18 +108,6 @@ public sealed class VisibleWorld
                 }
             }
         }
-
-        List<int> unreachable = [];
-
-        for (int at = 0; at < spans.Count; at++)
-        {
-            if (!named.Contains(spans[at].Face))
-            {
-                unreachable.Add(at);
-            }
-        }
-
-        _unreachable = [.. unreachable];
 
         // Which spans each face owns, for the blended gather: a face's spans are
         // _faceSpans[_faceStart[face] .. _faceStart[face + 1]).
@@ -182,7 +168,11 @@ public sealed class VisibleWorld
                      .OrderBy(at => spans[at].Displacement))
         {
             reached.Clear();
-            tree.LeavesTouchingBox(spans[at].Min, spans[at].Max, reached);
+
+            // The collision tree's box, "Bloat a little" (`dispcoll_common.cpp:485-490`): without it ground that lies on a leaf's own plane, or
+            // sinks from it, is filed on the solid side alone, which nobody sees (B1249).
+            (float X, float Y, float Z) min = spans[at].Min, max = spans[at].Max;
+            tree.LeavesTouchingBox((min.X - 1f, min.Y - 1f, min.Z - 1f), (max.X + 1f, max.Y + 1f, max.Z + 1f), reached);
 
             foreach (int leaf in reached.Where(leaf => leaf >= 0 && leaf < byLeaf.Length))
             {
@@ -198,6 +188,8 @@ public sealed class VisibleWorld
         }
 
         _leafDisplacements = [.. byLeaf.Where(list => list is not null).SelectMany(list => list)];
+        named.UnionWith(_leafDisplacements.Select(at => spans[at].Face));
+        _unreachable = [.. Enumerable.Range(0, spans.Count).Where(at => !named.Contains(spans[at].Face))];
 
         // **The water sort group** (0x180104530, at load). 0x180100b60 walks the tree, skips a leaf whose contents are
         // exactly CONTENTS_SOLID, and ORs 0x20000 (a water leaf) or 0x40000 into every surface it lists other than a
@@ -542,7 +534,7 @@ public sealed class VisibleWorld
     /// <summary>How many spans the leaf lists cannot reach.</summary>
     /// <remarks>
     /// **Reported so a map where this is LARGE is visible as a fact rather than as a missing
-    /// wall.** Sixty is displacements. Twelve thousand would mean the leaf-face lump was misread,
+    /// wall.** None is usual. Twelve thousand would mean the leaf-face lump was misread,
     /// and the picture would look perfect — because everything unreachable is drawn — while the cull
     /// quietly did nothing.
     /// </remarks>
@@ -564,7 +556,7 @@ public sealed class VisibleWorld
     /// <exception cref="ArgumentNullException"><paramref name="leaves"/> is null.</exception>
     /// <remarks>
     /// **Three passes, and the order of them is what keeps this linear.** Every visible leaf's faces
-    /// are stamped with this frame's number; then the spans no leaf can reach are stamped if their
+    /// and displacements are stamped with this frame's number; then the spans no leaf can reach are stamped if their
     /// own box is on screen; then the spans are walked once in buffer order, keeping the stamped
     /// ones and merging neighbours. Gathering in leaf order instead would give runs in visibility
     /// order, which is scattered across the buffer, and would need a sort to put them back.
@@ -592,10 +584,22 @@ public sealed class VisibleWorld
                     _stamped[face] = _frame;
                 }
             }
+
+            // **A displacement is drawn from a leaf that is seen**, as `R_DrawLeaf` reaches it (0x1800db7b0, B1249). Its own box
+            // spares what is off screen, where the engine draws it all the same.
+            for (int entry = _leafDisplacementStart[leaves[at]]; entry < _leafDisplacementStart[leaves[at] + 1]; entry++)
+            {
+                WorldFaceSpan span = _spans[_leafDisplacements[entry]];
+
+                if (_stamped[span.Face] != _frame &&
+                    !frustum.Cull(span.Min.X, span.Min.Y, span.Min.Z, span.Max.X, span.Max.Y, span.Max.Z))
+                {
+                    _stamped[span.Face] = _frame;
+                }
+            }
         }
 
-        // **The surfaces no leaf speaks for, tested against their own boxes.** Displacements are the
-        // whole of this set on a TF2 map, and they are the ground. The frustum alone, never the PVS:
+        // **The surfaces no leaf speaks for, tested against their own boxes.** The frustum alone, never the PVS:
         // a surface the tree cannot place is a surface whose potential visibility nothing knows, so
         // the only defensible filter is whether it is on screen.
         for (int at = 0; at < _unreachable.Length; at++)

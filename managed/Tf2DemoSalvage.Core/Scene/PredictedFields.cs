@@ -22,6 +22,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (`c_tf_player.cpp:3849`).
 /// </param>
 /// <param name="MuzzleFlashParity">`m_nMuzzleFlashParity`, copied with them (`c_baseanimating.cpp:229`).</param>
+/// <param name="Cycle">
+/// `m_flCycle`, in the send table, a TF weapon's alone (`c_baseanimating.cpp:216`; B1227): a TF player's is `FTYPEDESC_PRIVATE`
+/// (`c_tf_player.cpp:3846`), as a view model's is.
+/// </param>
 public readonly record struct PredictedFields(
     int Sequence,
     int AnimationParity,
@@ -33,7 +37,8 @@ public readonly record struct PredictedFields(
     PlayerHeld PlayerLocal = default,
     int NewSequenceParity = 0,
     int ResetEventsParity = 0,
-    int MuzzleFlashParity = 0);
+    int MuzzleFlashParity = 0,
+    float Cycle = 0f);
 
 /// <summary>One of an entity's predicted slots (`m_pIntermediateData`, `c_baseentity.h:109`).</summary>
 /// <param name="Fields">The fields prediction copies.</param>

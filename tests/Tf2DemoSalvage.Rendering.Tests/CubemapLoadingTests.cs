@@ -87,7 +87,7 @@ public sealed class CubemapLoadingTests
         // materials; those are appended when the model is registered.
         MapAssets assets = MapCache.Load(entityModels: [CapturePoint], mapName: MapCache.DefaultMap);
 
-        int local = assets.LocalReflections.Count(shading => shading is not null);
+        int local = assets.LocalReflections.Count(shading => shading is { MaskAlone: false });
 
         TestContext.Out.WriteLine(
             $"{local} materials of {assets.LocalReflections.Count} ask for the map's own cubemap");
@@ -101,7 +101,7 @@ public sealed class CubemapLoadingTests
         string[] capPoint =
         [
             .. Enumerable.Range(0, assets.LocalReflections.Count)
-                .Where(index => assets.LocalReflections[index] is not null)
+                .Where(index => assets.LocalReflections[index] is { MaskAlone: false })
                 .Select(index => assets.Materials[index].Name)
                 .Where(name => name.Contains("cap_point", StringComparison.OrdinalIgnoreCase)),
         ];
@@ -122,7 +122,7 @@ public sealed class CubemapLoadingTests
         // answers and picked by order of binding.
         for (int index = 0; index < assets.LocalReflections.Count; index++)
         {
-            if (assets.LocalReflections[index] is not null)
+            if (assets.LocalReflections[index] is { MaskAlone: false })
             {
                 assets.Cubemaps[index]
                     .ShouldBeNull("a material asking for env_cubemap has no cubemap of its own");

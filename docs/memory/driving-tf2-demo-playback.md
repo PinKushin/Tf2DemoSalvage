@@ -39,7 +39,7 @@ Measured 2026-10-09 for the golden comparison (B161, findings 76):
   Roaming is mode 7 (6 is POI and follows the player).
 - **In a SourceTV demo the roaming camera FLIES** (B1039, 2026-12-25): after `demo_gototick`, in one line
   `demo_timescale 0.02; sv_specspeed 3; spec_mode 7; +forward`; steer with `+moveright`/`+moveup`, read `spec_pos`; stop dead with
-  `sv_friction 300; -forward`. Then `demo_timescale 1; host_framerate 30; startmovie x`. Any seek back puts it at 0 0 0. The owner's mouse turns
+  `sv_friction 300; -forward`. Then `demo_timescale 1; host_framerate 30; startmovie x`. Any seek back puts it at 0 0 0. `+left`/`+right` turn it. Send a flight's start, some `spec_pos` and its stop as ONE batch of calls: at 0.1 a call is some 90 units once moving, and between two of my messages it flies on. The owner's mouse turns
   the view while TF2 has it: compare only shots before a turn. One cheat cvar on and off from one spot (`snd_obscured_gain_dB`, `dsp_off 1`)
   measures one effect with nothing of ours in it.
 - **Exposure**: read `mat_hdr_tonemapscale`, pin with `mat_force_tonemap_scale` (cheat), bloom off with
@@ -48,6 +48,8 @@ Measured 2026-10-09 for the golden comparison (B161, findings 76):
 
 **A picture taken right after `demo_gototick` is not what playing shows** (2026-12-27, B1090, twice in one evening): a taunt begun before the landing starts there from its
 first frame, and the blasts skipped over smoke all at once. Seek at least 5 s before the moment, let it play, then `startmovie`. Ours draws the playthrough (D270).
+**For anything timed to the tick, do not seek at all** (2026-12-29, B1094): after a seek every entity stays up to 10 ticks late for good ([[playback-runs-on-the-servers-clock]]), while the recorder's view does
+not, so a corpse looked wrong for two days that was right. Play from the start: `demo_timescale 3`, then `1` some seconds before; the tick is read with `demo_debug 1; wait 3; demo_debug 0`. Look at one picture before filming: a menu can cover it.
 
 Measured 2026-10-11 (B378 pause-glow):
 

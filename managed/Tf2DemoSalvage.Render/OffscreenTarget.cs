@@ -363,6 +363,36 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         world.EndShadowTextures(_context);
     }
 
+    /// <summary>Outlines one model over what is drawn, as <c>Device3D</c> does before the viewmodels (B1228).</summary>
+    /// <param name="draw">The outline; its entities are not asked, the model is each one's.</param>
+    /// <param name="vertices">The model's triangles.</param>
+    /// <param name="camera">The view's matrix.</param>
+    /// <param name="assets">The materials, uploaded first.</param>
+    public void DrawGlow(Scene.GlowDraw draw, IReadOnlyList<WorldVertex> vertices, float[] camera, MapAssets assets)
+    {
+        const string Model = "offscreen/glowing.mdl";
+
+        WorldRenderer world = EnsureWorld();
+
+        world.UploadTextures(_device, _context, assets);
+        _uploaded = assets;
+        world.ClearModels();
+        world.UploadModels(_device, new Dictionary<string, PackedModel>(StringComparer.Ordinal)
+        {
+            [Model] = new PackedModel(vertices, new[] { new[] { new WorldBatch(0, 0, vertices.Count) } }),
+        });
+
+        Dictionary<int, List<ModelInstance>> instances = [];
+
+        foreach (int entity in draw.Entities)
+        {
+            instances[entity] = [new(Model, [1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f], null, null)];
+        }
+
+        world.DrawGlows(_context, [draw], instances, camera, GammaView(), _width, _height);
+        _context.OMSetRenderTarget(_view, _depthView);
+    }
+
     /// <summary>The last <see cref="DrawWorld"/>'s decals on brush entities, over what is drawn and with its camera.</summary>
     public void DrawEntityDecals() => EnsureWorld().DrawEntityDecals(_context);
 
@@ -715,9 +745,12 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="camera">The view-projection matrix.</param>
     /// <param name="firstQuad">The first quad to draw.</param>
     /// <param name="quads">How many.</param>
+    /// <param name="fog">The fog they stand in, or null for none; the eye is at the world's origin.</param>
+    /// <param name="toneMapScale">The view's tone-map scale.</param>
     /// <exception cref="ArgumentNullException">A list or the camera is null.</exception>
     public void DrawDetailSprites(
-        IReadOnlyList<DetailSpriteVertex> corners, MapTexture sheet, float[] camera, int firstQuad, int quads)
+        IReadOnlyList<DetailSpriteVertex> corners, MapTexture sheet, float[] camera, int firstQuad, int quads,
+        Tf2DemoSalvage.Core.Scene.SceneFog? fog = null, float toneMapScale = 1f)
     {
         ArgumentNullException.ThrowIfNull(corners);
         ArgumentNullException.ThrowIfNull(camera);
@@ -729,6 +762,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         _detailSheet = WorldRenderer.UploadTexture(_device, _context, sheet);
 
         _detail.SetSheet(_detailSheet);
+        _detail.SetGrass(fog, default, toneMapScale);
         _detail.Upload(_device, _context, corners);
         _detail.Draw(_device, _context, camera, firstQuad * DetailSprites.CornersPerQuad, quads * DetailSprites.CornersPerQuad);
     }
@@ -1317,7 +1351,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
     /// <summary>Blooms what this target holds, as <c>Device3D</c> does before the HUD (B514).</summary>
     /// <param name="amount">The vertical blur's <c>$bloomamount</c>.</param>
-    public void DrawBloom(float amount)
+    /// <param name="correction">The map's color tables (B1253); null for none.</param>
+    public void DrawBloom(float amount, Tf2DemoSalvage.Scene.ColorCorrectionDraw? correction = null)
     {
         RenderTargetViewDesc gamma = new()
         {
@@ -1331,7 +1366,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         try
         {
             _bloom ??= BloomRenderer.Create(_device);
-            _bloom.Draw(_device, _context, _texture, gammaView, _width, _height, amount);
+            _bloom.Draw(_device, _context, _texture, gammaView, _width, _height, amount, correction ?? Tf2DemoSalvage.Scene.ColorCorrectionDraw.None);
         }
         finally
         {

@@ -299,7 +299,11 @@ public sealed class ViewmodelScene
                 Econ: weapon.WeaponEcon,
                 ItemTeam: weapon.WeaponItemTeam,
                 FirstPerson: true,
-                FlipViewModel: Flips(weapon)));
+                FlipViewModel: Flips(weapon))
+            {
+                // Merged and `SetParent( vm )` (`econ_entity.cpp:848`, `:1171`), of no move type.
+                Follows = true,
+            });
         }
 
         // **A player has two viewmodels, and the second is not a duplicate of the first.** Slot 1 is
@@ -343,6 +347,7 @@ public sealed class ViewmodelScene
                     Pose = wearable.Pose with { X = at.X, Y = at.Y, Z = at.Z, Pitch = at.Pitch, Yaw = at.Yaw, Roll = at.Roll },
                     AttachedTo = ArmsEntityIndex,
                     BoneMerged = true,
+                    Follows = true,
                     FlipViewModel = Flips(weapon),
                 });
             }

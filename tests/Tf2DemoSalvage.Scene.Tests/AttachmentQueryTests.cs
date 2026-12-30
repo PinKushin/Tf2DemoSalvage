@@ -153,6 +153,7 @@ public sealed class AttachmentQueryTests
             Entity + 1, "models/player/items/hat.mdl", SceneMath.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
         {
             BoneMerged = true,
+            Follows = true,
         };
         SceneProp[] props = [hat, Subject()];
 
@@ -163,6 +164,40 @@ public sealed class AttachmentQueryTests
 
         Near(boxes[0].Within(new Vector3(0.5f)), new Vector3(100f, 200f, 300f));
         Near(posedAt, new Vector3(100f, 200f, 300f));
+    }
+
+    /// <remarks>**And one that hangs without merging** (B1254): its pose is its offset, and its boxes stand where its chain puts it.</remarks>
+    [Test]
+    public void PosedHitboxes_OnAPropHungFromAnother_ArePosedWhereItHangs()
+    {
+        EntityModelSet models = new();
+        SceneProp[] props = [Subject() with { EntityIndex = Entity + 1, Pose = new ScenePose { Z = 5f }, AttachedTo = Entity }, Subject()];
+
+        models.Add(props, _ => Model());
+        models.Instances(props, [], seconds: 0d);
+
+        (IReadOnlyList<ModelHitbox> boxes, Vector3 posedAt) = models.PosedHitboxes(Entity + 1).ShouldNotBeNull();
+
+        Near(boxes[0].Within(new Vector3(0.5f)), new Vector3(100f, 200f, 305f));
+        Near(posedAt, new Vector3(100f, 200f, 305f));
+    }
+
+    /// <remarks>And one worn by that prop is posed where its wearer hangs, not at the wearer's offset.</remarks>
+    [Test]
+    public void PosedHitboxes_OnAnItemWornByAPropHungFromAnother_ArePosedWhereTheWearerHangs()
+    {
+        EntityModelSet models = new();
+        SceneProp wearer = Subject() with { EntityIndex = Entity + 1, Pose = new ScenePose { Z = 5f }, AttachedTo = Entity };
+        SceneProp hat = Subject() with
+        {
+            EntityIndex = Entity + 2, Pose = new ScenePose(), AttachedTo = Entity + 1, BoneMerged = true, Follows = true,
+        };
+        SceneProp[] props = [Subject(), wearer, hat];
+
+        models.Add(props, _ => Model());
+        models.Instances(props, [], seconds: 0d);
+
+        Near(models.PosedHitboxes(Entity + 2).ShouldNotBeNull().PosedAt, new Vector3(100f, 200f, 305f));
     }
 
     [Test]

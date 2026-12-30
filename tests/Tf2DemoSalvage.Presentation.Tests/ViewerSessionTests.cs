@@ -490,6 +490,7 @@ public sealed class ViewerSessionTests
     /// the hand-over itself: it set the property, and not to the key's value.
     /// </remarks>
     [TestCase("mat_disable_bloom 1", "DisableBloom True")]
+    [TestCase("mat_colorcorrection 0", "ColorCorrects False")]
     [TestCase("r_lightmap_bicubic 0", "BicubicLightmap False")]
     [TestCase("mat_filterlightmaps 0", "FilterLightmaps False")]
     [TestCase("r_shader_srgb 1", "ShaderSrgb 1")]
@@ -3157,7 +3158,7 @@ public sealed class ViewerSessionTests
         _gameFolder = Path.Combine(_folder, "tf");
         Directory.CreateDirectory(Path.Combine(_gameFolder, "cfg"));
         await File.WriteAllTextAsync(
-                Path.Combine(_gameFolder, "cfg", "autoexec.cfg"), "bind k \"spec_mode 5\"\nbind j \"spec_mode 4\"\nbind l \"spec_mode 7\"\n")
+                Path.Combine(_gameFolder, "cfg", "autoexec.cfg"), "bind k \"spec_mode 5\"\nbind j \"spec_mode 4\"\nbind l \"spec_mode 7\"\nbind i \"spec_mode 3\"\nbind n \"spec_player zzz\"\n")
             .ConfigureAwait(false);
         using Rig rig = Build(WriteDemo("modes"), "--tick", "300");
         rig.Session.PlanStartup();
@@ -3182,6 +3183,11 @@ public sealed class ViewerSessionTests
         Press("k").ShouldBe(CameraMode.ThirdPerson, "the control: out of the free camera again");
         rig.Session.KeyPressed(Key("g", static binding => binding == "CTRL+g", controlOrAlt: true)).ShouldBeTrue();
         rig.Session.Presenter.Camera.Mode.ShouldBe(CameraMode.Free);
+
+        Press("i").ShouldBe(CameraMode.Fixed, "B1108");
+
+        Press("n");
+        rig.Log.Count("spec_player zzz: nobody to follow by that").ShouldBe(1, "the command reaches the camera (B1239)");
     }
 
     /// <remarks>
@@ -3511,6 +3517,34 @@ public sealed class ViewerSessionTests
         rig.Log.Count("[viewer] " + exported).ShouldBe(1);
         rig.Log.Count($"[viewer] compile: {text} to {rebuilt}").ShouldBe(1);
         (await File.ReadAllBytesAsync(rebuilt).ConfigureAwait(false)).ShouldBe(await File.ReadAllBytesAsync(demo).ConfigureAwait(false));
+    }
+
+    /// <summary>A damaged demo opens mended and says so, and its mended copy is a new file that needs no mending (D309).</summary>
+    [Test]
+    public async Task SaveMended_OfADemoTwoServersWrote_WritesACopyThatIsWhole()
+    {
+        string damaged = Path.Combine(_folder, "lan.dem"), copy = Path.Combine(_folder, "copy.dem");
+        byte[] bytes = Core.Tests.TwoWriterDemo.Bytes(-1);
+
+        // The header's map (`demoheader_t.mapname`): the one this folder has.
+        bytes.AsSpan(536, 260).Clear();
+        System.Text.Encoding.ASCII.GetBytes(Map).CopyTo(bytes, 536);
+        await File.WriteAllBytesAsync(damaged, bytes).ConfigureAwait(false);
+        using Rig rig = Build();
+        rig.Session.OfferMended().ShouldBeNull();
+        rig.Window.Status.ShouldBe("Open a demo first.");
+
+        (await rig.Session.Presenter.LoadDemoAsync(damaged).ConfigureAwait(false)).Message.ShouldContain("(mended: 1 byte of its load data lost");
+        rig.Session.OfferMended().ShouldBe("lan-mended.dem");
+        rig.Session.SaveMended(copy);
+        (await rig.Session.FileWork.ConfigureAwait(false)).ShouldStartWith($"Saved {copy}: mended: 1 byte");
+
+        rig.Session.SaveMended(copy);
+        (await rig.Session.FileWork.ConfigureAwait(false)).ShouldStartWith("Failed: ", customMessage: "a file that is there is left alone");
+
+        (await rig.Session.Presenter.LoadDemoAsync(copy).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.OfferMended().ShouldBeNull();
+        rig.Window.Status.ShouldBe(ViewerPresenter.NeedsNoMending);
     }
 
     /// <remarks>
@@ -4038,7 +4072,7 @@ public sealed class ViewerSessionTests
                     rig.Session.Presenter.Camera.EnterCamera(CameraMode.ThirdPerson);
                 }
 
-                eyes.Add(rig.Session.Presenter.Camera.EffectiveMode == CameraMode.FirstPerson);
+                eyes.Add(rig.Session.Presenter.Camera.FirstPerson);
             }
         }
 

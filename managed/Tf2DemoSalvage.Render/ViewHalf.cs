@@ -28,7 +28,7 @@ internal sealed class ViewHalf
 
     /// <summary>The view this half's runs were culled for, or null to cull on its next camera.</summary>
     public ((float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles,
-            float Fov, float Near, float Far, float Aspect, Tf2DemoSalvage.Core.Scene.AreaState? Areas)? CulledFor { get; set; }
+            float Fov, float Near, float Far, float Aspect, Tf2DemoSalvage.Core.Scene.AreaState? Areas, Occlusion Occlusion)? CulledFor { get; set; }
 
     /// <summary>The world's visible runs; null for "draw every batch".</summary>
     public IReadOnlyList<WorldBatch>? VisibleBatches { get; set; }
@@ -56,6 +56,9 @@ internal sealed class ViewHalf
 
     /// <summary>Whether <c>ViewDrawScene</c> clears this view to the fog colour (<see cref="WorldRenderer.ClearsMainViewToFog"/>).</summary>
     public bool ClearsToFog { get; set; }
+
+    /// <summary>Whether its eye is in solid space, and it is cleared to black (<see cref="WorldRenderer.ClearsMainViewInSolid"/>).</summary>
+    public bool ClearsInSolid { get; set; }
 
     /// <summary>Where the cull's camera stood: the 2D sky's centre.</summary>
     public (float X, float Y, float Z) Eye { get; set; }
@@ -205,6 +208,7 @@ internal readonly record struct CameraUpload(
 /// <param name="FreezeFrame">Whether the frame is drawn, taken or held (B738).</param>
 /// <param name="Bloom">Whether the bloom amount holds, the viewer being paused (D279, B915).</param>
 /// <param name="ClearFogColor">The render context's fog colour <c>SetClearColorToFogColor</c> reads, or null.</param>
+/// <param name="ColorCorrection">The map's color tables (B1253); null for none.</param>
 internal readonly record struct DrawFeeds(
     bool Specular, Fullbright Fullbright, DebugModes Debug, bool Phong,
     Tf2DemoSalvage.Core.Scene.SceneFog? WorldFog, Tf2DemoSalvage.Core.Scene.SceneFog? SkyFog,
@@ -212,4 +216,5 @@ internal readonly record struct DrawFeeds(
     float ExposureSeconds, bool ResetToneMapping,
     Tf2DemoSalvage.Scene.FreezeFrameDraw FreezeFrame = Tf2DemoSalvage.Scene.FreezeFrameDraw.Normal,
     Tf2DemoSalvage.Scene.BloomHold Bloom = default,
-    (float Red, float Green, float Blue)? ClearFogColor = null);
+    (float Red, float Green, float Blue)? ClearFogColor = null,
+    Tf2DemoSalvage.Scene.ColorCorrectionDraw? ColorCorrection = null);

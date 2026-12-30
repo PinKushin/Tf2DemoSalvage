@@ -34,6 +34,10 @@ public sealed class ModulateToneMapConformanceTests
     private const int ModulateTwiceDark = 6;
     private const int AdditiveModulateTwiceDark = 7;
     private const int DecalModulateDarkNoCull = 8;
+    private const int ModulateTwiceClear = 9;
+    private const int ModulateTwiceHalf = 10;
+    private const int PlainModulateClear = 11;
+    private const int DecalModulateFaint = 12;
 
     /// <summary>How a quad reaches the screen.</summary>
     private enum Route
@@ -67,8 +71,17 @@ public sealed class ModulateToneMapConformanceTests
             Grey(64, modulate: true, twice: true),
             Grey(64, modulate: true, twice: true, additive: true),
             Grey(32, modulate: true, twice: true, decal: true, noCull: true),
+
+            // Dark texels whose alpha says how much of them there is (B1290).
+            Grey(64, modulate: true, twice: true, decal: true, alpha: 0),
+            Grey(64, modulate: true, twice: true, decal: true, alpha: 128),
+            Grey(64, modulate: true, decal: true, alpha: 0),
+            Grey(32, modulate: true, twice: true, decal: true, alpha: 8),
         ],
-        ["DecalModulate", "DecalModulate", "LightmappedGeneric", "Modulate", "Modulate", "LightmappedGeneric", "Modulate", "Modulate", "DecalModulate"]);
+        [
+            "DecalModulate", "DecalModulate", "LightmappedGeneric", "Modulate", "Modulate", "LightmappedGeneric", "Modulate", "Modulate", "DecalModulate",
+            "Modulate", "Modulate", "Modulate", "DecalModulate",
+        ]);
 
     [TestCase(0.5f)]
     [TestCase(2f)]
@@ -223,18 +236,39 @@ public sealed class ModulateToneMapConformanceTests
     public void FogModeAndToneMapType_AModulatingMaterial_IsGreyFogAndNoToneMap(int material, float mode)
     {
         WorldRenderer.FogModeOf(Assets.Textures[material], Assets.Shaders[material]).ShouldBe(mode, "the stored grey, B637");
-        WorldRenderer.ToneMapScaleNoneOf(Assets.Textures[material]).ShouldBe(1f, "TONEMAP_SCALE_NONE");
+        WorldRenderer.ToneMapScaleNoneOf(Assets.Textures[material], Assets.Shaders[material])
+            .ShouldBe(material == DecalModulateNeutral ? 1f : 2f, "TONEMAP_SCALE_NONE, and which of the two shaders");
+    }
+
+    /// <summary>
+    /// `Modulate` goes to a gray of 0.5 by its alpha (modulate_ps2x.fxc:34, B1290): a `$mod2x` texel of no alpha leaves the surface as it is, one of half
+    /// goes halfway, and a plain one halves it. DecalModulate multiplies by its texel whatever the alpha, none apart, which it does not draw (DecalModulate_dx9.cpp:64-65).
+    /// </summary>
+    [TestCase(ModulateTwiceClear, 1.0)]
+    [TestCase(ModulateTwiceHalf, 0.75)]
+    [TestCase(PlainModulateClear, 0.5)]
+    [TestCase(DecalModulateFaint, 0.25)]
+    public void Draw_AModulateTexelWithAlpha_GoesToGrayByIt(int material, double times)
+    {
+        // Over 0.5's 188, in the stored values Valve multiplies.
+        (int, int, int) under = Under() ?? Skip();
+        (int, int, int) drawn = Draw(material, Route.Decal, 1f) ?? Skip();
+        int expected = (int)System.Math.Round(under.Item2 * times);
+
+        drawn.Item2.ShouldBeInRange(expected - 2, expected + 2, $"drew {drawn} over {under}");
     }
 
     [Test]
     public void FogModeAndToneMapType_LitAdditiveAndMissingMaterials_AreFoggedAndToneMapped()
     {
         WorldRenderer.FogModeOf(Assets.Textures[Lit], Assets.Shaders[Lit]).ShouldBe(0f);
-        WorldRenderer.ToneMapScaleNoneOf(Assets.Textures[Lit]).ShouldBe(0f);
+        WorldRenderer.ToneMapScaleNoneOf(Assets.Textures[Lit], Assets.Shaders[Lit]).ShouldBe(0f);
         WorldRenderer.FogModeOf(Grey(100, additive: true), "UnlitGeneric").ShouldBe(1f, "an additive material fogs to black");
-        WorldRenderer.ToneMapScaleNoneOf(Grey(100, additive: true)).ShouldBe(0f);
+        WorldRenderer.ToneMapScaleNoneOf(Grey(100, additive: true), "UnlitGeneric").ShouldBe(0f);
+        WorldRenderer.FogModeOf(Grey(100, additive: true) with { IsNoFog = true }, "UnlitGeneric").ShouldBe(WorldRenderer.FogModeNone, "$nofog is asked first, B1233");
+        WorldRenderer.FogModeOf(Assets.Textures[PlainModulate]!.Value with { IsNoFog = true }, "Modulate").ShouldBe(WorldRenderer.FogModeNone, "`FogToGrey` asks it too");
         WorldRenderer.FogModeOf(null, null).ShouldBe(0f);
-        WorldRenderer.ToneMapScaleNoneOf(null).ShouldBe(0f);
+        WorldRenderer.ToneMapScaleNoneOf(null, null).ShouldBe(0f);
     }
 
     /// <remarks>
@@ -695,13 +729,14 @@ public sealed class ModulateToneMapConformanceTests
         bool additive = false,
         bool decal = false,
         bool translucent = false,
-        bool noCull = false) =>
+        bool noCull = false,
+        byte alpha = 255) =>
         new(
             4,
             4,
             4,
             4,
-            TextureImage.Rgba(Enumerable.Range(0, 16).SelectMany(_ => new[] { value, value, value, (byte)255 }).ToArray()),
+            TextureImage.Rgba(Enumerable.Range(0, 16).SelectMany(_ => new[] { value, value, value, alpha }).ToArray()),
             IsTransparent: false,
             IsAdditive: additive,
             IsTranslucent: decal || translucent,

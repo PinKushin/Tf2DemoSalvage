@@ -131,7 +131,7 @@ public static class ObserverRagdolls
             root,
             first?.Centre,
             head,
-            present ? root ?? new Vector3(dead.X, dead.Y, dead.Z) : null);
+            present ? root ?? new Vector3(dead.Start.X, dead.Start.Y, dead.Start.Z) : null);
     }
 
     /// <summary>

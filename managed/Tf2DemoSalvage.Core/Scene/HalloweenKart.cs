@@ -197,7 +197,10 @@ public sealed class HalloweenKart
         // `FollowEntity( him, true )`: `EF_BONEMERGE`, no fast cull, at his origin.
         void Put(int index, string model, int skin) =>
             into.Add(new SceneProp(
-                index, model, SceneModelKind.Studio, new ScenePose { Skin = skin, Scale = 1f }, AttachedTo: player, BoneMerged: true));
+                index, model, SceneModelKind.Studio, new ScenePose { Skin = skin, Scale = 1f }, AttachedTo: player, BoneMerged: true)
+            {
+                Follows = true,
+            });
     }
 
     /// <summary>The entity index of a player's kart, which its effects are on.</summary>

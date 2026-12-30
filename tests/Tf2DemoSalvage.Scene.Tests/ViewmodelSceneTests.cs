@@ -118,6 +118,7 @@ public sealed class ViewmodelSceneTests
             heldWeapon: "models/weapons/c_models/c_rocketlauncher.mdl");
 
         scene.Props[1].BoneMergeFastCull.ShouldBeTrue();
+        (scene.Props[0].Follows, scene.Props[1].Follows).ShouldBe((false, true), "the weapon follows the arms");
 
         SceneCollision box = scene.Props[0].Collision.ShouldNotBeNull();
         (box.SolidType, box.Mins, box.Maxs).ShouldBe((0, (-8f, -4f, -2f), (8f, 4f, 2f)));

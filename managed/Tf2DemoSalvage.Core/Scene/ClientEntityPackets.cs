@@ -250,6 +250,8 @@ public sealed class ClientEntityPackets(
                 entity.SmokeStack = string.Equals(state.ClassName, ClientSmokeStackEntity.ClassName, StringComparison.Ordinal)
                     ? new ClientSmokeStackEntity(index)
                     : null;
+                entity.SteamJet = string.Equals(state.ClassName, ClientSteamJet.ClassName, StringComparison.Ordinal) ? new ClientSteamJet(index) : null;
+                entity.WorldText = string.Equals(state.ClassName, ClientWorldText.ClassName, StringComparison.Ordinal) ? new ClientWorldText() : null;
                 entity.SmokeVolume = string.Equals(state.ClassName, ClientSmokeVolume.ClassName, StringComparison.Ordinal)
                     ? new ClientSmokeVolume()
                     : null;
@@ -394,6 +396,8 @@ public sealed class ClientEntityPackets(
         // `SendPropIntWithMinusOneFlag` sends the index plus one (`smokestack.cpp:41`).
         entity.SmokeStack?.Receive(
             state, state.Integer($"{ClientSmokeStackEntity.Table}.m_iMaterialModel") is > 0 and int smoke ? models?.Path(smoke - 1) : null);
+        entity.SteamJet?.Receive(state);
+        entity.WorldText?.Receive(state);
         entity.SmokeVolume?.Receive(state);
         entity.Wind?.Receive(state);
         entity.SniperDot?.Receive(state);
@@ -803,6 +807,7 @@ public sealed class ClientEntityPackets(
         entity.Gravity = state.Gravity() ?? 0f;
         entity.HypeMeter = state.HypeMeter();
         entity.IsMiniBoss = state.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0;
+        entity.BotSkill = state.Integer("DT_TFPlayer.m_nBotSkill") ?? 0;
         entity.PlayerState = state.PlayerState();
         entity.ViewOffsetZ = state.ViewOffsetZ();
         entity.MovementStunAmount = state.MovementStunAmount();
@@ -816,6 +821,7 @@ public sealed class ClientEntityPackets(
         entity.GroundEntity = table.Resolve(state.GroundEntityHandle());
         entity.DisguiseClass = state.DisguiseClass() ?? 0;
         entity.CustomModel = state.CustomModel();
+        entity.CustomModelOffset = state.CustomModelOffset() ?? default;
         (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]) = state.LocalVelocity() ?? default;
         entity.TickBase = state.TickBase() ?? 0;
         ReceivePlayerExclusive(ref entity.PlayerNetworked, state);

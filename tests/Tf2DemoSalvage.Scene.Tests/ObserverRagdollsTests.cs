@@ -183,6 +183,8 @@ public sealed class ObserverRagdollsTests
 
         ObserverRagdolls.Of([unsimulated], new Dictionary<int, Vector3>(), Player, 300).ShouldNotBeNull().Body
             .ShouldBe(new Vector3(7f, 8f, 9f));
+        ObserverRagdolls.Of([unsimulated with { Stood = (70f, 80f, 90f) }], new Dictionary<int, Vector3>(), Player, 300).ShouldNotBeNull().Body
+            .ShouldBe(new Vector3(70f, 80f, 90f), "where he was drawn (B1094)");
         ObserverRagdolls.Of([unsimulated], Roots, Player, 300).ShouldNotBeNull().Body.ShouldBe(FirstRoot, "the control: simulated");
     }
 

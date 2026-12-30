@@ -410,12 +410,13 @@ public sealed class ConfigConsole
             // The same tests `Run` acts on: the console's own ConCommands (`exec` and `bind` included, B820 review 1, Fable),
             // an alias the dispatcher would consult, and a name `SetConVar` takes (`TakesSet`, the one test both ask: a client
             // ConVar or `sv_cheats`, B823 review 9) - which is how the console treats a typed line; a name the game does not
-            // declare is no ConVar in the engine either.
+            // declare is no ConVar in the engine either. A `spec_mode n` sets the camera's mode whatever the number (B1108).
             if (Definers.Contains(verb)
                 || IsMovieCommand(verb)
                 || (ConsultsAlias(verb) && _aliases.ContainsKey(verb))
                 || (cvarCommand && tokens.Count >= 2 && TakesSet(tokens[1]))
-                || (tokens.Count >= 2 && TakesSet(verb)))
+                || (tokens.Count >= 2 && TakesSet(verb))
+                || SetsASpectatorMode(tokens))
             {
                 return true;
             }
@@ -875,6 +876,12 @@ public sealed class ConfigConsole
     /// the key on, where the viewer's camera keys still answer: B845, the owner's decision.
     /// </summary>
     public Func<bool>? Spectating { get; set; }
+
+    /// <summary>TF2's command that turns the camera to a named player.</summary>
+    private const string SpecPlayerCommand = "spec_player";
+
+    /// <summary>What <c>spec_player</c>'s argument is handed to; null where nobody wired it (B1239).</summary>
+    public Action<string>? SpecPlayer { get; set; }
 
     /// <summary>The one-shot a command raises: a spectator command's (B844), else the action the command names.</summary>
     private static ViewerAction? OneShotOf(string command) =>
@@ -1790,7 +1797,7 @@ public sealed class ConfigConsole
 
     /// <summary>The ConCommands this console implements itself, found by name before any alias is (B820).</summary>
     private static readonly HashSet<string> BuiltIns =
-        new([.. Definers, "toggle", "incrementvar", "multvar", StartMovieCommand, EndMovieCommand], StringComparer.OrdinalIgnoreCase);
+        new([.. Definers, "toggle", "incrementvar", "multvar", StartMovieCommand, EndMovieCommand, SpecPlayerCommand],StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether the dispatcher looks a name up among the aliases: a `+`/`-` button, or a name no command claims.</summary>
     private static bool ConsultsAlias(string name) => name.StartsWith('+') || name.StartsWith('-') || !IsCommand(name);
@@ -2582,22 +2589,35 @@ public sealed class ConfigConsole
             return true;
         }
 
+        // `spec_player` (`SpectatorGUI.cpp:881-911`, B1239), whose first check is a local player who observes: with no demo it does nothing.
+        if (string.Equals(command, SpecPlayerCommand, StringComparison.OrdinalIgnoreCase))
+        {
+            if ((_loading && !_stuffing && !_putOff) || _replaying)
+            {
+                // A config at startup, or the launch line: TF2 has no local player yet, and the viewer's replay of either is no second start.
+            }
+            else if (asTyped.Count == 2)
+            {
+                SpecPlayer?.Invoke(asTyped[1]);
+            }
+            else if (Spectating?.Invoke() is true)
+            {
+                Log.LogInformation("{Message}", "Usage: spec_player { steamid | #userid | partial name match }");
+            }
+
+            acted = true;
+            return true;
+        }
+
         // **`spec_mode <n>` sets mode n rather than cycling** (`SpectatorGUI.cpp:847-851`, B851), with exactly one argument
         // (`ArgC() == 2`); with more it cycles, as TF2's does (B844 review 2, Fable, Sonnet).
         if (SetsASpectatorMode(asTyped))
         {
-            if (SpectatorActionOf(asTyped) is { } moded)
-            {
-                Triggered?.Invoke(this, new ViewerActionEventArgs(moded));
-                acted = true;
-            }
-            else if (!_saidUnknownMode)
-            {
-                // Once: a `+` bind that ends in `spec_mode` runs `spec_mode <key>` at every press.
-                _saidUnknownMode = true;
-                Log.LogInformation("{Message}", $"spec_mode {asTyped[1]}: no such view here; 4 is first person, 5 third person, 7 the free camera");
-            }
-
+            // A number with no action of its own is taken too (B1108): 3 is the fixed camera, and TF2 stores the rest.
+            Triggered?.Invoke(this, SpectatorActionOf(asTyped) is { } moded
+                ? new ViewerActionEventArgs(moded)
+                : new ViewerActionEventArgs(ViewerAction.SwitchCameraMode, Core.Primitives.Tier1.Atoi(asTyped[1])));
+            acted = true;
             return true;
         }
 
@@ -2674,8 +2694,8 @@ public sealed class ConfigConsole
 
     /// <summary>
     /// What a spectator's command raises, its argument read (B851): `spec_mode`'s mode by `Q_atoi` against `shareddefs.h:491-501`.
-    /// Null for any other command, and for a mode this viewer has no camera for (fixed, point of interest, or no mode at all),
-    /// so a key bound to one keeps its default (B844 review 10, Sonnet).
+    /// Null for any other command, and for a mode that is no action of the viewer's own (fixed, point of interest, or no mode at all),
+    /// so a key bound to one claims none of them; the key is the config's all the same (<see cref="SetsState"/>, B1108).
     /// </summary>
     private static ViewerAction? SpectatorActionOf(IReadOnlyList<string> tokens)
     {
@@ -2694,9 +2714,6 @@ public sealed class ConfigConsole
             _ => null,
         };
     }
-
-    /// <summary>Whether a `spec_mode` of a mode without a camera has been reported.</summary>
-    private bool _saidUnknownMode;
 
     /// <summary>What a key's bind FIRES, for the claim, the settings projection and the unbound report (B844).</summary>
     /// <param name="command">The key's bind.</param>
@@ -2738,8 +2755,8 @@ public sealed class ConfigConsole
     /// Whether to count only what the bind FIRES (B844 review 3, Fable, Sonnet), for the claim, the settings projection and
     /// the unbound report: a spectator button as a clause only sets its button — a key's whole, exact binding is answered
     /// before any clause is read (<see cref="Credited"/>, reviews 4 and 7). Without it, what a bind names, which decides
-    /// whether the key is the config's. A `spec_mode n` whose mode has no camera here counts for neither reading (review 10,
-    /// Sonnet; B851).
+    /// whether the key is the config's. A `spec_mode n` whose mode is no action of the viewer's own names none here
+    /// (<see cref="SetsState"/> counts it, B1108).
     /// </param>
     private List<ViewerAction> Expand(string commandLine, int depth, Dictionary<string, int>? walked = null, bool credit = false)
     {
@@ -2935,10 +2952,14 @@ public sealed class ConfigConsole
 
 /// <summary>An action a config asked for.</summary>
 /// <param name="action">The action.</param>
-public sealed class ViewerActionEventArgs(ViewerAction action) : EventArgs
+/// <param name="observerMode">For <see cref="ViewerAction.SwitchCameraMode"/>, the number a `spec_mode n` sets; null cycles.</param>
+public sealed class ViewerActionEventArgs(ViewerAction action, int? observerMode = null) : EventArgs
 {
     /// <summary>The action.</summary>
     public ViewerAction Action { get; } = action;
+
+    /// <summary>The number a `spec_mode n` sets, or null to cycle (B1108).</summary>
+    public int? ObserverMode { get; } = observerMode;
 }
 
 /// <summary>A client ConVar a command set.</summary>

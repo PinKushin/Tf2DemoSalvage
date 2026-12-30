@@ -137,11 +137,8 @@ public static class StudioIkRules
     /// **<c>ikruleindex</c> is relative to the ANIMATION description**, as every index in this
     /// format is relative to the structure holding it.
     ///
-    /// **<c>animblockikruleindex</c> is a second home for the same data and is not read.** Rules
-    /// can live in an external animation block instead of the model; a model whose animations are
-    /// blocked answers empty here, which is a fact about where the bytes are rather than about the
-    /// animation. TF2's player animations are not blocked — measured, 705 of 1012 read back rules
-    /// through this path.
+    /// **<c>animblockikruleindex</c> is a second home for the same data**, in the animation's block (B1243). TF2's player
+    /// animations are not blocked — measured, 705 of 1012 read back rules through the first.
     /// </remarks>
     public static IReadOnlyList<StudioIkRule> Read(ReadOnlyMemory<byte> model, int animation)
     {
@@ -167,15 +164,10 @@ public static class StudioIkRules
         int count = BinaryPrimitives.ReadInt32LittleEndian(
             bytes[(start + StudioLayout.AnimationIkRuleCountOffset)..]);
 
-        int index = BinaryPrimitives.ReadInt32LittleEndian(
-            bytes[(start + StudioLayout.AnimationIkRuleIndexOffset)..]);
-
-        if (count <= 0 || count > StudioReaderLimits.MaximumIkRules || index == 0)
+        if (count <= 0 || count > StudioReaderLimits.MaximumIkRules || First(bytes, start) is not { } at)
         {
             return [];
         }
-
-        long at = (long)start + index;
 
         if (at < 0 || at + ((long)count * Stride) > bytes.Length)
         {
@@ -471,17 +463,27 @@ public static class StudioIkRules
         int count = BinaryPrimitives.ReadInt32LittleEndian(
             bytes[(start + StudioLayout.AnimationIkRuleCountOffset)..]);
 
-        int index = BinaryPrimitives.ReadInt32LittleEndian(
-            bytes[(start + StudioLayout.AnimationIkRuleIndexOffset)..]);
-
-        if (rule >= count || count <= 0 || index == 0)
+        if (rule >= count || count <= 0 || First(bytes, start) is not { } first)
         {
             return null;
         }
 
-        long at = (long)start + index + ((long)rule * Stride);
+        long at = first + ((long)rule * Stride);
 
         return at >= 0 && at + Stride <= bytes.Length ? (int)at : null;
+    }
+
+    /// <summary><c>mstudioanimdesc_t::pIKRule( 0 )</c> (`studio.cpp:182-204`): in the model by <c>ikruleindex</c>, else in the animation's block.</summary>
+    private static long? First(ReadOnlySpan<byte> bytes, int description)
+    {
+        int index = Int(bytes, description + StudioLayout.AnimationIkRuleIndexOffset);
+        if (index != 0)
+        {
+            return (long)description + index;
+        }
+
+        int blocked = Int(bytes, description + StudioLayout.AnimationBlockIkRuleIndexOffset);
+        return blocked == 0 ? null : StudioAnimationBlocks.At(bytes, description, Int(bytes, description + StudioLayout.AnimationBlockOffset), blocked);
     }
 
     /// <summary>The nth four-byte int of a rule.</summary>

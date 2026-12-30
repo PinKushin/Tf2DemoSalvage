@@ -282,6 +282,18 @@ public sealed class BspTerrain
     {
         ArgumentNullException.ThrowIfNull(surface);
 
+        return ReadPatch(surface)?.Mesh;
+    }
+
+    /// <summary>One face's displacement as an overlay is laid on it: each vertex as drawn, beside where it stands on the flat face.</summary>
+    /// <param name="surface">A surface.</param>
+    /// <returns>The patch, or null for a face that is not a displacement.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="surface"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The displacement's data is malformed.</exception>
+    public DisplacementPatch? ReadPatch(BspSurface surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+
         if (Grid(surface) is not { } built)
         {
             return null;
@@ -300,11 +312,17 @@ public sealed class BspTerrain
             positions[index] = new System.Numerics.Vector3(built.Grid[index].X, built.Grid[index].Y, built.Grid[index].Z);
         }
 
-        return new DisplacementMesh(built.Side, positions, DisplacementMesh.NormalsOf(positions, built.Side), indices, nodes);
+        return new DisplacementPatch(
+            built.Grid,
+            built.Flat,
+            new DisplacementMesh(built.Side, positions, DisplacementMesh.NormalsOf(positions, built.Side), indices, nodes));
     }
 
-    /// <summary>A displacement's full vertex grid, <c>y · side + x</c>, and its power; null for a face that is not one.</summary>
-    private (SurfaceVertex[] Grid, int Power, int Side)? Grid(BspSurface surface)
+    /// <summary>
+    /// A displacement's full vertex grid, <c>y · side + x</c>, its power, and the grid on the flat face before it is displaced; null for a face that is
+    /// not one.
+    /// </summary>
+    private (SurfaceVertex[] Grid, int Power, int Side, System.Numerics.Vector3[] Flat)? Grid(BspSurface surface)
     {
         if (!surface.IsDisplacement || surface.Vertices.Count != 4)
         {
@@ -355,6 +373,7 @@ public sealed class BspTerrain
         // way while staying inside its own outline.
         SurfaceVertex[] corners = Rotate(surface.Vertices, start);
         SurfaceVertex[] grid = new SurfaceVertex[needed];
+        System.Numerics.Vector3[] onFace = new System.Numerics.Vector3[needed];
 
         // The face's own lightmap, in samples. The span is one less, because the coordinates run
         // between texel centres rather than across the whole image.
@@ -375,6 +394,7 @@ public sealed class BspTerrain
                 SurfaceVertex left = Mix(corners[0], corners[1], rowFraction);
                 SurfaceVertex right = Mix(corners[3], corners[2], rowFraction);
                 SurfaceVertex flat = Mix(left, right, columnFraction);
+                onFace[(row * side) + column] = new System.Numerics.Vector3(flat.X, flat.Y, flat.Z);
 
                 ReadOnlySpan<byte> displacement = vertices.Slice(
                     (vertexStart + (row * side) + column) * DispVertStride, DispVertStride);
@@ -423,7 +443,7 @@ public sealed class BspTerrain
             }
         }
 
-        return (grid, power, side);
+        return (grid, power, side, onFace);
     }
 
     /// <summary>Reads one face's displacement as the engine's collision tree, and whether it is excluded from physics.</summary>
@@ -464,8 +484,6 @@ public sealed class BspTerrain
 
         int vertexStart = BinaryPrimitives.ReadInt32LittleEndian(info[DispVertexStartOffset..]);
         int power = BinaryPrimitives.ReadInt32LittleEndian(info[DispPowerOffset..]);
-        int minTess = BinaryPrimitives.ReadInt32LittleEndian(info[DispMinTessOffset..]);
-
         if (power is < MinimumPower or > MaximumPower)
         {
             throw new InvalidDataException($"Displacement {surface.DisplacementIndex} declares power {power}.");
@@ -497,9 +515,46 @@ public sealed class BspTerrain
         DisplacementCollisionTree tree = DisplacementCollisionTree.Build(
             [.. Array.ConvertAll(corners, corner => new System.Numerics.Vector3(corner.X, corner.Y, corner.Z))], power, field);
 
-        bool flagged = (minTess & int.MinValue) != 0;
+        int flags = CollisionFlags(surface);
 
-        return (tree, flagged && (minTess & 0x2) != 0, flagged && (minTess & 0x8) != 0);
+        return (tree, (flags & NoPhysics) != 0, (flags & NoRay) != 0);
+    }
+
+    /// <summary>`SURF_NOPHYSICS_COLL`, `SURF_NOHULL_COLL` and `SURF_NORAY_COLL` (`builddisp.h:737-739`): a mapper's marks on terrain nothing is to meet.</summary>
+    public const int NoPhysics = 0x2, NoHull = 0x4, NoRay = 0x8;
+
+    /// <summary>`CDispCollTree::m_nContents`, the info's own (engine.dll `0x18016ebf0`): what a trace must ask for to meet it.</summary>
+    /// <param name="surface">A surface whose <c>DisplacementIndex</c> is not -1.</param>
+    /// <returns>The contents, solid for a face that is no displacement of this map's.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="surface"/> is null.</exception>
+    public int Contents(BspSurface surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+
+        return !surface.IsDisplacement || surface.DisplacementIndex >= Count
+            ? BspLeafTree.ContentsSolid
+            : BinaryPrimitives.ReadInt32LittleEndian(_infos.Span[((surface.DisplacementIndex * DispInfoStride) + DispContentsOffset)..]);
+    }
+
+    /// <summary>
+    /// `CCoreDispInfo::InitDispInfo`'s flags: <c>minTess</c> where its high bit is set (`public/builddisp.cpp:762-768`). With <see cref="NoRay"/>, too, where
+    /// its contents are not <c>MASK_OPAQUE</c>'s: `AABBTree_Ray` lets a line through for either (`dispcoll_common.cpp:656-661`).
+    /// </summary>
+    /// <param name="surface">A surface whose <c>DisplacementIndex</c> is not -1.</param>
+    /// <returns>The flags, 0 for none and for a face that is no displacement of this map's.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="surface"/> is null.</exception>
+    public int CollisionFlags(BspSurface surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+
+        if (!surface.IsDisplacement || surface.DisplacementIndex >= Count)
+        {
+            return 0;
+        }
+
+        int minTess = BinaryPrimitives.ReadInt32LittleEndian(_infos.Span[((surface.DisplacementIndex * DispInfoStride) + DispMinTessOffset)..]);
+
+        return (minTess < 0 ? minTess & int.MaxValue : 0) | ((Contents(surface) & BspLeafTree.MaskOpaque) == 0 ? NoRay : 0);
     }
 
     /// <summary>Rotates a quad so the corner nearest a point comes first.</summary>

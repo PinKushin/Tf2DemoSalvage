@@ -62,6 +62,7 @@ public static class HudStates
             Players = players,
             Names = Names(host.Roster),
             AccountIds = AccountIds(host.Roster),
+            Roster = host.Roster,
 
             // The server's clock, which a timer's end time is on: the last `net_Tick`.
             ServerTime = (frame?.ServerTick ?? host.ServerTick) * interval,
@@ -69,6 +70,7 @@ public static class HudStates
             RoundTimers = frame?.RoundTimers ?? [],
             Teams = frame?.Teams ?? [],
             Objectives = frame?.Objectives,
+            Wave = frame?.Wave,
             TouchedPoint = host.TouchedPoint,
             EscortBlue = host.EscortFor(TeamBlue),
             EscortRed = host.EscortFor(TeamRed),
@@ -99,19 +101,10 @@ public static class HudStates
         return Local([], null, host.CurTime, host.IsHltv, host.SpectatorGuiShown, new HudConVars(host.ConVars.Lookup()), host.Frame, null, null) with
         {
             RoundState = host.Frame?.RoundState,
+            Wave = host.Frame?.Wave,
             DesiredPlayerClass = host.LocalDesiredClass,
         };
     }
-
-    /// <summary>
-    /// **On SourceTV the local player's observer target is the HLTV camera's** (`C_BasePlayer::GetObserverTarget`,
-    /// c_baseplayer.cpp:645): whom this viewer's camera follows in first person or on the shoulder, nobody when it is free.
-    /// </summary>
-    /// <param name="mode">The camera.</param>
-    /// <param name="followed">Whom it follows, or null.</param>
-    /// <returns>The entity index, 0 for nobody.</returns>
-    public static int ObserverTargetOf(CameraMode mode, int? followed) =>
-        mode is CameraMode.FirstPerson or CameraMode.ThirdPerson ? followed ?? 0 : 0;
 
     /// <summary>The interval the HUD's clocks run on: the server's, or TF2's 66.67 a second where the demo states none.</summary>
     /// <param name="serverInterval">The interval the demo's `svc_ServerInfo` stated, or 0.</param>
@@ -244,7 +237,10 @@ public static class HudStates
             Coaching: local.IsCoaching,
             Student: local.Student ?? 0,
             Conditions: local.Conditions,
-            Flags: local.Flags ?? 0);
+            Flags: local.Flags ?? 0)
+        {
+            Currency = local.Currency ?? 0,
+        };
     }
 
     /// <summary>What the HUD reads at a tick: `CHud::IsHidden`'s state, the view's settings, and its camera.</summary>
@@ -278,18 +274,15 @@ public static class HudStates
         };
 
         // **On SourceTV the local player's observer mode and target are the HLTV camera's** (`C_BasePlayer::GetObserverMode`,
-        // c_baseplayer.cpp:645): this viewer's camera — first person is in-eye, the shoulder camera chase, free roaming.
+        // c_baseplayer.cpp:645), the number of the mode asked for: in-eye while a dead target is seen from behind, too (hltvcamera.cpp:307-312, B1236).
         if (view.Host is { IsHltv: true })
         {
             hudState = hudState with
             {
-                ObserverMode = view.Mode switch
-                {
-                    CameraMode.FirstPerson => Core.Scene.ObserverModes.InEye,
-                    CameraMode.ThirdPerson => Core.Scene.ObserverModes.Chase,
-                    _ => Core.Scene.ObserverModes.Roaming,
-                },
-                ObserverTarget = ObserverTargetOf(view.Mode, view.Followed),
+                ObserverMode = view.ObserverMode,
+
+                // `GetPrimaryTarget` in every mode: a free camera keeps whom it last watched (`c_baseplayer.cpp:544-547`, hltvcamera.cpp:275-292).
+                ObserverTarget = view.Followed ?? 0,
             };
         }
 
@@ -322,7 +315,7 @@ public static class HudStates
 /// <param name="AnimationPauses">How many such holds have begun (B917).</param>
 /// <param name="Host">The host that drew the frame, or the one landed on <paramref name="Tick"/>; null gives no HUD state (D283).</param>
 /// <param name="Fov">The local player's `GetFOV()`.</param>
-/// <param name="Mode">The camera the view is drawn through.</param>
+/// <param name="ObserverMode">TF2's number for the camera mode asked for (<see cref="CameraPresenter.ObserverMode"/>), those without a view too (B1108).</param>
 /// <param name="Followed">The player that camera follows, or null.</param>
 /// <param name="Viewing">The camera the last frame was drawn through: the local player's `CalcView`, or null before one.</param>
 /// <param name="Speaking">The speakers whose voice sounds now (`VoicePresenter.Speaking`), or null to ask <paramref name="Host"/>'s carry.</param>
@@ -336,7 +329,7 @@ public readonly record struct HudView(
     Func<string, string?>? ClientConVars,
     float RealTime,
     float Fov,
-    CameraMode Mode,
+    int ObserverMode,
     int? Followed,
     FreeCamera? Viewing = null,
     IReadOnlySet<int>? Speaking = null,

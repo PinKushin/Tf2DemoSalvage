@@ -182,7 +182,8 @@ public sealed class ParentedPropPlacementTests
                 nameof(SceneProp.RagdollVelocity),
 
                 // **`LightingOrigin` (B427)**: only a static prop flagged
-                // STATIC_PROP_USE_LIGHTING_ORIGIN has one, set in `PropModels.StaticModel`; null is
+                // STATIC_PROP_USE_LIGHTING_ORIGIN has one, set in `PropModels.StaticModel`, and an entity
+                // with an `m_hLightingOrigin`, set by `DemoHost` (B272); null is
                 // "light at the illumination point", the true answer for every other site.
                 nameof(SceneProp.LightingOrigin),
 

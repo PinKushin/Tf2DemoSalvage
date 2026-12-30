@@ -19,6 +19,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Gib">Whether it is a physics prop of `BreakModelCreateSingle`'s, thrown with `AddVelocity`, and no corpse (B409).</param>
 /// <param name="Spin">A piece's turn, degrees a second about its own axes.</param>
 /// <param name="RotationDampingScale">A decapitated head's extra rotational damping, 6, or 1 (B746).</param>
+/// <param name="Limbs">A corpse's own motion of each body, inches a second and degrees a second about its own axes (B1227); null for none.</param>
 public sealed record CorpseSeed(
     RagdollBody Shape,
     (Vector3 Position, Quaternion Orientation)[] Start,
@@ -27,7 +28,8 @@ public sealed record CorpseSeed(
     (float X, float Y, float Z)? Velocity,
     bool Gib,
     (float X, float Y, float Z)? Spin,
-    float RotationDampingScale);
+    float RotationDampingScale,
+    IReadOnlyList<(Vector3 Velocity, Vector3 Spin)>? Limbs = null);
 
 /// <summary>What the bodies of the dead are made of, from the install and the map's models: read by every client's host, on whichever thread it runs.</summary>
 [SharedByCopies]
@@ -48,6 +50,12 @@ public sealed class CorpseBodies
     /// <summary>A class model's break list.</summary>
     public Func<string, IReadOnlyList<PhysicsBreakPiece>>? Gibs { get; init; }
 
+    /// <summary>What each item hides of its wearer.</summary>
+    public Func<IPlayerAppearance?>? Appearance { get; init; }
+
+    /// <summary>What each worn item's own `GetSkin()` says.</summary>
+    public Func<ItemSkin?>? Skins { get; init; }
+
     /// <summary>An install's.</summary>
     /// <param name="game">It.</param>
     /// <param name="geometry">A model's frames by its path, asked from any thread.</param>
@@ -64,16 +72,31 @@ public sealed class CorpseBodies
             Geometry = geometry,
             ClassModels = () => game.Classes is { } classes ? classes.Model : null,
             Items = () => game.Weapons.Items,
+            Appearance = () => new GameAppearance(game.Classes, Roles: null, game.Weapons.Items),
+            Skins = () => game.Weapons.Skins,
             Gibs = model => pieces.GetOrAdd(model, asked => DemoModels.BreakPiecesOf(asked, game)),
             World = world,
         };
     }
 
-    /// <summary>One corpse's bodies as they start: its own, or each of its pieces with its `fadetime`.</summary>
-    internal IReadOnlyList<(SceneProp Body, float FadeTime)> Of(DemoHost host, int corpse, ClientClock clock) =>
-        ClassModels() is { } classes
-            ? RagdollProps.BodiesOf(host.Corpses.All, corpse, classes, Items?.Invoke(), Gibs, host.IntervalPerTick, clock)
-            : [];
+    /// <summary>What a client dresses its dead from; null before the install is open.</summary>
+    /// <remarks>
+    /// Its body groups by the models' own files (<see cref="ClientEntityList.Install"/>), never by <see cref="Geometry"/>: that answers null for a model still
+    /// on its way, and each corpse is dressed once.
+    /// </remarks>
+    internal CorpseWardrobe? Wardrobe(DemoHost host)
+    {
+        Func<IModelFacts?>? install = host.Entities?.Install;
+        IModelFacts? files = install?.Invoke();
+
+        if (ClassModels() is not { } classes || (install is not null && files is null))
+        {
+            return null;
+        }
+
+        IModelBodygroups parts = files is null ? NoBodygroups.Instance : new FileBodygroups(files);
+        return new CorpseWardrobe(classes, Items?.Invoke(), Gibs, Appearance?.Invoke(), parts, Skins?.Invoke(), host.IntervalPerTick);
+    }
 
     /// <summary>The loaded map to ask whether a falling hat would start in a wall; null before one, when none does.</summary>
     public Func<ShotWorld?>? World { get; init; }
@@ -160,7 +183,7 @@ public sealed class CorpseBodies
         poser.Add([item], Geometry);
         Vector3? root = poser.WornRoot(wearer, item, clock.CurTickAt(dead.FirstTick) * (double)interval);
         _posers.Add(poser);
-        return root ?? new Vector3(dead.X, dead.Y, dead.Z + PlayerHull.CenterHeight(flags: null));
+        return root ?? new Vector3(dead.Start.X, dead.Start.Y, dead.Start.Z + PlayerHull.CenterHeight(flags: null));
     }
 
     /// <summary>How long a corpse plays its death animation before it is a ragdoll, in seconds; null for one that plays none.</summary>

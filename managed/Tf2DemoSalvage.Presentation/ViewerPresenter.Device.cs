@@ -136,7 +136,7 @@ public sealed partial class ViewerPresenter
         // **Its far plane is `GetZFar`** (`view.cpp:598-622`, `:633-638`): `SetUpViews` reads the local player's fog `farz` at
         // render start, before this frame's `RenderView`, which the host captured when it ran the frame.
         WindowFrame frame = Window.Frame();
-        FreeCamera viewing = _camera.ViewCameraNow(frame.DemoFrameSeconds)
+        FreeCamera viewing = _camera.FrameView(frame.DemoFrameSeconds, frame.FrameSeconds, frame.ViewerPaused)
             .WithFarZ(TickFeeds.MainViewFarZ(_client?.Host));
 
         _lastViewing = viewing;
@@ -156,6 +156,7 @@ public sealed partial class ViewerPresenter
         device.ObserverTarget = _camera.FollowedEntity();
 
         device.AreaState = _camera.AreasNow();
+        device.Occlusion = _camera.OcclusionNow();
         device.SetCamera(viewing, surfaceColours);
 
         // **The host renders through what that view decided** (D283 group B): `CViewRender::RenderView` follows `SetUpViews`,
@@ -171,6 +172,9 @@ public sealed partial class ViewerPresenter
         device.SkyFog = feeds.SkyFog;
         device.MonitorCameras = feeds.MonitorCameras;
         device.Tonemap = feeds.Tonemap;
+        device.ColorCorrection = feeds.ColorCorrection is { } correction && _loaded?.ColorTables is { } tables
+            ? tables.Of(correction)
+            : ColorCorrectionDraw.None;
 
         // The monitors `DrawMonitors` drew, culled on the view just set, before the pose collates over them.
         device.CullMonitors();

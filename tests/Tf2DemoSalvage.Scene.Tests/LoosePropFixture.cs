@@ -56,6 +56,9 @@ internal static class LoosePropFixture
     /// <summary>The entity a corpse of <see cref="DemoOfADeath(float, float, SyntheticEffects.Effect[])"/> is, the tick it dies at, and the tick it is gone.</summary>
     public const int Corpse = 40, Death = 250, Gone = 500;
 
+    /// <summary>How far along y the server says a corpse left whole is, from where its player is drawn.</summary>
+    public const float LagCompensated = 3000f;
+
     /// <summary>The dead man of it, who is not the recorder: the recorder's corpse starts with his predicted velocity instead.</summary>
     private const int Runner = 2;
 
@@ -84,7 +87,9 @@ internal static class LoosePropFixture
                     ["m_iClass"] = PropertyValue.FromInt(3),
                     ["m_iTeam"] = PropertyValue.FromInt(Red),
                     ["m_iPlayerIndex"] = PropertyValue.FromInt(Runner),
-                    ["m_vecRagdollOrigin"] = PropertyValue.FromVector(0f, 0f, height),
+
+                    // Where lag compensation had him, which places the pieces and no corpse that is left whole (B1094).
+                    ["m_vecRagdollOrigin"] = PropertyValue.FromVector(0f, gib ? 0f : LagCompensated, height),
 
                     // The server's word has the blow in it, here upward, and moves no corpse that is left whole.
                     ["m_vecRagdollVelocity"] = PropertyValue.FromVector(speed, 0f, gib ? 0f : 900f),
@@ -96,7 +101,7 @@ internal static class LoosePropFixture
         [
             // The dead man ran so fast for his last moments, which is what his corpse goes on with (B1093).
             .. Enumerable.Range(Death - RunsFor, RunsFor + 1).Select(tick => new SyntheticEffects.Change(
-                tick, Runner, SyntheticEffects.Passing(Runner, tick, speed * SyntheticEffects.Interval * (tick - Death), 9500f, 0f, Red))),
+                tick, Runner, SyntheticEffects.Passing(Runner, tick, speed * SyntheticEffects.Interval * (tick - Death), gib ? 9500f : 0f, gib ? 0f : height, Red))),
             new SyntheticEffects.Change(Gone, Corpse, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Delete),
             new SyntheticEffects.Change(600, Swinger, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iHealth"] = PropertyValue.FromInt(1) }),
         ],

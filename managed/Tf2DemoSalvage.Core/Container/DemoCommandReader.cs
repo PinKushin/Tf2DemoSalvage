@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Container;
@@ -18,7 +19,7 @@ namespace Tf2DemoSalvage.Core.Container;
 public static class DemoCommandReader
 {
     /// <summary>Command header size at demo protocol 3: one type byte plus an int32 tick.</summary>
-    private const int CommandHeaderBytes = 5;
+    internal const int CommandHeaderBytes = 5;
 
     /// <summary>
     /// <c>democmdinfo_t</c> at demo protocol 3: one <c>Split_t</c> of an int32 flags field plus
@@ -35,14 +36,7 @@ public static class DemoCommandReader
     /// Enumerates commands until <see cref="DemoCommandType.Stop"/> or the end of the buffer.
     /// </summary>
     /// <param name="data">The demo's bytes from the end of the header onward.</param>
-    /// <returns>A lazy sequence of commands.</returns>
-    /// <exception cref="InvalidDataException">
-    /// An unrecognised command byte, or a negative payload length.
-    /// </exception>
-    /// <exception cref="EndOfStreamException">
-    /// The buffer ends part-way through a command header or payload. <em>Except</em> for
-    /// <see cref="DemoCommandType.Stop"/>, which is allowed to be short — see below.
-    /// </exception>
+    /// <returns>A lazy sequence of commands, ending where the file is cut or damaged.</returns>
     public static IEnumerable<DemoCommand> Read(ReadOnlyMemory<byte> data) =>
         Read(data, null);
 
@@ -68,8 +62,10 @@ public static class DemoCommandReader
     /// was actually there. Salvaging a file the game itself refuses to play is the entire point of
     /// this project, and a file the game wrote badly is the easiest case of it.
     ///
-    /// **A negative length is still fatal**, because that is not a short file - it is a value no
-    /// writer produces, and continuing past it would rewind the cursor.
+    /// **So does damage** (B1293): a byte that is no command, or a length below zero, ends the walk there and is reported the
+    /// same way. The engine says "unknown command" of the first and takes it for <c>dem_stop</c>
+    /// (<c>CDemoFile::ReadCmdHeader</c>, engine.dll <c>0x1800bf520</c>), so the demo plays up to it and ends. Of the second it
+    /// reads nothing and goes on at the next byte (<c>0x1800bf8a0</c>); ours ends there (B1294).
     /// </remarks>
     public static IEnumerable<DemoCommand> Read(
         ReadOnlyMemory<byte> data, Action<string>? onTruncated) =>
@@ -78,8 +74,9 @@ public static class DemoCommandReader
     /// <summary>Reads the command stream off a stream, one command at a time (B449).</summary>
     /// <param name="stream">Positioned at the end of the demo's header.</param>
     /// <param name="onTruncated">
-    /// Called if the file stops inside a command, with the bytes from that command's start to the
-    /// end of the stream — the same tail <see cref="ReadWhole"/> returns — and the same explanation.
+    /// Called if the file stops inside a command or is damaged at one, with where that command starts, counted from where the
+    /// stream stood, and why. From there to the end is the tail <see cref="ReadWhole"/> returns; it is not read here, since a
+    /// file damaged early is nearly all tail.
     /// </param>
     /// <returns>A lazy sequence of commands, each in arrays of its own.</returns>
     /// <remarks>
@@ -90,7 +87,7 @@ public static class DemoCommandReader
     /// earlier command is kept. Same commands, tail, reports and exceptions as the array walk.
     /// </remarks>
     public static IEnumerable<DemoCommand> Read(
-        Stream stream, Action<ReadOnlyMemory<byte>, string>? onTruncated = null)
+        Stream stream, Action<long, string>? onTruncated = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         return ReadStream(stream, onTruncated);
@@ -102,17 +99,19 @@ public static class DemoCommandReader
     /// <remarks>
     /// For a reader that is reopened rather than held: a demo player's snapshot resumes by enumerating again (D283 step 4),
     /// and holding the bytes instead is the whole file for the demo's life. A tail cut off mid-command ends it, as
-    /// <see cref="Read(Stream, Action{ReadOnlyMemory{byte}, string})"/> does.
+    /// <see cref="Read(Stream, Action{long, string})"/> does; a damaged one that can be mended is read mended (<see cref="DemoFile"/>).
     /// </remarks>
     public static IEnumerable<DemoCommand> ReadFile(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return ReadFileCore(path);
+
+        // Looked for once and not at each reopening: a repair reads and writes the string tables. A look that failed is not kept.
+        return ReadFileCore(path, new Lazy<DemoMend?>(() => DemoFile.MendOf(path), LazyThreadSafetyMode.PublicationOnly));
     }
 
-    private static IEnumerable<DemoCommand> ReadFileCore(string path)
+    private static IEnumerable<DemoCommand> ReadFileCore(string path, Lazy<DemoMend?> mend)
     {
-        using FileStream stream = File.OpenRead(path);
+        using Stream stream = DemoFile.OpenRead(path, mend.Value);
         stream.Seek(DemoHeader.SizeBytes, SeekOrigin.Begin);
         foreach (DemoCommand command in ReadStream(stream, null))
         {
@@ -147,7 +146,7 @@ public static class DemoCommandReader
     }
 
     private static IEnumerable<DemoCommand> ReadStream(
-        Stream stream, Action<ReadOnlyMemory<byte>, string>? onTruncated)
+        Stream stream, Action<long, string>? onTruncated)
     {
         // The command header, the largest prologue and the length: everything before a payload.
         byte[] head = new byte[CommandHeaderBytes + CommandInfoBytes + SequenceNumberBytes + Int32Bytes];
@@ -161,10 +160,12 @@ public static class DemoCommandReader
                 yield break;
             }
 
+            long start = position;
             DemoCommandType type = (DemoCommandType)first;
             if (!Enum.IsDefined(type))
             {
-                throw new InvalidDataException(Unrecognised(first, position));
+                onTruncated?.Invoke(start, Unrecognised(first, position));
+                yield break;
             }
 
             head[0] = (byte)first;
@@ -181,7 +182,7 @@ public static class DemoCommandReader
             int held = 1 + tickBytes;
             if (tickBytes < Int32Bytes)
             {
-                onTruncated?.Invoke(head.AsSpan(0, held).ToArray(), HeaderShort(type, position, held));
+                onTruncated?.Invoke(start, HeaderShort(type, position, held));
                 yield break;
             }
 
@@ -200,21 +201,21 @@ public static class DemoCommandReader
 
             if (shortBy is not null)
             {
-                onTruncated?.Invoke(head.AsSpan(0, held).ToArray(), shortBy);
+                onTruncated?.Invoke(start, shortBy);
                 yield break;
             }
 
             int length = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(held - Int32Bytes));
             if (length < 0)
             {
-                throw new InvalidDataException(NegativeLength(type, position - Int32Bytes, length));
+                onTruncated?.Invoke(start, NegativeLength(type, position - Int32Bytes, length));
+                yield break;
             }
 
             byte[] payload = ReadUpTo(stream, length);
             if (payload.Length < length)
             {
-                byte[] tail = [.. head.AsSpan(0, held), .. payload];
-                onTruncated?.Invoke(tail, PayloadShort(type, length, position, payload.Length));
+                onTruncated?.Invoke(start, PayloadShort(type, length, position, payload.Length));
                 yield break;
             }
 
@@ -275,7 +276,7 @@ public static class DemoCommandReader
     }
 
     /// <summary>The bytes between a command's header and its length or payload.</summary>
-    private static int PrologueBytes(DemoCommandType type) => type switch
+    internal static int PrologueBytes(DemoCommandType type) => type switch
     {
         DemoCommandType.Signon or DemoCommandType.Packet => CommandInfoBytes + SequenceNumberBytes,
 
@@ -324,7 +325,8 @@ public static class DemoCommandReader
             DemoCommandType type = (DemoCommandType)data.Span[position];
             if (!Enum.IsDefined(type))
             {
-                throw new InvalidDataException(Unrecognised(data.Span[position], position));
+                onTruncated?.Invoke(commandStart, Unrecognised(data.Span[position], position));
+                yield break;
             }
 
             // dem_stop is where every TF2 demo runs out of bytes. The writer emits the command
@@ -369,10 +371,10 @@ public static class DemoCommandReader
             {
                 payload = ReadPayload(data, type, ref position, out prologueLength);
             }
-            catch (EndOfStreamException truncated)
+            catch (Exception truncated) when (truncated is EndOfStreamException or InvalidDataException)
             {
-                // The file stops inside this command's payload. Everything before it decoded, and
-                // that is what the caller gets.
+                // The file stops inside this command's payload, or states a length below zero, which left alone would rewind the
+                // cursor and loop. Everything before it decoded, and that is what the caller gets.
                 onTruncated?.Invoke(commandStart, truncated.Message);
                 yield break;
             }

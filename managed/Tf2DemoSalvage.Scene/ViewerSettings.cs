@@ -385,6 +385,18 @@ public sealed record ViewerSettings
     /// <summary>`r_portalsopenall`, a cheat, default "0": whether every view is the whole one, as if no area portal were shut (`clientleafsystem.cpp:34`, B1214).</summary>
     public const string PortalsOpenAllCommand = "r_portalsopenall";
 
+    /// <summary>`r_occlusion`, default "1": whether a map's `func_occluder`s hide the models behind them (engine.dll, B1229).</summary>
+    public const string OcclusionCommand = "r_occlusion";
+
+    /// <summary>`r_occludeemaxarea`, default "0", the map's own: the percent of the screen above which a model is not asked about.</summary>
+    public const string OccludeeMaxAreaCommand = "r_occludeemaxarea";
+
+    /// <summary>`r_occluderminarea`, default "0", the map's own: the percent of the screen below which an occluder does not count.</summary>
+    public const string OccluderMinAreaCommand = "r_occluderminarea";
+
+    /// <summary>`r_occludermincount`, default "0": how many occluders count however small they are.</summary>
+    public const string OccluderMinCountCommand = "r_occludermincount";
+
     /// <summary>Whether materials asking for <c>$phong</c> get their highlight.</summary>
     /// <remarks>
     /// **Valve's, default 1**, read from the game's own shipped list: <c>mat_phong : 1 : :</c>. No
@@ -872,6 +884,13 @@ public sealed record ViewerSettings
     /// <summary>Whether no view is clipped to the map's area portals: `r_portalsopenall` (B1214).</summary>
     public bool PortalsOpenAll { get; init; } = EngineConVars.ByName(PortalsOpenAllCommand).Number != 0f;
 
+    /// <summary>How the map's occluders are asked: `r_occlusion`, `r_occludeemaxarea`, `r_occluderminarea`, `r_occludermincount` (B1229).</summary>
+    public OcclusionSettings Occlusion { get; init; } = new(
+        EngineConVars.ByName(OcclusionCommand).Number != 0f,
+        EngineConVars.ByName(OccludeeMaxAreaCommand).Number,
+        EngineConVars.ByName(OccluderMinAreaCommand).Number,
+        (int)EngineConVars.ByName(OccluderMinCountCommand).Number);
+
     /// <summary>Whether <c>$phong</c> materials get their specular highlight — <c>mat_phong</c>.</summary>
     /// <remarks>
     /// **The term is large and additive, which is why a switch for it is worth having.** Valve
@@ -1074,6 +1093,15 @@ public sealed record ViewerSettings
 
     /// <summary>Command name for <see cref="DisableBloom"/>.</summary>
     public const string DisableBloomCommand = "mat_disable_bloom";
+
+    /// <summary>
+    /// <c>mat_colorcorrection</c>: whether a map's color tables are applied (B1253). ON, as in TF2 on any machine of DirectX 9 or
+    /// more: its built-in value is 0 and the game's own `bin/dxsupport.cfg` sets 1 at levels 90, 95 and 98, 0 below.
+    /// </summary>
+    public bool ColorCorrects { get; init; } = true;
+
+    /// <summary>Command name for <see cref="ColorCorrects"/>.</summary>
+    public const string ColorCorrectsCommand = "mat_colorcorrection";
 
     /// <summary>
     /// <c>r_lightmap_bicubic</c>: every lightmap sample through `LightMapSample`'s bicubic branch
@@ -1436,6 +1464,26 @@ public sealed record ViewerSettings
             settings = settings with { PortalsOpenAll = portalsOpenAll != 0 };
         }
 
+        if (Read(values, OcclusionCommand) is { } occlusion)
+        {
+            settings = settings with { Occlusion = settings.Occlusion with { Enabled = occlusion != 0 } };
+        }
+
+        if (ReadNumber(values, OccludeeMaxAreaCommand) is { } occludeeMaxArea)
+        {
+            settings = settings with { Occlusion = settings.Occlusion with { MaxOccludeeArea = occludeeMaxArea } };
+        }
+
+        if (ReadNumber(values, OccluderMinAreaCommand) is { } occluderMinArea)
+        {
+            settings = settings with { Occlusion = settings.Occlusion with { MinOccluderArea = occluderMinArea } };
+        }
+
+        if (Read(values, OccluderMinCountCommand) is { } occluderMinCount)
+        {
+            settings = settings with { Occlusion = settings.Occlusion with { MinOccluders = occluderMinCount } };
+        }
+
         // **`mat_phong`, read the same way and for the same reason** — a Source config writes a
         // boolean convar as a number, and plenty of real configs carry `mat_phong 0` for
         // performance. Ignoring it would be D69's exact failure: a pasted config that silently does
@@ -1584,6 +1632,11 @@ public sealed record ViewerSettings
         if (Read(values, DisableBloomCommand) is { } noBloom)
         {
             settings = settings with { DisableBloom = noBloom != 0 };
+        }
+
+        if (Read(values, ColorCorrectsCommand) is { } corrects)
+        {
+            settings = settings with { ColorCorrects = corrects != 0 };
         }
 
         if (Read(values, BicubicLightmapCommand) is { } bicubic)
@@ -2024,6 +2077,10 @@ public sealed record ViewerSettings
         (LightInterpCommand, s => EngineFloat(s.LightInterp)),
         (WorldLightsCommand, s => Int(s.WorldLights)),
         (PortalsOpenAllCommand, s => Switch(s.PortalsOpenAll)),
+        (OcclusionCommand, s => Switch(s.Occlusion.Enabled)),
+        (OccludeeMaxAreaCommand, s => EngineFloat(s.Occlusion.MaxOccludeeArea)),
+        (OccluderMinAreaCommand, s => EngineFloat(s.Occlusion.MinOccluderArea)),
+        (OccluderMinCountCommand, s => Int(s.Occlusion.MinOccluders)),
         (AmbientBoostCommand, s => Switch(s.AmbientBoost.Enabled)),
         (AmbientMinCommand, s => EngineFloat(s.AmbientBoost.Minimum)),
         (AmbientFractionCommand, s => EngineFloat(s.AmbientBoost.Fraction)),
@@ -2058,6 +2115,7 @@ public sealed record ViewerSettings
         (HdrLevelCommand, s => Int(s.HdrLevel)),
         (AutoDirectorCommand, s => Switch(s.AutoDirector)),
         (DisableBloomCommand, s => Switch(s.DisableBloom)),
+        (ColorCorrectsCommand, s => Switch(s.ColorCorrects)),
         (BicubicLightmapCommand, s => Switch(s.BicubicLightmap)),
         (FilterLightmapsCommand, s => Switch(s.FilterLightmaps)),
         (GlintAlwaysDrawCommand, s => Switch(s.GlintAlwaysDraw)),

@@ -265,6 +265,7 @@ public sealed class PlayerCompletenessTests
         // Coaching player 6 (B733): the default is not coaching and no student.
         IsCoaching = true,
         Student = 6,
+        Currency = 950,
 
         // How the host posed him (D283), since null is "off the host".
         HostPose = new HostPlayerPose("models/player/scout.mdl", 3, 0.25f, [0.5f], [], (1f, 2f, 3f)),

@@ -181,7 +181,7 @@ public sealed class RopeHolidayLights
         Vector3 viewForward,
         Vector3 viewRight,
         Vector3 viewUp,
-        Func<(Vector3 Min, Vector3 Max), bool>? sees = null,
+        Func<CollatedBox, bool>? sees = null,
         int slot = 0)
     {
         ArgumentNullException.ThrowIfNull(sprites);

@@ -172,6 +172,20 @@ public sealed class FrameParticlesTests
             .ShouldHaveSingleItem().Corners.Count.ShouldBe(6);
     }
 
+    /// <summary>`GlowSightDistance` counts the local player's zoom in (`c_pixel_visibility.cpp:786-790`, B1247): 3,000 units off a glow has (1200 / 3000)² left, and through a scope all.</summary>
+    [TestCase(1f, 0.16f)]
+    [TestCase(20f / 75f, 1f)]
+    public void BuildOver_AFarGlowUnderAZoom_FadesByTheZoomedDistance(float factor, float bright)
+    {
+        FrameParticles frame = new(new ParticleEffects(), new RecordingLogger());
+
+        frame.LevelInit(doPixelVisibility: false);
+
+        FreeCamera far = new() { Origin = (0f, 0f, 3000f), Angles = (90f, 0f, 0f) };
+        frame.BuildOver(Frame(118, [GlowProp], far) with { DistanceFactor = factor }, Map(sprite: true), new FakeFrameDevice(), NoStrips)
+            .ShouldHaveSingleItem().Corners[0].Red.ShouldBe(bright, 0.0001f);
+    }
+
     [Test]
     public void BuildOver_AGlowAskedOfTheGate_IsCountedByTheDeviceAndFadesInOverTheFramesDuration()
     {

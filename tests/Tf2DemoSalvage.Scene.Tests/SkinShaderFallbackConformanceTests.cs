@@ -24,12 +24,16 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// </remarks>
 public sealed class SkinShaderFallbackConformanceTests
 {
-    /// <summary>Resolves one material over three textures: <c>test/colour</c> and <c>test/normal</c> with no alpha flags, <c>test/alpha</c> with <c>EIGHTBITALPHA</c>.</summary>
+    /// <summary>Resolves one material over four textures: <c>test/colour</c> and <c>test/normal</c> with no alpha flags, <c>test/alpha</c> with <c>EIGHTBITALPHA</c>, <c>test/cube</c> a cube.</summary>
     internal static ResolvedMaterial Resolve(string body, string shader = "VertexLitGeneric")
     {
         byte[] texture = VtfFixture.Build(VtfFormat.Rgba8888, 2, 2, 1, new byte[16]);
         byte[] alpha = VtfFixture.Build(VtfFormat.Rgba8888, 2, 2, 1, new byte[16]);
         BinaryPrimitives.WriteUInt32LittleEndian(alpha.AsSpan(20), 0x2000);
+
+        // `TEXTUREFLAGS_ENVMAP`: six faces and the sphere map.
+        byte[] cube = VtfFixture.Build(VtfFormat.Rgba8888, 2, 2, 1, new byte[7 * 16]);
+        BinaryPrimitives.WriteUInt32LittleEndian(cube.AsSpan(20), 0x4000);
 
         Dictionary<string, byte[]> files = new()
         {
@@ -37,6 +41,7 @@ public sealed class SkinShaderFallbackConformanceTests
             ["materials/test/colour.vtf"] = texture,
             ["materials/test/normal.vtf"] = texture,
             ["materials/test/alpha.vtf"] = alpha,
+            ["materials/test/cube.vtf"] = cube,
         };
 
         return MapAssets.Resolve(
@@ -47,6 +52,14 @@ public sealed class SkinShaderFallbackConformanceTests
             0,
             model: true);
     }
+
+    /// <summary><c>MATERIAL_VAR_NOFOG</c> rides with the texture the draw reads (B1233), on any shader.</summary>
+    [TestCase("UnlitGeneric", "\"$nofog\" 1", true)]
+    [TestCase("LightmappedGeneric", "\"$nofog\" 1", true)]
+    [TestCase("UnlitGeneric", "\"$nofog\" 0", false)]
+    [TestCase("UnlitGeneric", "", false)]
+    public void Resolve_AMaterialWithNoFog_SaysSo(string shader, string flag, bool noFog) =>
+        Resolve("\"$basetexture\" \"test/colour\"\n" + flag, shader).Texture.ShouldNotBeNull().IsNoFog.ShouldBe(noFog);
 
     [Test]
     public void Resolve_PhongTheSkinShaderDoesNotWant_DrawsNoHighlight() =>

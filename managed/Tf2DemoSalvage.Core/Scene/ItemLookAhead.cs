@@ -121,6 +121,12 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
     public static IReadOnlyList<string> NamedByClass => TfWeaponModels.NamedByClass;
 
     /// <summary>
+    /// Every font a `point_worldtext` was drawn with (<see cref="ClientWorldText.Font"/>, B1201), so a demo without one loads no sheet: they are 1.4 to
+    /// 5.6 MB each, and a script can make a text no map places.
+    /// </summary>
+    public HashSet<int> WorldTextFonts { get; } = [];
+
+    /// <summary>
     /// The Caber's two models while one is held, else none: an old demo's server precached neither under today's name, and the
     /// host then draws the name (<see cref="ClientEntity.UnindexedWorldModel"/>).
     /// </summary>
@@ -330,6 +336,11 @@ public static class ItemLookAhead
                         && applied.EntityIndex != 0)
                     {
                         NoteAttached(entity, model, feed, precache, protocol, table, pairs);
+                    }
+
+                    if (string.Equals(entity.ClassName, ClientWorldText.ClassName, StringComparison.Ordinal))
+                    {
+                        pairs.WorldTextFonts.Add(ClientWorldText.FontOf(entity));
                     }
 
                     if (entity.ItemDefinitionIndex() is { } item && entity.ClassName is { } name)

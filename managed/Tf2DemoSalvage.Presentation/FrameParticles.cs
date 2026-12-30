@@ -24,6 +24,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="ShownTick">The moment the frame showed, fraction included (D221); null for <paramref name="Tick"/>.</param>
 /// <param name="View">The views the world pass collated by, which the effects are collated by too (finding 84, D1); null draws every effect.</param>
 /// <param name="Host">The client as this frame left it, for its suns and its clock; null for none.</param>
+/// <param name="DistanceFactor">The local player's `GetFOVDistanceAdjustFactor()`, which a glow's distance is multiplied by (B1247).</param>
 public readonly record struct ParticleFrame(
     LoadedMap? Loaded,
     int Tick,
@@ -34,7 +35,8 @@ public readonly record struct ParticleFrame(
     bool DoPixelVisibility,
     double? ShownTick = null,
     CollationView? View = null,
-    DemoHost? Host = null);
+    DemoHost? Host = null,
+    float DistanceFactor = 1f);
 
 /// <summary>What a loaded map holds that a frame's particles read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Systems">The map's particle systems by name.</param>
@@ -42,12 +44,14 @@ public readonly record struct ParticleFrame(
 /// <param name="SpriteMaterials">The entity sprites by material.</param>
 /// <param name="Level">The map's geometry, for a glow's line of sight.</param>
 /// <param name="Hdr">Whether the map runs HDR, for a glow's <c>$hdrcolorscale</c> (B988).</param>
+/// <param name="SkyRoom">The `sky_camera`'s origin, or null for a map without a 3D sky (B1210).</param>
 internal sealed record ParticleMap(
     IReadOnlyDictionary<string, ParticleSystem>? Systems,
     IReadOnlyDictionary<string, ParticleMaterial>? ParticleMaterials,
     IReadOnlyDictionary<string, EngineSprite>? SpriteMaterials,
     MapLevel Level,
-    bool Hdr = false);
+    bool Hdr = false,
+    Vector3? SkyRoom = null);
 
 /// <summary>
 /// A frame's particles in the order they are made: the effects' quads built against the
@@ -198,6 +202,9 @@ public sealed class FrameParticles
     /// <summary>Where an attached entity sprite is drawn (<c>GetRenderOrigin</c>); null places every sprite at its own origin.</summary>
     internal Func<SceneProp, SpritePlace?>? SpritePlaces { get; set; }
 
+    /// <summary>Where a sprite that hangs from an entity stands (B1254); null takes each sprite's own pose.</summary>
+    internal Func<SceneProp, ScenePose>? SpriteStands { get; set; }
+
     /// <summary>
     /// The client's time a sprite's ramps read, <c>gpGlobals-&gt;curtime</c> while drawing (`CSprite::GetRenderScale`,
     /// sprite.cpp:647-651): curtime at the moment the frame shows, which the ramps' stamps (`ThinkSprite`, sprite.cpp:734)
@@ -238,7 +245,9 @@ public sealed class FrameParticles
                 RenderableViews.IsReflection(own.ViewId),
 
                 // Each a translucent renderable in this view's own walk (B734).
-                place));
+                place,
+                frame.DistanceFactor,
+                SpriteStands));
         }
     }
 
@@ -502,7 +511,9 @@ public sealed class FrameParticles
             _monitorSpriteSees[at],
             SpriteClock(frame),
             SpritePlaces,
-            placeOf: _monitorSpritePlace[at]));
+            placeOf: _monitorSpritePlace[at],
+            distanceFactor: frame.DistanceFactor,
+            stands: SpriteStands));
     }
 
     /// <summary>Appends the sky view's strips after its particles and sprites (B711).</summary>
@@ -542,7 +553,9 @@ public sealed class FrameParticles
             SkySpriteSees,
             SpriteClock(frame),
             SpritePlaces,
-            placeOf: SkySpritePlace));
+            placeOf: SkySpritePlace,
+            distanceFactor: frame.DistanceFactor,
+            stands: SpriteStands));
     }
 
     private readonly ILogger _renderLog;
@@ -559,23 +572,12 @@ public sealed class FrameParticles
     /// <summary>Every <c>env_lightglow</c> (B988).</summary>
     private readonly LightGlows _lightGlows = new();
 
-    /// <summary>The main view's eye, for <see cref="GlowInPvs"/>, and that method held once.</summary>
-    private Vector3 _glowEye;
+    /// <summary>What the light glows' thinks ask, `engine->IsBoxVisible` of a point, and that question held once.</summary>
+    private readonly CurrentVis _vis = new();
+
+    internal CurrentVis Vis => _vis;
 
     private Func<Vector3, bool>? _glowInPvs;
-
-    /// <summary>`engine->IsBoxVisible` of a point; a view outside the level, or a map without visibility, sees everything.</summary>
-    private bool GlowInPvs(Vector3 place)
-    {
-        if (_map?.Level is not { Leaves: { } leaves, Visibility: { } visibility })
-        {
-            return true;
-        }
-
-        int eye = leaves.ClusterAt(_glowEye.X, _glowEye.Y, _glowEye.Z);
-
-        return eye < 0 || visibility.Visible(eye, leaves.ClusterAt(place.X, place.Y, place.Z));
-    }
 
     /// <summary>What the frame's map holds.</summary>
     private ParticleMap? _map;
@@ -739,6 +741,7 @@ public sealed class FrameParticles
         // `GlowSightDistance` traces from `CurrentViewOrigin()` along `CurrentViewForward()`: the asking view's own eye (B711).
         Vector3 mainEye = new(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z);
         Vector3 mainAhead = new(ahead, across, above);
+        float distanceFactor = frame.DistanceFactor;
         _pixelVisibility.BeginFrame(
             frame.FrameSeconds,
             (entity, view) => occluding.OcclusionResult(entity, view),
@@ -754,7 +757,7 @@ public sealed class FrameParticles
                 (Vector3 eye, Vector3 forward) = view != 0 && _asking is { } other ? other : (mainEye, mainAhead);
 
                 return GlowSight.Visible(
-                    eye, forward, glow, (from, to) => level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f).Fraction >= 1f);
+                    eye, forward, glow, (from, to) => level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f).Fraction >= 1f, distanceFactor);
             });
 
         float Sees(GlowQuery glow) => _pixelVisibility.FractionVisible(glow);
@@ -776,7 +779,9 @@ public sealed class FrameParticles
             SpritePlaces,
 
             // Each a translucent renderable in the main view's walk, as the effects are (B734).
-            placeOf: frame.View is null ? null : MainSpritePlace);
+            placeOf: frame.View is null ? null : MainSpritePlace,
+            distanceFactor: frame.DistanceFactor,
+            stands: SpriteStands);
 
         // **Each sub-view's own, in draw order, each issuing before the next asks** (B711, B716): over its own collation, from
         // its own camera, its glows asking its own queries. Its sprites and its issue run at its step, when its strips are
@@ -848,14 +853,14 @@ public sealed class FrameParticles
         partAt = FrameParts.Lap(Parts, "camera particles/build/sun", partAt);
 
         // And every `env_lightglow`'s, from the same list (B988).
-        _glowEye = mainEye;
+        _vis.Stand(map?.Level?.Leaves, map?.Level?.Visibility, frame.View?.Views ?? default, map?.SkyRoom, mainEye);
 
         IReadOnlyList<ParticleBatch> lightGlow = _lightGlows.Build(
             frame.Host?.Entities,
             frame.Host?.CurTime ?? 0f,
             mainEye,
             map?.SpriteMaterials?.TryGetValue(LightGlows.Material, out EngineSprite glowSprite) is true ? glowSprite : null,
-            _glowInPvs ??= GlowInPvs,
+            _glowInPvs ??= _vis.Sees,
             Sees,
             map?.Hdr is true);
 
@@ -911,10 +916,20 @@ public sealed class FrameParticles
                     loaded.Assets?.ParticleMaterials,
                     loaded.Assets?.SpriteMaterials,
                     loaded.Level,
-                    loaded.Assets is { Hdr: not Content.Bsp.HdrType.None })
+                    loaded.Assets is { Hdr: not Content.Bsp.HdrType.None },
+                    SkyRoomOf(loaded.Level))
                 : null;
         }
 
         return _map;
     }
+
+    private static Vector3? SkyRoomOf(MapLevel level) =>
+        Content.Bsp.BspEntities.SkyCamera(level.Entities) is { } sky ? new Vector3(sky.Origin.X, sky.Origin.Y, sky.Origin.Z) : null;
+
+    /// <summary>A tick of a seek's window had the view here: where the light glows' thinks at the landing are asked from, should its eye be in a wall (B1210, D270).</summary>
+    /// <param name="level">The map, or null for none.</param>
+    /// <param name="eye">The view's origin at that tick.</param>
+    public void Stand(MapLevel? level, (float X, float Y, float Z) eye) =>
+        _vis.Stand(level?.Leaves, level?.Visibility, new Vector3(eye.X, eye.Y, eye.Z));
 }

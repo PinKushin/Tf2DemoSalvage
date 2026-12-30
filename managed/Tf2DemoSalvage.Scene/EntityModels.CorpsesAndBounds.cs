@@ -71,14 +71,13 @@ public sealed partial class EntityModelSet
                 corpse.ClassName == RagdollProps.HeadGibClassName ? HeadRotationDamping : 1f);
         }
 
-        List<SceneProp> alone = [corpse];
-        Occupy(alone);
-        _boneFrames.Advance();
-        SweepResolved();
-        Simulate(alone, seconds);
+        // The pose of 0.05 seconds before first, as `GetRagdollInitBoneArrays` takes them, so the set is left at the one he starts in (B1227).
+        bool lay = DeathOf(corpse) is not null;
+        LimbSwing? swing = lay ? null : corpse.Pose.HostBones?.Swing;
+        (Vector3 Position, Quaternion Orientation)[]? before =
+            swing is null ? null : Posed(corpse with { Pose = corpse.Pose with { PoseParameters = swing.Before, Cycle = swing.Cycle } });
 
-        if (entry.Skinned is null || !_entities.TryGetValue(corpse.EntityIndex, out AnimatingEntity? animating) ||
-            CorpsePhysics.Seed(shape, animating, seconds) is not { } start)
+        if (Posed(swing is null ? corpse : corpse with { Pose = corpse.Pose with { PoseParameters = swing.Now } }) is not { } start)
         {
             return null;
         }
@@ -88,9 +87,56 @@ public sealed partial class EntityModelSet
         // either: `GetRagdollInitBoneArrays` poses the corpse twice at one `m_flCycle`, which a client-animated entity leaves out of interpolation
         // (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:892-896`). Its origin and angles are interpolated, and stand still by then. Not checked:
         // IK, which takes the time too (`:2981-2997`).
-        return DeathOf(corpse) is null
-            ? new CorpseSeed(shape, start, corpse.Force, corpse.ForceBone, corpse.RagdollVelocity, Gib: false, null, 1f)
-            : new CorpseSeed(shape, start, null, null, null, Gib: false, null, 1f);
+        if (lay)
+        {
+            return new CorpseSeed(shape, start, null, null, null, Gib: false, null, 1f);
+        }
+
+        return new CorpseSeed(
+            shape, start, corpse.Force, corpse.ForceBone, corpse.RagdollVelocity, Gib: false, null, 1f, before is null ? null : LimbsBetween(before, start));
+
+        (Vector3 Position, Quaternion Orientation)[]? Posed(SceneProp at)
+        {
+            List<SceneProp> alone = [at];
+            Occupy(alone);
+            _boneFrames.Advance();
+            SweepResolved();
+            Simulate(alone, seconds);
+
+            return entry.Skinned is not null && _entities.TryGetValue(at.EntityIndex, out AnimatingEntity? animating)
+                ? CorpsePhysics.Seed(shape, animating, seconds)
+                : null;
+        }
+    }
+
+    /// <summary>
+    /// `CalcBoneDerivatives` of each body (`bone_setup.cpp:2521-2541`), its turn put into its own axes (`RagdollApplyAnimationAsVelocity`,
+    /// `ragdoll_shared.cpp:458-473`; B1227).
+    /// </summary>
+    /// <param name="before">Each body's place <see cref="LimbSwing.Seconds"/> before.</param>
+    /// <param name="now">And now.</param>
+    /// <returns>Inches a second, and degrees a second about its own axes.</returns>
+    internal static (Vector3 Velocity, Vector3 Spin)[] LimbsBetween(
+        IReadOnlyList<(Vector3 Position, Quaternion Orientation)> before, IReadOnlyList<(Vector3 Position, Quaternion Orientation)> now)
+    {
+        (Vector3, Vector3)[] limbs = new (Vector3, Vector3)[now.Count];
+
+        for (int index = 0; index < limbs.Length; index++)
+        {
+            Quaternion turn = Quaternion.Normalize(now[index].Orientation * Quaternion.Conjugate(before[index].Orientation));
+
+            // `QuaternionAxisAngle`: the short way round.
+            turn = turn.W < 0f ? -turn : turn;
+            Vector3 axis = new(turn.X, turn.Y, turn.Z);
+            float degrees = 2f * MathF.Atan2(axis.Length(), turn.W) * (180f / MathF.PI);
+            Vector3 spin = axis.LengthSquared() > 0f ? Vector3.Normalize(axis) * (degrees / LimbSwing.Seconds) : Vector3.Zero;
+
+            limbs[index] = (
+                (now[index].Position - before[index].Position) / LimbSwing.Seconds,
+                Vector3.Transform(spin, Quaternion.Conjugate(now[index].Orientation)));
+        }
+
+        return limbs;
     }
 
     /// <summary>
@@ -158,8 +204,8 @@ public sealed partial class EntityModelSet
     ///
     /// **`IsFollowingEntity` is `EF_BONEMERGE &amp;&amp; MOVETYPE_NONE &amp;&amp; GetMoveParent()`**
     /// (`c_baseentity.cpp:3176`), and `GetFollowedEntity` is then just the move parent. This project
-    /// records that relation as `SceneProp.AttachedTo`, so the test here is whether the wearer is
-    /// known and drawable.
+    /// records that as `SceneProp.Follows` (B1206), so the test here is that and whether the frame holds the wearer, drawn or
+    /// not. **One that hangs without following is culled by its own box** (B1254), as a gate's grate is.
     ///
     /// **Valve recurses** — a parent that is itself following resolves through
     /// `CalcRenderableWorldSpaceAABB_Fast`, which calls itself. One level is taken here because
@@ -174,8 +220,7 @@ public sealed partial class EntityModelSet
     {
         StudioBox local = LocalBox(prop);
 
-        if (prop.AttachedTo is { } wearer &&
-            _propsByEntity.TryGetValue(wearer, out SceneProp? parent))
+        if (prop is { AttachedTo: { } wearer, Follows: true } && ParentOf(wearer) is { } parent)
         {
             return WorldSpaceBounds.Following(
                 Placed(parent),
@@ -332,7 +377,8 @@ public sealed partial class EntityModelSet
     /// The <see cref="ShadowPass"/>, at the last simulated time: no event walks, nothing enters <see cref="InView"/>, no
     /// frustum. Its <c>Simulate</c> repeats this frame's at the same time, which advances nothing.
     /// </remarks>
-    public void ShadowInstances(IReadOnlyList<SceneProp> casters, ICollection<ModelInstance> into)
+    /// <param name="pass"><see cref="ShadowPass"/>, or <see cref="GlowPass"/> for those to outline.</param>
+    public void ShadowInstances(IReadOnlyList<SceneProp> casters, ICollection<ModelInstance> into, string pass = ShadowPass)
     {
         ArgumentNullException.ThrowIfNull(casters);
         ArgumentNullException.ThrowIfNull(into);
@@ -343,7 +389,7 @@ public sealed partial class EntityModelSet
             return;
         }
 
-        Instances(casters, into, seconds: _simulatedSeconds, pass: ShadowPass);
+        Instances(casters, into, seconds: _simulatedSeconds, pass: pass);
     }
 
     /// <summary>Where the corpse physics has put a corpse or a gib, as its shadow is cast from — or null for anything else.</summary>
@@ -416,16 +462,20 @@ public sealed partial class EntityModelSet
     /// <remarks>
     /// **What the physics places is placed where the physics put it** (<see cref="SimulatedShadow"/>, the one source the shadow
     /// reads too): a corpse at its ragdoll's origin with <c>vec3_angle</c> (`c_baseanimating.cpp:4581-4604`); a gib at its
-    /// physics object's origin and angles, which its entity follows (B409). Anything else at its pose.
+    /// physics object's origin and angles, which its entity follows (B409). Anything else at its pose, through what it hangs from.
     /// </remarks>
     private (float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ) Placed(
-        SceneProp prop, StudioBox local) =>
-        SimulatedShadow(prop) is { } placed
-            ? WorldSpaceBounds.Placed(local, (placed.Origin.X, placed.Origin.Y, placed.Origin.Z), placed.Angles)
-            : WorldSpaceBounds.Placed(
-                local,
-                (prop.Pose.X, prop.Pose.Y, prop.Pose.Z),
-                (prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll));
+        SceneProp prop, StudioBox local)
+    {
+        if (SimulatedShadow(prop) is { } placed)
+        {
+            return WorldSpaceBounds.Placed(local, (placed.Origin.X, placed.Origin.Y, placed.Origin.Z), placed.Angles);
+        }
+
+        ScenePose at = prop.AttachedTo is null ? prop.Pose : Absolute(prop, AnimatingEntity.MaximumFollowDepth);
+
+        return WorldSpaceBounds.Placed(local, (at.X, at.Y, at.Z), (at.Pitch, at.Yaw, at.Roll));
+    }
 
     /// <summary>`m_flPoseParameter` at the model's count, normalized.</summary>
     /// <remarks>

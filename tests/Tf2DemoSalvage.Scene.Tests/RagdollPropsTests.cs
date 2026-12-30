@@ -274,6 +274,7 @@ public sealed class RagdollPropsTests
         foreach (SceneProp item in scene.GetRange(1, scene.Count - 1))
         {
             item.BoneMerged.ShouldBeTrue("a worn item takes the corpse's bones, not a position");
+            item.Follows.ShouldBeTrue();
             item.AttachedTo.ShouldBe(body.EntityIndex);
             item.EntityIndex.ShouldNotBe(body.EntityIndex);
         }
@@ -315,6 +316,24 @@ public sealed class RagdollPropsTests
             "the engine removes the ragdoll for a gib death");
 
         scene[0].ModelPath.ShouldBe("models/player/gibs/medicgib001.mdl");
+    }
+
+    /// <summary>
+    /// Each piece has the skin of the man it is of (B1231): `CreateGibsFromList` takes its owner's `m_nSkin` (`props_shared.cpp:1353`), the player's
+    /// (`c_tf_player.cpp:7488`, `:7506`), and every gib of a man has a red family and a blue one.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Fill_AManInPieces_GivesEachHisSkin(bool gib)
+    {
+        List<SceneProp> scene = [];
+        SceneRagdoll blue = Corpse(SceneTeams.Blu) with { Gib = gib, DamageCustom = gib ? null : Decapitation, PlayerSkin = 1 };
+
+        RagdollProps.Fill([blue], tick: 150d, Classes, scene, gibsOf: HeadedGibs, intervalPerTick: 0.015f);
+
+        List<SceneProp> pieces = [.. scene.Where(static prop => RagdollProps.IsGib(prop.ClassName))];
+        pieces.ShouldNotBeEmpty();
+        pieces.ShouldAllBe(static piece => piece.Pose.Skin == 1);
     }
 
     /// <remarks>
@@ -388,7 +407,7 @@ public sealed class RagdollPropsTests
             Worn = [new SceneWornItem("models/player/items/all/beard.mdl", ItemDefinitionIndex: null)],
         };
 
-        SceneProp body = RagdollProps.BodiesOf([dressed], 0, Classes).ShouldHaveSingleItem().Body;
+        SceneProp body = RagdollProps.BodiesOf(RagdollProps.Dress([dressed], 0, new CorpseWardrobe(Classes))).ShouldHaveSingleItem().Body;
 
         body.ClassName.ShouldBe(RagdollProps.RagdollClassName);
         body.EntityIndex.ShouldBe(RagdollProps.FirstCorpseEntityIndex);
@@ -401,7 +420,8 @@ public sealed class RagdollPropsTests
     {
         SceneRagdoll gibbed = Corpse(SceneTeams.Blu) with { Gib = true, LastTick = 100000 };
 
-        IReadOnlyList<(SceneProp Body, float FadeTime)> bodies = RagdollProps.BodiesOf([gibbed], 0, Classes, gibsOf: Gibs, intervalPerTick: 0.015f);
+        IReadOnlyList<(SceneProp Body, float FadeTime)> bodies = RagdollProps.BodiesOf(
+            RagdollProps.Dress([gibbed], 0, new CorpseWardrobe(Classes, GibsOf: Gibs, IntervalPerTick: 0.015f)));
 
         bodies.Count.ShouldBe(3);
         bodies.ShouldAllBe(piece => piece.Body.ClassName == RagdollProps.GibClassName);
@@ -472,7 +492,7 @@ public sealed class RagdollPropsTests
             ? [.. Enumerable.Range(1, 5).Select(piece => new PhysicsBreakPiece($@"buildables\gibs\dispenser_gib{piece}", 0f, 5f))]
             : Gibs(model);
 
-        RagdollProps.BodiesOf([gibbed], 0, Classes, gibsOf: DispenserGibs, intervalPerTick: 0.015f)
+        RagdollProps.BodiesOf(RagdollProps.Dress([gibbed], 0, new CorpseWardrobe(Classes, GibsOf: DispenserGibs, IntervalPerTick: 0.015f)))
             .Select(static piece => piece.FadeTime).ShouldBe([5f, 5f, 5f, 5f, 5f]);
 
         List<SceneProp> scene = [];

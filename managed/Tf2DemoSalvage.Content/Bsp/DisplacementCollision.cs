@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Tf2DemoSalvage.Content.Bsp;
 
@@ -80,7 +81,7 @@ public sealed class DisplacementCollision
         ArgumentNullException.ThrowIfNull(surfaces);
         ArgumentNullException.ThrowIfNull(terrain);
 
-        List<(int Texdata, IReadOnlyList<SurfaceVertex> Corners)> read = [];
+        List<(int Texdata, IReadOnlyList<SurfaceVertex> Corners, int Flags, int Contents)> read = [];
 
         foreach (BspSurface surface in surfaces)
         {
@@ -91,7 +92,7 @@ public sealed class DisplacementCollision
 
             try
             {
-                read.Add((surface.MaterialIndex, terrain.ReadTriangles(surface)));
+                read.Add((surface.MaterialIndex, terrain.ReadTriangles(surface), terrain.CollisionFlags(surface), terrain.Contents(surface)));
             }
             catch (System.IO.InvalidDataException)
             {
@@ -112,13 +113,21 @@ public sealed class DisplacementCollision
     /// <returns>The set; empty when none has a triangle.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="displacements"/> is null.</exception>
     public static DisplacementCollision FromTriangles(
-        IEnumerable<(int Texdata, IReadOnlyList<SurfaceVertex> Corners)> displacements)
+        IEnumerable<(int Texdata, IReadOnlyList<SurfaceVertex> Corners)> displacements) =>
+        FromTriangles(displacements?.Select(static one => (one.Texdata, one.Corners, 0, BspLeafTree.ContentsSolid))!);
+
+    /// <summary><see cref="FromTriangles(IEnumerable{ValueTuple{int, IReadOnlyList{SurfaceVertex}}})"/>, each with its collision flags and contents.</summary>
+    /// <param name="displacements">Each displacement: its material's texdata index, its corners, its <see cref="BspTerrain.CollisionFlags"/> and its <see cref="BspTerrain.Contents"/>.</param>
+    /// <returns>The set; empty when none has a triangle.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="displacements"/> is null.</exception>
+    public static DisplacementCollision FromTriangles(
+        IEnumerable<(int Texdata, IReadOnlyList<SurfaceVertex> Corners, int Flags, int Contents)> displacements)
     {
         ArgumentNullException.ThrowIfNull(displacements);
 
         List<Displacement> built = [];
 
-        foreach ((int texdata, IReadOnlyList<SurfaceVertex>? corners) in displacements)
+        foreach ((int texdata, IReadOnlyList<SurfaceVertex>? corners, int flags, int contents) in displacements)
         {
             if (corners is null || corners.Count < 3)
             {
@@ -141,7 +150,7 @@ public sealed class DisplacementCollision
                 second[triangle] = a.Alpha + b.Alpha + c.Alpha > SecondPropAlpha;
             }
 
-            built.Add(new Displacement(triangles, second, texdata));
+            built.Add(new Displacement(triangles, second, texdata, flags, contents));
         }
 
         return built.Count == 0 ? Empty : new DisplacementCollision([.. built]);
@@ -196,7 +205,7 @@ public sealed class DisplacementCollision
     /// <param name="toY">Where it would end unobstructed.</param>
     /// <param name="toZ">Where it would end unobstructed.</param>
     /// <param name="extents">Half the box's size on each axis — `Ray_t::m_Extents` (`cmodel.h:66`).</param>
-    /// <param name="mask">The contents that stop it. Terrain is `CONTENTS_SOLID`, so a mask without that bit passes through.</param>
+    /// <param name="mask">The contents that stop it: terrain with none of them passes it through.</param>
     /// <param name="limit">
     /// A fraction something else already stops the trace at — the brush trace's: only a shorter terrain hit is looked
     /// for, and the bound comes back, with no surface, when there is none. 1 for the whole ray.
@@ -230,7 +239,7 @@ public sealed class DisplacementCollision
         float limit,
         ref SweepCounts counts)
     {
-        if (_displacements.Length == 0 || (mask & BspLeafTree.ContentsSolid) == 0)
+        if (_displacements.Length == 0)
         {
             return (limit, -1, false, default, 0f);
         }
@@ -258,9 +267,14 @@ public sealed class DisplacementCollision
         float distance = 0f;
         Line line = new(start, delta, extents);
 
+        // `Ray_t::m_IsRay` (`cmodel.h:92`): a line asks `AABBTree_Ray`, which passes one marked `SURF_NORAY_COLL`, a box `AABBTree_SweepAABB`, which passes
+        // one marked `SURF_NOHULL_COLL` (`dispcoll_common.cpp:656`, `:896`; B1246).
+        int passes = (extents.X * extents.X) + (extents.Y * extents.Y) + (extents.Z * extents.Z) < 1e-6f ? BspTerrain.NoRay : BspTerrain.NoHull;
+
         foreach (Displacement displacement in _displacements)
         {
-            if (displacement.Bounds.MinX > highX || displacement.Bounds.MaxX < lowX ||
+            // Its contents first, as the trace through a leaf asks them (engine.dll `0x1801694a0`).
+            if ((displacement.Contents & mask) == 0 || (displacement.Flags & passes) != 0 || displacement.Bounds.MinX > highX || displacement.Bounds.MaxX < lowX ||
                 displacement.Bounds.MinY > highY || displacement.Bounds.MaxY < lowY ||
                 displacement.Bounds.MinZ > highZ || displacement.Bounds.MaxZ < lowZ)
             {
@@ -422,8 +436,10 @@ public sealed class DisplacementCollision
     /// <summary>One displacement surface: its triangles and the box they live in.</summary>
     private sealed class Displacement
     {
-        public Displacement(DisplacementTriangle[] triangles, bool[] secondProp, int texdata)
+        public Displacement(DisplacementTriangle[] triangles, bool[] secondProp, int texdata, int flags, int contents)
         {
+            Flags = flags;
+            Contents = contents;
             Triangles = triangles;
             SecondProp = secondProp;
             Texdata = texdata;
@@ -460,6 +476,12 @@ public sealed class DisplacementCollision
 
         /// <summary>The face's texdata, which carries its material's two surfaceprops.</summary>
         public int Texdata { get; }
+
+        /// <summary>`CDispCollTree::m_nFlags`: what goes through it (<see cref="BspTerrain.CollisionFlags"/>).</summary>
+        public int Flags { get; }
+
+        /// <summary>`CDispCollTree::m_nContents`: what a trace must ask for to meet it (<see cref="BspTerrain.Contents"/>).</summary>
+        public int Contents { get; }
     }
 }
 

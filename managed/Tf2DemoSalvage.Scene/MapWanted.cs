@@ -72,7 +72,7 @@ public readonly record struct MapWanted(
     /// </remarks>
     public static MapWanted FromDemo(string demoPath, ILogger? log = null)
     {
-        using FileStream file = File.OpenRead(demoPath);
+        using Stream file = DemoFile.OpenRead(demoPath, out _);
         byte[] head = new byte[DemoHeader.SizeBytes];
         DemoHeader header = DemoHeader.Parse(head.AsSpan(0, file.ReadAtLeast(head, head.Length, throwOnEndOfStream: false)));
 

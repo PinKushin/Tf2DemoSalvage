@@ -539,9 +539,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// also the interpolation list the presenter handed back to the sampler, and `ShouldInterpolate`
     /// asks nothing a renderer knows — see <see cref="EntityModelSet.InView"/> for the whole account.
     /// Passed straight through rather than recomputed, so the answer the fade reads is the one the
-    /// cull produced.
+    /// cull produced. One behind an occluder is in it (<see cref="EntityModelSet.InCluster"/>).
     /// </remarks>
-    public IReadOnlySet<int> InView => _models.InView;
+    public IReadOnlySet<int> InView => _models.InCluster;
 
     /// <summary>One matrix per drawn entity.</summary>
     public IReadOnlyList<ModelInstance> Instances => _instancesByHalf[_drawnHalf];
@@ -845,8 +845,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         long playersAt = Stopwatch.GetTimestamp();
 
         // **Every prop of the moment, before any visibility rule removes one** (B551): a move child's parent is its
-        // parent whether or not it is drawn, and the passes below each see only their share.
-        _models.PlaceFrame(_drawn);
+        // parent whether or not it is drawn, and the passes below each see only their share. **And each parent no list holds**,
+        // which the host never hands a view (B1254).
+        _undrawnParents.Clear();
+        _hiddenPropAt = info.HiddenPropAt;
+        _entityDormant = info.EntityDormant;
+        _models.PlaceFrame(_drawn, _undrawnParentOf ??= UndrawnParent);
 
         long placedAt = Stopwatch.GetTimestamp();
 
@@ -909,6 +913,16 @@ public sealed class MomentScene : IGameSystemPerFrame
         Holstered(_drawn);
         DrawList.KeepOnly(_drawn, WeaponVisibility.Visible(_drawn));
         _hidden.AddRange(_holstered);
+
+        // An undrawn parent with a skeleton is posed on demand too: a child may hang from its attachment (`:4330-4339`; B1254).
+        foreach (SceneProp parent in _undrawnParents)
+        {
+            if (parent.Kind == SceneModelKind.Studio)
+            {
+                _hidden.Add(parent);
+            }
+        }
+
         _heldWeapons.Clear();
         HeldWeapons(_drawn);
         HeldWeapons(_undrawn);
@@ -1067,6 +1081,40 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// `OnControlStunned` makes no-draw (`tf_weaponbase.cpp:4696-4702`, `:2735-2744`; review 10).
     /// </remarks>
     private readonly List<SceneProp> _holstered = [];
+
+    /// <summary>This build's move parents that no view is handed (B1254), the no-draw weapons aside.</summary>
+    private readonly List<SceneProp> _undrawnParents = [];
+
+    /// <summary><see cref="UndrawnParent"/>, made once.</summary>
+    private Func<int, SceneProp?>? _undrawnParentOf;
+
+    /// <summary>This build's <see cref="MomentInfo.HiddenPropAt"/> and <see cref="MomentInfo.EntityDormant"/>, for it.</summary>
+    private Func<int, SceneProp?>? _hiddenPropAt;
+    private Func<int, bool>? _entityDormant;
+
+    /// <summary>
+    /// A move parent the props lack: what the client holds and does not draw. Null for a dormant one, which has let its
+    /// children go (`UnlinkFromHierarchy`, `c_baseentity.cpp:2113-2119`).
+    /// </summary>
+    private SceneProp? UndrawnParent(int entity)
+    {
+        foreach (SceneProp weapon in _holstered)
+        {
+            if (weapon.EntityIndex == entity)
+            {
+                return weapon;
+            }
+        }
+
+        if (_entityDormant?.Invoke(entity) == true || _hiddenPropAt?.Invoke(entity) is not { } parent)
+        {
+            return null;
+        }
+
+        _undrawnParents.Add(parent);
+
+        return parent;
+    }
 
     /// <summary>Starts <see cref="_holstered"/> with each no-draw weapon of a present player, which no prop list holds.</summary>
     private void NoDrawWeapons(IReadOnlyList<ScenePlayer> players, in MomentInfo info)
@@ -1330,6 +1378,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **`info.EyeCamera` remains the fallback** for callers with no device — the scene tests,
         // and any frame posed before a camera has been uploaded.
         _models.ViewOrigin = eye ?? info.EyeCamera?.Origin;
+        _models.DistanceFactor = info.DistanceFactor;
 
         // **The corpses need the DEMO's tick, not one derived from playback seconds** (B58). A
         // demo's ticks do not start at zero (`docs/memory/demo-ticks-do-not-start-at-zero.md`), so

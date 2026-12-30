@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Linq;
+
 namespace Tf2DemoSalvage.Rendering.Tests;
 
 /// <summary>Which frame the one-shot `opaque draw order` line reports (B426).</summary>
@@ -22,4 +25,19 @@ public sealed class DrawOrderReportTests
     public void ReportsDrawOrder_StaticPropsAndAnEntity_IsTrue() =>
         Device3D.ReportsDrawOrder([At(PropModels.FirstStaticPropEntityIndex), At(12)])
             .ShouldBeTrue();
+
+    /// <summary>One in both lists is counted once, drawn in halves (12) or whole twice (13), as a merged two-pass model is (B1206).</summary>
+    [Test]
+    public void KeptOnce_OneInBothLists_IsThereOnce()
+    {
+        List<ModelInstance> kept = [At(99)];
+
+        Device3D.KeptOnce(
+            [[(0, At(11), false)], [(0, At(12), true), (0, At(13), false)]],
+            [(0, At(12), true), (0, At(13), false), (0, At(14), false)],
+            static instance => instance.EntityIndex >= 12,
+            kept);
+
+        kept.Select(static instance => instance.EntityIndex).ShouldBe([11, 12, 13, 14]);
+    }
 }

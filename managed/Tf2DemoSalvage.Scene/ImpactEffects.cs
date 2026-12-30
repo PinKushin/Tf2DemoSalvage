@@ -51,7 +51,7 @@ public static class ImpactEffects
         [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ, ClientFuncDust.Material, Snowfall.Material];
 
     /// <summary>
-    /// What a map's smoke stacks and smoke volumes draw with (`CSmokeStack::KeyValue`, `smokestack.cpp:188-224`; `CFuncSmokeVolume::Activate`,
+    /// What a map's smoke stacks, smoke volumes and steam jets draw with (`CSmokeStack::KeyValue`, `smokestack.cpp:188-224`; `CFuncSmokeVolume::Activate`,
     /// `func_smokevolume.cpp:100-104`; B990).
     /// </summary>
     /// <param name="entities">The map's entities.</param>
@@ -66,6 +66,9 @@ public static class ImpactEffects
             {
                 ClientSmokeStackEntity.MapClassName => entity.TryGetValue("SmokeMaterial", out string named) ? named : "particle/SmokeStack.vmt",
                 ClientSmokeVolume.MapClassName => entity.TryGetValue("Material", out string named) ? named : null,
+
+                // `CSteamJet::Precache` (`steamjet.cpp:84-88`), whichever its type; its steam is a dust puff's.
+                ClientSteamJet.MapClassName or ClientSteamJet.OldMapClassName => ClientSteamJet.Heat,
                 _ => null,
             })
             .OfType<string>()

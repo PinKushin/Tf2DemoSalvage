@@ -80,6 +80,7 @@ public sealed class ViewerMenuSyncTests
     private static ViewerMenuActions Actions(List<string> called) => new(
         OpenDemo: () => called.Add("open"),
         ExportDemo: () => called.Add("export"),
+        SaveMended: () => called.Add("mend"),
         CompileDemo: () => called.Add("compile"),
         Exit: () => called.Add("exit"),
         SetFullScreen: _ => called.Add("fullscreen"),

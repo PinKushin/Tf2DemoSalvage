@@ -88,6 +88,9 @@ public sealed partial class ViewerPresenter
     /// <summary>The open demo's path, or null.</summary>
     public string? DemoPath => _demo?.Path;
 
+    /// <summary>What was mended of the open demo as it was read (D309); null for a whole one, or none open.</summary>
+    public string? Mended { get; private set; }
+
     /// <summary>The map the open demo names, or null.</summary>
     public string? MapName => _demo?.MapName;
 
@@ -157,8 +160,8 @@ public sealed partial class ViewerPresenter
             Window.ClientConVars,
             (float)Window.VguiSeconds(),
             _camera.ViewFovNow().World,
-            _camera.EffectiveMode,
-            _camera.Followed(hudTick),
+            _camera.ObserverMode,
+            _camera.ObserverTarget(hudTick),
             _lastViewing,
 
             // The live channels are the transport's tick's: at any other, a seek's window, the host there answers.
@@ -269,6 +272,16 @@ public sealed partial class ViewerPresenter
     /// <returns>The words for the status line.</returns>
     public static string ExportDemo(string demoPath, string output) =>
         string.Create(CultureInfo.CurrentCulture, $"Exported {DemoAssembly.Export(demoPath, output):N0} commands to {output}");
+
+    /// <summary>Writes a damaged demo as it is mended — the CLI's `--mend` — to a new file.</summary>
+    /// <param name="demoPath">The damaged demo, which is not written to.</param>
+    /// <param name="output">The new file; one that exists is refused.</param>
+    /// <returns>The words for the status line.</returns>
+    public static string SaveMended(string demoPath, string output) =>
+        Core.Container.DemoFile.WriteMended(demoPath, output) is { } mend ? $"Saved {output}: {mend.Said}" : NeedsNoMending;
+
+    /// <summary>What is said of a demo that is not damaged, or not so that it can be mended.</summary>
+    public const string NeedsNoMending = "Nothing to save: this demo was read as it is, with nothing mended.";
 
     /// <summary>Rebuilds a demo from its assembly text, and says how much.</summary>
     /// <param name="source">The assembly text.</param>

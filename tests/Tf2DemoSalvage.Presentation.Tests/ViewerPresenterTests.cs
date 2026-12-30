@@ -14,6 +14,7 @@ using Tf2DemoSalvage.Content.Tests.Bsp;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Diagnostics;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
 
@@ -756,14 +757,14 @@ public sealed class ViewerPresenterTests
     }
 
     /// <summary>A zip storing one file, as a BSP's pakfile lump holds it.</summary>
-    private static byte[] Packing(string path)
+    private static byte[] Packing(string path, byte[]? file = null)
     {
         using MemoryStream zip = new();
 
         using (System.IO.Compression.ZipArchive archive = new(zip, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
         {
             using Stream entry = archive.CreateEntry(path, System.IO.Compression.CompressionLevel.NoCompression).Open();
-            entry.Write([1, 2, 3, 4]);
+            entry.Write(file ?? [1, 2, 3, 4]);
         }
 
         return zip.ToArray();
@@ -2108,7 +2109,7 @@ public sealed class ViewerPresenterTests
             device.Set.ShouldBe(
             [
                 "BloomHold BloomHold { Held = False, Landing = 0, Amount = 0 }",
-                "ExposureSeconds 0.25", "ObserverTarget nobody", "AreaState none",
+                "ExposureSeconds 0.25", "ObserverTarget nobody", "AreaState none", "Occlusion on",
                 nameof(IViewerDevice.SetCamera),
                 "ViewGates read",
                 "WorldFog none", "ClearFogColor none", "SkyFog none", "MonitorCameras 0", "Tonemap default",
@@ -2253,6 +2254,60 @@ public sealed class ViewerPresenterTests
             string report = parts.Report();
             report.ShouldContain("camera setcamera cull 3,");
             report.ShouldContain("camera setcamera detail 6");
+        }
+    }
+
+    /// <remarks>
+    /// **A map's color table goes from the demo's entity and the map's pakfile to the device** (B1253). The map's own entities name none,
+    /// so it is read when the frame is, of the pakfile as `LoadLookup` would.
+    /// </remarks>
+    [Test]
+    public void UploadCameraOver_ADemoWithAColorTableInItsMap_HandsTheDeviceTheTableAndItsWeight()
+    {
+        const string Table = "scripts/cave.raw";
+        byte[] raw = new byte[ColorTable.Bytes];
+        raw[0] = 77;
+        File.WriteAllBytes(
+            Path.Combine(_folder, "maps", "cp_process_final.bsp"),
+            SyntheticBsp.Build(new Dictionary<int, byte[]> { [PakFile.LumpIndex] = Packing(Table, raw) }));
+
+        string demo = Path.Combine(_folder, "colored.dem");
+        byte[] played = SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+            [
+                new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 300f, 0f, 2)),
+                new(50, ColorCorrectionFeed.ClassName, new Dictionary<string, PropertyValue>
+                {
+                    ["DT_ColorCorrection.m_MinFalloff"] = PropertyValue.FromFloat(-1f),
+                    ["DT_ColorCorrection.m_MaxFalloff"] = PropertyValue.FromFloat(-1f),
+                    ["DT_ColorCorrection.m_flCurWeight"] = PropertyValue.FromFloat(0.75f),
+                    ["DT_ColorCorrection.m_netlookupFilename"] = PropertyValue.FromString(Table),
+                    ["DT_ColorCorrection.m_bEnabled"] = PropertyValue.FromInt(1),
+                }),
+            ],
+            [],
+            [],
+            [
+                new(60, 1, new Dictionary<string, PropertyValue> { ["DT_BasePlayer.m_iHealth"] = PropertyValue.FromInt(100) }),
+            ]));
+        File.WriteAllBytes(demo, SyntheticDemo.SyncedFile(played));
+
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new();
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(demo).Loaded.ShouldBeTrue();
+            device.ColorCorrection.ShouldBeSameAs(ColorCorrectionDraw.None);
+
+            loader.ShowMoment(20d);
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+
+            device.ColorCorrection.Unchanged.ShouldBe(0.25f, 1e-6f);
+            (ColorTable table, float weight) = device.ColorCorrection.Tables.ShouldHaveSingleItem();
+            table.Rgb.Span[0].ShouldBe((byte)77);
+            weight.ShouldBe(0.75f, 1e-6f);
         }
     }
 

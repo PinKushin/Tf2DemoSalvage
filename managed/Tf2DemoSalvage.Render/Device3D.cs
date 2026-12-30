@@ -236,6 +236,10 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <remarks>The game thread's; the draw reads its half's <see cref="DrawFeeds"/>, so this takes no lock (finding 98 §9 step 4).</remarks>
     public Core.Scene.SceneTonemap Tonemap { get; set; }
 
+    /// <summary>The map's color tables this frame (B1253).</summary>
+    /// <remarks>Game-thread only, like <see cref="Tonemap"/>.</remarks>
+    public Tf2DemoSalvage.Scene.ColorCorrectionDraw ColorCorrection { get; set; } = Tf2DemoSalvage.Scene.ColorCorrectionDraw.None;
+
     /// <summary>Whether the post-processing has settled, which a comparison capture waits for (D192).</summary>
     /// <remarks>
     /// The bloom walks per FRAME, as TF2's does, except while the viewer itself is paused (D279, B915): then it holds, counts
@@ -1037,7 +1041,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         DrawFeeds feeds = new(
             _specular, _fullbright, _debug, _phong, _worldFog, _skyFog, Tonemap, ExposureSeconds,
-            ResetToneMapping: false, _freezeFrameDraw, BloomHold, ClearFogColor);
+            ResetToneMapping: false, _freezeFrameDraw, BloomHold, ClearFogColor, ColorCorrection);
 
         // The take is sent with this draw; what follows it is the hold.
         if (_freezeFrameDraw == FreezeFrameDraw.Take)
@@ -1572,6 +1576,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>Valve's <c>mat_disable_bloom</c>, default 0 (`viewpostprocess.cpp:57`): no bloom pass.</summary>
     public bool DisableBloom { get; set { Lock(); field = value; } }
 
+    /// <summary>Valve's <c>mat_colorcorrection</c>: whether a map's color tables are applied (B1253).</summary>
+    public bool ColorCorrects { get; set { Lock(); field = value; } } = true;
+
     /// <summary>Valve's <c>r_glint_alwaysdraw</c> and <c>r_glint_procedural</c>, default 0: handed to the eyes (B725).</summary>
     public Scene.GlintSwitches EyeGlint
     {
@@ -1734,7 +1741,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             ? MonitorViewEntries[collatedAt]
             : null;
         RenderableView? monitorView = entries is not null && monitorLeaves is not null
-            ? MonitorRenderable(monitor.Water.MainPruned?.Leaves ?? monitorLeaves, view)
+            ? MonitorRenderable(monitor.Water.MainPruned?.Leaves ?? monitorLeaves, view, view.Frustum())
             : null;
         List<int>? monitorActual = monitorView is { } listed
             ? monitor.Water.MainPruned?.Actual ?? IdentityPlaces(listed.Leaves.Count)
@@ -1751,6 +1758,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // Its own water views under its own fog, the under-water refraction through its own target (B711). From inside a
         // volume its world view draws under the volume's fog instead, as the main view's does (`SetFogVolumeState`).
         Core.Scene.SceneFog? monitorFog = pointCamera.DrawnFog;
+        Core.Scene.SceneFog? monitorMainFog = monitor.Water.WaterMainFog ?? monitorFog;
         WaterDraw? monitorWater = monitor.Water.WaterDraw is { } planned
             ? planned with { Frame = world.CameraFrame, Fog = monitorFog, MonitorAt = at }
             : null;
@@ -1758,7 +1766,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         world.DrawMonitor(
             _context,
             matrix,
-            monitor.Water.WaterMainFog ?? monitorFog,
+            monitorMainFog,
             through =>
             {
                 if (DrawSkybox && _skybox is { HasSky: true } sky)
@@ -1785,7 +1793,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
                     if (drawn is not null)
                     {
-                        DrawOpaqueParticles(drawn, matrix, world.CameraFrame, (monitorFog, view.Origin));
+                        DrawOpaqueParticles(drawn, matrix, world.CameraFrame, (monitorMainFog, view.Origin));
                     }
 
                     if (unlisted is not null)
@@ -1797,16 +1805,16 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     {
                         if (drawn.Singletons.Count > 0)
                         {
-                            DrawParticleBatches(drawn.Singletons, matrix, world.CameraFrame, (monitorFog, view.Origin));
+                            DrawParticleBatches(drawn.Singletons, matrix, world.CameraFrame, (monitorMainFog, view.Origin));
                         }
 
                         for (int effect = 0; effect < drawn.Used; effect++)
                         {
-                            DrawEffectEntry(drawn, effect, matrix, world.CameraFrame, (monitorFog, view.Origin));
+                            DrawEffectEntry(drawn, effect, matrix, world.CameraFrame, (monitorMainFog, view.Origin));
                         }
 
                         DrawIgnoringDepth(
-                            drawn, view.Origin, view.Basis().Forward, 0, matrix, world.CameraFrame, (monitorFog, view.Origin));
+                            drawn, view.Origin, view.Basis().Forward, 0, matrix, world.CameraFrame, (monitorMainFog, view.Origin));
                         WorldRenderer.ResetBlend(_context);
                         _context.OMSetDepthStencilState(_depthOn, 0);
                     }
@@ -1816,7 +1824,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     DrawViewRenderables(new SubViewDraw(
                         entries, MonitorOnlyModels, monitorView, matrix, monitor.Detail, null, monitorActual,
                         monitor.Detail.Leaves, MonitorDetailSlots(at).View.Buffer, WaterTarget: false,
-                        monitorEffects, world.CameraFrame, (monitorFog, view.Origin)));
+                        monitorEffects, world.CameraFrame, (monitorMainFog, view.Origin)));
                     WorldRenderer.ResetBlend(_context);
                     _context.OMSetDepthStencilState(_depthOn, 0);
                     drewTranslucent = true;
@@ -1826,7 +1834,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 // walk (B734).
                 if (monitor.Collated && collatedAt < _monitorParticleBatches.Count && _monitorParticleBatches[collatedAt].Count > 0)
                 {
-                    DrawParticleBatches(_monitorParticleBatches[collatedAt], matrix, world.CameraFrame, (monitorFog, view.Origin));
+                    DrawParticleBatches(_monitorParticleBatches[collatedAt], matrix, world.CameraFrame, (monitorMainFog, view.Origin));
                     WorldRenderer.ResetBlend(_context);
                     _context.OMSetDepthStencilState(_depthOn, 0);
                 }
@@ -2113,6 +2121,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             _ => _detailSprites,
         };
 
+        // `EnableWorldFog` from the view's own eye, mirrored in a reflection: the reflection (`viewrender.cpp:6011`) and what is seen up through
+        // the surface (`:6232`). What is seen down through it has the water's own there, by its depth (`:6060`), which is left (B1109).
+        Tf2DemoSalvage.Core.Scene.SceneFog? airFog = monitorAt >= 0 ? Drawn.Monitors[monitorAt].Camera.DrawnFog : Drawn.Feeds.WorldFog;
+        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? air = at >= 0 ? (airFog, plan.WaterRenderables[at].Origin) : null;
+
         DrawViewRenderables(new SubViewDraw(
             at >= 0 && collated < WaterViewEntries.Count ? WaterViewEntries[collated] : null,
             [],
@@ -2124,13 +2137,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             at >= 0 ? detailStore : null,
             detailSprites,
             WaterTarget: true,
-            Effects: at >= 0 && collated < _waterPlaced.Count ? _waterPlaced[collated] : null));
+            Effects: at >= 0 && collated < _waterPlaced.Count ? _waterPlaced[collated] : null,
+            EffectRefract: air));
 
         // **The view's own sprites, strips and beams** (B711), after its translucent pass; its effects drew in that pass
         // (B734). A refracting one was left out when they were built (`:4614-4617`).
         if (at >= 0 && collated < _waterParticleBatches.Count && _waterParticleBatches[collated].Count > 0)
         {
-            DrawParticleBatches(_waterParticleBatches[collated], plan.WaterRenderers[at].Matrix, frame: null);
+            DrawParticleBatches(_waterParticleBatches[collated], plan.WaterRenderers[at].Matrix, frame: null, air);
         }
 
         // **"issue the pixel visibility tests for sub-views"** (`viewrender.cpp:5556-5560`, B711): at the end of the view's
@@ -2165,7 +2179,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// </param>
     /// <param name="Effects">Its particle effects, translucent renderables of its walk (B734); null for none.</param>
     /// <param name="EffectFrame">The frame a refracting effect copies; null where it has none, which skips such an effect.</param>
-    /// <param name="EffectRefract">The fog and eye a refracting effect draws under; null for the main view's.</param>
+    /// <param name="EffectRefract">The fog and eye its effects and its grass draw under; null for the main view's.</param>
     private readonly record struct SubViewDraw(
         IReadOnlyList<ViewEntry>? Entries,
         IReadOnlyList<ModelInstance> Extra,
@@ -2312,7 +2326,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 {
                     if (draw.View is { } viewing && draw.Matrix is { } matrix)
                     {
-                        DrawWaterDetailStep(step, viewing.Origin, matrix, draw.Effects);
+                        DrawWaterDetailStep(step, viewing.Origin, matrix, draw.Effects, draw.EffectRefract);
                     }
 
                     continue;
@@ -2461,7 +2475,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         place >= 0 && place < leaves.Count && store.Has(leaves[place]);
 
     /// <summary>One detail step of a water view's interleave, as <see cref="DrawDetailStep"/> draws the main view's.</summary>
-    private void DrawWaterDetailStep(InterleaveStep step, (float X, float Y, float Z) eye, float[] matrix, PlacedEffects? effects)
+    private void DrawWaterDetailStep(
+        InterleaveStep step, (float X, float Y, float Z) eye, float[] matrix, PlacedEffects? effects,
+        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView)
     {
         if (_waterDetailStore is not { } store || _waterDetailLeaves is not { } leaves)
         {
@@ -2501,12 +2517,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         if (step.Kind != InterleaveKind.Detail)
         {
-            DrawDetailRun(_waterDetailSprites, matrix, store.Take(leaf, nearest, fast: true));
+            DrawDetailRun(_waterDetailSprites, matrix, store.Take(leaf, nearest, fast: true), fogView);
         }
 
         if (step.Kind != InterleaveKind.DetailFast)
         {
-            DrawDetailRun(_waterDetailSprites, matrix, store.Take(leaf, nearest, fast: false));
+            DrawDetailRun(_waterDetailSprites, matrix, store.Take(leaf, nearest, fast: false), fogView);
         }
     }
 
@@ -2775,7 +2791,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 // records what it set as the world's camera, so using it here would make
                 // `ReapplyCamera` put the SKY view back and leave the map drawn through it until
                 // the user next moved. The viewmodel pass avoids the same trap the same way.
-                if (view.SkyCamera is { } skyView && view.SkyBatches.Count > 0)
+                if (view.SkyCamera is { } skyView)
                 {
                     _world.SetCamera(
                         _device,
@@ -2870,10 +2886,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 {
                     // A simple view still draws only its sides of the water (CSimpleWorldView::Setup, viewrender.cpp:5710),
                     // and from inside a volume clears to its fog after the 3D sky (:5772-5780), which overrides the colour
-                    // `ViewDrawScene` set when it cleared to fog for radial vis (:1417-1424).
+                    // `ViewDrawScene` set when it cleared to fog for radial vis (:1417-1424); from solid space it is black (:2108-2115), the
+                    // colour every view leaves behind (:5789). Real water loses both: `CAboveWaterView` is not handed the flags and clears depth
+                    // alone (:2708, :5870), so from a wall by it the sky stands.
+                    (float Red, float Green, float Blue)? clear =
+                        view.Water.WaterMainClear ?? (view.ClearsToFog ? _world.MainViewRadialFogClear(view.Feeds.ClearFogColor) : null);
                     _world.BeginSimpleView(
-                        _context, _backBufferView, view.Water.SimpleViewDraws,
-                        view.Water.WaterMainClear ?? (view.ClearsToFog ? _world.MainViewRadialFogClear(view.Feeds.ClearFogColor) : null));
+                        _context, _backBufferView, view.Water.SimpleViewDraws, clear is null && view.ClearsInSolid ? (0f, 0f, 0f) : clear);
                 }
 
                 Passed(profile, RenderPass.WaterViews);
@@ -2964,6 +2983,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     // No leaves to interleave the grass by either: all of it, after the translucent world (B434).
                     if (_detailSprites is not null && view.WorldCamera is { } grassCamera)
                     {
+                        SetGrass(_detailSprites);
                         _detailSprites.Draw(_device, _context, grassCamera.Matrix);
                     }
                 }
@@ -3156,6 +3176,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     DrawParticleBatches(_playerSpriteBatches, labelCamera.Matrix);
                 }
 
+                if (view.WorldCamera is { } glowCamera)
+                {
+                    DrawGlows(models ?? [], glowCamera.Matrix, viewport);
+                }
+
                 Passed(profile, RenderPass.PlayerSprites);
                 DrawViewmodels(viewmodels, viewmodelCamera);
                 _sceneBehind = default;
@@ -3196,9 +3221,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 _drawnSettled = exposureSettled && _bloomAmount.Settled;
                 _drawnBloom = DisableBloom ? 0f : bloom;
 
-                if (bloom > 0f && !DisableBloom)
+                // **`Engine_Post` colors the picture by the map's tables in the same pass** (viewpostprocess.cpp:2325-2336, B1253).
+                Tf2DemoSalvage.Scene.ColorCorrectionDraw correction =
+                    ColorCorrects && view.Feeds.ColorCorrection is { } tables ? tables : Tf2DemoSalvage.Scene.ColorCorrectionDraw.None;
+
+                if (_drawnBloom > 0f || correction.Tables.Count > 0)
                 {
-                    DrawBloom(bloom);
+                    DrawBloom(_drawnBloom, correction);
                 }
 
                 Passed(profile, RenderPass.Bloom);
@@ -3364,14 +3393,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     /// <summary>Runs <see cref="BloomRenderer"/> over the back buffer, then puts the frame's target and viewport back.</summary>
-    private void DrawBloom(float amount)
+    private void DrawBloom(float amount, Tf2DemoSalvage.Scene.ColorCorrectionDraw correction)
     {
         SilkMarshal.ThrowHResult(_swapChain.GetBuffer(0u, out ComPtr<ID3D11Texture2D> back));
 
         try
         {
             _bloom ??= BloomRenderer.Create(_device);
-            _bloom.Draw(_device, _context, back, _gammaView, _width, _height, amount);
+            _bloom.Draw(_device, _context, back, _gammaView, _width, _height, amount, correction);
         }
         finally
         {
@@ -3573,7 +3602,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <param name="reflection">Whether it is the reflection, which prunes its own cull's list.</param>
     /// <param name="viewing">Its camera: the reflection's mirrored one, every other view's the main one.</param>
     /// <param name="frustum">That camera's volume, with its areas' (B1214).</param>
-    private static void PlanWaterLeaves(
+    private void PlanWaterLeaves(
         WaterPlan plan, WorldCulling culling, WaterView view, bool reflection, FreeCamera viewing, ViewFrustum frustum)
     {
         int at = plan.WaterPruned.Count;
@@ -3606,7 +3635,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // Its glow queries are its kind's (`CurrentViewID()`), and its target is 1024 square (`AdjustView`, `:5251-5289`).
         plan.WaterRenderables.Add(new RenderableView(
             leaves,
-            frustum,
+            reflection ? Occluded(culling, frustum, viewing) : frustum,
             viewing.Origin,
             right,
             up,
@@ -3831,8 +3860,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         // The lens is the main view's (`MonitorView.Camera`), which the cull's key, the point camera, does not hold. A new
         // map's culling makes a new monitor, whose key starts empty.
-        (int, bool, float, float, float, float) key = (
-            monitor.Cull.Version, DrawSkybox, _waterLod.Current.End, monitorView.Aspect, monitorView.NearZ, monitorView.FarZ);
+        (int, bool, float, float, float, float, Occlusion) key = (
+            monitor.Cull.Version, DrawSkybox, _waterLod.Current.End, monitorView.Aspect, monitorView.NearZ, monitorView.FarZ, Occlusion);
 
         if (monitor.WaterFor is { } planned && planned.Equals(key))
         {
@@ -3840,7 +3869,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
 
         monitor.WaterFor = key;
-        PlanWater(monitor.Water, monitor.Cull.Culling, monitorView, walked: true, monitorView.Frustum(), areas: null);
+        monitor.Frustum = Occluded(monitor.Cull.Culling, monitorView.Frustum(), monitorView);
+        PlanWater(monitor.Water, monitor.Cull.Culling, monitorView, walked: true, monitor.Frustum, areas: null);
 
         // Its reflection walked again: its sprites are built again though their key is the same.
         monitor.Water.ReflectionDetailBuiltFor = null;
@@ -4024,6 +4054,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// reads it: `SetAreaState` runs as the packet is read, before any view.
     /// </summary>
     public Core.Scene.AreaState? AreaState { get; set; }
+
+    /// <summary>What the map's occluders are asked by (B1229). Set BEFORE <see cref="SetCamera(FreeCamera, bool)"/>, as <see cref="AreaState"/> is.</summary>
+    public Occlusion Occlusion { get; set; }
+
+    /// <summary>A view's volume with the occluders its own eye has before it: each view pushed is `SetView` of its own (engine.dll <c>0x18010cbf0</c>).</summary>
+    private ViewFrustum Occluded(WorldCulling? culling, ViewFrustum frustum, FreeCamera camera) =>
+        culling?.Occluders?.In(frustum, camera, Occlusion) ?? frustum;
 
     /// <summary>
     /// The render context's fog colour `SetClearColorToFogColor` reads (`viewrender.cpp:754-768`), or null: the main view
@@ -4678,51 +4715,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             return;
         }
 
-        foreach (List<ModelInstance> list in _shadowInstances.Values)
-        {
-            list.Clear();
-        }
-
-        foreach (ModelInstance instance in models)
-        {
-            if (instance.EntityIndex < 0)
-            {
-                continue;
-            }
-
-            if (!_shadowInstances.TryGetValue(instance.EntityIndex, out List<ModelInstance>? list))
-            {
-                list = [];
-                _shadowInstances[instance.EntityIndex] = list;
-            }
-
-            list.Add(instance);
-        }
-
         // **A caster no view drew is drawn from its shadow's own pose** (B723): `DrawShadowHierarchy` draws it whether or
-        // not a view did (`clientshadowmgr.cpp:3774`). An entity the frame drew keeps the frame's instances.
-        foreach (ModelInstance instance in shadows.CasterInstances)
-        {
-            if (instance.EntityIndex < 0)
-            {
-                continue;
-            }
-
-            if (!_shadowInstances.TryGetValue(instance.EntityIndex, out List<ModelInstance>? list))
-            {
-                list = [];
-                _shadowInstances[instance.EntityIndex] = list;
-            }
-            else if (list.Count > 0 && !_shadowPosed.Contains(instance.EntityIndex))
-            {
-                continue;
-            }
-
-            _shadowPosed.Add(instance.EntityIndex);
-            list.Add(instance);
-        }
-
-        _shadowPosed.Clear();
+        // not a view did (`clientshadowmgr.cpp:3774`).
+        GatherInstances(models, shadows.CasterInstances);
 
         _world.BeginShadowTextures(_context, shadows.Colour);
 
@@ -4759,6 +4754,94 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _context.RSSetViewports(1, in viewport);
         _context.OMSetRenderTarget(_backBufferView, _depthView);
         _context.OMSetDepthStencilState(_depthOn, 0);
+    }
+
+    private GlowFrame _glows = GlowFrame.None;
+
+    /// <inheritdoc/>
+    public void SetGlows(GlowFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+
+        // Nothing to wait for where there was none and is none.
+        if (ReferenceEquals(frame, _glows))
+        {
+            return;
+        }
+
+        Lock();
+        _glows = frame;
+    }
+
+    /// <summary>`RenderGlowEffects`, after the view and before the viewmodels (`viewrender.cpp:2157`, clientmode_tf.cpp:1628; B1228).</summary>
+    /// <param name="models">The frame's posed instances.</param>
+    /// <param name="camera">The view's matrix.</param>
+    /// <param name="viewport">The frame's viewport, restored after.</param>
+    private void DrawGlows(IReadOnlyList<ModelInstance> models, float[] camera, Viewport viewport)
+    {
+        GlowFrame glows = _glows;
+
+        if (_world is null || glows.Draws.Count == 0)
+        {
+            return;
+        }
+
+        GatherInstances(models, glows.Instances);
+        _world.DrawGlows(_context, glows.Draws, _shadowInstances, camera, _gammaView, _width, _height);
+        _context.RSSetViewports(1, in viewport);
+        _context.OMSetRenderTarget(_backBufferView, _depthView);
+        _context.OMSetDepthStencilState(_depthOn, 0);
+    }
+
+    /// <summary>
+    /// Each entity's posed instances into <see cref="_shadowInstances"/>: the frame's own, or those posed apart for one no view drew.
+    /// </summary>
+    private void GatherInstances(IReadOnlyList<ModelInstance> models, IReadOnlyList<ModelInstance> apart)
+    {
+        foreach (List<ModelInstance> list in _shadowInstances.Values)
+        {
+            list.Clear();
+        }
+
+        foreach (ModelInstance instance in models)
+        {
+            if (instance.EntityIndex < 0)
+            {
+                continue;
+            }
+
+            if (!_shadowInstances.TryGetValue(instance.EntityIndex, out List<ModelInstance>? list))
+            {
+                list = [];
+                _shadowInstances[instance.EntityIndex] = list;
+            }
+
+            list.Add(instance);
+        }
+
+        // An entity the frame drew keeps the frame's instances.
+        foreach (ModelInstance instance in apart)
+        {
+            if (instance.EntityIndex < 0)
+            {
+                continue;
+            }
+
+            if (!_shadowInstances.TryGetValue(instance.EntityIndex, out List<ModelInstance>? list))
+            {
+                list = [];
+                _shadowInstances[instance.EntityIndex] = list;
+            }
+            else if (list.Count > 0 && !_shadowPosed.Contains(instance.EntityIndex))
+            {
+                continue;
+            }
+
+            _shadowPosed.Add(instance.EntityIndex);
+            list.Add(instance);
+        }
+
+        _shadowPosed.Clear();
     }
 
     /// <summary>Each batch with corners and a sheet, its sheet uploaded once, into <paramref name="into"/>.</summary>
@@ -4903,12 +4986,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             return;
         }
 
-        (Tf2DemoSalvage.Core.Scene.SceneFog? fog, (float X, float Y, float Z) eye) =
-            fogView ?? (Drawn.Water.WaterMainFog ?? Drawn.Feeds.WorldFog, Drawn.TranslucentEye);
+        (Tf2DemoSalvage.Core.Scene.SceneFog? fog, System.Numerics.Vector3 eye) = FogOf(fogView);
 
         _particleSprites ??= DetailSpriteRenderer.Create(_device);
         _particleSprites.SetSceneDepth(_sceneBehind);
-        _particleSprites.SetFog(fog, new System.Numerics.Vector3(eye.X, eye.Y, eye.Z), _world?.LinearLightScale ?? 1f);
+        _particleSprites.SetFog(fog, eye, _world?.LinearLightScale ?? 1f);
 
         foreach ((ComPtr<ID3D11ShaderResourceView> sheet,
                   SpriteBlend blend,
@@ -4945,7 +5027,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
                 _particleSprites.SetRefract(
                     refract, normal, _world.UpdateRefractTexture(_context, target), tint, fog,
-                    new System.Numerics.Vector3(eye.X, eye.Y, eye.Z),
+                    eye,
                     _world.LinearLightScale);
             }
             else
@@ -5947,14 +6029,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         ViewHalf half = Half;
 
         (( float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles, float Fov, float Near, float Far,
-         float Aspect, Core.Scene.AreaState? Areas) view =
+         float Aspect, Core.Scene.AreaState? Areas, Occlusion Occlusion) view =
             ((camera.Origin.X, camera.Origin.Y, camera.Origin.Z),
-             camera.Angles, camera.FieldOfView, camera.NearZ, camera.FarZ, camera.Aspect, AreaState);
+             camera.Angles, camera.FieldOfView, camera.NearZ, camera.FarZ, camera.Aspect, AreaState, Occlusion);
 
         // With each area's own part of it (B1214), which the world and what collates by leaf is asked by. Kept while the view is the one it was made for.
         if (half.CulledFor != view)
         {
-            half.Frustum = half.Culling?.Portals?.Clip(camera, AreaState) ?? camera.Frustum();
+            half.Frustum = Occluded(half.Culling, half.Culling?.Portals?.Clip(camera, AreaState) ?? camera.Frustum(), camera);
         }
 
         half.FarZ = camera.FarZ;
@@ -6067,21 +6149,21 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             {
                 FreeCamera sky = SkyboxView.CameraFor(camera, room.Origin, room.Scale);
 
-                half.SkyFrustum = sky.Frustum();
+                half.SkyFrustum = Occluded(cull, sky.Frustum(), sky);
                 half.SkyEye = (sky.Origin.X, sky.Origin.Y, sky.Origin.Z);
                 // With the walk's surfaces, which the sky view's shadows are cut on (B702).
                 half.SkyBatches = cull.SkyRunsFrom(
                     sky.Origin.X, sky.Origin.Y, sky.Origin.Z, half.SkyFrustum, _world.IsTwoSidedMaterial);
 
-                half.SkyCamera = half.SkyBatches.Count > 0 ? sky.ToMatrix() : null;
-                half.SkyScreen = half.SkyCamera is not null ? sky.ScreenView(_height) : null;
-                half.SkyView = half.SkyCamera is not null ? sky : null;
+                // Whether or not the room has a face in view: many are models alone, and `CSkyboxView::Draw` (`viewrender.cpp:4994`) asks
+                // nothing after `PreRender3dSkyboxWorld` (B1252).
+                half.SkyCamera = sky.ToMatrix();
+                half.SkyScreen = sky.ScreenView(_height);
+                half.SkyView = sky;
 
                 // Its own translucent runs and overlays, from the same walk (B711): `CSkyboxView::DrawInternal`'s
                 // `DrawWorld` and translucent pass over its own world list (`viewrender.cpp:4920-4932`).
-                half.SkyLists = half.SkyView is not null
-                    ? WorldLists.SkyTranslucentAndOverlays(cull, half.SkyOverlayLists, half.SkyEye, _world.IsBlendedMaterial)
-                    : null;
+                half.SkyLists = WorldLists.SkyTranslucentAndOverlays(cull, half.SkyOverlayLists, half.SkyEye, _world.IsBlendedMaterial);
             }
             else
             {
@@ -6093,10 +6175,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             }
 
             // `ViewDrawScene`'s fog clear (`viewrender.cpp:1417-1424`): `bDrew3dSkybox` is the branch above, `SkyboxView.Draws`.
+            bool drew3dSky = _skyRoom is not null && culling is { } skyCull && SkyboxView.Draws(Draw3dSky, half.SkyVisible, skyCull.SkyArea);
             half.ClearsToFog = WorldRenderer.ClearsMainViewToFog(
-                _skyRoom is not null && culling is { } skyCull && SkyboxView.Draws(Draw3dSky, half.SkyVisible, skyCull.SkyArea),
+                drew3dSky,
                 half.SkyVisible,
                 culling?.UsesRadialVisFrom(camera.Origin.X, camera.Origin.Y, camera.Origin.Z) ?? false);
+            half.ClearsInSolid = WorldRenderer.ClearsMainViewInSolid(
+                culling?.Tree.ContentsAt(camera.Origin.X, camera.Origin.Y, camera.Origin.Z) ?? 0, drew3dSky, half.SkyVisible);
 
             ReportWorldCull(half);
 
@@ -6311,7 +6396,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
     /// <summary>The view the previous <see cref="SetCamera(FreeCamera, bool)"/> was given, culled or not.</summary>
     private ((float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles,
-             float Fov, float Near, float Far, float Aspect, Core.Scene.AreaState? Areas)? _previousView;
+             float Fov, float Near, float Far, float Aspect, Core.Scene.AreaState? Areas, Occlusion Occlusion)? _previousView;
 
     /// <summary>The parts of the last <see cref="SetCamera(FreeCamera, bool)"/>, refilled in place, so a frame allocates nothing.</summary>
     private readonly (string Part, long Ticks)[] _setCameraParts =
@@ -6703,7 +6788,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 if (monitor.Collated && monitor.View is { } monitorView && monitor.Cull.Leaves is { } monitorLeaves)
                 {
                     Half.MonitorViews.Add(new MonitorRenderableView(
-                        MonitorRenderable(monitor.Water.MainPruned?.Leaves ?? monitorLeaves, monitorView), monitor.WaterViews));
+                        MonitorRenderable(monitor.Water.MainPruned?.Leaves ?? monitorLeaves, monitorView, monitor.Frustum),
+                        monitor.WaterViews));
                 }
             }
 
@@ -6721,12 +6807,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// The monitor's world list under its own frustum, with the eye its static props fade from and its effects face, its glow
     /// identity and its 1024-square target (B711).
     /// </summary>
-    private static RenderableView MonitorRenderable(IReadOnlyList<int> leaves, FreeCamera view)
+    private static RenderableView MonitorRenderable(IReadOnlyList<int> leaves, FreeCamera view, ViewFrustum frustum)
     {
         ((float X, float Y, float Z) forward, (float X, float Y, float Z) right, (float X, float Y, float Z) up) = view.Basis();
 
         return new RenderableView(
-            leaves, view.Frustum(), view.Origin, right, up, forward, view, RenderableViews.MonitorGlowView,
+            leaves, frustum, view.Origin, right, up, forward, view, RenderableViews.MonitorGlowView,
             WorldRenderer.CameraTargetSize);
     }
 
@@ -6824,19 +6910,39 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         DrawDetailRun(_detailSprites, camera.Matrix, run);
 
     /// <summary>Draws one run of a sprite buffer's quads through a camera.</summary>
-    private void DrawDetailRun(DetailSpriteRenderer? sprites, float[] matrix, (int First, int Count) run)
+    private void DrawDetailRun(
+        DetailSpriteRenderer? sprites, float[] matrix, (int First, int Count) run,
+        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView = null)
     {
         if (run.Count == 0 || sprites is null)
         {
             return;
         }
 
+        SetGrass(sprites, fogView);
         sprites.Draw(
             _device, _context, matrix,
             run.First * DetailSprites.CornersPerQuad, run.Count * DetailSprites.CornersPerQuad);
 
         // The sprite pass owns its state; the models' depth state goes back after it, as after a world leaf.
         _context.OMSetDepthStencilState(_depthReadOnly, 0);
+    }
+
+    /// <summary>The grass's material, in the fog the sprites of the same view take (<see cref="FogOf"/>, B1109).</summary>
+    private void SetGrass(DetailSpriteRenderer sprites, (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView = null)
+    {
+        (Tf2DemoSalvage.Core.Scene.SceneFog? fog, System.Numerics.Vector3 eye) = FogOf(fogView);
+        sprites.SetGrass(fog, eye, _world?.LinearLightScale ?? 1f);
+    }
+
+    /// <summary>The fog and eye a view's sprites and grass are drawn under: its own where it names one, else the main view's.</summary>
+    private (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, System.Numerics.Vector3 Eye) FogOf(
+        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView)
+    {
+        (Tf2DemoSalvage.Core.Scene.SceneFog? fog, (float X, float Y, float Z) eye) =
+            fogView ?? (Drawn.Water.WaterMainFog ?? Drawn.Feeds.WorldFog, Drawn.TranslucentEye);
+
+        return (fog, new(eye.X, eye.Y, eye.Z));
     }
 
     /// <summary>Whether the opaque draw order has been reported.</summary>
@@ -7117,23 +7223,27 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 ? DetailModelsIn(Drawn.SkyDetail, skyLeaves)
                 : null);
 
-        _collatedInstances.Clear();
-
-        foreach (List<(int Place, ModelInstance Instance, bool TwoPass)> bucket in _opaqueDraw)
+        // The report's alone, and it is written once.
+        if (!_reportedDrawOrder)
         {
-            foreach ((int _, ModelInstance instance, bool twoPass) in bucket)
-            {
-                if (!twoPass)
-                {
-                    _collatedInstances.Add(instance);
-                }
-            }
+            KeptOnce(_opaqueDraw, _translucentEntries, instance => Classify(instance).Translucent, _collatedInstances);
         }
+    }
 
-        foreach ((int _, ModelInstance instance, bool _) in _translucentEntries)
-        {
-            _collatedInstances.Add(instance);
-        }
+    /// <summary>Every instance the view kept, one in both lists counted once: in halves or whole twice (B1206).</summary>
+    /// <param name="opaque">The opaque groups.</param>
+    /// <param name="translucent">The translucent entries.</param>
+    /// <param name="joinsTranslucent">Whether an instance is in the translucent list.</param>
+    /// <param name="into">Filled; cleared first.</param>
+    internal static void KeptOnce(
+        IEnumerable<List<(int Place, ModelInstance Instance, bool TwoPass)>> opaque,
+        List<(int Place, ModelInstance Instance, bool TwoPass)> translucent,
+        Predicate<ModelInstance> joinsTranslucent,
+        List<ModelInstance> into)
+    {
+        into.Clear();
+        into.AddRange(opaque.SelectMany(static bucket => bucket).Select(static entry => entry.Instance).Where(instance => !joinsTranslucent(instance)));
+        into.AddRange(translucent.Select(static entry => entry.Instance));
     }
 
     private readonly TranslucencyCache _translucency = new();
@@ -7673,13 +7783,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// model with no blended material was still walked in the translucent pass, batch by batch, to
     /// draw nothing.
     ///
-    /// **The alpha is <see cref="RenderGroups.FullyOpaque"/> because nothing decodes it yet.**
-    /// <c>m_clrRender</c> and <c>m_nRenderFX</c> are not read from the demo — <c>ComputeFxBlend</c>
-    /// is a 210-line time-based switch over the render-FX kinds — so no entity here can be faded,
-    /// cloaked or pulsing. That is a real gap and it is named rather than assumed: a fading two-pass
-    /// model should stop being split, and until the alpha arrives none can fade. See RISKS.
+    /// **A model attached to an item is asked as the item**, inside whose draw it is drawn (<see cref="ModelInstance.DrawnInside"/>).
     /// </remarks>
-    private (bool Opaque, bool Translucent, bool TwoPass) Classify(ModelInstance instance)
+    internal (bool Opaque, bool Translucent, bool TwoPass) Classify(ModelInstance instance)
     {
         if (_world is null)
         {
@@ -7688,14 +7794,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         // **The model's flag, asked once at its default skin and body** (B262) — see TranslucencyCache. The alpha
         // and render mode below are applied every frame, as ComputeFxBlend → GetRenderGroup does.
+        string listed = instance.DrawnInside?.ModelPath ?? instance.ModelPath;
+        IReadOnlyList<(int Base, int Count)>? bodyParts = instance.DrawnInside is { } item ? item.BodyParts : instance.BodyParts;
         bool translucent = _translucency.For(
-            instance.ModelPath,
-            (World: _world, Instance: instance),
-            static asked => asked.World.IsTranslucent(
-                asked.World.ModelBatches(asked.Instance.ModelPath, asked.Instance.Frame),
-                null,
-                asked.Instance.BodyParts,
-                0));
+            listed,
+            (World: _world, Path: listed, instance.Frame, BodyParts: bodyParts),
+            static asked => asked.World.IsTranslucent(asked.World.ModelBatches(asked.Path, asked.Frame), null, asked.BodyParts, 0));
 
         // **The alpha and the render mode are real now** (B221). These were `FullyOpaque` and
         // `Normal` from every caller because nothing decoded `m_clrRender`, `m_nRenderFX` or
@@ -7787,7 +7891,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _classified[key] =
             (requested, opaque, blended, moved ? was.Reported + 1 : was.Reported);
 
-        return (opaque, blended, twoPass);
+        return (opaque, blended, RenderGroups.DrawnInHalves(opaque, blended, instance.Follows));
     }
 
     /// <summary>How many viewmodels the last frame drew: −1 for no pass at all.</summary>
@@ -8101,8 +8205,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 instance.WorldBounds;
 
             _render.LogInformation(
-                "  culled {Model}: world box {World}",
+                "  not among the opaque {Model}: alpha {Alpha}, {Placed}, {Pass}, world box {World}",
                 instance.ModelPath,
+                instance.Alpha,
+                instance.SizeBucket is null ? "collated here" : "collated by the scene",
+                _translucentEntries.Exists(entry => entry.Instance.EntityIndex == instance.EntityIndex && entry.Instance.ModelPath == instance.ModelPath) ? "translucent" : "in no pass",
                 $"({box.MinX:0},{box.MinY:0},{box.MinZ:0})..({box.MaxX:0},{box.MaxY:0},{box.MaxZ:0})");
 
             kept.Add(instance.ModelPath);

@@ -154,10 +154,7 @@ public static class StudioAnimation
     /// which is the order that turned five procedural rules into one and one autolayer pass into
     /// two.
     ///
-    /// **`animblockikruleindex` is a second home for the same data** and is not read here: rules can
-    /// live in an external animation block instead of the model. A count of zero from a model whose
-    /// animations are blocked would be a fact about where the bytes are, so the caller has to say
-    /// which it measured.
+    /// It is the description's count, wherever the rules themselves lie.
     /// </remarks>
     public static int IkRules(ReadOnlyMemory<byte> file, int animation)
     {
@@ -317,10 +314,8 @@ public static class StudioAnimation
     /// (<c>bone_setup.cpp:407</c>); this is that path. Between-frame blending belongs with playback
     /// speed, which is a separate question from whether the model stands up.
     ///
-    /// **Animations stored in a block are skipped rather than guessed at.** A non-zero
-    /// <c>animblock</c> means the data lives outside the <c>.mdl</c>, in an <c>.ani</c> file this
-    /// does not read yet. Returning nothing says so; inventing a pose from the rest skeleton would
-    /// draw a confidently wrong model.
+    /// **An animation in a block is read where the model has its <c>.ani</c> behind it** (<see cref="StudioAnimationBlocks"/>, B1243), and is
+    /// nothing where it has not. *Until 2026-12-29* it was nothing always: what moves in a block was not drawn.
     /// </remarks>
     public static IReadOnlyList<StudioBonePose> Pose(
         ReadOnlyMemory<byte> file,
@@ -844,7 +839,7 @@ public static class StudioAnimation
     /// <param name="frame">The frame wanted, in whole-animation numbering; clamped to the animation.</param>
     /// <param name="cursor">The first <c>mstudioanim_t</c>'s offset in the file.</param>
     /// <param name="wanted">The frame to read within that chain's data.</param>
-    /// <returns>False when the animation has no chain to read: no frames, a bad offset, or data in a block.</returns>
+    /// <returns>False when the animation has no chain to read: no frames, a bad offset, or data in a block that is not there.</returns>
     /// <remarks>
     /// <c>mstudioanimdesc_t::pAnim</c> without the walk: the section is resolved once, from the frame, and a pair reads
     /// both its keys from that chain, as <c>CalcAnimation</c> does (<c>bone_setup.cpp:1063</c>, <c>:1095-1109</c>).
@@ -881,10 +876,18 @@ public static class StudioAnimation
 
         wanted = Math.Clamp(frame, 0, frames - 1);
 
-        if (sectionFrames > 0 && sections > 0)
+        if (sectionFrames <= 0 || sections <= 0)
         {
-            (int section, int local) = Section(frames, sectionFrames, wanted);
+            cursor = StudioAnimationBlocks.At(bytes, at, block, data) ?? 0;
+            return cursor != 0;
+        }
 
+        (int section, wanted) = Section(frames, sectionFrames, wanted);
+        int first = section;
+
+        // "back up until a previously loaded block is found", and "set it to the last frame in the last valid section" (`studio.cpp:135-149`).
+        for (; section >= 0; section--, wanted = sectionFrames - 1)
+        {
             int entry = at + sections + (section * AnimationSectionStride);
 
             if (entry < 0 || entry + AnimationSectionStride > bytes.Length)
@@ -893,20 +896,22 @@ public static class StudioAnimation
             }
 
             block = BinaryPrimitives.ReadInt32LittleEndian(bytes[entry..]);
-            data = BinaryPrimitives.ReadInt32LittleEndian(
-                bytes[(entry + AnimationSectionDataOffset)..]);
+            data = BinaryPrimitives.ReadInt32LittleEndian(bytes[(entry + AnimationSectionDataOffset)..]);
 
-            wanted = local;
+            if (StudioAnimationBlocks.At(bytes, at, block, data) is { } found)
+            {
+                cursor = found;
+                return true;
+            }
+
+            // "model needs to be recompiled": the frame's own section saying -1 is no animation, and nothing is backed up to (`studio.cpp:122-126`).
+            if (block == -1 && section == first)
+            {
+                return false;
+            }
         }
 
-        if (block != 0 || data == 0)
-        {
-            return false;
-        }
-
-        cursor = at + data;
-
-        return true;
+        return false;
     }
 
     /// <summary>Follows a chain of <c>mstudioanim_t</c> from <paramref name="cursor"/>, the <c>pNext</c> walk.</summary>

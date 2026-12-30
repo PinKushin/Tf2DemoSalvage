@@ -51,6 +51,7 @@ internal static class MaterialCensus
         // the SDK.
         "$texture2",
         "$nocull",
+        "$nofog",
         "$mod2x",
         "$halflambert",
         "$bumpmap",

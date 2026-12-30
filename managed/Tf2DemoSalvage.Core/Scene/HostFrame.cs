@@ -57,7 +57,11 @@ public readonly record struct HostFrame(
     SceneObjectives? Objectives = null,
     SceneFlags? Flags = null,
     ScenePasstime? Passtime = null,
-    SceneRobotDestruction? RobotDestruction = null);
+    SceneRobotDestruction? RobotDestruction = null)
+{
+    /// <summary>The Mann vs. Machine wave; null in any other mode.</summary>
+    public SceneWave? Wave { get; init; }
+}
 
 /// <summary>What the client's HUD asks of `TFGameRules()` and the logic entities at one tick.</summary>
 /// <param name="MannVsMachine">`IsMannVsMachineMode()`: `m_bPlayingMannVsMachine` (tf_gamerules.h:606).</param>
@@ -67,6 +71,9 @@ public readonly record struct HostFrame(
 /// `TYPE_PLAYER_DESTRUCTION`.</param>
 public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenScenario, bool PlayerDestruction)
 {
+    /// <summary>`TF_GAMETYPE_CTF`.</summary>
+    public const int GameTypeCtf = 1;
+
     /// <summary>`TF_GAMETYPE_ARENA` (tf_shareddefs.h:283).</summary>
     public const int GameTypeArena = 4;
 
@@ -74,6 +81,9 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// The rules with nothing sent: the constructor runs the property initializers, which `default` skips (B856).
     /// </summary>
     public static SceneGameRules Unsent { get; } = new(false, 0, false);
+
+    /// <summary>`GetMannVsMachineAlarmStatus()`: `m_bMannVsMachineAlarmStatus`, the bomb close to the hatch (B1235).</summary>
+    public bool MannVsMachineAlarm { get; init; }
 
     /// <summary>`IsInWaitingForPlayers()`: `m_bInWaitingForPlayers` (teamplayroundbased_gamerules.cpp:108).</summary>
     public bool WaitingForPlayers { get; init; }

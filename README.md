@@ -58,6 +58,7 @@ turns such a text file back into a `.dem`. The rebuilt demo is byte-identical to
 tf2demosalvage <demo> -t [-e] -o out.txt     readable trace (-e expands entities)
 tf2demosalvage <demo> -a -o out.txt          assembly text
 tf2demosalvage out.txt -c -o rebuilt.dem     compile assembly back to a demo
+tf2demosalvage <demo> -m -o mended.dem       mended copy of a demo two servers wrote into
 tf2demosalvage --help                        every option
 ```
 

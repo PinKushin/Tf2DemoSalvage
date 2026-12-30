@@ -83,7 +83,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>DecalModulate's `AlphaFunc( GREATER, 0 )` as a clip cutoff: half an 8-bit step, so alpha 1/255 survives.</summary>
     private const float DecalModulateAlphaCutoff = 0.5f / 255f;
 
-    private static readonly string ShaderSource = (SceneDepthCopy.Shader + ShaderText + WaterShaderText + ShadowShaderText + EyeShaderText)
+    private static readonly string ShaderSource = (SceneDepthCopy.Shader + ShaderText + WaterShaderText + ShadowShaderText + GlowShaderText + EyeShaderText)
         .Replace("MaxBones", MaxBones.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
     private const string ShaderText = """
@@ -499,7 +499,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             //    colour. Zero is the common case and TF2's cosmetics use it.
             // z: the material's fog mode (B139) — 0 toward the fog colour, 1 toward black
             //    (additive), 2 no fog (modulating decals; see the C# side for the ceiling).
-            // w: the tone-map type (B635) — 1 TONEMAP_SCALE_NONE (Modulate, DecalModulate), 0 TONEMAP_SCALE_LINEAR.
+            // w: the tone-map type (B635) — 1 or 2 TONEMAP_SCALE_NONE (DecalModulate, Modulate; B1290), 0 TONEMAP_SCALE_LINEAR.
             //    Its own component so that giving a modulate decal Valve's grey fog cannot drop the exemption.
             //
             // **Appended rather than folded into an existing float4**, and every array feeding this
@@ -580,7 +580,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         Texture2D    bumpMap2 : register(t16);
 
         // **`$envmapmask`** (B720 part 5): its colour multiplies the reflection, at the base texture's coordinate, read raw
-        // (`vertexlit_and_unlit_generic_ps2x.fxc:333-337`). Read only where envmapControl.z is 2. Slot 20, after the eye and
+        // (`vertexlit_and_unlit_generic_ps2x.fxc:333-337`). Read only where envmapControl.z is 2, 3, 4 or -4. Slot 20, after the eye and
         // shadow passes' 17-19.
         Texture2D    envmapMaskMap : register(t20);
 
@@ -1109,7 +1109,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // tone-map scale under integer HDR UNLESS the shader disabled fog gamma correction, which only DecalModulate does.
         // Mode 3 is Modulate (scaled), mode 4 DecalModulate (unscaled, and its factor first takes
         // `pow( saturate( fogFactor ), 0.4f )`, decalmodulate_ps2x.fxc:42). The output is a gamma value (B641), so the lerp
-        // is in gamma as Valve's is. Mode 2, none, is the `Wireframe` shader's `MATERIAL_VAR_NOFOG` (B788).
+        // is in gamma as Valve's is. Mode 2, none, is `$nofog`'s (B1233) and the `Wireframe` shader's (B788).
         static const float StoredGrey = 128.0f / 255.0f;
 
         // Under height fog the grey is 128/255 through the height-fog branch's conversion, which follows `r_shader_srgb`
@@ -1185,11 +1185,14 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 return own;
             }
 
-            bool fogged = heightFog.x > 0.5f && Fogs(mode) && opaqueDraw.y < 1.5f;
+            bool fogged = heightFog.x > 0.5f && opaqueDraw.y < 1.5f;
 
             if (fogged && (opaqueDraw.y > 0.5f || heightFog.z < 0.5f))
             {
-                return WaterFogAlpha(wpos);
+                // Asked of the scene's fog alone (`bWriteWaterFogToAlpha`, lightmappedgeneric_dx9_helper.cpp:914), so a material
+                // with no fog writes its factor too, which is 0: `SetPixelShaderFogParams` hands it (0, fog z, 1, 0)
+                // (shaderapidx9.dll 0x180022dc0, B1233).
+                return Fogs(mode) ? WaterFogAlpha(wpos) : 0.0f;
             }
 
             return DepthOr(wpos, own);
@@ -2078,7 +2081,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 lit = lerp(lit, selfIllumTint.rgb * albedo.rgb, illumMask);
                 lit = SkinShades() ? max(0.0f, lit) : lit;
             }
-            else if (envmapControl.z > 3.5f && surfaceColours.x < 0.5f)
+            else if (abs(envmapControl.z) > 3.5f && surfaceColours.x < 0.5f)
             {
                 // **`$selfillum_envmapmask_alpha`: the mask's alpha lights the surface, past one for a glow** (B720):
                 //   HALF3 selfIllumComponent = g_SelfIllumTint * albedo;
@@ -2454,6 +2457,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // (vertexlit_and_unlit_generic_ps2x.fxc:374-378) and $basemapalphaphongmask (skin_ps20b.fxc:370-374).
             bool alphaIsMask = bump.z > 0.5f || tintControl.x > 0.5f || (phongControl.z > 0.5f && phongControl.w > 0.5f) ||
                 (envmapControl.y > 0.5f && envmapControl.y < 1.5f);
+
+            // **`Modulate` goes to a gray of 0.5 as its alpha does to nothing** (B1290): `lerp( g_WhiteGrayMix.rgb, resultColor.rgb, resultColor.a )`
+            // (modulate_ps2x.fxc:34), 0.5 for `$mod2x`, where it leaves what is behind alone, and for plain Modulate too, whose constant is
+            // called white (modulate_dx9.cpp:226-237). DecalModulate asks no alpha.
+            if (tintControl.w > 1.5f)
+            {
+                lit = lerp(float3(0.5f, 0.5f, 0.5f), saturate(lit), saturate(albedo.a));
+            }
+
             float4 result = float4(
                 ViewFog(lit, input.wpos, tintControl.z, tintControl.w),
                 DestinationAlpha(input.wpos, tintControl.z, alphaIsMask ? modulation.a : albedo.a));
@@ -3179,7 +3191,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Where the reflection's eight constants (tint, contrast, saturation, mask, presence, Fresnel) start.</summary>
     private const int EnvmapSlot = 40;
 
-    /// <summary>Where <c>envmapControl.z</c>, the reflection's presence, sits: 0 none, 1 drawn, 2 drawn and masked by <c>$envmapmask</c>.</summary>
+    /// <summary>Where <c>envmapControl.z</c>, the reflection's presence, sits: <see cref="Presence"/>, <see cref="WithoutTheCube"/>, or 0 for none.</summary>
     private const int EnvmapPresenceSlot = 46;
 
     /// <summary>The texture slot <c>$envmapmask</c> is bound to (B720 part 5); 17-19 belong to the eye and shadow passes.</summary>
@@ -3189,7 +3201,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// The presence a drawn reflection carries: 2 where it samples <c>$envmapmask</c> at the base's coordinate (the model
     /// shaders), 3 where at its own (the lightmapped ones, carried in the second coordinate, B720), else 1.
     /// </summary>
-    /// <remarks>4: a model mask whose alpha also lights the surface (<c>$selfillum_envmapmask_alpha</c>, B720).</remarks>
+    /// <remarks>
+    /// 4: a model mask whose alpha also lights the surface (<c>$selfillum_envmapmask_alpha</c>, B720). <see cref="WithoutTheCube"/>
+    /// is the same where nothing is reflected.
+    /// </remarks>
     private static float Presence(bool maskedByMaskTexture, bool ownCoordinate = false, bool selfIllumFromAlpha = false) =>
         (maskedByMaskTexture, ownCoordinate, selfIllumFromAlpha) switch
         {
@@ -3198,6 +3213,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             (true, false, true) => 4f,
             (true, false, false) => 2f,
         };
+
+    /// <summary>
+    /// What is left of a <see cref="Presence"/> when no envmap is drawn: -4 for a mask that lights the surface, which asks for
+    /// the mask and not for the cube (<c>vertexlitgeneric_dx9_helper.cpp:812</c>; B1255), else 0.
+    /// </summary>
+    private static float WithoutTheCube(float presence) => MathF.Abs(presence) > 3.5f ? -4f : 0f;
 
     /// <summary>
     /// Materials whose envmap <c>mat_specular 0</c> undefines on their default draw (<see cref="MapEnvmapShading.UndefinedWithoutSpecular"/>);
@@ -4893,14 +4914,17 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A material asking for the map's own cubemap on a map that bakes none reflects
             // nothing, which is what the engine does: with no local cubemap bound the sample has
             // nothing to read. Guarded here rather than in the shader so the flag stays truthful.
-            if (local is not null && assets.PlacedCubemaps.Count == 0)
+            // A mask that lights the surface stands without one (B1255).
+            bool reflectsLocal = local is { MaskAlone: false } && assets.PlacedCubemaps.Count > 0;
+
+            if (local is { SelfIllumFromMaskAlpha: false } && !reflectsLocal)
             {
                 local = null;
             }
 
             MapEnvmapShading? shading = reflection?.Shading ?? local;
 
-            if (local is not null)
+            if (reflectsLocal)
             {
                 _usesLocalCubemap.Add(index);
             }
@@ -4928,6 +4952,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float hasEnvmap = shading is null or { SkinMask: EnvMapMask.Nothing }
                 ? 0f
                 : Presence(shading.Value.MaskedByMaskTexture, shading.Value.MaskAtItsOwnCoordinate, shading.Value.SelfIllumFromMaskAlpha);
+
+            if (reflection is null && !reflectsLocal)
+            {
+                hasEnvmap = WithoutTheCube(hasEnvmap);
+            }
 
             // **`$envmapmask` and `mat_specular 0`** (B720 part 5): the mask is uploaded where some setting samples it, and
             // `envmapControl.z` 2 says this draw does; whether `mat_specular 0` undefines the envmap is read at the bind.
@@ -5073,9 +5102,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // **Which colour this material fogs toward** (B139), the shader's SHADOW_STATE fog mode:
             // 0 the scene's fog colour (`DefaultFog`, vertexlitgeneric_dx9_helper.cpp:913), 1 black
             // for an additive material — fog that ADDS the fog colour would brighten the haze where
-            // the material should fade out. INTERPOLATED: `DefaultFog`'s body is in the closed
-            // shaderlib; every additive pass the SDK shows fogs to black (`FogToBlack`,
-            // BaseVSShader.cpp:1305, the envmap pass added over a lightmapped surface) — and 3 or 4, the stored grey, for a
+            // the material should fade out (`DefaultFog`, `stdshader_dx9.dll` 0x180062b70: none for `$nofog`,
+            // black for `$additive`, else the fog colour) — and 3 or 4, the stored grey, for a
             // modulating material (B637, `FogModeOf`). Changing this mode does NOT change the tone map: that is
             // `toneMapScaleNone` below, its own constant (B635).
             //
@@ -5083,7 +5111,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // (modulate_dx9.cpp:141-148) and `DecalModulate`'s is fixed (DecalModulate_dx9.cpp:78), so `$additive` changes
             // neither. Five shipped Modulate materials declare `$additive 1` (vmt-param $additive shader=Modulate).
             float fogMode = FogModeOf(surface, shader);
-            float toneMapScaleNone = ToneMapScaleNoneOf(surface);
+            float toneMapScaleNone = ToneMapScaleNoneOf(surface, shader);
 
             // **The two colours TF2's paint chain works on, kept apart from their product** (B330).
             // `$colortint_base` non-null is also what marks a material as tintable at all, so a
@@ -5609,8 +5637,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>The 3D skybox room's runs, drawn by <see cref="DrawSky"/> before the world.</summary>
     /// <remarks>
     /// **Set from the cull, which is the only thing that knows which leaves are the sky's** — see
-    /// <c>WorldCulling.SkyBatches</c>. Empty for a map with no <c>sky_camera</c>, and empty when
-    /// the room is outside the PVS from where the eye stands, which indoors is most of the time.
+    /// <c>WorldCulling.SkyRunsFrom</c>. Empty for a map with no <c>sky_camera</c>, where the eye sees no
+    /// 3D sky, and for a room of models alone, whose view is drawn all the same (B1252).
     /// </remarks>
     public IReadOnlyList<WorldBatch> SkyBatches { get; set; } = [];
 
@@ -5619,9 +5647,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <remarks>
     /// **<c>CSkyboxView::DrawInternal</c> in the order it runs them** (<c>viewrender.cpp:4922</c>):
     /// <c>DrawWorld</c>, then <c>DrawOpaqueRenderables</c>, then the translucent passes. Only the
-    /// world half is here, because nothing in this project puts an ENTITY in the sky area — a
-    /// skybox room holds brushwork and static props, and a static prop comes through the ordinary
-    /// prop path with its own transform rather than through this.
+    /// world half is here; the room's models, props and entities alike, and its effects follow in
+    /// <c>Device3D.DrawSkyRenderables</c>.
     ///
     /// **The caller owns the camera and the depth clear, not this.** The sky is drawn from a
     /// compressed view and the world is drawn over it with depth reset; both are frame-level
@@ -7787,7 +7814,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             contents[EnvmapPresenceSlot] > 0.5f)
         {
             contents = Scratch(contents);
-            contents[EnvmapPresenceSlot] = 0f;
+            contents[EnvmapPresenceSlot] = WithoutTheCube(contents[EnvmapPresenceSlot]);
         }
 
         // **Mode 5: the error texture is this world face's bump** (B720, `ReadsTheErrorTextureAsItsBump`): the non-bump
@@ -7817,9 +7844,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             contents[CubeReadingSlot] = cubeReading;
         }
 
-        // Bound only for a draw that reads it (presence 2): the shader samples t20 nowhere else, so a stale view in the slot
-        // is never read, and the 122 shipped materials that sample one are all that pay the call.
-        if (contents[EnvmapPresenceSlot] > 1.5f && materialIndex >= 0 && materialIndex < _envmapMasks.Count)
+        // Bound only for a draw that reads it (presence 2 and past it, or -4): the shader samples t20 nowhere else, so a stale
+        // view in the slot is never read, and the 123 shipped materials that sample one are all that pay the call.
+        if (MathF.Abs(contents[EnvmapPresenceSlot]) > 1.5f && materialIndex >= 0 && materialIndex < _envmapMasks.Count)
         {
             BindTexture(context, EnvmapMaskTextureSlot, _envmapMasks[materialIndex]);
         }
@@ -8373,7 +8400,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <returns>True for either modulating shader, whatever else the material declares (B635).</returns>
     private static bool Modulates(MapTexture? surface) => surface is { IsModulate: true } or { IsModulateTwice: true };
 
-    /// <summary>Fog mode 2: no fog, <c>MATERIAL_VAR_NOFOG</c> (the <c>Wireframe</c> shader, B788).</summary>
+    /// <summary>Fog mode 2: no fog, <c>MATERIAL_VAR_NOFOG</c>: <c>$nofog</c> (B1233) and the <c>Wireframe</c> shader (B788).</summary>
     internal const float FogModeNone = 2f;
 
     /// <summary>Fog mode 3: toward the grey times the tone-map scale, the factor as it is (`Modulate`, B637).</summary>
@@ -8388,14 +8415,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// </summary>
     /// <param name="surface">The material's base texture and flags, or null.</param>
     /// <param name="shader">The material's shader name, which tells `DecalModulate` from `Modulate`.</param>
-    /// <returns><see cref="FogModeDecalGrey"/> for DecalModulate, <see cref="FogModeGrey"/> for any other modulating
-    /// material whatever it declares, <see cref="FogModeNone"/> for the <c>Wireframe</c> shader, 1 for an additive one, else 0.</returns>
+    /// <returns><see cref="FogModeNone"/> for one with <c>$nofog</c>, <see cref="FogModeDecalGrey"/> for DecalModulate,
+    /// <see cref="FogModeGrey"/> for any other modulating material, <see cref="FogModeNone"/> for the <c>Wireframe</c> shader, 1 for an additive one, else 0.</returns>
     /// <remarks>
     /// **Both fog branches take a modulating material now**, the water's height fog included, and each scales by
     /// <see cref="ToneMapScaleNoneOf"/>, not by the mode: <c>ModulateFogConformanceTests</c> holds the height branch unscaled.
     /// </remarks>
     internal static float FogModeOf(MapTexture? surface, string? shader) => surface switch
     {
+        // `DefaultFog` and every `FogTo…` ask `MATERIAL_VAR_NOFOG` first (`stdshader_dx9.dll` 0x180062b70, 0x180062d90 to 0x180062e90, B1233).
+        { IsNoFog: true } => FogModeNone,
         _ when Modulates(surface) => VmtMaterial.IsDecalModulateShader(shader) ? FogModeDecalGrey : FogModeGrey,
 
         // The `Wireframe` shader sets `MATERIAL_VAR_NOFOG` (`wireframe_dx9.cpp:36`, B788).
@@ -8404,12 +8433,21 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _ => 0f,
     };
 
-    /// <summary>A material's tone-map type, <c>tintControl.w</c>: 1 <c>TONEMAP_SCALE_NONE</c>, 0 <c>TONEMAP_SCALE_LINEAR</c> (B635).</summary>
+    /// <summary>A material's tone-map type, <c>tintControl.w</c>: 1 or 2 <c>TONEMAP_SCALE_NONE</c>, 0 <c>TONEMAP_SCALE_LINEAR</c> (B635).</summary>
     /// <param name="surface">The material's base texture and flags, or null.</param>
-    /// <returns>1 for a modulating material, whose colour multiplies the framebuffer rather than lighting it.</returns>
+    /// <param name="shader">Its shader.</param>
+    /// <returns>1 for DecalModulate and 2 for Modulate, whose colour multiplies the framebuffer rather than lighting it; Modulate's goes to a gray by its alpha (B1290).</returns>
     /// <remarks>Both modulating shaders end in <c>FinalOutput( …, TONEMAP_SCALE_NONE )</c> (modulate_ps2x.fxc:37,
     /// decalmodulate_ps2x.fxc:44).</remarks>
-    internal static float ToneMapScaleNoneOf(MapTexture? surface) => Modulates(surface) ? 1f : 0f;
+    internal static float ToneMapScaleNoneOf(MapTexture? surface, string? shader)
+    {
+        if (!Modulates(surface))
+        {
+            return 0f;
+        }
+
+        return VmtMaterial.IsDecalModulateShader(shader) ? 1f : 2f;
+    }
 
     /// <summary>The world's placed decals, drawn after the overlays; rebuilt when the decal list changes.</summary>
     private IReadOnlyList<WorldBatch> _shotDecals = [];

@@ -330,13 +330,27 @@ public static class BspAmbientLight
                 taken[index] = ReadSample(samples[offset..]);
             }
 
-            // A leaf with no samples is solid or outside the map, and takes no light. Kept in the
-            // list so it stays indexed by leaf.
+            // Kept in the list so it stays indexed by leaf.
             perLeaf.Add(new AmbientSamples(taken, Bounds(leaves, leafStride, leaf)));
         }
 
         int total = perLeaf.Sum(leaf => leaf.Samples.Count);
         int lit = perLeaf.Count(leaf => leaf.Samples.Count > 0);
+
+        // **A leaf with no samples has the number of its nearest neighbor with some** in place of a first one (`ComputePerLeafAmbientLighting`,
+        // `leaf_ambient_lighting.cpp:693-708`), and `Mod_LeafAmbientColorAtPos` (`engine.dll` 0x180102160) reads that leaf's, box and all: one step,
+        // and 0 is none. So a model lit from inside a wall has the light beside it. *Until 2026-12-29* it had none and drew black (B1245).
+        for (int leaf = 0; leaf < leafCount; leaf++)
+        {
+            ReadOnlySpan<byte> entry = indices[(leaf * AmbientIndexStride)..];
+            int neighbor = BinaryPrimitives.ReadUInt16LittleEndian(entry[2..]);
+
+            if (BinaryPrimitives.ReadUInt16LittleEndian(entry) == 0 && neighbor != 0 && neighbor < leafCount &&
+                BinaryPrimitives.ReadUInt16LittleEndian(indices[(neighbor * AmbientIndexStride)..]) != 0)
+            {
+                perLeaf[leaf] = perLeaf[neighbor];
+            }
+        }
 
         DecodeLog.Note(
             "assets",

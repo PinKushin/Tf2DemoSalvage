@@ -308,9 +308,8 @@ public sealed partial class VphysicsDropProbe
         byte[] map = File.ReadAllBytes(mapPath);
         LoadedMap loaded = LoadedMap.Read(map, game, played.Precached, ItemLookAhead.Collect(bytes), 0, NullLoggerFactory.Instance, mapPath);
         SceneProp? corpse = Enumerable.Range(0, played.Corpses.Count)
-            .SelectMany(at => RagdollProps.BodiesOf(played.Corpses, at, playerClass => game.Classes?.Model(playerClass)))
-            .Select(static one => one.Body)
-            .FirstOrDefault(prop => prop.ClassName == RagdollProps.RagdollClassName && prop.FirstTick == died);
+            .Select(at => RagdollProps.Dress(played.Corpses, at, new CorpseWardrobe(playerClass => game.Classes?.Model(playerClass))).Body)
+            .FirstOrDefault(body => body?.FirstTick == died);
 
         if (loaded.Assets is not { } assets || corpse is null)
         {

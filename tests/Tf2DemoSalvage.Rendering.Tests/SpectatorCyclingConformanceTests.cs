@@ -129,21 +129,18 @@ public sealed class SpectatorCyclingConformanceTests
         Followed(one, current: 4, reverse: false).ShouldBe(4);
     }
 
-    [Test]
-    public void Next_FromAPlayerWhoHasLeft_StillFindsSomebody()
-    {
-        // A cycled-to player disconnects, dies out of the list, or switches to spectator, and then
-        // the next click starts from an entity that is no longer there. The SDK guards the
-        // equivalent case by resetting the index rather than by failing:
-        //
-        //     if ( startIndex > iMax )
-        //         currentIndex = startIndex = 1;
-        //
-        // **Where it resumes is ours to choose and is not a citation** — the SDK's list is built
-        // per search and indexed differently. What must hold is that a click does something.
-        SpectatorTarget.Next(Match(), current: 99, reverse: false).ShouldNotBeNull();
-        SpectatorTarget.Next(Match(), current: 99, reverse: true).ShouldNotBeNull();
-    }
+    /// <summary>
+    /// One who died, left or went to spectate is still where the search starts: `SpecNextPlayer` walks the entity indexes from `m_iTraget1`, whoever is
+    /// there (`hltvcamera.cpp:617-652`).
+    /// </summary>
+    [TestCase(7, false, 9)]
+    [TestCase(7, true, 5)]
+    [TestCase(1, false, 2)]
+    [TestCase(1, true, 12)]
+    [TestCase(99, false, 2)]
+    [TestCase(99, true, 12)]
+    public void Next_FromAPlayerWhoIsNotThere_IsTheOneAfterHim(int current, bool reverse, int expected) =>
+        Followed(Match(), current, reverse).ShouldBe(expected);
 
     [Test]
     public void Next_FromNobody_StartsWhereChooseWouldHave()

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -334,6 +335,7 @@ public sealed partial class ViewerPresenter : IDisposable
             // A seek's pre-roll culls its window's ticks by the camera the view would have at each (D271).
             CameraAt = _camera.ViewCameraAt,
             AreasNow = _camera.AreasNow,
+            OcclusionNow = _camera.OcclusionNow,
             ClientStands = () => _camera.FindSpectated(),
         };
 
@@ -1643,6 +1645,7 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         _effects.DropSkip();
         _demo = decoded.Demo;
+        Mended = decoded.Mended;
         _openMap = map;
         DecodedWith = decoded.Models;
         _items = decoded.Items;
@@ -1883,7 +1886,9 @@ public sealed partial class ViewerPresenter : IDisposable
         // replaced them with a bare "(map not found)", so a failed download's reason and a missing install were said and then
         // overwritten. A bare `map not found` is said only when the map drew nothing and the read gave no reason (a map with
         // no faces).
-        IReadOnlyList<string> told = !haveMap && mapSaid.Count == 0 ? [MapNotFound] : mapSaid;
+        // A damaged file's own first: it says why the demo ends early, or never starts (B1293).
+        IReadOnlyList<string> told =
+            [.. new[] { decoded.Mended, decoded.Damage }.OfType<string>(), .. !haveMap && mapSaid.Count == 0 ? [MapNotFound] : mapSaid];
 
         _view.Status = _loaded?.Problem
             ?? (_demo.Describe() + (told.Count == 0 ? string.Empty : "  (" + string.Join("; ", told) + ")"));

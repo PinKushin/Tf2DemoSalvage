@@ -363,6 +363,16 @@ internal sealed unsafe partial class WorldRenderer
             path = instance.ModelPath;
         }
 
+        DrawSilhouette(context, instance, path, ownAlpha: true);
+    }
+
+    /// <summary>Draws every batch a model's body shows, by the pass bound, with no flex.</summary>
+    /// <param name="context">The context, the pass begun.</param>
+    /// <param name="instance">The model, its bones already sent.</param>
+    /// <param name="path">The packed model to draw: its own, or its shadow LOD.</param>
+    /// <param name="ownAlpha">Whether a translucent or alpha-tested material's own texture is sampled; white if not, as under a forced material.</param>
+    private void DrawSilhouette(ComPtr<ID3D11DeviceContext> context, ModelInstance instance, string path, bool ownAlpha)
+    {
         if (!_modelBuffers.TryGetValue(path, out ComPtr<ID3D11Buffer> vertexBuffer) || vertexBuffer.Handle is null)
         {
             return;
@@ -390,7 +400,7 @@ internal sealed unsafe partial class WorldRenderer
 
             // `$translucent_material` is the mesh's own when `IsTranslucent() || IsAlphaTested()` (`studiorender.dll`
             // `FUN_1800041c0`, `0x1800042cb`-`0x18000432f`), else the fullbright lightmap.
-            bool translucent = (_translucent.Contains(material) || _alphaTested.Contains(material)) &&
+            bool translucent = ownAlpha && (_translucent.Contains(material) || _alphaTested.Contains(material)) &&
                 material >= 0 && material < _textures.Count && _textures[material].Handle is not null;
 
             ComPtr<ID3D11ShaderResourceView> texture = translucent ? AnimationFrame(material, _textures[material]) : _flatWhite;

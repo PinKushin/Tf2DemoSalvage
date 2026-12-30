@@ -54,7 +54,7 @@ public sealed class OverlayFaceListConformanceTests
 {
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void ClipFaceToOverlay_AFaceAtAnAngleToTheBasis_StillProducesAFragment()
+    public void OnFace_AFaceAtAnAngleToTheBasis_StillProducesAFragment()
     {
         // **The half this file was missing: Valve's rule above is the citation, and this is the
         // measurement on our own clipper.** The test below reads vbsp and can only ever confirm
@@ -96,7 +96,7 @@ public sealed class OverlayFaceListConformanceTests
                     (overlay.BasisNormal.Z * piece.Normal.Z));
 
                 bool produced =
-                    MapWorldBuilder.ClipFaceToOverlay(piece, overlay, overlay.WorldCorners).Count >= 3;
+                    OverlayFragments.OnFace(piece, overlay).Count > 0;
 
                 if (dot > 0.9f)
                 {

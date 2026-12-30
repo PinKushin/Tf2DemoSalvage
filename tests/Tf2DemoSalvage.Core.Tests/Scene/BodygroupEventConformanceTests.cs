@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Core.Net;
@@ -22,12 +23,8 @@ public sealed class BodygroupEventConformanceTests
         {
             SequenceCount = 2,
             SequenceEvents = sequence => sequence == 1 ? [new StudioEvent(0.5f, id, type, options)] : [],
-            SetBodygroup = (group, value, body) => group switch
-            {
-                "rocket" => (body & ~4) | (value * 4),
-                "toolbox" => (body & ~2) | (value * 2),
-                _ => body,
-            },
+            FindBodygroup = group => Array.IndexOf(["body", "toolbox", "rocket"], group),
+            SetBodygroup = (group, value, body) => group < 0 ? body : (body & ~(1 << group)) | (value << group),
         };
     }
 
@@ -257,7 +254,7 @@ public sealed class BodygroupEventConformanceTests
             ClientEntityList.SetEffects(weapon, ClientEntity.NoDrawEffect);
         }
 
-        _ = list.PoseOfTheDead(Owner);
+        _ = list.PoseOfTheDead(Owner, new ClientFrameClock(1f, 0.1f, 1f));
 
         player.BodyEdits.Count.ShouldBe(left);
     }

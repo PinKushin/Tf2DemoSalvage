@@ -121,7 +121,7 @@ public sealed class LoadedDemo
 
         // The header says the demo is empty. That is almost never true - it is what a recording
         // looks like when nothing went back to fill the counts in - so the file gets measured.
-        return new LoadedDemo(path, header, DemoSurvey.Measure(File.ReadAllBytes(path)));
+        return new LoadedDemo(path, header, DemoSurvey.Measure(DemoFile.ReadAllBytes(path, out _)));
     }
 
     /// <summary>A one-line description for the status bar.</summary>

@@ -111,7 +111,7 @@ public sealed class EnvMapMaskCensusProbe : IProbe
             }
             MapEnvmapShading? shading = resolved.Cubemap?.Shading ?? resolved.LocalReflection;
 
-            if (shading is { } reflecting)
+            if (shading is { MaskAlone: false } reflecting)
             {
                 (int undefined, int kept) = specular.GetValueOrDefault(material.Shader);
                 specular[material.Shader] = reflecting.UndefinedWithoutSpecular ? (undefined + 1, kept) : (undefined, kept + 1);

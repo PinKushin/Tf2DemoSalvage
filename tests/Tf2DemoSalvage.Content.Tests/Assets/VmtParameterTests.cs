@@ -105,6 +105,14 @@ public sealed class VmtParameterTests
         // snapshotting; the dynamic `fVertexAlpha` at :1472 sees the `$vertexalpha` flag alone.
         Parse("UnlitGeneric\n{\n\t\"$vertexalphatest\" 1\n}\n").TakesVertexAlpha.ShouldBeFalse();
 
+    /// <summary>`bVertexColorOrAlpha` (modulate_dx9.cpp:134), which DecalModulate has none of (DecalModulate_dx9.cpp:89; B1290).</summary>
+    [TestCase("Modulate", "$vertexcolor", true)]
+    [TestCase("Modulate", "$vertexalpha", true)]
+    [TestCase("Modulate", "$mod2x", false)]
+    [TestCase("DecalModulate", "$vertexcolor", false)]
+    public void TakesVertexAlpha_Modulate_FollowsEitherFlag(string shader, string flag, bool takes) =>
+        Parse($"{shader}\n{{\n\t\"{flag}\" 1\n}}\n").TakesVertexAlpha.ShouldBe(takes);
+
     [Test]
     public void TakesVertexAlpha_PatchOverUnlitGeneric_AnswersForTheIncludedShader()
     {

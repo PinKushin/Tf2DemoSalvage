@@ -46,7 +46,7 @@ public static class DecapitationSounds
             }
 
             if (EntitySounds.Emit(
-                    built, corpse.EntityIndex, Name, (corpse.X, corpse.Y, corpse.Z), scripts, emitted: true,
+                    built, corpse.EntityIndex, Name, corpse.Start, scripts, emitted: true,
                     ClientSoundPhase.DataChanged) is { } sound)
             {
                 (sounds ??= []).Add(sound with { Script = Name });

@@ -38,6 +38,46 @@ internal static partial class ClientReads
         return null;
     }
 
+    /// <summary>Whether a player winds up to throw Pass Time's ball: `CPasstimeGun::GetCurrentCharge() > 0` (`tf_weapon_passtime_gun.cpp:226-231`; B1079).</summary>
+    /// <remarks>
+    /// Above 0 as soon as the clock is past `m_fChargeBeginTime`, whatever `GetChargeMaxTime` divides by, which is 0 in TF2 as shipped (`:218-223`).
+    /// The engine asks the gun of his utility slot, in his hands or not (`tf_playeranimstate.cpp:530`). The server has it idle before he takes another weapon
+    /// (`:698-702`), so one in no throw is asked of what is in his hands alone, and `m_hMyWeapons` is walked for the rest.
+    /// </remarks>
+    /// <param name="index">His entity.</param>
+    /// <param name="entities">The entities.</param>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    /// <param name="throwing">Whether his throw's animation is in any state but none.</param>
+    /// <returns>Whether he does; null for one in a throw who has no gun, whose state stays as it is (`tf_playeranimstate.cpp:531-534`).</returns>
+    internal static bool? ChargesPasstimeThrow(int index, EntityStateTable entities, float curTime, bool throwing)
+    {
+        // `THROWSTATE_CHARGING` and `THROWSTATE_CHARGED` (`tf_weapon_passtime_gun.h:94-102`).
+        const int Charging = 1, Charged = 2;
+
+        if (!entities.TryGet(index, out EntityState? player))
+        {
+            return null;
+        }
+
+        bool? charges = entities.Resolve(player.ActiveWeaponHandle()) is { } held ? Charges(held) : null;
+        if (!throwing)
+        {
+            return charges ?? false;
+        }
+
+        foreach (int carried in charges is null ? player.MyWeapons() : [])
+        {
+            charges ??= Charges(carried);
+        }
+
+        return charges;
+
+        bool? Charges(int slot) =>
+            entities.TryGet(slot, out EntityState? gun) && gun.Integer("DT_PasstimeGun.m_eThrowState") is { } state
+                ? state is Charging or Charged && curTime > (gun.Number("DT_PasstimeGun.m_fChargeBeginTime") ?? 0f)
+                : null;
+    }
+
     /// <summary>The items a player carries and wears — the attribute providers `ProvideTo` registers — or null for none.</summary>
     /// <remarks>Weapons first, then wearables; `m_hMyWeapons` is sent to every player (`basecombatcharacter.cpp:204`).</remarks>
     private static List<SceneItem>? CarriedItems(EntityState player, EntityStateTable entities, Dictionary<int, RememberedItem> remembered)
@@ -261,6 +301,7 @@ internal static partial class ClientReads
             DesiredPlayerClass = player.Integer(DesiredClassProperty),
             IsCoaching = IsCoaching(player),
             Student = Student(entities, player),
+            Currency = player.Integer($"{CoachTable}.m_nCurrency"),
             IsMiniBoss = player.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0,
             ActiveWeaponClip = player.Integer("DT_TFSendHealersDataTable.m_nActiveWpnClip"),
             Gravity = player.Gravity() ?? 0f,
@@ -489,7 +530,7 @@ internal static partial class ClientReads
     private static readonly ElementKeys DominatingMeKeys = new("m_bPlayerDominatingMe", DominatingMeSlots);
 
     /// <summary>The player resource's per-slot arrays, keyed by entity index (B613, <see cref="ElementKeys"/>).</summary>
-    private static class ResourceKey
+    internal static class ResourceKey
     {
         // `MAX_PLAYERS` (101) slots plus element zero, which the arrays carry and no player uses.
         private const int Slots = 102;
@@ -508,6 +549,7 @@ internal static partial class ClientReads
         public static readonly ElementKeys MaxHealth = new("m_iMaxHealth", Slots);
         public static readonly ElementKeys MaxBuffedHealth = new("m_iMaxBuffedHealth", Slots);
         public static readonly ElementKeys NextRespawnTime = new("m_flNextRespawnTime", Slots);
+        public static readonly ElementKeys BuybackCredits = new("m_iBuybackCredits", Slots);
         public static readonly ElementKeys ChargeLevel = new("m_iChargeLevel", Slots);
         public static readonly ElementKeys PlayerClassWhenKilled = new("m_iPlayerClassWhenKilled", Slots);
     }

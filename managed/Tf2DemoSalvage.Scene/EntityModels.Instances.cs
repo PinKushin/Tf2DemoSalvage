@@ -156,6 +156,7 @@ public sealed partial class EntityModelSet
         if (string.Equals(pass, WorldPass, StringComparison.Ordinal))
         {
             _inView.Clear();
+            _inCluster.Clear();
         }
 
         // **There is no ordering here any more, and that is the change** (D88, B181). The engine has
@@ -314,9 +315,11 @@ public sealed partial class EntityModelSet
 
             // **Recorded HERE, where the main view's collation answered, and not at bone setup** (B385). The
             // corpse fade asks `IsBoxInViewCluster` and then `CullBox` (`c_tf_player.cpp:1350`).
-            if (!inSky && !outsideMain && !string.Equals(pass, ShadowPass, StringComparison.Ordinal))
+            if (!inSky && !outsideMain && !string.Equals(pass, ShadowPass, StringComparison.Ordinal) &&
+                !string.Equals(pass, GlowPass, StringComparison.Ordinal))
             {
                 _inView.Add(prop.EntityIndex);
+                _inCluster.Add(prop.EntityIndex);
             }
 
             // **`C_BaseEntity::ShouldDraw`'s first test** (`c_baseentity.cpp:1447`): *"Some
@@ -450,7 +453,8 @@ public sealed partial class EntityModelSet
             (float X, float Y, float Z) origin = (lit.X, lit.Y, lit.Z);
 
             // The point its distance fade is measured from, kept for the views that fade it from their own eye (B716).
-            _fadeOrigins[^1] = origin;
+            (float X, float Y, float Z) fadePoint = FadePointOf(prop);
+            _fadeOrigins[^1] = fadePoint;
 
             // **The last unmeasured thing in this loop, and it runs three times per prop per
             // frame.** Everything else has been split and come back at a millisecond or less while
@@ -746,14 +750,11 @@ public sealed partial class EntityModelSet
             // 255 drew every entity at full alpha however far away it was, with the multiply
             // sitting there correct and unreached.
             //
-            // Measured at the prop's illumination point, which is where this loop already decided
-            // the model IS — the same point the cubemap and the lighting use, so all three agree
-            // about its position rather than each deriving one.
+            // Measured to the entity's own middle (`FadePointOf`).
             //
             // **A static prop takes its own entry instead** (B430): `engine.dll` `FUN_180202c60` writes
             // the prop's alpha from the entry `UnserializeModels` built, measured from its render
-            // origin — the placement, not the illumination point. The factor is 1 for the reason
-            // `EntityFade.DistanceAlpha` gives: no local player's zoom to look through. Its screen fades —
+            // origin — the placement. Its screen fades —
             // the 0x20 branch and the level fade — come with it through `StaticPropFade.Opacity` (B432).
             long fadingAt = System.Diagnostics.Stopwatch.GetTimestamp();
             PlaceComposeTicks += fadingAt - placingAt;
@@ -771,9 +772,9 @@ public sealed partial class EntityModelSet
                 // `CurrentViewOrigin()` while that view collates (B717).
                 fade = prop.StaticFade is not null || prop.StaticScreen is not null
                     ? StaticPropFade.Opacity(
-                        prop.StaticFade, prop.StaticScreen ?? default, (prop.Pose.X, prop.Pose.Y, prop.Pose.Z), skyEye ?? eye, 1f,
+                        prop.StaticFade, prop.StaticScreen ?? default, (prop.Pose.X, prop.Pose.Y, prop.Pose.Z), skyEye ?? eye, DistanceFactor,
                         lens, LevelScreenFade, ViewScreenFade)
-                    : EntityFadeFrom(prop, skyEye ?? eye, origin, lens);
+                    : EntityFadeFrom(prop, skyEye ?? eye, fadePoint, lens);
             }
 
             FxBlendResult fx = FxBlend.Compute(
@@ -801,7 +802,7 @@ public sealed partial class EntityModelSet
 
                 float portalBlend = AreaPortalWindow.Blend(
                     AreaPortalWindow.Distance(
-                        watching, (minX, minY, minZ), (maxX, maxY, maxZ)),
+                        watching, (minX, minY, minZ), (maxX, maxY, maxZ)) * DistanceFactor,
                     window.FadeStart,
                     window.FadeEnd,
                     window.TranslucencyLimit);
@@ -1002,6 +1003,7 @@ public sealed partial class EntityModelSet
             {
                 RenderColor = prop.Pose.RenderColor,
                 Conditions = conditions,
+                Follows = prop.Follows,
             });
 
             long instancedAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1093,7 +1095,7 @@ public sealed partial class EntityModelSet
                     Tint: EntityTint(attachment),
                     Locals: rawLocals,
                     WorldBounds: bounds,
-                    TwoPass: attachedParts?.TwoPass ?? false,
+                    TwoPass: parts?.TwoPass ?? false,
                     Alpha: fx.Blend,
                     RenderMode: prop.Pose.RenderMode,
 
@@ -1117,6 +1119,10 @@ public sealed partial class EntityModelSet
                 {
                     Conditions = conditions,
                     RenderColor = prop.Pose.RenderColor,
+
+                    // `infoAttached = *pInfo`, its flags too, inside the item's draw: the item's passes, whatever its own model is.
+                    Follows = prop.Follows,
+                    DrawnInside = ListedAs(prop.ModelPath, parts?.BodyParts),
                 });
             }
         }
@@ -1129,6 +1135,19 @@ public sealed partial class EntityModelSet
         }
 
         _tally.Report();
+    }
+
+    /// <summary>Each item model something is attached to, made once and not each frame.</summary>
+    private readonly Dictionary<string, ListedModel> _listedAs = new(StringComparer.Ordinal);
+
+    private ListedModel ListedAs(string modelPath, IReadOnlyList<(int Base, int Count)>? bodyParts)
+    {
+        if (!_listedAs.TryGetValue(modelPath, out ListedModel? held) || !ReferenceEquals(held.BodyParts, bodyParts))
+        {
+            _listedAs[modelPath] = held = new ListedModel(modelPath, bodyParts);
+        }
+
+        return held;
     }
 
     /// <summary>`cl_threaded_bone_setup`: pose this frame's eligible roots ahead of the draw loop (finding 105 A7). Off is the engine's default.</summary>

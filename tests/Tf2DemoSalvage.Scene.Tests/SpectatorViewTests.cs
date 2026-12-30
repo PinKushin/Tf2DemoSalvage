@@ -199,6 +199,26 @@ public sealed class SpectatorViewTests
         Should.Throw<ArgumentNullException>(() => new SpectatorView(spectate: null!));
     }
 
+    /// <summary>The fixed camera looks at `VEC_VIEW` over his feet, 72, ducking or not (`hltvcamera.cpp:482`), and at him alone who was picked (B1108).</summary>
+    [Test]
+    public void LivingTarget_OfOnePicked_Is72OverHisFeetDuckingOrNot()
+    {
+        SpectatorView view = View(Eyes(
+            recorder: 1, recorded: false, [Player(2, x: 50f), Player(3, x: 80f) with { Flags = PlayerActivityState.Ducking }, Player(4) with { LifeState = 2 }]));
+
+        view.LivingTarget(drawn: 100).ShouldBeNull("nobody is picked, though there is one to choose");
+
+        view.Spectating = 2;
+        view.LivingTarget(drawn: 100).ShouldBe(new System.Numerics.Vector3(50f, 0f, 72f));
+        view.Spectating = 3;
+        view.LivingTarget(drawn: 100).ShouldBe(new System.Numerics.Vector3(80f, 0f, 72f));
+
+        view.Spectating = 4;
+        view.LivingTarget(drawn: 100).ShouldBeNull("dead");
+        view.Spectating = 9;
+        view.LivingTarget(drawn: 100).ShouldBeNull("not there, and no other instead");
+    }
+
     [Test]
     public void Cycle_WithSeveralToFollow_MovesToTheNextAndSaysWhere()
     {

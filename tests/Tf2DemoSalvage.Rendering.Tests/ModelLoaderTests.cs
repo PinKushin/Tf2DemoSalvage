@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -71,7 +72,38 @@ public sealed class ModelLoaderTests
 
         assets.Geometry(soldier).ShouldBeNull("the control: the level did not load it");
         bodies.DeathSeconds(dead).ShouldNotBeNull().ShouldBeGreaterThan(1f);
-        bodies.Seed(dead with { DeathSequence = null }, 1, 0.015f, ClientClock.None).ShouldNotBeNull().Shape.Elements.Count.ShouldBeGreaterThan(10);
+        CorpseSeed still = bodies.Seed(dead with { DeathSequence = null }, 1, 0.015f, ClientClock.None).ShouldNotBeNull();
+        still.Shape.Elements.Count.ShouldBeGreaterThan(10);
+        still.Limbs.ShouldBeNull("the control: nobody said how he moved");
+
+        // B1227: with other pose parameters 0.05 seconds before, his limbs swing, by body; with the same ones none does.
+        int standing = assets.Geometry(soldier).ShouldNotBeNull().Skinned.ShouldNotBeNull().Find("stand_PRIMARY");
+        standing.ShouldBeGreaterThan(0, "the control: a sequence that aims, by autolayer, where the first does not");
+
+        CorpseSeed Swung(float before, float now)
+        {
+            ScenePose pose = new()
+            {
+                Sequence = standing,
+                PoseParameters = [.. Enumerable.Repeat(0.9f, 16)],
+                HostBones = PlayerBoneState.None with { Swing = new LimbSwing([.. Enumerable.Repeat(before, 16)], [.. Enumerable.Repeat(now, 16)], 0f) },
+            };
+
+            return bodies.Seed(dead with { DeathSequence = null, Pose = pose }, 1, 0.015f, ClientClock.None).ShouldNotBeNull();
+        }
+
+        Swung(0.6f, 0.6f).Limbs.ShouldNotBeNull().Max(static limb => limb.Spin.Length()).ShouldBeLessThan(0.1f);
+        CorpseSeed swung = Swung(0.5f, 0.6f);
+        (Vector3 Velocity, Vector3 Spin)[] limbs = [.. swung.Limbs.ShouldNotBeNull()];
+        limbs.Max(static limb => limb.Spin.Length()).ShouldBeGreaterThan(20f, "a tenth of the aim's 90 degrees either way is 18 in 0.05 seconds");
+
+        // The way it goes: from where he was to where he is.
+        CorpseSeed was = Swung(0.5f, 0.5f);
+        limbs.Max(static limb => limb.Velocity.Length()).ShouldBeGreaterThan(5f, "the control");
+        for (int body = 0; body < limbs.Length; body++)
+        {
+            Vector3.Distance(limbs[body].Velocity, (swung.Start[body].Position - was.Start[body].Position) / 0.05f).ShouldBeLessThan(0.1f);
+        }
     }
 
     /// <summary>

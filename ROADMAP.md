@@ -120,6 +120,24 @@ online viewer below needs.
 **Clips for a video editor (owner-stated, 2026-12-24; being built).** Export, then finding the moments, a queue, layers and
 motion blur, in that order. It feeds a video editor and is not one: D300.
 
+**An old demo with the look of its time — an addition above Valve (owner-stated, 2026-12-29; feature, begun).** *"i wanted the look of old tf2"*.
+**Parked and taken up again the same day.** Hardly anybody would have the files, so the owner called it *"worthless work"* unless the old models are
+packaged, and the assistant will not package Valve's (D303). Then he asked for links to the copies found on archive.org, *"because then at least we could
+show people where to get the correct stuff"*: three of them hold loose `models` folders, which the setting reads as they are, so the user guide names them. Of `download_depot`: *"it only goes back to like steam machine update or something. we got our clients
+from archive.org for a [...] reason"*. **Better still if** an SDK release of Valve's holds old TF2 models under a license that lets them be passed on, which the owner pointed to (*"much of
+this is included in the source sdk to work with openly"*): those the assistant would package. *Looked for the same day and not found*: `source-sdk-2013`
+may be passed on free of charge (its LICENSE), and holds no model and one texture, a logo; a search turned up map sources Valve released, and no old models; and
+Valve's page on Source games is reported to have a TF2 mod load TF2's content from the user's install and pass on only its own files (read in a search's summary, not
+the page). So the links and the setting are the way. What is to be built:
+`cl_old_game_folder` (D303) fills in only the models today's TF2 lacks. To come: a file both have is taken from the old folder, models and
+materials, for an old demo; `.gcf` archives, which the installs before SteamPipe have; and the drawing rules of the time.
+
+**Text a frag video maker puts in the map — an addition above Valve (owner-stated, 2026-12-29; feature, not started).** Words that stand
+in the world and go behind walls, placed in the viewer, where an editor tracks the camera in After Effects for it. The owner, asked
+whether it should go on the list, after seeing TF2's own `point_worldtext` signs while B1201 was measured: *"yea put it on the list"*. It
+is drawn by what B1201 ports, so it comes after that, and after the export steps of D300. Open for when it is built: how a text is
+placed and kept with a demo, and whether it can hang from a player.
+
 **Online viewer — match dribble.tf's reach in the browser (owner-stated, 2026-10-03).** A roadmap item, ordered
 **after full Valve parity in the 3D viewer**, and possibly after video editing and export. dribble.tf plays demos in
 the browser on demos.tf's Rust parser; the goal is to match that capability from this codebase and be faster and

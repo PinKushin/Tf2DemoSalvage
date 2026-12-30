@@ -115,6 +115,8 @@ public sealed class OverlayFadeConformanceTests
         drawn.Count.ShouldBe(2);
         drawn[0].Fade.ShouldBeNull();
         drawn[1].Fade.ShouldBe(new OverlayFade(8f, 0f, 0f, 250_000f, 1_000_000f));
-        drawn.Select(batch => batch.VertexCount).ShouldBe([6, 6]);
+
+        // Cut by the floor's two triangles (B1251), whose edge is the first one's own diagonal and crosses the second.
+        drawn.Select(batch => batch.VertexCount).ShouldBe([6, 12]);
     }
 }

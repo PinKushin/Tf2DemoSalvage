@@ -66,8 +66,12 @@ public readonly record struct ShadowPhysics(
 /// shadow bounds are its render bounds fattened 36 in x and y — "the rotation of the guy's upper torso can place his gun
 /// a ways out of his bbox". A player not drawn — the first-person one — is not on the drawn list, so casts nothing.
 ///
-/// <c>EF_NOSHADOW</c> casts none, for both (`c_baseentity.cpp:1504`, `c_tf_player.cpp:9264`). An attached prop whose
-/// parent is not drawn is skipped: its pose is relative to that parent, so it has no origin of its own to cast from.
+/// <c>EF_NOSHADOW</c> casts none, for both (`c_baseentity.cpp:1504`, `c_tf_player.cpp:9264`).
+///
+/// **A parent that is not drawn has no shadow and is passed through** (B1254): `RemoveFromLeafSystem` destroys it
+/// (`c_baseentity.cpp:3997-4006`), no handle is <c>SHADOWS_NONE</c>, and <c>ShouldUseParentShadow</c> then asks the parent's
+/// parent (`clientshadowmgr.cpp:2845-2865`), so a grate on an unseen door casts its own. An attached prop whose parent the
+/// frame does not hold is skipped: its pose is relative to that parent, so it has no place to cast from.
 ///
 /// **A simulated corpse** (`IsRagdoll()`) is render-to-texture whatever its model, at its first physics object with no
 /// angles, bounded by <c>CRagdoll</c>'s radius cube; a gib casts by its model's rule from its physics object's placement
@@ -142,6 +146,8 @@ public sealed class ShadowEntities
     /// <param name="falloffBias">A prop's shadow falloff bias from its last <c>ComputeFxBlend</c>.</param>
     /// <param name="physics">Where the physics has put a corpse or a gib, or null for anything it does not place.</param>
     /// <param name="animation">A prop's animation as it is posed this frame (<see cref="EntityModelSet.ShadowAnimation"/>).</param>
+    /// <param name="place">Where a prop that hangs from another stands (<see cref="IPosedEntities.PlaceOf"/>), or null for nowhere.</param>
+    /// <param name="parentOf">An entity the frame holds, drawn or not, or null (<see cref="EntityModelSet.ParentOf"/>).</param>
     /// <param name="context">The local player and the clock, which a NextBot's shadow type is decided by.</param>
     /// <param name="into">Where they go, cleared first.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -153,6 +159,8 @@ public sealed class ShadowEntities
         Func<SceneProp, byte> falloffBias,
         Func<SceneProp, ShadowPhysics?> physics,
         Func<SceneProp, (int Sequence, float Cycle)> animation,
+        Func<SceneProp, ScenePose?> place,
+        Func<int, SceneProp?> parentOf,
         ShadowGatherContext context,
         ICollection<ShadowEntity> into)
     {
@@ -163,6 +171,8 @@ public sealed class ShadowEntities
         ArgumentNullException.ThrowIfNull(falloffBias);
         ArgumentNullException.ThrowIfNull(physics);
         ArgumentNullException.ThrowIfNull(animation);
+        ArgumentNullException.ThrowIfNull(place);
+        ArgumentNullException.ThrowIfNull(parentOf);
         ArgumentNullException.ThrowIfNull(into);
 
         into.Clear();
@@ -175,9 +185,20 @@ public sealed class ShadowEntities
 
         foreach (SceneProp prop in drawn)
         {
-            if (prop.AttachedTo is { } parent && !_present.Contains(parent))
+            // Its place in the world: what hangs from another is sent as an offset.
+            if ((prop.AttachedTo is null ? prop.Pose : place(prop)) is not { } at)
             {
                 continue;
+            }
+
+            // Past every parent with no shadow handle, to one that is drawn.
+            int? shadowParent = prop.AttachedTo;
+
+            for (int budget = Animation.Animating.AnimatingEntity.MaximumFollowDepth;
+                budget > 0 && shadowParent is { } parent && !_present.Contains(parent);
+                budget--)
+            {
+                shadowParent = parentOf(parent)?.AttachedTo;
             }
 
             bool player = isPlayer(prop.EntityIndex);
@@ -208,7 +229,7 @@ public sealed class ShadowEntities
                 max += new Vector3(PlayerFatten, PlayerFatten, 0f);
             }
 
-            (float, float, float) angles = placed?.Angles ?? (prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll);
+            (float, float, float) angles = placed?.Angles ?? (at.Pitch, at.Yaw, at.Roll);
 
             // A ragdoll's render angles are `vec3_angle` (`c_baseanimating.cpp:4594-4604`).
             if (radius is not null)
@@ -218,9 +239,9 @@ public sealed class ShadowEntities
 
             into.Add(new ShadowEntity(
                 prop.EntityIndex,
-                prop.AttachedTo,
+                shadowParent,
                 cast,
-                placed?.Origin ?? new Vector3(prop.Pose.X, prop.Pose.Y, prop.Pose.Z),
+                placed?.Origin ?? new Vector3(at.X, at.Y, at.Z),
                 angles,
                 min,
                 max,

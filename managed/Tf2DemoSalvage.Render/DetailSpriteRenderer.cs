@@ -62,12 +62,18 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             row_major float4x4 viewProjection;
             float4 colourScale;     // sprite_ps2x.fxc's GAMMA_LIGHT_SCALE for a gamma-space batch, else one (B521)
             float4 adds;            // spritecard_ps2x.fxc's combo, 1 ADDSELF, 2 ADDBASETEXTURE2, and what the vertex alpha weighs in it (B1023);
-                                    // 3 is ParticleSphere (B990)
-            float4 soft;            // DEPTHBLEND (B1081): one over $depthblendscale, 0 for none; 1 for UnlitGeneric's reversed z
+                                    // 3 is ParticleSphere (B990), -1 an UnlitGeneric's DISTANCEALPHA (B1201)
+            float4 soft;           // DEPTHBLEND (B1081): one over $depthblendscale, 0 for none; 1 for UnlitGeneric's reversed z
             float4 fog;             // FogConstants (B1109): start/range, the fog type (0 off, 1 range, 2 radial), max density, 1/range
             float4 fogEye;
             float4 fogColour;       // what it goes to: black for what adds
         };
+
+        cbuffer DistanceAlphaShape : register(b9)
+        {
+        """ + DistanceAlphaShader.Fields + """
+        };
+        """ + DistanceAlphaShader.Source + """
 
         // CalcPixelFogFactor (common_ps_fxc.h:250), squared as BlendPixelFog takes it.
         float Fogged(float4 params, float type, float3 eye, float4 worldPosProjZ)
@@ -252,6 +258,14 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             float4 first = sheet.Sample(sheetSampler, input.uv);
             float4 second = sheet.Sample(sheetSampler, input.next.xy);
 
+            [branch]
+            if (adds.x < -0.5f)
+            {
+                float glowAlpha = Switches.w > 0.5f ? sheet.Sample(sheetSampler, input.uv + GlowParams.xy).a : 0.0f;
+
+                first = second = DistanceAlpha(first, first.a, glowAlpha, false);
+            }
+
             // particlesphere_ps2x.fxc:41-78 (B990): the normal map less a half, by the way to the light, and a half; times the light there, on
             // the vertex color; the map's alpha is the puff's shape. What the vertex shader worked out is in the corner (ImpactDraw.OnSphere).
             if (input.adds.x > 2.5f)
@@ -316,6 +330,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     private ComPtr<ID3D11InputLayout> _layout;
     private ComPtr<ID3D11Buffer> _vertices;
     private ComPtr<ID3D11Buffer> _camera;
+    private ComPtr<ID3D11Buffer> _distanceAlpha;
     private readonly TextureSamplers _samplers = new();
     private ComPtr<ID3D11BlendState> _blend;
     private ComPtr<ID3D11BlendState> _additiveBlend;
@@ -664,8 +679,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     /// flash in the game darker than the engine draws it and lets them occlude what is behind them
     /// instead of adding to it.
     ///
-    /// **A detail sprite never calls this and keeps the translucent default**, which is what
-    /// `detailsprites` is: the pass is shared, the material's choice is not.
+    /// **A detail sprite comes here through <see cref="SetGrass"/>**: the pass is shared, the material's choice is not.
     /// </remarks>
     /// <param name="adds">What `SpriteCard` adds to the texel, none for a material without (`spritecard.cpp:438-440`): with the blend, as they are one combo.</param>
     /// <param name="overbright">`fOverbrightFactor`, which the material's own share takes a second time.</param>
@@ -677,6 +691,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             { Sphere: true } => (3f, 0f),
             { Second: not 0f } => (2f, adds.Second),
             { Self: not 0f } => (1f, adds.Self * overbright),
+            { DistanceAlpha: not null } => (-1f, 0f),
             _ => default,
         };
         _feather = (adds.Feather, adds.FeathersBySceneAlone ? 1f : 0f);
@@ -702,6 +717,22 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
 
         _fogEye = eye;
         _fogScale = toneMapScale;
+    }
+
+    /// <summary>
+    /// The grass's material and the view's fog: `detail/detailsprites` is an <c>UnlitGeneric</c>, translucent and without `$nofog`, so it goes to the
+    /// fog's color, by its distance in radial fog (`vertexlit_and_unlit_generic_ps2x.fxc`, B1109).
+    /// </summary>
+    /// <param name="fog">The fog in force, or null for none.</param>
+    /// <param name="eye">Where the camera is.</param>
+    /// <param name="toneMapScale">The view's tone-map scale.</param>
+    public void SetGrass(Tf2DemoSalvage.Core.Scene.SceneFog? fog, System.Numerics.Vector3 eye, float toneMapScale)
+    {
+        SetBlend(SpriteBlend.Translucent, new SpriteAdds(0f) { Fog = SpriteFog.ToColor, FogsByDistance = true }, overbright: 1f);
+        SetFog(fog, eye, toneMapScale);
+
+        // It ends in `TONEMAP_SCALE_LINEAR` (`:504`), the vertex color's light times the view's exposure as the ground's is (B1226).
+        SetColourScale(toneMapScale);
     }
 
     private SpriteAdds _fogs;
@@ -902,6 +933,11 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         context.PSSetShader(_pixelShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         BindTexture(device, context, 0, 0, _sheet);
 
+        if (_fogs.DistanceAlpha is { } shape)
+        {
+            DistanceAlphaShader.Bind(device, context, shape, ref _distanceAlpha);
+        }
+
         if (Soft.Slope > 0f)
         {
             ComPtr<ID3D11ShaderResourceView> behind = _scene;
@@ -974,6 +1010,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     {
         _vertices.Dispose();
         _camera.Dispose();
+        _distanceAlpha.Dispose();
         _samplers.Dispose();
         _blend.Dispose();
         _additiveBlend.Dispose();

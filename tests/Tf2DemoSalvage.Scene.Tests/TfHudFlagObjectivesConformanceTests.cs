@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 using Tf2DemoSalvage.Core.Scene;
@@ -213,6 +214,59 @@ public sealed class TfHudFlagObjectivesConformanceTests
     [TestCase(3, 0, true, true)]
     [TestCase(2, 0, false, false)]
     public void FlagsVisible_ByGameAndHudType_FollowsSetVisiblePanels(int gameType, int hudType, bool hybrid, bool visible) =>
-        TfHudObjectiveStatus.FlagsVisible(new SceneGameRules(false, 0, false) { GameType = gameType, HudType = hudType, PlayingHybridCtfCp = hybrid })
+        TfHudObjectiveStatus.FlagsVisible(new SceneGameRules(false, 0, false) { GameType = gameType, HudType = hudType, PlayingHybridCtfCp = hybrid }, 4)
             .ShouldBe(visible);
+
+    /// <remarks>tf_hud_objectivestatus.cpp:211-216: the bomb, whatever the game's type, while a wave runs.</remarks>
+    [TestCase(4, true)]
+    [TestCase(3, true)]
+    [TestCase(10, false)]
+    [TestCase(5, false)]
+    [TestCase(8, false)]
+    public void FlagsVisible_InMannVsMachine_IsByTheRound(int round, bool visible) =>
+        TfHudObjectiveStatus.FlagsVisible(new SceneGameRules(true, 0, false) { GameType = 7 }, round).ShouldBe(visible);
+
+    /// <remarks>`ApplySchemeSettings` (:435-461).</remarks>
+    [TestCase(0, "if_no_flags")]
+    [TestCase(1, "if_hybrid_single if_mvm")]
+    [TestCase(2, "if_hybrid_double if_mvm")]
+    public void Conditions_InMannVsMachine_AreTheBombs(int flags, string conditions) =>
+        string.Join(' ', TfHudFlagObjectives.Conditions(flags, false, mannVsMachine: true)!).ShouldBe(conditions);
+
+    /// <summary>In Mann vs. Machine the compass is gray, and near the hatch, while carried, gray and red by turns of a fifth of a second (:88-117).</summary>
+    [Test]
+    public void OnTick_TheBombNearTheHatch_FlashesWhileItIsCarried()
+    {
+        HudViewport viewport = new();
+        TfArrowPanel arrow = new(viewport, "Arrow") { Entity = 51 };
+        HudState far = Carrying with { Rules = new SceneGameRules(true, 0, false), CurTime = 10f };
+        HudState near = far with { Rules = far.Rules with { MannVsMachineAlarm = true } };
+
+        // A tick shows what the one before chose.
+        Ticks(far, 10f, 10.1f).ShouldBe("gg");
+        Ticks(near, 10.2f, 10.3f, 10.41f, 10.5f, 10.62f, 10.7f).ShouldBe("grrggr");
+        Ticks(near, 5f, 5.1f).ShouldBe("rg", "a seek back does not stop it");
+        Ticks(near with { CaptureFlags = AtHome.CaptureFlags }, 5.3f, 5.4f).ShouldBe("gg");
+
+        string Ticks(HudState state, params float[] times) => string.Concat(times.Select(time =>
+        {
+            viewport.SetState(state with { CurTime = time });
+            arrow.OnTick();
+            return arrow.CurrentMaterial.EndsWith("with_red", System.StringComparison.Ordinal) ? 'r' : 'g';
+        }));
+    }
+
+    /// <summary>The bomb's picture (:329-357): carried, else on the ground.</summary>
+    [TestCase(0, "../hud/bomb_dropped")]
+    [TestCase(1, "../hud/bomb_carried")]
+    [TestCase(2, "../hud/bomb_dropped")]
+    public void UpdateStatus_InMannVsMachine_ShowsTheBomb(int status, string image)
+    {
+        HudViewport viewport = new();
+        viewport.SetState(Local with { Rules = new SceneGameRules(true, 0, false) });
+        TfFlagStatus panel = new(viewport, "BlueFlag");
+        panel.SetEntity(51, [Flag(status)]);
+
+        ((TfImagePanel)panel.FindChildByName("Briefcase")!).ImageName.ShouldBe(image);
+    }
 }

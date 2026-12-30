@@ -335,6 +335,8 @@ public static class EngineConVars
         new("r_screenfademinsize", "0", Replicated: false, Cheat: true),                     // viewrender.cpp:166; cvarlist.log "cheat", B717
         new("r_screenfademaxsize", "0", Replicated: false, Cheat: true),                     // viewrender.cpp:167; cvarlist.log "cheat", B717
         new("r_drawviewmodel", "1", Replicated: false, Cheat: false),                        // viewrender.cpp:116
+        new("pointworldtext_rainbowspeed_time", "100.0f", Replicated: false, Cheat: false),  // c_point_worldtext.cpp:785, B1201
+        new("pointworldtext_rainbowspeed_char", "15.0f", Replicated: false, Cheat: false),   // c_point_worldtext.cpp:786
         new("r_lightaverage", "1", Replicated: false, Cheat: false),                         // engine.dll, B676
         new("r_lightinterp", "5", Replicated: false, Cheat: true),                           // engine.dll, flags 0x4000, B676
         new("r_worldlights", "4", Replicated: false, Cheat: false),                          // engine.dll FUN_180010150, B676
@@ -342,6 +344,10 @@ public static class EngineConVars
         new("r_ambientmin", "0.3", Replicated: false, Cheat: false),                         // engine.dll FUN_180006950, flags 0x80, B672
         new("r_ambientfraction", "0.1", Replicated: false, Cheat: true),                     // engine.dll FUN_180006910, flags 0x4000, B672
         new("r_portalsopenall", "0", Replicated: false, Cheat: true),                        // clientleafsystem.cpp:34, B1214
+        new("r_occlusion", "1", Replicated: false, Cheat: false),                            // engine.dll OcclusionSystem.cpp, flags 0, B1229
+        new("r_occludeemaxarea", "0", Replicated: false, Cheat: false),                      // the same
+        new("r_occluderminarea", "0", Replicated: false, Cheat: false),                      // the same
+        new("r_occludermincount", "0", Replicated: false, Cheat: false),                     // the same
         new("mat_phong", "1", Replicated: false, Cheat: false),                              // engine; help
 
         // materialsystem.dll's registration, the default string at 0x1800b69b4 (finding 99; D229): threaded on 2+
@@ -359,6 +365,8 @@ public static class EngineConVars
         new("mat_hdr_level", "2", Replicated: false, Cheat: false),                          // viewpostprocess.cpp:41
         new("spec_autodirector", "1", Replicated: false, Cheat: false),                      // hltvcamera.cpp:25
         new("mat_disable_bloom", "0", Replicated: false, Cheat: false),                      // viewpostprocess.cpp:57
+        new("mat_colorcorrection", "0", Replicated: false, Cheat: false),                    // bin/dxsupport.cfg sets it by level, B1253
+        new("mat_colcorrection_disableentities", "0", Replicated: false, Cheat: false),      // c_colorcorrection.cpp:16
         new("r_lightmap_bicubic", "0", Replicated: false, Cheat: false),                     // lightmappedgeneric_dx9_helper.cpp:24
         new("mat_filterlightmaps", "1", Replicated: false, Cheat: false),                    // materialsystem.dll 0x180001690, flags 0, B1084
         new("r_glint_alwaysdraw", "0", Replicated: false, Cheat: false),                     // studiorender.dll 0x180001060, B725
@@ -374,6 +382,7 @@ public static class EngineConVars
         new("hud_medichealtargetmarker", "0", Replicated: false, Cheat: false),              // tf/tf_weapon_medigun.cpp:205
         new("demo_fov_override", "0", Replicated: false, Cheat: false),                      // c_baseplayer.cpp:120
         new("r_decals", "2048", Replicated: false, Cheat: false),                            // EffectsClient.cpp:77
+        new("violence_hblood", "1", Replicated: false, Cheat: false),                        // util_shared.cpp:817
         new("r_maxmodeldecal", "50", Replicated: false, Cheat: false),                       // matsys_controls/mdlpanel.cpp:276
         new("cl_ragdoll_fade_time", "15", Replicated: false, Cheat: false),                  // tf/c_tf_player.cpp:514
         new("cl_ragdoll_forcefade", "0", Replicated: false, Cheat: false),                   // tf/c_tf_player.cpp:515
@@ -437,6 +446,8 @@ public static class EngineConVars
         // the non-CSTRIKE branch): what a revive marker's respawn time is built from.
         new("mp_respawnwavetime", "10.0", Replicated: true, Cheat: false),
         new("mp_disable_respawn_times", "0", Replicated: true, Cheat: false),
+        new("tf_mvm_buybacks_method", "0", Replicated: true, Cheat: false), // tf_gamerules.cpp:918
+        new("tf_mvm_respec_enabled", "1", Replicated: true, Cheat: true), // tf_gamerules.cpp:915
 
         // src/game/shared/gamevars_shared.cpp:24,51: what `CTFSpectatorGUI::UpdateKeyLabels` (tf_spectatorgui.cpp:562,595)
         // hides a dead player's camera keys by (B733). Not CSTRIKE, so `mp_forcecamera` defaults to 1, `OBS_ALLOW_TEAM`.
@@ -459,6 +470,7 @@ public static class EngineConVars
         new("hud_saytext_time", "12", Replicated: false, Cheat: false),                        // hud_basechat.cpp:37
         new("cl_chatfilters", "63", Replicated: false, Cheat: false),                          // hud_basechat.cpp:39
         new("cl_hud_minmode", "0", Replicated: false, Cheat: false),                           // tf/clientmode_tf.cpp:288
+        new("cl_mvm_wave_status_visible_during_wave", "0", Replicated: false, Cheat: false),   // tf/tf_hud_mann_vs_machine_status.cpp:48
         new("cl_use_tournament_specgui", "0", Replicated: false, Cheat: false),                // tf/vgui/tf_spectatorgui.cpp:77
         new("cl_spec_carrieditems", "1", Replicated: false, Cheat: false),                     // tf/vgui/tf_spectatorgui.cpp:69
         new("tf_hide_custom_decals", "0", Replicated: false, Cheat: false),                    // econ/econ_item_view.cpp:40
@@ -471,6 +483,11 @@ public static class EngineConVars
         new("tf_hud_target_id_disable_floating_health", "0", Replicated: false, Cheat: false), // tf/tf_hud_target_id.cpp:72
         new("tf_hud_target_id_alpha", "100", Replicated: false, Cheat: false),                 // tf/tf_hud_target_id.cpp:73
         new("tf_hud_target_id_offset", "0", Replicated: false, Cheat: false),                  // tf/tf_hud_target_id.cpp:74
+        new("tf_spec_xray_disable", "0", Replicated: false, Cheat: false),                     // tf/tf_hud_spectator_extras.cpp:25
+        new("tf_enable_glows_after_respawn", "1", Replicated: false, Cheat: false),            // tf/tf_hud_spectator_extras.cpp:26
+        new("tf_spec_xray", "1", Replicated: true, Cheat: false),                              // shared/tf/tf_gamerules.cpp:747
+        new("replay_rendersetting_renderglow", "0", Replicated: false, Cheat: false),          // replay/vgui/replaybrowserrenderdialog.cpp:44
+        new("glow_outline_effect_enable", "1", Replicated: false, Cheat: false),               // glow_outline_effect.cpp:20
     ];
 
     private static readonly Dictionary<string, EngineConVar> ByEngineName =

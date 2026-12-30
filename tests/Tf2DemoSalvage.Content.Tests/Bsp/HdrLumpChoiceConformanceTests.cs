@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Bsp;
 
@@ -151,6 +152,26 @@ public sealed class HdrLumpChoiceConformanceTests
         });
 
         BspAmbientLight.Read(map, hdrEnabled: false)[0].Samples[0].X.ShouldBe(10f / 255f);
+    }
+
+    /// <summary>
+    /// `Mod_LeafAmbientColorAtPos`'s first lines (`engine.dll` 0x180102160): a leaf with no samples names another, whose it takes, a step and no further;
+    /// 0 is none (B1245).
+    /// </summary>
+    [Test]
+    public void AmbientRead_ALeafWithNoSamples_HasItsNeighborsOneStepAway()
+    {
+        // Leaf 0: none, and names none. 1: one sample, the lump's second. 2: names 1. 3: names 2, which has none of its own. 4: names a leaf there is not.
+        byte[] map = SyntheticBsp.Build(new Dictionary<int, byte[]>
+        {
+            [LeafAmbientLighting] = [.. Sample(x: 10), .. Sample(x: 200)],
+            [LeafAmbientIndex] = [0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 9, 0],
+        });
+
+        IReadOnlyList<AmbientSamples> leaves = BspAmbientLight.Read(map, hdrEnabled: false);
+
+        leaves.Select(static leaf => leaf.Samples.Count).ShouldBe([0, 1, 1, 0, 0]);
+        leaves[2].Samples[0].X.ShouldBe(200f / 255f);
     }
 
     [Test]

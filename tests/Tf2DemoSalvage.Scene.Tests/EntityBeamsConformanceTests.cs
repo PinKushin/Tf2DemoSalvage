@@ -397,7 +397,7 @@ public sealed class EntityBeamsConformanceTests
                 Beam = spotlight.Pose.Beam! with { Type = EntityBeams.BeamEnts, Ends = [(7, 0), .. Enumerable.Repeat((NoHandle, 0), SceneBeam.MaximumEnds - 1)] },
             },
         };
-        (Vector3 Min, Vector3 Max) asked = default;
+        CollatedBox asked = default;
 
         Build(
             new EntityBeams(),
@@ -406,7 +406,7 @@ public sealed class EntityBeamsConformanceTests
             sees: box => { asked = box; return true; },
             entityBounds: handle => handle == 7 ? new BeamEntityBox(530, new Vector3(-500f), new Vector3(500f)) : null);
 
-        asked.ShouldBe((new Vector3(-32f, -32f, -32f), new Vector3(32f, 32f, 132f)));
+        asked.ShouldBe(new CollatedBox(new Vector3(-32f, -32f, -32f), new Vector3(32f, 32f, 132f), Renderable: 530), "as the beam's own renderable (B1217)");
     }
 
     /// <remarks>
@@ -478,7 +478,7 @@ public sealed class EntityBeamsConformanceTests
         bool loaded = true,
         float frameTime = 0.015f,
         BeamEntityPosition? ends = null,
-        System.Func<(Vector3 Min, Vector3 Max), bool>? sees = null,
+        System.Func<CollatedBox, bool>? sees = null,
         System.Func<int, BeamEntityBox?>? entityBounds = null)
     {
         Dictionary<string, EngineSprite> sprites = new(System.StringComparer.OrdinalIgnoreCase)

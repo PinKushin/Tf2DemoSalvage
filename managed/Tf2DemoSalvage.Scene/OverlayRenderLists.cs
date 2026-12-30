@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Bsp;
 
@@ -35,6 +36,9 @@ public readonly record struct OverlayFragment(
 ///   was first reached, and each ID's surfaces in the order reached (<c>0x1800d1140</c> appends both), queueing each
 ///   surface's list. A translucent surface (texinfo SURF_TRANS or a translucent material, flag 0x20,
 ///   <c>0x1800fa3d0</c>) is on the other list, and its overlays are drawn with it (<see cref="ForTranslucentLeaves"/>).
+/// - **A surface is sorted once** (B1217, the build of 2026-12-23): its group is two bits of its flags (0xC00000), set as the level loads (finding 70,
+///   ported in <see cref="VisibleWorld.SortGroup"/>); <c>R_DrawSurface</c> (<c>0x1800e24d0</c>) reads them and appends the surface to that group's
+///   list (<c>0x1800d3a10</c>, a table by group and sort ID with a bit for each ID already in the list). So the walk is one for all four groups.
 /// - <c>0x18010a580</c> skips a fragment faded past its maximum and PREPENDS the rest to their material's bucket,
 ///   prepending the bucket to the list the first time it gets one that frame.
 /// - <c>COverlayMgr::RenderOverlays</c> (<c>0x180110630</c>) walks the bucket list and each bucket from the head,
@@ -54,11 +58,12 @@ public sealed class OverlayRenderLists
     /// <summary>Each face's fragments, last built first — the surface's own list (surface +0x14).</summary>
     private readonly Dictionary<int, List<int>> _byFace = [];
 
-    private readonly Dictionary<int, WorldFaceSpan> _spanOf = [];
+    /// <summary>What each face is, by its number.</summary>
+    private readonly Surface[] _surfaces;
 
-    // Reused per view.
-    private readonly List<int> _sortOrder = [];
-    private readonly Dictionary<int, List<(int Face, bool Queued)>> _sorted = [];
+    // Reused per view. By group, the displacements' and the brush surfaces'.
+    private readonly SortList[] _terrain;
+    private readonly SortList[] _brushes;
     private readonly List<int> _bucketOrder = [];
     private readonly Dictionary<int, List<int>> _buckets = [];
     private readonly List<WorldBatch> _drawn = [];
@@ -87,10 +92,38 @@ public sealed class OverlayRenderLists
             list.Insert(0, at);
         }
 
+        int faces = 0;
+
         foreach (WorldFaceSpan span in spans)
         {
-            _spanOf.TryAdd(span.Face, span);
+            faces = Math.Max(faces, span.Face + 1);
         }
+
+        _surfaces = new Surface[faces];
+        Array.Fill(_surfaces, new Surface(-1, 0, false, null));
+
+        // The engine's sort ID, material and lightmap page (LightmapSortIds), numbered here from 0; a span without one is by its material.
+        Dictionary<int, int> ids = [];
+
+        foreach (WorldFaceSpan span in spans)
+        {
+            // A face's first span speaks for it.
+            if (span.Face < 0 || _surfaces[span.Face].SortId >= 0)
+            {
+                continue;
+            }
+
+            int key = span.SortId >= 0 ? span.SortId : -1 - span.MaterialIndex;
+
+            ids.TryAdd(key, ids.Count);
+            _surfaces[span.Face] = new Surface(
+                ids[key], span.MaterialIndex, (span.Flags & SurfaceProperties.Translucent) != 0, _byFace.GetValueOrDefault(span.Face));
+        }
+
+        _terrain = Lists(ids.Count);
+        _brushes = Lists(ids.Count);
+
+        static SortList[] Lists(int count) => [.. Enumerable.Range(0, VisibleWorld.SortGroups).Select(_ => new SortList(count))];
     }
 
     /// <summary>Whether a face carries overlays.</summary>
@@ -122,61 +155,46 @@ public sealed class OverlayRenderLists
 
         _drawn.Clear();
 
+        // Empty already, unless the last call threw half way.
+        for (int group = 0; group < VisibleWorld.SortGroups; group++)
+        {
+            _terrain[group].Clear();
+            _brushes[group].Clear();
+        }
+
+        // Each reached surface once, into the list of its own group, as `R_DrawSurface` does.
+        if (surfaces is null)
+        {
+            for (int at = 0; at < _spans.Count; at++)
+            {
+                bool displacement = _spans[at].Displacement >= 0;
+
+                Sort(displacement ? _terrain : _brushes, _spans[at].Face, queued: true, blended, sortGroup);
+            }
+        }
+        else
+        {
+            for (int at = 0; displacements is not null && at < displacements.Count; at++)
+            {
+                Sort(_terrain, displacements[at].Face, displacements[at].InView, blended, sortGroup);
+            }
+
+            for (int at = 0; at < surfaces.Count; at++)
+            {
+                Sort(_brushes, surfaces[at], queued: true, blended, sortGroup);
+            }
+        }
+
         // **Group by group, 3 down to 0** (0x1800e5e10's counter from 3 over the table 0x18038ea98), each its own
         // displacement batch and brush batch.
         for (int group = VisibleWorld.SortGroups - 1; group >= 0; group--)
         {
-            bool InGroup(int face) => (sortGroup?.Invoke(face) ?? 0) == group;
-
             // The displacements' own batch, drawn first (0x1800e3a90 → 0x1800c61f0).
-            ResetSort();
-
-            if (surfaces is null)
-            {
-                foreach (WorldFaceSpan span in _spans)
-                {
-                    if (span.Displacement >= 0 && !Translucent(span, blended) && InGroup(span.Face))
-                    {
-                        Sort(span, queued: true);
-                    }
-                }
-            }
-            else
-            {
-                foreach (ReachedDisplacement reached in displacements ?? [])
-                {
-                    if (_spanOf.TryGetValue(reached.Face, out WorldFaceSpan span) && !Translucent(span, blended) &&
-                        InGroup(span.Face))
-                    {
-                        Sort(span, reached.InView);
-                    }
-                }
-            }
-
-            QueueSorted(eye);
+            QueueSorted(_terrain[group], eye);
             Render(_drawn);
 
             // The brush surfaces' batch (0x1800da3a0).
-            ResetSort();
-
-            int reachedCount = surfaces?.Count ?? _spans.Count;
-
-            for (int at = 0; at < reachedCount; at++)
-            {
-                if (surfaces is null && _spans[at].Displacement >= 0)
-                {
-                    continue;
-                }
-
-                int face = surfaces?[at] ?? _spans[at].Face;
-
-                if (_spanOf.TryGetValue(face, out WorldFaceSpan span) && !Translucent(span, blended) && InGroup(face))
-                {
-                    Sort(span, queued: true);
-                }
-            }
-
-            QueueSorted(eye);
+            QueueSorted(_brushes[group], eye);
 
             if (surfaces is null && group == 0)
             {
@@ -269,60 +287,102 @@ public sealed class OverlayRenderLists
     private static bool Translucent(WorldFaceSpan span, Func<int, bool> blended) =>
         (span.Flags & SurfaceProperties.Translucent) != 0 || blended(span.MaterialIndex);
 
-    private void ResetSort()
+    /// <summary>
+    /// One reached surface, appended to its sort ID's chain in the list of its group, the ID to that list on its first — <c>R_DrawSurface</c>, which
+    /// reads the group off the surface, and <c>0x1800d1140</c>. A translucent one is on another list.
+    /// </summary>
+    private void Sort(SortList[] lists, int face, bool queued, Func<int, bool> blended, Func<int, int>? sortGroup)
     {
-        foreach (List<(int Face, bool Queued)> list in _sorted.Values)
+        if (face < 0 || face >= _surfaces.Length || _surfaces[face] is not { SortId: >= 0 } surface || surface.IsTranslucent || blended(surface.Material))
         {
-            list.Clear();
+            return;
         }
 
-        _sortOrder.Clear();
+        int group = sortGroup?.Invoke(face) ?? 0;
+
+        if (group is >= 0 and < VisibleWorld.SortGroups)
+        {
+            lists[group].Add(surface.SortId, queued ? surface.Fragments : null);
+        }
     }
 
-    /// <summary>Appends a surface to its sort ID's chain, the ID to the list on its first — <c>0x1800d1140</c>.</summary>
-    private void Sort(WorldFaceSpan span, bool queued)
+    /// <summary>Walks a sort list, queueing each surface's fragments, and empties it — <c>0x1800da3a0</c>.</summary>
+    private void QueueSorted(SortList sorted, (float X, float Y, float Z)? eye)
     {
-        // The engine's sort ID — material and lightmap page (LightmapSortIds); a span without one keys by material.
-        int key = span.SortId >= 0 ? span.SortId : -1 - span.MaterialIndex;
-
-        if (!_sorted.TryGetValue(key, out List<(int Face, bool Queued)>? chain))
+        foreach (int id in sorted.Reached)
         {
-            chain = [];
-            _sorted[key] = chain;
-        }
-
-        if (chain.Count == 0)
-        {
-            _sortOrder.Add(key);
-        }
-
-        chain.Add((span.Face, queued));
-    }
-
-    /// <summary>Walks the sort list, queueing each surface's fragments — <c>0x1800da3a0</c>.</summary>
-    private void QueueSorted((float X, float Y, float Z)? eye)
-    {
-        foreach (int material in _sortOrder)
-        {
-            foreach ((int face, bool queued) in _sorted[material])
+            if (sorted.Chain(id) is not { } chain)
             {
-                if (queued)
-                {
-                    Queue(face, eye);
-                }
+                continue;
             }
+
+            foreach (List<int> fragments in chain)
+            {
+                Queue(fragments, eye);
+            }
+        }
+
+        sorted.Clear();
+    }
+
+    /// <summary>What the engine keeps on a surface and this asks of it: its sort ID, its translucency, its fragment list (surface +0x14).</summary>
+    /// <param name="SortId">Its sort ID's place among the world's; -1 for a face the world does not have.</param>
+    /// <param name="Material">Its material, which a view may call blended.</param>
+    /// <param name="IsTranslucent">SURF_TRANS.</param>
+    /// <param name="Fragments">Its overlays' fragments, last built first; null with none.</param>
+    private readonly record struct Surface(int SortId, int Material, bool IsTranslucent, List<int>? Fragments);
+
+    /// <summary>
+    /// One group's surfaces by sort ID: the IDs in the order first reached, and each one's chain. A surface without overlays gives its ID its place and is
+    /// not in the chain, which the engine draws the surfaces from as well and this does not.
+    /// </summary>
+    private sealed class SortList(int ids)
+    {
+        private readonly bool[] _reached = new bool[ids];
+        private readonly List<List<int>>?[] _chains = new List<List<int>>?[ids];
+
+        public List<int> Reached { get; } = [];
+
+        public List<List<int>>? Chain(int id) => _chains[id];
+
+        public void Add(int id, List<int>? fragments)
+        {
+            if (!_reached[id])
+            {
+                _reached[id] = true;
+                Reached.Add(id);
+            }
+
+            if (fragments is not null)
+            {
+                (_chains[id] ??= []).Add(fragments);
+            }
+        }
+
+        public void Clear()
+        {
+            foreach (int id in Reached)
+            {
+                _reached[id] = false;
+                _chains[id]?.Clear();
+            }
+
+            Reached.Clear();
         }
     }
 
     /// <summary>Queues one surface's fragment list — <c>0x18010a580</c>.</summary>
     private void Queue(int face, (float X, float Y, float Z)? eye)
     {
-        if (!_byFace.TryGetValue(face, out List<int>? list))
+        if (_byFace.TryGetValue(face, out List<int>? list))
         {
-            return;
+            Queue(list, eye);
         }
+    }
 
-        foreach (int at in list)
+    private void Queue(List<int> fragments, (float X, float Y, float Z)? eye)
+    {
+        foreach (int at in fragments)
         {
             OverlayFragment fragment = _fragments[at];
 

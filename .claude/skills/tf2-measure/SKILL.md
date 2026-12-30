@@ -14,7 +14,7 @@ One call. It builds, takes the machine-wide lock, plays, prints, and exits.
 ```bash
 TF2VIEW_AUTOPLAY=1 pwsh C:/Users/pinku/source/repos/PinKushin/run-exclusive.ps1 \
   managed/Tf2DemoSalvage.Viewer3D/bin/Debug/net10.0-windows/tf2demoview.exe \
-  <demo> --tick <n> --first-person --measure 20 +fps_max 0
+  <demo> --tick <n> --first-person --measure 20 +exec frag-max +fps_max 0
 ```
 
 Build first — `MSBUILDDISABLENODEREUSE=1 dotnet build managed/Tf2DemoSalvage.Viewer3D` — and read
@@ -34,6 +34,8 @@ the build output rather than a grep of it (`error S` is not `error CS`).
   own.
 - **`run-exclusive.ps1` because the viewer takes the desktop**, and a foreground steal ruins whoever
   is looking at the screen.
+- **`+exec frag-max`** (`tools/frag-max.cfg`, copied to `tf/cfg`), or the owner's own config decides what is drawn: it turns color
+  correction off, and a run for that feature's cost measured nothing (B1253). What the run needs different comes after it.
 - **`+fps_max 0`** or the cap is what you measure. The default is 300.
 - **It exits itself**, so this never needs backgrounding, a sleep, or a kill.
 
@@ -41,7 +43,7 @@ the build output rather than a grep of it (`error S` is not `error CS`).
 
 ```bash
 exe="$PWD/managed/Tf2DemoSalvage.Viewer3D/bin/Debug/net10.0-windows/tf2demoview.exe"   # absolute, or dotnet-trace cannot start it
-TF2VIEW_AUTOPLAY=1 pwsh …/run-exclusive.ps1 C:/Users/pinku/.dotnet/tools/dotnet-trace.exe collect -o D:/measure-f12/x.nettrace -- "$exe" <demo> --tick <n> --first-person --measure 20 +fps_max 0
+TF2VIEW_AUTOPLAY=1 pwsh …/run-exclusive.ps1 C:/Users/pinku/.dotnet/tools/dotnet-trace.exe collect -o D:/measure-f12/x.nettrace -- "$exe" <demo> --tick <n> --first-person --measure 20 +exec frag-max +fps_max 0
 pwsh …/run-exclusive.ps1 dotnet run --project tools/Tf2DemoSalvage.Probe -c Release -- cpu-trace D:/measure-f12/x.nettrace <from-s> <to-s>                       # lists threads
 pwsh …/run-exclusive.ps1 dotnet run --project tools/Tf2DemoSalvage.Probe -c Release -- cpu-trace D:/measure-f12/x.nettrace <from-s> <to-s> <thread> 45 under:ViewerSession.RenderFrame
 ```

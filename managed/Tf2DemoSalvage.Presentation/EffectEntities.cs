@@ -89,8 +89,7 @@ public sealed class EffectEntities
         _renderLog = render;
 
         // **Each callback made once** (B599): a method group or a lambda over `this` is a new delegate every time it is
-        // passed, and these were passed every frame — the parent lookup once per prop placed.
-        _drawnParent = entity => _drawnByEntity.TryGetValue(entity, out SceneProp? parent) ? parent : null;
+        // passed, and these were passed every frame.
         _absolutePose = AbsolutePose;
         _beamEnd = BeamEnd;
         _trailOrigin = TrailOrigin;
@@ -99,8 +98,8 @@ public sealed class EffectEntities
         _ropeCollide = RopeCollide;
         _ropeEndDormant = RopeEndDormantWithModel;
         _christmas = () => ChristmasActive(_frame.Host);
-        _beamSees = box => _boxes.Sees(_models.WorldView!, box.Min, box.Max);
-        _trailPlace = box => _boxes.Place(_models.WorldView!, box.Min, box.Max);
+        _beamSees = box => _boxes.Sees(_models.WorldView!, box.Min, box.Max, box.Renderable);
+        _trailPlace = box => _boxes.Place(_models.WorldView!, box.Min, box.Max, box.Renderable);
         _beamBox = BeamBox;
         _sniperLines = () => _frame.Host is { } host ? DemoMoments.ShotsOf(host)?.LinesOf(host) : null;
     }
@@ -112,9 +111,12 @@ public sealed class EffectEntities
 
     private readonly BoxCollation _boxes = new();
 
+    /// <summary>How many of its boxes were put through the map's tree (<see cref="BoxCollation.Walked"/>).</summary>
+    public long BoxesWalked => _boxes.Walked;
+
     /// <summary>The main view's place for a collated trail's box (B734).</summary>
-    private readonly Func<(Vector3 Min, Vector3 Max), int> _trailPlace;
-    private readonly Func<(Vector3 Min, Vector3 Max), bool> _beamSees;
+    private readonly Func<CollatedBox, int> _trailPlace;
+    private readonly Func<CollatedBox, bool> _beamSees;
     private readonly Func<int, BeamEntityBox?> _beamBox;
 
     /// <summary>The entity a beam end's handle names, and its render box — what <c>ComputeBounds</c> unions.</summary>
@@ -131,7 +133,6 @@ public sealed class EffectEntities
 
     private readonly Func<bool> _christmas;
 
-    private readonly Func<int, SceneProp?> _drawnParent;
     private readonly Func<SceneProp, ScenePose> _absolutePose;
     private readonly BeamEntityPosition _beamEnd;
     private readonly Func<SceneProp, Vector3?> _trailOrigin;
@@ -376,10 +377,10 @@ public sealed class EffectEntities
     private readonly List<IReadOnlyList<ParticleBatch>> _waterBuilt = [];
 
     /// <summary>Per water view, the cull its strips pass: made once per view index, so a frame allocates none (B599).</summary>
-    private readonly List<Func<(Vector3 Min, Vector3 Max), bool>> _waterSees = [];
+    private readonly List<Func<CollatedBox, bool>> _waterSees = [];
 
     /// <summary>Per water view, its place for a trail it collates (B734), made once per place.</summary>
-    private readonly List<Func<(Vector3 Min, Vector3 Max), int>> _waterPlace = [];
+    private readonly List<Func<CollatedBox, int>> _waterPlace = [];
 
     /// <summary>Each water view's ropes, beams and trails joined, reused.</summary>
     private readonly List<List<ParticleBatch>> _waterJoined = [];
@@ -409,9 +410,9 @@ public sealed class EffectEntities
                 int index = _waterSees.Count;
 
                 _waterSees.Add(box =>
-                    _models.WorldView is { } views && _boxes.SeesInWater(views, index, box.Min, box.Max));
+                    _models.WorldView is { } views && _boxes.SeesInWater(views, index, box.Min, box.Max, box.Renderable));
                 _waterPlace.Add(box =>
-                    _models.WorldView is { } views ? _boxes.PlaceInWater(views, index, box.Min, box.Max) : 0);
+                    _models.WorldView is { } views ? _boxes.PlaceInWater(views, index, box.Min, box.Max, box.Renderable) : 0);
             }
 
             while (_waterJoined.Count <= at)
@@ -459,10 +460,10 @@ public sealed class EffectEntities
     private readonly List<List<ParticleBatch>> _monitorJoined = [];
 
     /// <summary>Per monitor view, the cull its strips pass: made once per place, so a frame allocates none (B599).</summary>
-    private readonly List<Func<(Vector3 Min, Vector3 Max), bool>> _monitorSees = [];
+    private readonly List<Func<CollatedBox, bool>> _monitorSees = [];
 
     /// <summary>Per monitor view, its place for a trail it collates (B734), made once per place.</summary>
-    private readonly List<Func<(Vector3 Min, Vector3 Max), int>> _monitorPlace = [];
+    private readonly List<Func<CollatedBox, int>> _monitorPlace = [];
 
     /// <summary>
     /// Each monitor view's ropes, beams and trails, its own water views' first (B711, B715): <c>DrawMonitors</c> runs every
@@ -490,8 +491,8 @@ public sealed class EffectEntities
             {
                 int index = _monitorSees.Count;
 
-                _monitorSees.Add(box => _models.WorldView is { } views && _boxes.SeesInMonitor(views, index, box.Min, box.Max));
-                _monitorPlace.Add(box => _models.WorldView is { } views ? _boxes.PlaceInMonitor(views, index, box.Min, box.Max) : 0);
+                _monitorSees.Add(box => _models.WorldView is { } views && _boxes.SeesInMonitor(views, index, box.Min, box.Max, box.Renderable));
+                _monitorPlace.Add(box => _models.WorldView is { } views ? _boxes.PlaceInMonitor(views, index, box.Min, box.Max, box.Renderable) : 0);
                 _monitorJoined.Add([]);
             }
 
@@ -529,17 +530,17 @@ public sealed class EffectEntities
 
     private readonly List<ParticleBatch> _skyJoined = [];
 
-    private Func<(Vector3 Min, Vector3 Max), bool>? _skySeesMade;
+    private Func<CollatedBox, bool>? _skySeesMade;
 
     /// <summary>The sky view's cull, made once.</summary>
-    private Func<(Vector3 Min, Vector3 Max), bool> SkySees =>
-        _skySeesMade ??= box => _models.WorldView is { } views && _boxes.SeesInSky(views, box.Min, box.Max);
+    private Func<CollatedBox, bool> SkySees =>
+        _skySeesMade ??= box => _models.WorldView is { } views && _boxes.SeesInSky(views, box.Min, box.Max, box.Renderable);
 
-    private Func<(Vector3 Min, Vector3 Max), int>? _skyPlaceMade;
+    private Func<CollatedBox, int>? _skyPlaceMade;
 
     /// <summary>The sky view's place for a trail it collates (B734), made once.</summary>
-    private Func<(Vector3 Min, Vector3 Max), int> SkyPlace =>
-        _skyPlaceMade ??= box => _models.WorldView is { } views ? _boxes.PlaceInSky(views, box.Min, box.Max) : 0;
+    private Func<CollatedBox, int> SkyPlace =>
+        _skyPlaceMade ??= box => _models.WorldView is { } views ? _boxes.PlaceInSky(views, box.Min, box.Max, box.Renderable) : 0;
 
     /// <summary>
     /// The 3D skybox view's ropes, beams and trails (B711): <c>CSkyboxView::DrawInternal</c> collates and draws its own
@@ -581,11 +582,11 @@ public sealed class EffectEntities
     private List<ParticleBatch> DrawViewStrips(
         List<ParticleBatch> joined,
         in BeamView view,
-        Func<(Vector3 Min, Vector3 Max), bool> cull,
+        Func<CollatedBox, bool> cull,
         Func<GlowQuery, float> glow,
         int slot,
         (float Seconds, float Elapsed, int? HolidayStyle, IReadOnlyDictionary<string, EngineSprite> Sprites) frame,
-        Func<(Vector3 Min, Vector3 Max), int> place)
+        Func<CollatedBox, int> place)
     {
         joined.Clear();
         joined.AddRange(_ropes.Draw(
@@ -822,13 +823,19 @@ public sealed class EffectEntities
     /// <param name="lighting">The map's light.</param>
     /// <param name="at">Where.</param>
     /// <returns>The light, 0..1 a channel.</returns>
-    internal static Vector3 LightAt(LevelLighting lighting, Vector3 at)
+    internal static Vector3 LightAt(LevelLighting lighting, Vector3 at) => Vector3.Min(UnclampedLightAt(lighting, at), Vector3.One);
+
+    /// <summary>`GetLightForPoint( at, false )`: the same, as bright as it is.</summary>
+    /// <param name="lighting">The map's light.</param>
+    /// <param name="at">Where.</param>
+    /// <returns>The light.</returns>
+    internal static Vector3 UnclampedLightAt(LevelLighting lighting, Vector3 at)
     {
         AmbientCube cube = lighting.ComputeLighting(at.X, at.Y, at.Z);
         Vector3 sum = Face(cube.PositiveX) + Face(cube.NegativeX) + Face(cube.PositiveY) +
             Face(cube.NegativeY) + Face(cube.PositiveZ) + Face(cube.NegativeZ);
 
-        return Vector3.Min(sum / 6f, Vector3.One);
+        return sum / 6f;
 
         static Vector3 Face((float Red, float Green, float Blue) face) => new(face.Red, face.Green, face.Blue);
     }
@@ -857,10 +864,11 @@ public sealed class EffectEntities
     /// (`c_baseanimating.cpp:2129-2134`) — and the trail's own place when it is attached to nothing.
     /// </summary>
     /// <returns>
-    /// The head, or null when the entity the trail hangs from is not in this moment. Measured on z1800: 34 of its 41
-    /// trails outlive their projectile's track while still naming it (`trails` probe), and the client still holds that
-    /// entity — dormant, or unlinked from its children at its last place — so the head stops there. Placed through the
-    /// missing parent instead, the trail's local zero is the world origin.
+    /// The head, or null when its move parent is no longer held, which stops it where it was: `UnlinkFromHierarchy` leaves a
+    /// child's absolute origin as it stood (`c_baseentity.cpp:2460-2488`). Measured on z1800: 34 of its 41 trails outlive their
+    /// projectile's track while still naming it (`trails` probe). **Whether the entity named is drawn is not asked** (B1254). A
+    /// handle that names nothing any more leaves the trail's own origin, as <c>if ( ent )</c> does (`SpriteTrail.cpp:540-550`): where
+    /// it last stood, since `SetAttachment` had it follow that entity (`Sprite.h:142-150`) and its offset from it is no place.
     /// </returns>
     internal Vector3? TrailOrigin(SceneProp prop)
     {
@@ -868,30 +876,15 @@ public sealed class EffectEntities
 
         if (prop.Pose.SpriteTrail is { AttachedTo: not InvalidHandle } trail)
         {
-            // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (Dereference(trail.AttachedTo) is not { } attached)
+            Vector3? head = AttachedPlace(trail.AttachedTo, trail.Attachment);
+
+            if (head is not null || prop.AttachedTo is null)
             {
-                return null;
+                return head;
             }
-
-            if (_models.AttachmentPosition(attached.EntityIndex, trail.Attachment) is { } at)
-            {
-                return new Vector3(at.X, at.Y, at.Z);
-            }
-
-            ScenePose entity = AbsolutePose(attached);
-
-            return new Vector3(entity.X, entity.Y, entity.Z);
         }
 
-        if (prop.AttachedTo is { } parent && !_drawnByEntity.ContainsKey(parent))
-        {
-            return null;
-        }
-
-        ScenePose own = AbsolutePose(prop);
-
-        return new Vector3(own.X, own.Y, own.Z);
+        return _models.PlaceOf(prop) is { } own ? new Vector3(own.X, own.Y, own.Z) : null;
     }
 
     /// <summary>
@@ -914,30 +907,36 @@ public sealed class EffectEntities
             return null;
         }
 
-        if (Dereference(sprite.AttachedTo, out ClientEntity? named) is { } attached)
+        return AttachedPlace(sprite.AttachedTo, sprite.Attachment) is { } at ? new SpritePlace(at, OnViewModel: false) : null;
+    }
+
+    /// <summary>
+    /// `ent->GetAttachment( n, … )` for the entity a handle names, drawn or not: the attachment, or the entity's own origin where it
+    /// has none (`c_baseanimating.cpp:2129-2134`, `c_baseentity.cpp:1916-1921`); null for a handle that names nothing now.
+    /// </summary>
+    private Vector3? AttachedPlace(int handle, int attachment)
+    {
+        SceneProp? drawn = Dereference(handle, out ClientEntity? named);
+
+        if (named is null)
         {
-            if (_models.AttachmentPosition(attached.EntityIndex, sprite.Attachment) is { } at)
-            {
-                return new SpritePlace(new Vector3(at.X, at.Y, at.Z), OnViewModel: false);
-            }
-
-            ScenePose entity = AbsolutePose(attached);
-
-            return new SpritePlace(new Vector3(entity.X, entity.Y, entity.Z), OnViewModel: false);
+            return null;
         }
 
-        return named?.AbsOrigin is { } held
-            ? new SpritePlace(new Vector3(held.X, held.Y, held.Z), OnViewModel: false)
-            : null;
+        if (_models.AttachmentPosition(named.Index, attachment) is { } at)
+        {
+            return new Vector3(at.X, at.Y, at.Z);
+        }
+
+        ScenePose entity = drawn is null ? Held(named) : AbsolutePose(drawn);
+
+        return new Vector3(entity.X, entity.Y, entity.Z);
     }
 
     /// <summary>
     /// The drawn prop an <c>EHANDLE</c> names this tick, or null — <c>CBaseHandle::Get</c>, whose serial must match the
     /// slot's occupant now (B231).
     /// </summary>
-    private SceneProp? Dereference(int handle) => Dereference(handle, out _);
-
-    /// <inheritdoc cref="Dereference(int)"/>
     private SceneProp? Dereference(int handle, out ClientEntity? named)
     {
         named = _frame.Host?.Named(handle);
@@ -953,8 +952,27 @@ public sealed class EffectEntities
         return new ScenePose { X = x, Y = y, Z = z, Pitch = pitch, Yaw = yaw, Roll = roll };
     }
 
-    /// <summary>A drawn prop's place in the world, through its move parents — <c>GetAbsOrigin()</c>.</summary>
-    private ScenePose AbsolutePose(SceneProp prop) => ParentChain.Absolute(prop, _drawnParent);
+    /// <summary>A drawn prop's place in the world, through its move parents, drawn or not — <c>GetAbsOrigin()</c>.</summary>
+    /// <remarks>
+    /// The scene lacks a parent that is a player it does not draw; the client has him, and where the prop hangs from him. A prop
+    /// whose parent the client does not hold either has none in TF2, and its own pose is then its place (`c_baseentity.cpp:4376-4385`).
+    /// </remarks>
+    internal ScenePose AbsolutePose(SceneProp prop)
+    {
+        if (_models.PlaceOf(prop) is { } at)
+        {
+            return at;
+        }
+
+        if (_frame.Host?.Entities?.Get(prop.EntityIndex) is not { MoveParent: not null } held)
+        {
+            return prop.Pose;
+        }
+
+        ScenePose place = Held(held);
+
+        return prop.Pose with { X = place.X, Y = place.Y, Z = place.Z, Pitch = place.Pitch, Yaw = place.Yaw, Roll = place.Roll };
+    }
 
     /// <summary><c>ComputeBeamEntPosition</c> for one beam end, the handle dereferenced as the client does (B231).</summary>
     /// <remarks>
@@ -973,14 +991,14 @@ public sealed class EffectEntities
             return null;
         }
 
-        if (prop is not null && !hitboxes)
+        if (!hitboxes)
         {
             if (_models.AttachmentPosition(named.Index, attachment) is { } at)
             {
                 return new Vector3(at.X, at.Y, at.Z);
             }
         }
-        else if (prop is not null && _models.HitboxPointNearest(named.Index, attachment, _effectViewOrigin) is { } nearest)
+        else if (_models.HitboxPointNearest(named.Index, attachment, _effectViewOrigin) is { } nearest)
         {
             return nearest;
         }
@@ -1002,7 +1020,7 @@ public sealed class EffectEntities
     /// <summary>Where the camera was for the last effect-entity build — <c>MainViewOrigin()</c> for a hitbox end.</summary>
     private Vector3 _effectViewOrigin;
 
-    /// <summary>This frame's drawn props by entity index, for a parent chain or a beam end.</summary>
+    /// <summary>This frame's drawn props by entity index, for what a handle names.</summary>
     private readonly Dictionary<int, SceneProp> _drawnByEntity = [];
 
     /// <summary>Every <c>CBeam</c> in the moment, as strips.</summary>

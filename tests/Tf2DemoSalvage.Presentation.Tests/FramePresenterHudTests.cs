@@ -132,7 +132,7 @@ public sealed class FramePresenterHudTests
         public Func<string, string?>? ClientConVars { get; set; }
 
         /// <summary>The camera the window draws through: free by default.</summary>
-        public CameraMode Mode { get; set; } = CameraMode.Free;
+        public int Mode { get; set; } = ObserverModes.Roaming;
 
         /// <summary>Whom the camera follows at a tick (`CameraPresenter.Followed`): nobody by default.</summary>
         public Func<int, int?> FollowedAt { get; set; } = static _ => null;
@@ -283,6 +283,23 @@ public sealed class FramePresenterHudTests
 
         private ViewFrame Frame(double shown) =>
             new(Demo, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true) { ViewerPaused = ViewerPaused, TransportPaused = !PlaysFrames, HudExact = HudExact };
+    }
+
+    /// <summary>`replay_rendersetting_renderglow` of the watcher's config has the frame work outlines out for the device (B1228); without it, none.</summary>
+    [TestCase("1", true)]
+    [TestCase(null, false)]
+    public void DrawOver_WithOutlinesAskedFor_HandsTheDeviceAList(string? wanted, bool asked)
+    {
+        Window window = new(hud: SchemeHud()) { ClientConVars = name => name == GlowObjects.DemoConVar ? wanted : null };
+        FakeFrameDevice device = new();
+        int tick = Timeline.FirstTick + 10;
+
+        window.Overlay(tick);
+        window.Moments.Show(tick, new MomentView(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+        window.Frames.DrawOver(
+            new ViewFrame(Timeline, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true }, new FreeCamera(), device);
+
+        ReferenceEquals(device.Glows, GlowFrame.None).ShouldBe(!asked);
     }
 
     /// <remarks>
@@ -1978,7 +1995,7 @@ public sealed class FramePresenterHudTests
             {
                 PlaysFrames = true,
                 Wall = 0d,
-                Mode = CameraMode.FirstPerson,
+                Mode = ObserverModes.InEye,
                 Spectating = asked,
                 FollowedAt = _ => asked ?? 1,
             };
@@ -2011,7 +2028,7 @@ public sealed class FramePresenterHudTests
         {
             PlaysFrames = true,
             Wall = 0d,
-            Mode = CameraMode.FirstPerson,
+            Mode = ObserverModes.InEye,
             FollowedAt = static _ => 1,
         };
 

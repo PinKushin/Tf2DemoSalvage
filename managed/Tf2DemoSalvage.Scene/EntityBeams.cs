@@ -194,10 +194,10 @@ public sealed class EntityBeams
         Func<GlowQuery, float> visible,
         float currentTime,
         float frameTime,
-        Func<(Vector3 Min, Vector3 Max), bool>? sees = null,
+        Func<CollatedBox, bool>? sees = null,
         Func<int, BeamEntityBox?>? entityBounds = null,
         int slot = 0,
-        Func<(Vector3 Min, Vector3 Max), int>? placeOf = null)
+        Func<CollatedBox, int>? placeOf = null)
     {
         ArgumentNullException.ThrowIfNull(props);
         ArgumentNullException.ThrowIfNull(sprites);
@@ -230,7 +230,9 @@ public sealed class EntityBeams
             ScenePose at = absolute(prop);
             (Vector3 Min, Vector3 Max) bounds = RenderBounds(prop, beam, at, entityPosition, entityBounds);
 
-            if (sees is not null && !sees(bounds))
+            CollatedBox asked = new(bounds.Min, bounds.Max, prop.EntityIndex);
+
+            if (sees is not null && !sees(asked))
             {
                 Culled++;
                 continue;
@@ -249,7 +251,7 @@ public sealed class EntityBeams
             }
 
             _drawnIn = blend == 0 ? ParticlePass.Opaque : ParticlePass.IgnoresDepth;
-            _placement = placeOf is not null ? PlacedBatches.Of(placeOf(bounds), bounds, prop.EntityIndex, new Vector3(at.X, at.Y, at.Z)) : null;
+            _placement = placeOf is not null ? PlacedBatches.Of(placeOf(asked), bounds, prop.EntityIndex, new Vector3(at.X, at.Y, at.Z)) : null;
 
             if (Draw(prop, beam, view, sprites, absolute, entityPosition, visible, currentTime, frameTime))
             {

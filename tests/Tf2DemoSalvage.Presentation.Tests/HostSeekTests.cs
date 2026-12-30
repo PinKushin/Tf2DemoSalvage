@@ -122,7 +122,7 @@ public sealed partial class HostSeekTests
             {
                 asked.Add((tick, moments.Host?.PlaybackTick));
 
-                return (new HudView(seek.Timeline, tick, null, null, null, null, 1f, 90f, CameraMode.Free, null), [], seek.Frame(tick));
+                return (new HudView(seek.Timeline, tick, null, null, null, null, 1f, 90f, ObserverModes.Roaming, null), [], seek.Frame(tick));
             },
             static () => default,
             static () => 2.5d,
@@ -165,6 +165,36 @@ public sealed partial class HostSeekTests
         collatedByACamera.Skip(FramePresenter.CameraTicks - FramePresenter.PreRollTicks + 1)
             .ShouldAllBe(static camera => camera, "every window tick after the first collated by its camera");
         seek.Models.WorldView.ShouldNotBeNull().Frustum.SeesNothing.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// **A seek into a wall asks its lamps from where the view last stood** (B1210, D270): the window's ticks stand where their camera is, so a view that
+    /// goes into the wall ten ticks before the landing goes by the room it left, as playing there would. One in the wall throughout has no room.
+    /// </summary>
+    [TestCase(440, true)]
+    [TestCase(0, false)]
+    public void Seek_IntoAWall_IsSeenFromWhereTheViewLastStood(int enters, bool sees)
+    {
+        // A map in two at z = 0: a room above, in cluster 0 which sees itself, and a wall below, in none. A leaf of a version 0 lump is 56 bytes.
+        byte[] plane = new byte[20], node = new byte[32], leaves = new byte[56 * 3], pvs = new byte[4 + 8 + 1];
+        BitConverter.TryWriteBytes(plane.AsSpan(8), 1f);
+        BitConverter.TryWriteBytes(node.AsSpan(4), -2);
+        BitConverter.TryWriteBytes(node.AsSpan(8), -3);
+        BitConverter.TryWriteBytes(leaves.AsSpan(4), (short)-1);
+        BitConverter.TryWriteBytes(leaves.AsSpan((56 * 2) + 4), (short)-1);
+        BitConverter.TryWriteBytes(pvs.AsSpan(0), 1);
+        BitConverter.TryWriteBytes(pvs.AsSpan(4), 12);
+        BitConverter.TryWriteBytes(pvs.AsSpan(8), 12);
+        pvs[12] = 1;
+        const int Planes = 1, Visibility = 4, Nodes = 5, Leafs = 10; // LUMP_PLANES and the like, `bspfile.h`
+        LoadedMap map = SyntheticMap.Read(lumps: new Dictionary<int, byte[]> { [Planes] = plane, [Nodes] = node, [Leafs] = leaves, [Visibility] = pvs });
+        map.Level.Visibility.ShouldNotBeNull().HasData.ShouldBeTrue("the control");
+
+        Seeker seek = new() { Loaded = map };
+        seek.Frames.CameraAt = tick => new FreeCamera { Origin = (-400f, 0f, tick < enters ? 40f : -40f), Aspect = 16f / 9f };
+        seek.Show(450d);
+
+        seek.Frames.Vis.Sees(new System.Numerics.Vector3(0f, 0f, 40f)).ShouldBe(sees);
     }
 
     /// <summary>
@@ -1214,6 +1244,9 @@ public sealed partial class HostSeekTests
         /// <summary>A played frame: the transport moved without a jump (D221).</summary>
         public void Play(double tick) => Frames.ShowMomentOver(Window(tick), tick, Shows, _jumps);
 
+        /// <summary>The map on, or null for none.</summary>
+        public LoadedMap? Loaded { get; init; }
+
         /// <summary>The frame's demo time, when not the transport's: a held frame's is zero while playing (D292).</summary>
         public double? DemoSeconds { get; set; }
 
@@ -1222,7 +1255,7 @@ public sealed partial class HostSeekTests
         /// while a seek is held, and the transport's own pause beside it (step 2a review 7).
         /// </summary>
         public ViewFrame Frame(double shown) =>
-            new(Timeline, null, null, (int)shown, shown, Playing && !Frames.Holding, false, null, 1280, 720, 0.016f, DemoSeconds ?? (Playing && !Frames.Holding ? Timeline.IntervalPerTick : 0d), true, true, true) { TransportPaused = !Playing };
+            new(Timeline, Loaded, null, (int)shown, shown, Playing && !Frames.Holding, false, null, 1280, 720, 0.016f, DemoSeconds ?? (Playing && !Frames.Holding ? Timeline.IntervalPerTick : 0d), true, true, true) { TransportPaused = !Playing };
 
         private ViewFrame Shows(double shown)
         {

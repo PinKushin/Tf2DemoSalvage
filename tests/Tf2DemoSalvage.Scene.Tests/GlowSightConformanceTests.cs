@@ -35,14 +35,16 @@ public sealed class GlowSightConformanceTests
         end.ShouldBe(new Vector3(96f, 0f, 0f));
     }
 
-    /// <remarks>Within 4 units the end is the glow itself.</remarks>
-    [Test]
-    public void Visible_ANearGlow_IsTracedToItself()
+    /// <remarks>Within 4 units the end is the glow itself, the local player's zoom counted into the distance (`:786-794`; B1247).</remarks>
+    [TestCase(3f, 1f, 3f)]
+    [TestCase(10f, 20f / 75f, 10f)]
+    [TestCase(10f, 1f, 6f)]
+    public void Visible_ANearGlow_IsTracedToItself(float away, float factor, float traced)
     {
         Vector3 end = default;
 
-        GlowSight.Visible(Eye, Forward, new Vector3(3f, 0f, 0f), (_, to) => { end = to; return true; });
+        GlowSight.Visible(Eye, Forward, new Vector3(away, 0f, 0f), (_, to) => { end = to; return true; }, factor);
 
-        end.ShouldBe(new Vector3(3f, 0f, 0f));
+        end.ShouldBe(new Vector3(traced, 0f, 0f));
     }
 }

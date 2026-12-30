@@ -643,6 +643,9 @@ public sealed partial class DemoHost : IDisposable
     /// <summary>`env_tonemap_controller`'s overrides as each received packet left them.</summary>
     public TonemapFeed Tonemap { get; } = new();
 
+    /// <summary>The map's color tables, as this frame weighs them (B1253).</summary>
+    public ColorCorrectionFeed ColorCorrection { get; } = new();
+
     /// <summary>`shadow_control`'s globals as each received packet left them.</summary>
     public ShadowControlFeed ShadowControl { get; } = new();
 
@@ -915,9 +918,9 @@ public sealed partial class DemoHost : IDisposable
                 Corpses.Building ? Child : null,
                 (renderBefore, RenderVision),
                 PlaybackTick,
-                Corpses.Building ? player => Entities?.PoseOfTheDead(player) : null,
+                Corpses.Building ? player => Entities?.PoseOfTheDead(player, frame) : null,
                 Corpses.Building ? SceneRagdoll.FadeTimeOf(Entities?.ClientConVars) : SceneRagdoll.DefaultFadeTime,
-                Corpses.Building ? player => Entities?.MotionOfTheDead(player, frame) ?? default : null);
+                Corpses.Building ? player => Entities?.StartOfTheDead(player, frame) ?? default : null);
         }
 
         // The place of a brush hung from a model's attachment, which what follows traces against (B942).
@@ -943,6 +946,11 @@ public sealed partial class DemoHost : IDisposable
             (int? handle, FogParams? controller) = FogController(local!);
             _fog.Update(handle, controller, frame.CurTime);
         }
+
+        // `ResetColorCorrectionWeights`, then each one's `ClientThink` (`cdll_client_int.cpp:2204-2207`, B1253).
+        ColorCorrection.Frame(
+            Entities?.Get(_playerSlot + 1)?.AbsPlace,
+            Entities?.ClientConVars?.Invoke(ColorCorrectionFeed.DisableConVar) is { } off && LocalVisionFlags.IsTrue(off));
 
         // `PhysicsSimulate()` (`cdll_client_int.cpp:2208`): what the frame's shots strike is where this left it.
         Entities?.Physics?.Frame(this);
@@ -1163,7 +1171,17 @@ public sealed partial class DemoHost : IDisposable
     /// The local player's area bits as `OnDataChanged` hands them to `SetAreaState` (`c_baseplayer.cpp:1027-1029`, B1214). Null before he has any, and
     /// in a SourceTV demo, where the engine asks none (engine.dll <c>0x180117003</c> tests what <c>IsHLTV</c> returns).
     /// </summary>
-    public AreaState? AreaState => !IsHltv && TryLocal(out EntityState? local) ? local!.AreaState() : null;
+    public AreaState? AreaState => IsHltv ? null : LocalAreas;
+
+    /// <summary>
+    /// What the engine was told of the map's occluders (B1229). By the local player's area bits whoever recorded: `CollectActiveOccluders`
+    /// (engine.dll <c>0x18010b990</c>) reads them with no question of SourceTV.
+    /// </summary>
+    public OccluderState Occluders => new(LocalAreas, _occluders.Switched, _occluders.MaxOccludeeArea, _occluders.MinOccluderArea);
+
+    private AreaState? LocalAreas => TryLocal(out EntityState? local) ? local!.AreaState() : null;
+
+    private OccluderFeed _occluders = new();
 
     /// <summary>`m_skybox3d.area`'s "no 3D sky" (`viewrender.cpp:4859`, `playerlocaldata.cpp:243`).</summary>
     private const int NoSkyArea = 255;
@@ -1984,11 +2002,12 @@ public sealed partial class DemoHost : IDisposable
         // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
         _escort.Note(table, stamp);
 
-        // The four entity feeds, observed per received entity and sampled per packet.
+        // The entity feeds, observed per received entity and sampled per packet.
         foreach (DecodedEntity entity in applied)
         {
             EntityState? state = table.TryGet(entity.EntityIndex, out EntityState? found) ? found : null;
             Tonemap.Observe(entity.EntityIndex, state, entity.UpdateType);
+            ColorCorrection.Observe(entity.EntityIndex, state, entity.UpdateType);
             ShadowControl.Observe(state, entity.UpdateType);
             Suns.Observe(entity.EntityIndex, state, entity.UpdateType);
 
@@ -2026,6 +2045,11 @@ public sealed partial class DemoHost : IDisposable
         {
             bool held = _table.TryGet(entity.EntityIndex, out EntityState? observed);
             _cameras.Observe(entity.EntityIndex, held ? observed?.ClassName ?? string.Empty : string.Empty, entity.UpdateType);
+
+            if (held && entity.UpdateType is EntityUpdateType.Enter or EntityUpdateType.Delta)
+            {
+                _occluders.Observe(entity.EntityIndex, observed!, entity.UpdateType == EntityUpdateType.Enter);
+            }
 
             if (held && entity.UpdateType != EntityUpdateType.Delete && Entities?.Get(entity.EntityIndex) is { } stamped)
             {
@@ -2585,7 +2609,7 @@ public sealed partial class DemoHost : IDisposable
     private readonly List<SceneProp> _drawn = [];
 
     /// <summary>One entity's prop, or null for one with no place: neither an origin nor a parent (`RecordProp`'s rule).</summary>
-    private static SceneProp? Prop(
+    private SceneProp? Prop(
         ClientEntity entity,
         EntityState state,
         EntityStateTable table,
@@ -2627,6 +2651,10 @@ public sealed partial class DemoHost : IDisposable
             Received = received.Facts.ItemDefinitionIndex is null ? null : entity.ItemReceived,
             EffectsReceived = entity.EffectsReceived,
             Vision = entity.Vision,
+            Follows = entity.IsFollowingEntity,
+
+            // `m_hLightingOrigin->GetAbsOrigin()`, asked at the draw (`C_BaseAnimating::OnInternalDrawModel`, `c_baseanimating.cpp:3307-3310`; B272).
+            LightingOrigin = received.LitAt is { } lit ? Named(lit)?.AbsOrigin : null,
         };
 
         // A packet that changed other entities leaves this one's prop too.
@@ -2853,6 +2881,7 @@ public sealed partial class DemoHost : IDisposable
         _decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         _table = new EntityStateTable(_decoder);
         _cameras = new PointCameraFeed();
+        _occluders = new OccluderFeed();
         _table.Clock.IntervalPerTick = IntervalPerTick;
 
         // The weapons' client state and the per-class facts the schema decides (D283 group G, step 2b).

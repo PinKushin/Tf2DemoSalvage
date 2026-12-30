@@ -68,6 +68,11 @@ public sealed class EntitySpriteBatches
     /// The view's place for a collated sprite's box (<see cref="BoxCollation.Place"/>), which makes each sprite that does not
     /// ignore the depth buffer its own placed renderable (B734); null merges every sprite by material, drawn after the walk.
     /// </param>
+    /// <param name="distanceFactor">The local player's `GetFOVDistanceAdjustFactor()`, in a glow's distance (`GlowSightDistance`, `c_pixel_visibility.cpp:786-790`; B1247).</param>
+    /// <param name="stands">
+    /// Where a sprite that hangs from an entity stands, `GetAbsOrigin()` and `GetAbsAngles()`, which `CSprite::DrawModel` hands on
+    /// (`Sprite.cpp:795-800`; B1254); null takes each sprite's own pose.
+    /// </param>
     /// <returns>One batch per material and blend, then each placed sprite's own; empty when nothing draws.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -95,7 +100,9 @@ public sealed class EntitySpriteBatches
         double now = 0d,
         Func<SceneProp, SpritePlace?>? place = null,
         bool reflection = false,
-        Func<(Vector3 Min, Vector3 Max), int>? placeOf = null)
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf = null,
+        float distanceFactor = 1f,
+        Func<SceneProp, ScenePose>? stands = null)
     {
         ArgumentNullException.ThrowIfNull(props);
         ArgumentNullException.ThrowIfNull(sprites);
@@ -164,7 +171,8 @@ public sealed class EntitySpriteBatches
 
             SceneSprite state = prop.Pose.Sprite ?? SceneSprite.Default;
 
-            Vector3 own = new(prop.Pose.X, prop.Pose.Y, prop.Pose.Z);
+            ScenePose standing = prop.AttachedTo is not null && stands is not null ? stands(prop) : prop.Pose;
+            Vector3 own = new(standing.X, standing.Y, standing.Z);
             SpritePlace? placed = state.AttachedTo != SceneSprite.NotAttached ? place?.Invoke(prop) : null;
 
             // `GetRenderOrigin` and `DrawSprite`'s `effect_origin`: the attached entity's attachment (`Sprite.cpp:817-833`,
@@ -175,7 +183,7 @@ public sealed class EntitySpriteBatches
             // **Collated by the view, as every renderable is** (B711): a sprite in no listed leaf, or outside the view's
             // frustum, never reaches `DrawModel`, so it asks no glow query either.
             (Vector3 Min, Vector3 Max) bounds = EntitySprites.RenderBounds(
-                state, sprite.Width, sprite.Height, origin, (prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll), now);
+                state, sprite.Width, sprite.Height, origin, (standing.Pitch, standing.Yaw, standing.Roll), now);
 
             if (sees is not null && !sees(bounds))
             {
@@ -220,7 +228,7 @@ public sealed class EntitySpriteBatches
                     prop.Pose.RenderMode,
                     prop.Pose.RenderFx,
                     brightness,
-                    Vector3.Distance(origin, eye),
+                    Vector3.Distance(origin, eye) * distanceFactor,
 
                     // `SpriteAspect`: the frame's width over its height, 1 when either is zero.
                     visible(new GlowQuery(
@@ -246,7 +254,7 @@ public sealed class EntitySpriteBatches
             if (EntitySprites.Axes(
                     sprite.Orientation,
                     own,
-                    (prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll),
+                    (standing.Pitch, standing.Yaw, standing.Roll),
                     viewRight,
                     viewUp,
                     viewForward)

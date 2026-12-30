@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 
@@ -71,20 +72,49 @@ public sealed class ClientPhysicsConformanceTests
         corpse.Velocity.ShouldNotBeNull().Z.ShouldBe(900f, 1f, "the control: what the server said");
     }
 
-    /// <summary>The recorder's corpse has his own velocity, and that of one the client no longer sees, or never found, none (`c_baseplayer.cpp:2688-2691`, `c_tf_player.cpp:795-802`).</summary>
+    /// <summary>
+    /// A corpse left whole starts where its player is drawn (`GetRagdollInitBoneArrays`, `c_tf_player.cpp:911`, B1094), not at
+    /// `m_vecRagdollOrigin`, which says 3000 units away; one blown to pieces has its pieces there (`:1106`).
+    /// </summary>
+    [Test]
+    public void Frame_ACorpseLeftWhole_StartsWhereItsPlayerIsDrawn()
+    {
+        Vector3? body = null;
+        using DemoHost host = Played(DemoOfADeath(60f, 600f), now =>
+            body ??= ClientPhysics.Of(now)!.Corpses.Bodies.Values.SingleOrDefault()?.Ragdoll?.State()[0].Position);
+        SceneRagdoll corpse = host.Corpses.All.ShouldHaveSingleItem();
+
+        corpse.Y.ShouldBe(LagCompensated, 1f, "the control: what the server said");
+        (float x, float y, float _) = corpse.Stood.ShouldNotBeNull();
+        x.ShouldBeInRange(-600f * 0.12f, -1f, "as far behind as he is interpolated");
+        y.ShouldBe(0f, 0.1f);
+        body.ShouldNotBeNull().Y.ShouldBe(0f, 1f);
+        body.Value.X.ShouldBe(x, 600f * SyntheticEffects.Interval * 1.5f, "he has moved a tick at most");
+    }
+
+    /// <summary>
+    /// The recorder's corpse starts at his own place with his own velocity, and that of one the client no longer sees, or never found, where the
+    /// server says and with none (`c_baseplayer.cpp:2688-2691`, `c_tf_player.cpp:795-802`).
+    /// </summary>
     [TestCase(true, false, 300f)]
     [TestCase(false, true, 0f)]
     [TestCase(false, false, 0f)]
-    public void MotionOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisVelocityAndNone(bool recorder, bool dormant, float speed)
+    public void StartOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisPlaceAndVelocityAndNone(bool recorder, bool dormant, float speed)
     {
         ClientEntityList list = new(_ => false) { LocalPlayer = recorder ? 2 : 1 };
         ClientEntity player = list.Create(2);
         player.IsPlayer = true;
         player.IsDormant = dormant;
         player.Velocity[0] = 300f;
+        player.Origin[0] = 50f;
 
-        list.MotionOfTheDead(2, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((speed, 0f, 0f));
-        list.MotionOfTheDead(null, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((0f, 0f, 0f));
+        list.StartOfTheDead(2, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((dormant ? null : (50f, 0f, 0f), (speed, 0f, 0f)));
+        list.StartOfTheDead(null, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((null, (0f, 0f, 0f)));
+
+        player.CustomModelOffset = (0f, 0f, 7f);
+        (list.StartOfTheDead(2, new ClientFrameClock(10f, 0.1f, 0f)).Stood?.Z ?? 0f).ShouldBe(0f, "no custom model to offset");
+        player.CustomModel = "models/bots/skeleton.mdl";
+        list.StartOfTheDead(2, new ClientFrameClock(10f, 0.1f, 0f)).Stood.ShouldBe(dormant ? null : (50f, 0f, 7f), "`c_tf_player.cpp:10697-10706`");
     }
 
     /// <summary>A gib is `COLLISION_GROUP_DEBRIS` and meets a loose prop too, as another gib it does not.</summary>
@@ -245,6 +275,62 @@ public sealed class ClientPhysicsConformanceTests
         ClientPhysics.Of(host)!.Corpses.Count.ShouldBe(0);
     }
 
+    /// <summary>A level begun again makes every corpse again, each at its own place in the list (B1217): one outfit more would be the next man's.</summary>
+    [Test]
+    public void Frame_ALevelBegunAgain_DressesEachCorpseOnceMore()
+    {
+        ClientPhysicsLevel level = World(Silent()) with { Corpses = Bodies() };
+        List<CorpseOutfit> worn = [];
+        using DemoHost host = SyntheticEffects.Played(
+            DemoOfADeath(6f, 0f),
+            now =>
+            {
+                if (now.PlaybackTick is Death + 2 or Death + 8)
+                {
+                    ClientPhysics.Of(now)!.Corpses.Outfits.Count.ShouldBe(now.Corpses.All.Count);
+                    worn.Add(ClientPhysics.Of(now)!.Corpses.Outfits[^1]);
+                }
+
+                if (now.PlaybackTick == Death + 5)
+                {
+                    level = level with { };
+                }
+            },
+            () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
+
+        worn.Count.ShouldBe(2);
+        worn[1].ShouldNotBeSameAs(worn[0], "the control: it was made again");
+    }
+
+    /// <summary>An install that opens after a death: the dead wait for its class table, or for its model files, and are made when it comes (B1217).</summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void Frame_AnInstallThatOpensAfterADeath_MakesTheDeadThen(bool classesFirst, bool filesFirst)
+    {
+        bool open = false;
+        CorpseBodies whole = Bodies();
+        StudioModelFacts files = new(static _ => null);
+        ClientPhysicsLevel level = World(Silent()) with
+        {
+            Corpses = new CorpseBodies { Geometry = whole.Geometry, ClassModels = () => open || classesFirst ? whole.ClassModels() : null },
+        };
+        List<(int Dressed, int Held)> seen = [];
+        using DemoHost host = SyntheticEffects.Played(
+            DemoOfADeath(6f, 0f),
+            now =>
+            {
+                if (now.PlaybackTick is Death + 2 or Death + 8)
+                {
+                    seen.Add((ClientPhysics.Of(now)!.Corpses.Outfits.Count, ClientPhysics.Of(now)!.Corpses.Count));
+                }
+
+                open |= now.PlaybackTick == Death + 5;
+            },
+            () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level), Install = () => open || filesFirst ? files : null });
+
+        seen.ShouldBe([(0, 0), (1, 1)]);
+    }
+
     /// <summary>
     /// A corpse made in a frame is simulated in it (`cdll_client_int.cpp:2194-2208`), one step: `PhysicsSimulate` has run the environment since the
     /// level began, whoever is in it, and only a fresh one takes two steps in its first (as its first frame does for the props of the level).
@@ -277,6 +363,8 @@ public sealed class ClientPhysicsConformanceTests
         return
         [
             .. physics.Props.Props.Select(static prop => (object)(prop.Entity, prop.Origin, prop.Orientation)),
+            .. physics.Corpses.Outfits.SelectMany(static made => (SceneProp?[])[made.Body, .. made.Worn, .. made.Pieces.Select(static thrown => thrown.Piece)])
+                .Select(static prop => (object)(prop?.EntityIndex, prop?.ModelPath, prop?.Pose.Body, prop?.Pose.Skin, prop?.MaterialOverride)),
             .. physics.Corpses.Bodies.Values.Select(static body => (object)(body.Entity, body.Ragdoll!.AnyAwake, body.Update?.Count)),
             .. physics.Corpses.Bodies.Values.SelectMany(static body =>
                 body.Ragdoll!.State().Select((at, bone) => (object)(body.Entity, bone, at.Position, at.Orientation))),

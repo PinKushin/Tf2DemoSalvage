@@ -57,4 +57,13 @@ public enum CameraMode
     /// over their eyes, or over their ragdoll and pitched down fifteen degrees when they are dead.
     /// </remarks>
     ThirdPerson,
+
+    /// <summary>Where the last view was, turning to look at the living target: <c>OBS_MODE_FIXED</c>, `spec_mode 3` (B1108, <see cref="HeldCamera"/>).</summary>
+    Fixed,
+
+    /// <summary>
+    /// A mode TF2 stores and has no view for, any number but 3, 4, 5 and 7: <c>C_HLTVCamera::CalcView</c> writes nothing (`hltvcamera.cpp:531-545`), so the
+    /// last view stays (B1108).
+    /// </summary>
+    Kept,
 }

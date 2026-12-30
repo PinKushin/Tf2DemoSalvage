@@ -19,7 +19,8 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="pvs">Its visibility lump, or <see cref="BspVisibility.None"/>.</param>
 /// <param name="skyArea">The 3D sky room's area, or −1 for none.</param>
 /// <param name="portals">Its area portals, or null for none.</param>
-public sealed class ViewLeaves(BspLeafTree tree, BspVisibility pvs, int skyArea, AreaPortals? portals = null)
+/// <param name="occluders">Its occluders, or null for none.</param>
+public sealed class ViewLeaves(BspLeafTree tree, BspVisibility pvs, int skyArea, AreaPortals? portals = null, MapOccluders? occluders = null)
 {
     private readonly WorldVisibility _visibility = new(tree, pvs);
     private readonly List<int> _main = [];
@@ -27,8 +28,9 @@ public sealed class ViewLeaves(BspLeafTree tree, BspVisibility pvs, int skyArea,
     /// <summary>The views a camera's main view collates over.</summary>
     /// <param name="camera">The camera.</param>
     /// <param name="areas">What the server says of the map's areas at the tick, or null for the whole view (<see cref="AreaPortals.Clip"/>).</param>
+    /// <param name="occlusion">What its occluders are asked by (<see cref="MapOccluders.In"/>).</param>
     /// <returns>Its volume and its main leaves, nearest first, valid until the next call.</returns>
-    public (ViewFrustum Frustum, RenderableViews Views) From(FreeCamera camera, AreaState? areas = null)
+    public (ViewFrustum Frustum, RenderableViews Views) From(FreeCamera camera, AreaState? areas = null, Occlusion occlusion = default)
     {
         System.ArgumentNullException.ThrowIfNull(camera);
 
@@ -46,6 +48,6 @@ public sealed class ViewLeaves(BspLeafTree tree, BspVisibility pvs, int skyArea,
             }
         }
 
-        return (frustum, new RenderableViews(_main, null, default));
+        return (occluders?.In(frustum, camera, occlusion) ?? frustum, new RenderableViews(_main, null, default));
     }
 }
