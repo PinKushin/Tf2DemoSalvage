@@ -2,7 +2,8 @@
 
 ## Changes in 0.1.0-beta.78
 
-- **A sentry under a Wrangler has its laser and its shield (B1310).** The beam goes from the gun to what it aims at, and the shield glows round it in his team's color and fades in a second when it goes. No version had any of it. It follows TF2's source and was not compared with TF2 on screen; seen in the viewer on a match of 2026.
+- **A sentry under a Wrangler has its laser and its shield (B1310).** The beam goes from the gun to what it aims at, and the shield glows round it in his team's color and fades in a second when it goes. No version had any of it. Compared with TF2 on two recordings made for it, both teams and all three levels: the shield has the same color and lets as much through, halfway through its fade too, and stands a moment longer than a sentry that is destroyed. At level 1 the beam runs to the same place; at levels 2 and 3 it could not be judged.
+- **A mini-sentry's light turns (B1310).** It flashes in its team's color while the sentry is in use, and is dark while it is sapped, carried or being built. No version had it. It follows TF2's source and was not compared with TF2 on screen.
 - **A SourceTV demo that lost what some weapons were is mended (B1320).** TF2 quits on such a demo with `GetClassBaseline failed`. The viewer played it but left those weapons out; now it works out what they were from the demo's other weapons, so a Spy has his knife again. File > Save mended copy, or `tf2demosalvage -m`, writes a repaired file. Whether TF2 plays that file is not known: today's TF2 refuses every demo from before July 2023, and the one at hand is older.
 
 ## Changes in 0.1.0-beta.77
@@ -1577,7 +1578,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   the panels after a lost wave and a won mission in Mann vs. Machine are missing (B1235);
   with outlines on, what Mannpower and a coach outline has none, and all go for a moment while a jump runs (B1228);
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
-  effects TF2's client makes by itself that are still missing: the light on a mini-sentry, the glow, charge and fuse of several weapons in hand, the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
+  effects TF2's client makes by itself that are still missing: the glow, charge and fuse of several weapons in hand, the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
 - **The HUD (beta.77), open:**
   what is still missing, most of it seen in few demos: a medic's list of callers, the lists on a Spy's disguise kit and an Engineer's build tool, a duel, arena mode, training (B1309, B1310, B1318).
 - **Effects, hats and corpses (beta.72), open:**
