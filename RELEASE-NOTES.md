@@ -1567,7 +1567,10 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   naming the players of a mended demo by a server log was tried on made-up logs only, since no real one is at hand (B1298);
   the panels after a lost wave and a won mission, and Mann vs. Machine's own scoreboard, are missing (B1235);
   with outlines on, what Mannpower and a coach outline has none, and all go for a moment while a jump runs (B1228);
-  glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109).
+  glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
+  effects TF2's client makes by itself that are still missing: the Wrangler's laser and shield, the light on a mini-sentry, the glow, charge and fuse of several weapons in hand, the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
+- **The HUD (beta.77), open:**
+  what is still missing, most of it seen in few demos: a medic's list of callers, the lists on a Spy's disguise kit and an Engineer's build tool, a duel, arena mode, training, the class pictures on the scoreboard (B1309, B1310, B1318).
 - **Effects, hats and corpses (beta.72), open:**
   a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);

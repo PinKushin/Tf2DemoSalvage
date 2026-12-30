@@ -95,6 +95,13 @@ Gamer 2008 tournament demos): TF2 plays it as SourceTV, because the server info 
 the player you watch; a dead recorder has them over his own team. `tf_spec_xray_disable 1` in your config turns them off.
 `replay_rendersetting_renderglow 1` adds TF2's colored outlines, round players, buildings, the payload cart, the flag and weapons the recorder can pick up; it is off by default, as in TF2.
 
+**Damage numbers and hit sounds.** In a demo a player recorded, the damage they do rises over whom they hit. Your TF2 config decides, as in the game:
+`hud_combattext 0` turns the numbers off, `tf_dingalingaling 1` turns on a sound for each hit and `tf_dingalingaling_lasthit 1` one for each kill. A
+SourceTV demo has neither, as in TF2.
+
+**The chat.** Beside what players say it tells who joins and leaves, changes team, finds an item or earns an achievement, and which server settings
+change. TF2's `cl_chatfilters` picks among them, and the voice menu's lines ("(Voice) name: MEDIC!") stand there too.
+
 ## Use your own TF2 config
 
 A real TF2 config works as is: `config.cfg`, `autoexec.cfg`, or a mastercomfig-style `.vpk`. Your key
