@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -164,30 +165,117 @@ public sealed class ColorCorrectionFeedConformanceTests
     }
 
     /// <remarks>
-    /// **A checkpoint's copy goes on by itself** (D270): it holds its own state of each entity, so what the original hears after it
-    /// is not heard there, and the name a dead second entity was refused stays refused.
+    /// **The name is asked for once a frame, not once a packet**: `ProcessOnDataChangedEvents` runs in `OnRenderStart`
+    /// (`cdll_client_int.cpp:2194`), so one made in a packet and the old one deleted in the next, with no frame between them, never
+    /// meet. The control has a frame between, and the new one is dead for good.
     /// </remarks>
-    [Test]
-    public void Frame_OfACopy_HearsNothingTheOriginalHearsLater()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Frame_TheOldOneDeletedAPacketAfterTheNewCame_HearsTheNewOnlyWithNoFrameBetween(bool frameBetween)
     {
-        EntityState fading = Correction(5, Badlands, 0.25f);
-        ColorCorrectionFeed feed = Holding(fading, Volume(6, Badlands, 0.5f));
-        feed.Frame(Vector3.Zero, disabled: false);
+        ColorCorrectionFeed feed = Holding(Volume(5, "scripts/cave.raw", 0.25f));
+        feed.Frame(null, disabled: false);
 
-        ColorCorrectionFeed copy = StateCopy.Of(feed, new HashSet<object>());
+        feed.Observe(6, Volume(6, "scripts/cave.raw", 0.5f), EntityUpdateType.Enter);
 
-        fading.Set("DT_ColorCorrection.m_flCurWeight", PropertyValue.FromFloat(0.75f));
-        feed.Observe(5, fading, EntityUpdateType.Delta);
-        feed.Frame(Vector3.Zero, disabled: false);
-        copy.Frame(Vector3.Zero, disabled: false);
-
-        feed.Current.Tables.ShouldBe([(Badlands, 0.75f)]);
-        copy.Current.Tables.ShouldBe([(Badlands, 0.25f)]);
+        if (frameBetween)
+        {
+            feed.Frame(null, disabled: false);
+        }
 
         feed.Observe(5, null, EntityUpdateType.Delete);
-        copy.Observe(5, null, EntityUpdateType.Delete);
-        copy.Frame(Vector3.Zero, disabled: false);
-        copy.Current.ShouldBe(SceneColorCorrection.None);
+        feed.Frame(null, disabled: false);
+
+        feed.Current.Tables.ShouldBe(frameBetween ? [] : [("scripts/cave.raw", 0.5f)]);
+    }
+
+    /// <remarks>
+    /// **A full packet destroys every entity and makes what it lists anew**, serials and all (<see cref="EntityState.JustCreated"/>), so
+    /// the first of a file is then the first in the packet and not the one that had the name. The control is a plain re-entry.
+    /// </remarks>
+    [TestCase(true, 0.75f)]
+    [TestCase(false, 0.25f)]
+    public void Frame_AfterAFullPacket_GivesTheNameToTheFirstOfThePacket(bool made, float expected)
+    {
+        EntityState five = Volume(5, "scripts/cave.raw", 0.75f), six = Volume(6, "scripts/cave.raw", 0.25f);
+        ColorCorrectionFeed feed = Holding(six, five);
+        feed.Frame(null, disabled: false);
+        feed.Current.Tables.ShouldBe([("scripts/cave.raw", 0.25f)]);
+
+        (five.JustCreated, six.JustCreated) = (made, made);
+        feed.Observe(5, five, EntityUpdateType.Enter);
+        feed.Observe(6, six, EntityUpdateType.Enter);
+        feed.Frame(null, disabled: false);
+
+        feed.Current.Tables.ShouldBe([("scripts/cave.raw", expected)]);
+    }
+
+    /// <summary>A packet's entities and a frame make no garbage, with no table held and with ones that stand.</summary>
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(5)]
+    public void ObserveAndFrame_WhileNothingMoves_AllocateNothing(int held)
+    {
+        ColorCorrectionFeed feed = Holding([.. Enumerable.Range(0, held).Select(at => Correction(10 + at, $"scripts/{at}.raw", 0.5f, 200f, 600f))]);
+        EntityState other = new(3, 0, 0, "CTFPlayer");
+        Run(3);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Run(100);
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBe(0);
+
+        feed.Current.Tables.Count.ShouldBe(Math.Min(held, 4), "the control: they are weighed");
+
+        void Run(int times)
+        {
+            for (int at = 0; at < times; at++)
+            {
+                feed.Observe(3, other, EntityUpdateType.Delta);
+                feed.Frame(new Vector3(100f, 300f, 0f), disabled: false);
+            }
+        }
+    }
+
+    /// <remarks>
+    /// **A seek back has the table as it was there, and playing on fades it again** (D270): the checkpoint's feed holds the
+    /// checkpoint's own entity, the one its packets write to. The recorder is 300 of the 200 to 600 units off.
+    /// </remarks>
+    [Test]
+    public void ColorCorrection_AfterASeekBackOverAFade_IsAsItWasThereAndFadesAgain()
+    {
+        using DemoHost host = SyntheticFog.Host(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+            [
+                new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(100f, 300f, 0f, 2)),
+                new(50, ColorCorrectionFeed.ClassName, Sent(Badlands)),
+            ],
+            [],
+            [],
+            [
+                new(30, 50, new Dictionary<string, PropertyValue> { ["DT_ColorCorrection.m_flCurWeight"] = PropertyValue.FromFloat(0.5f) }),
+                new(45, 50, new Dictionary<string, PropertyValue> { ["DT_ColorCorrection.m_flCurWeight"] = PropertyValue.FromFloat(0.25f) }),
+            ])));
+
+        To(host, 20);
+        DemoHost checkpoint = host.Checkpoint();
+        To(host, 40);
+        Weight(host).ShouldBe(0.375f, 1e-4f, "the control: it faded");
+
+        using DemoHost back = DemoHost.FromCheckpoint(checkpoint);
+        To(back, 25);
+        Weight(back).ShouldBe(0.75f, 1e-4f);
+        To(back, 40);
+        Weight(back).ShouldBe(0.375f, 1e-4f);
+        Weight(host).ShouldBe(0.375f, 1e-4f);
+
+        static float Weight(DemoHost of) => of.ColorCorrection.Current.Tables.Single().Weight;
+
+        static void To(DemoHost of, int tick)
+        {
+            while (of.PlaybackTick < tick)
+            {
+                of.RunFrame(of.IntervalPerTick);
+            }
+        }
     }
 
     /// <remarks>**Through a played demo**, weighed by where the recorder stands: he is 300 of the 200 to 600 units off, so three quarters are left.</remarks>
@@ -207,15 +295,16 @@ public sealed class ColorCorrectionFeedConformanceTests
         (string file, float weight) = host.ColorCorrection.Current.Tables.Single();
         file.ShouldBe(Badlands);
         weight.ShouldBe(0.75f, 1e-4f);
-
-        static Dictionary<string, PropertyValue> Sent(string file) => new(System.StringComparer.Ordinal)
-        {
-            ["DT_ColorCorrection.m_vecOrigin"] = PropertyValue.FromVector(100f, 0f, 0f),
-            ["DT_ColorCorrection.m_MinFalloff"] = PropertyValue.FromFloat(200f),
-            ["DT_ColorCorrection.m_MaxFalloff"] = PropertyValue.FromFloat(600f),
-            ["DT_ColorCorrection.m_flCurWeight"] = PropertyValue.FromFloat(1f),
-            ["DT_ColorCorrection.m_netlookupFilename"] = PropertyValue.FromString(file),
-            ["DT_ColorCorrection.m_bEnabled"] = PropertyValue.FromInt(1),
-        };
     }
+
+    /// <summary>A table at full weight as a demo sends it, falling off from 200 to 600 units of (100, 0, 0).</summary>
+    private static Dictionary<string, PropertyValue> Sent(string file) => new(StringComparer.Ordinal)
+    {
+        ["DT_ColorCorrection.m_vecOrigin"] = PropertyValue.FromVector(100f, 0f, 0f),
+        ["DT_ColorCorrection.m_MinFalloff"] = PropertyValue.FromFloat(200f),
+        ["DT_ColorCorrection.m_MaxFalloff"] = PropertyValue.FromFloat(600f),
+        ["DT_ColorCorrection.m_flCurWeight"] = PropertyValue.FromFloat(1f),
+        ["DT_ColorCorrection.m_netlookupFilename"] = PropertyValue.FromString(file),
+        ["DT_ColorCorrection.m_bEnabled"] = PropertyValue.FromInt(1),
+    };
 }

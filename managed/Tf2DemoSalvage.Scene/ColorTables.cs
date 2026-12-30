@@ -71,25 +71,23 @@ public sealed record ColorCorrectionDraw(float Unchanged, IReadOnlyList<(ColorTa
 public sealed class ColorTables
 {
     private readonly Dictionary<string, ColorTable> _tables = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Func<string, byte[]?> _game;
+    private readonly Func<string, byte[]?> _read;
     private readonly ILogger _log;
 
     private SceneColorCorrection _of = SceneColorCorrection.None;
     private ColorCorrectionDraw _drawn = ColorCorrectionDraw.None;
 
-    /// <summary>Reads each table the map's own entities name.</summary>
+    /// <summary>Reads each table the map's own entities name, so that a frame reads one only where a script made its entity.</summary>
     /// <param name="entities">The map's entities.</param>
-    /// <param name="level">A file of the level: its pakfile, then the game.</param>
-    /// <param name="game">A file of the game, for a table no entity of the map names.</param>
+    /// <param name="read">A file of the level: its pakfile, then the game.</param>
     /// <param name="log">Where a missing one is said.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public ColorTables(IReadOnlyList<BspEntity> entities, Func<string, byte[]?> level, Func<string, byte[]?> game, ILogger log)
+    public ColorTables(IReadOnlyList<BspEntity> entities, Func<string, byte[]?> read, ILogger log)
     {
         ArgumentNullException.ThrowIfNull(entities);
-        ArgumentNullException.ThrowIfNull(level);
-        ArgumentNullException.ThrowIfNull(game);
+        ArgumentNullException.ThrowIfNull(read);
         ArgumentNullException.ThrowIfNull(log);
-        _game = game;
+        _read = read;
         _log = log;
 
         foreach (BspEntity entity in entities)
@@ -97,7 +95,7 @@ public sealed class ColorTables
             if (entity.ClassName is "color_correction" or "color_correction_volume" &&
                 entity.TryGetValue("filename", out string file) && file.Length > 0)
             {
-                _ = TableOf(file.Replace('\\', '/'), level);
+                _ = TableOf(file.Replace('\\', '/'));
             }
         }
     }
@@ -116,7 +114,7 @@ public sealed class ColorTables
 
             foreach ((string file, float weight) in correction.Tables)
             {
-                tables.Add((TableOf(file, _game), weight));
+                tables.Add((TableOf(file), weight));
             }
 
             _of = correction;
@@ -126,7 +124,7 @@ public sealed class ColorTables
         return _drawn;
     }
 
-    private ColorTable TableOf(string file, Func<string, byte[]?> read)
+    private ColorTable TableOf(string file)
     {
         if (_tables.TryGetValue(file, out ColorTable? known))
         {
@@ -137,7 +135,7 @@ public sealed class ColorTables
 
         try
         {
-            table = ColorTable.Read(read(file));
+            table = ColorTable.Read(_read(file));
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException)
         {

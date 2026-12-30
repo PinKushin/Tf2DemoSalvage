@@ -11,13 +11,18 @@ public sealed class ColorTablesTests
 {
     private static byte[] Filled(byte value) => [.. Enumerable.Repeat(value, ColorTable.Bytes)];
 
-    private static ColorTables Tables(string named, Dictionary<string, byte[]> level, Dictionary<string, byte[]> game)
+    private static ColorTables Tables(string named, Dictionary<string, byte[]> level, List<string>? asked = null)
     {
         string text = $"{{\n\"classname\" \"color_correction\"\n\"filename\" \"{named}\"\n}}\n";
         IReadOnlyList<BspEntity> entities = BspEntities.Parse(System.Text.Encoding.ASCII.GetBytes(text));
 
-        return new ColorTables(
-            entities, path => level.GetValueOrDefault(path) ?? game.GetValueOrDefault(path), path => game.GetValueOrDefault(path), new RecordingLogger());
+        return new ColorTables(entities, Read, new RecordingLogger());
+
+        byte[]? Read(string path)
+        {
+            asked?.Add(path);
+            return level.GetValueOrDefault(path);
+        }
     }
 
     /// <remarks>Red runs fastest and blue slowest; the five bits of an entry are widened to eight, so the last is 255 (`0x1800046e0`).</remarks>
@@ -36,13 +41,20 @@ public sealed class ColorTablesTests
     [TestCase(ColorTable.Bytes + 1, false)]
     public void Read_AFile_IsATableOnlyAtItsExactSize(int bytes, bool read) => (ColorTable.Read(new byte[bytes]) is not null).ShouldBe(read);
 
-    /// <remarks>The map's own file shadows the game's, and is found by the name the client says, one case and one slash.</remarks>
+    /// <remarks>
+    /// The map's own table is read as the map is, and found by the name the client says, whatever its case. One no entity of the map names is
+    /// read of the same files when it is first drawn, once.
+    /// </remarks>
     [Test]
-    public void Of_AFileTheMapShips_IsTheMaps()
+    public void Of_ATableOfTheMapAndAnother_ReadsEachOnceFromTheLevel()
     {
-        ColorTables tables = Tables("Scripts\\cave.raw", new() { ["Scripts/cave.raw"] = Filled(7) }, new() { ["Scripts/cave.raw"] = Filled(9), ["scripts/other.raw"] = Filled(3) });
+        List<string> asked = [];
+        ColorTables tables = Tables("Scripts\\cave.raw", new() { ["Scripts/cave.raw"] = Filled(7), ["scripts/other.raw"] = Filled(3) }, asked);
+        asked.ShouldBe(["Scripts/cave.raw"]);
 
         ColorCorrectionDraw drawn = tables.Of(new SceneColorCorrection(0.25f, [("scripts/cave.raw", 0.5f), ("scripts/other.raw", 0.25f)]));
+        _ = tables.Of(new SceneColorCorrection(0.5f, [("scripts/other.raw", 0.5f)]));
+        asked.ShouldBe(["Scripts/cave.raw", "scripts/other.raw"]);
 
         drawn.Unchanged.ShouldBe(0.25f);
         drawn.Tables.Select(table => (table.Table.Rgb.Span[0], table.Weight)).ShouldBe([((byte)7, 0.5f), ((byte)3, 0.25f)]);
@@ -53,7 +65,7 @@ public sealed class ColorTablesTests
     [Test]
     public void Of_AMissingFile_IsTheIdentityAtItsWeight()
     {
-        ColorTables tables = Tables("scripts/gone.raw", [], []);
+        ColorTables tables = Tables("scripts/gone.raw", []);
 
         (ColorTable table, float weight) = tables.Of(new SceneColorCorrection(0f, [("scripts/gone.raw", 1f)])).Tables.Single();
 

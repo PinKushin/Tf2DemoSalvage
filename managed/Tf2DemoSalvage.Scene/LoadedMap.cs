@@ -271,7 +271,7 @@ public sealed class LoadedMap
         // The pakfile ahead of the archives, as the material system finds a material (B683: each one's reflectivity).
         Func<string, byte[]?> levelFile = PakFile.ReadFrom(bytes).AheadOf(game.Archives.Read);
         LevelLighting lighting = LevelLighting.From(level, renderLog, levelFile);
-        ColorTables colorTables = new(level.Entities, levelFile, game.Archives.Read, assetLog);
+        ColorTables colorTables = new(level.Entities, levelFile, assetLog);
 
         // **What the client's shots trace against as they fire** (D283 group G, `ClientShots`): the game's weapon scripts,
         // read once for every host, and the texinfo a bolt's sky test reads. Nothing is traced here any more.

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Core.Schema;
@@ -47,6 +46,14 @@ public sealed class ColorCorrectionFeed
     /// <inheritdoc cref="Properties"/>
     internal static readonly string[] VolumeProperties = ["m_Weight", "m_lookupFilename"];
 
+    private const string OriginKey = $"{Table}.m_vecOrigin";
+    private const string MinKey = $"{Table}.m_MinFalloff";
+    private const string MaxKey = $"{Table}.m_MaxFalloff";
+    private const string WeightKey = $"{Table}.m_flCurWeight";
+    private const string FileKey = $"{Table}.m_netlookupFilename";
+    private const string VolumeWeightKey = $"{VolumeTable}.m_Weight";
+    private const string VolumeFileKey = $"{VolumeTable}.m_lookupFilename";
+
     /// <summary>The ConVar that turns every one off (`c_colorcorrection.cpp:16`), default 0.</summary>
     public const string DisableConVar = "mat_colcorrection_disableentities";
 
@@ -55,6 +62,9 @@ public sealed class ColorCorrectionFeed
 
     /// <summary>Those held, by entity, in the order they came.</summary>
     private readonly List<Held> _held = [];
+
+    /// <summary>What <see cref="Frame"/> weighs, kept so that a frame makes nothing.</summary>
+    private readonly List<(string File, float Weight)> _weighed = [];
 
     /// <summary>This frame's weights.</summary>
     public SceneColorCorrection Current { get; private set; } = SceneColorCorrection.None;
@@ -88,11 +98,17 @@ public sealed class ColorCorrectionFeed
         }
 
         EntityState? one = update != EntityUpdateType.Delete && entity is { ClassName: ClassName or VolumeClassName } ? entity : null;
-        int at = _held.FindIndex(held => held.Entity == entityIndex);
+        int at = _held.Count - 1;
+
+        while (at >= 0 && _held[at].Entity != entityIndex)
+        {
+            at--;
+        }
 
         if (at >= 0)
         {
-            if (one is not null && ReferenceEquals(_held[at].State, one) && _held[at].Serial == one.SerialNumber)
+            // A full packet destroys every entity and makes what it lists anew, under the serials they had.
+            if (one is { JustCreated: false } && ReferenceEquals(_held[at].State, one) && _held[at].Serial == one.SerialNumber)
             {
                 return;
             }
@@ -117,43 +133,102 @@ public sealed class ColorCorrectionFeed
             return;
         }
 
-        foreach (Held made in _held.Where(static held => !held.Created))
+        // **Once a frame, not once a packet**: `ProcessOnDataChangedEvents` runs in `OnRenderStart`, just before the weights are
+        // reset (`cdll_client_int.cpp:2194`, `:2204`), so one made and one deleted since the last frame never meet.
+        foreach (Held made in _held)
         {
-            made.Created = true;
-            string? file = Named(made.State.Text(IsVolume(made.State) ? $"{VolumeTable}.{VolumeProperties[1]}" : $"{Table}.{Properties[4]}"));
-
-            // `AddLookup` (`0x1800037e0`) answers no usable handle for a name it already has: the second of a file is dead, and
-            // stays so when the first goes.
-            made.File = file is not null && !_held.Exists(other => string.Equals(other.File, file, StringComparison.OrdinalIgnoreCase)) ? file : null;
+            if (!made.Created)
+            {
+                made.Created = true;
+                made.File = Free(Named(made.State.Text(IsVolume(made.State) ? VolumeFileKey : FileKey)));
+            }
         }
 
         // `SetLookupWeight` (`0x180003a00`) sorts by weight.
-        List<(string File, float Weight)> weighed =
-        [
-            .. _held.Where(static held => held.File is not null)
-                .Select(held => (File: held.File!, Weight: WeightOf(held.State, local, disabled)))
-                .Where(static table => table.Weight > 0f)
-                .OrderByDescending(static table => table.Weight)
-                .Take(MostTables),
-        ];
+        _weighed.Clear();
+        float sum = 0f;
 
-        if (weighed.Count == 0)
+        foreach (Held held in _held)
+        {
+            if (held.File is { } file && WeightOf(held.State, local, disabled) is > 0f and float weight)
+            {
+                int at = _weighed.Count;
+
+                while (at > 0 && _weighed[at - 1].Weight < weight)
+                {
+                    at--;
+                }
+
+                _weighed.Insert(at, (file, weight));
+            }
+        }
+
+        if (_weighed.Count == 0)
         {
             Current = SceneColorCorrection.None;
             return;
         }
 
         // `GetCurrentColorCorrection` (`0x180004ae0`).
-        float sum = weighed.Sum(static table => table.Weight);
-        SceneColorCorrection now = sum > 0.999f
-            ? new SceneColorCorrection(0f, [.. weighed.Select(table => (table.File, table.Weight * (1f / sum)))])
-            : new SceneColorCorrection(1f - sum, weighed);
+        if (_weighed.Count > MostTables)
+        {
+            _weighed.RemoveRange(MostTables, _weighed.Count - MostTables);
+        }
+
+        foreach ((_, float weight) in _weighed)
+        {
+            sum += weight;
+        }
+
+        if (sum > 0.999f)
+        {
+            for (int at = 0; at < _weighed.Count; at++)
+            {
+                _weighed[at] = (_weighed[at].File, _weighed[at].Weight * (1f / sum));
+            }
+        }
 
         // The same object while nothing moved: what reads the tables goes by it.
-        if (!now.Tables.SequenceEqual(Current.Tables))
+        if (!Stands())
         {
-            Current = now;
+            Current = new SceneColorCorrection(sum > 0.999f ? 0f : 1f - sum, [.. _weighed]);
         }
+    }
+
+    /// <summary>
+    /// The name, unless one held has it: `AddLookup` (`0x1800037e0`) answers no usable handle for a name it already has. The second of
+    /// a file is dead, and stays so when the first goes.
+    /// </summary>
+    private string? Free(string? file)
+    {
+        foreach (Held other in _held)
+        {
+            if (string.Equals(other.File, file, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+        }
+
+        return file;
+    }
+
+    /// <summary>Whether <see cref="Current"/> says what was just weighed.</summary>
+    private bool Stands()
+    {
+        if (Current.Tables.Count != _weighed.Count)
+        {
+            return false;
+        }
+
+        for (int at = 0; at < _weighed.Count; at++)
+        {
+            if (!Current.Tables[at].Equals(_weighed[at]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Both `ClientThink`s (`c_colorcorrection.cpp:107-146`, `c_colorcorrectionvolume.cpp:104-108`).</summary>
@@ -161,10 +236,10 @@ public sealed class ColorCorrectionFeed
     {
         if (IsVolume(state))
         {
-            return state.Number($"{VolumeTable}.{VolumeProperties[0]}") ?? 0f;
+            return state.Number(VolumeWeightKey) ?? 0f;
         }
 
-        float current = state.Number($"{Table}.{Properties[3]}") ?? 0f;
+        float current = state.Number(WeightKey) ?? 0f;
 
         // `if ( !m_bEnabled && m_flCurWeight == 0 )` weighs 0, which the product below is too.
         if (disabled || local is not { } player)
@@ -172,15 +247,15 @@ public sealed class ColorCorrectionFeed
             return 0f;
         }
 
-        float min = state.Number($"{Table}.{Properties[1]}") ?? 0f;
-        float max = state.Number($"{Table}.{Properties[2]}") ?? 0f;
+        float min = state.Number(MinKey) ?? 0f;
+        float max = state.Number(MaxKey) ?? 0f;
         float away = 0f;
 
 #pragma warning disable S1244 // `m_minFalloff != -1`, the SDK's exact compares.
         if (min != -1f && max != -1f && min != max)
 #pragma warning restore S1244
         {
-            (float x, float y, float z) = state.Vector($"{Table}.{Properties[0]}") ?? default;
+            (float x, float y, float z) = state.Vector(OriginKey) ?? default;
             away = Math.Clamp((Vector3.Distance(player, new Vector3(x, y, z)) - min) / (max - min), 0f, 1f);
         }
 

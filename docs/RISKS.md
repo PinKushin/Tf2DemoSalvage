@@ -48457,8 +48457,17 @@ keeps the larger of two weights and scales weights that add up to 0.999 or more 
 
 **Fixed:** `ColorCorrectionFeed` weighs the tables each frame of the client, `ColorTables` reads them from the map's pakfile and then the game, and `BloomRenderer` applies them in the pass that adds the bloom, on the one path of the window, `--shot` and the movie export. `mat_colorcorrection` is on unless your config says otherwise; `mat_colcorrection_disableentities` is heard too. The engine's part is finding 134.
 *Measured* beside TF2 at five spots of the two maps: TF2 over ours is 1.000 in each channel at all five; it was 1.217, 1.198 and 1.184 at Badlands' first and 1.000, 0.982 and 0.866 at Snakewater's.
-*One difference kept*: `mat_colorcorrection` set while a demo plays is heard at once here, where TF2 hears it at the next map load. *Not compared*: a table that fades or falls off with distance, more than one at a time, and a volume. *Not measured*: what the pass costs a frame.
-Tests: `ColorCorrectionFeedConformanceTests`, `ColorTablesTests`, `ColorCorrectionRenderTests`.
+*One difference kept*: `mat_colorcorrection` set while a demo plays is heard at once here, where TF2 hears it at the next map load (docs/ABOVE-VALVE.md). *Not compared*: B1260. What the pass costs a frame: measurements/2026-12-29-color-correction.md.
+*Its review*: a file's name is asked for once a frame and not once a packet, since `ProcessOnDataChangedEvents` runs in `OnRenderStart` (`cdll_client_int.cpp:2194`); a full packet makes every entity anew, so the first of a file in it takes the name; and a frame in which nothing moves allocates nothing.
+Tests: `ColorCorrectionFeedConformanceTests`, `ColorTablesTests`, `ColorCorrectionRenderTests`, `Device3DColorCorrectionTests`, `UploadCameraOver_ADemoWithAColorTableInItsMap_HandsTheDeviceTheTableAndItsWeight`.
+
+## B1260 — color tables that fade, fall off or come several at once were not set beside TF2 (2026-12-29) — OPEN, a comparison
+
+B1253 follows the source for these and only tables at full weight were compared. *Measured* over the 246 maps on this machine, where each is to be seen:
+- one that fades in and out: `pd_watergate` (6 s and 2 s), `zi_atoll` (1.5 s and 1 s), `koth_megaton` (out, 5 s); each is off at the start and switched on by the map;
+- one that falls off with distance: `cp_badlands`, `koth_badlands` and `arena_badlands` from 6,000 to 7,000 units, further than the play area goes, `koth_king` from 5,000 to 5,100, `cp_cowerhouse` from 0 to 200;
+- several of different files: `pd_mannsylvania` (three, two of them from 2,500 to 3,000 units) and `pd_watergate` (two);
+- a `color_correction_volume`: on no map here, so there is nothing to set beside TF2.
 
 ## B1254 — the grates of spawn doors are missing (2026-12-29) — OPEN
 
