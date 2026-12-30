@@ -365,6 +365,81 @@ public sealed class HudCarryTests
         }
     }
 
+    /// <summary>
+    /// Arena's panel is carried likewise (B1309): a HUD landed at 700, six seconds after the round, has it up with its sides changed and without a sound, one
+    /// at 1840 has none; and a HUD that plays on hears what arena's own message and event say.
+    /// </summary>
+    [Test]
+    public void ArenaWinPanel_AHostLandedByASeek_IsTheOnePlayingThereHasUp()
+    {
+        GameEventListMessage events = new(
+        [
+            new GameEventDefinition(1, TfArenaWinPanel.Opens, [new("winning_team", GameEventValueType.Byte), new("winreason", GameEventValueType.Byte)]),
+            new GameEventDefinition(2, "teamplay_round_start", [new("full_reset", GameEventValueType.Bool)]),
+        ]);
+        byte[] demo = PovDemo(
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 300, new NetTickMessage(300, 0, 0), events,
+                new GameEventMessage(1, TfArenaWinPanel.Opens, new Dictionary<string, object?> { ["winning_team"] = (byte)2, ["winreason"] = (byte)2 })),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1600, events, new GameEventMessage(2, "teamplay_round_start", new Dictionary<string, object?> { ["full_reset"] = true })),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900));
+        using DemoPlayback sought = Playback(demo);
+
+        const string Rows = "\"WinPanelBG\" { \"ControlName\" \"ImagePanel\" \"fieldName\" \"WinPanelBG\" \"visible\" \"1\" }";
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost($"R {{ {Rows} }}");
+        VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
+        List<string> said = [];
+        hud.Viewport.SoundEmitter = said.Add;
+        HudState state = new(true, true, 0, 100, true, 100, 150, 0f, 2, LocalIndex: 1, Players: [new ScenePlayer(1, 0f, 0f, 0f, 2, 100, 3, LifeState: 0)])
+        {
+            ScoreboardPlayers = [], RoundState = HudState.RoundStateTeamWin, Rules = SceneGameRules.Unsent with { GameType = SceneGameRules.GameTypeArena },
+        };
+
+        Landed(1840).ShouldBeFalse();
+        Landed(900).ShouldBeTrue();
+        hud.ArenaWinPanel.FindChildByName("ArenaWinPanelWinnersPanel")!.Visible.ShouldBeFalse("half of the time to the next round is over");
+        hud.ObjectiveStatus.Visible.ShouldBeFalse("nothing of \"mid\" is there with it");
+        said.ShouldBeEmpty();
+        VguiHud.ListensFor.IsSupersetOf([.. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts]).ShouldBeTrue();
+
+        SceneGameEvent opened = Carry(sought).ArenaWinPanel.ShouldNotBeNull().Fired;
+        Play([opened with { Name = "teamplay_round_start" }, opened with { Name = TfHudArenaNotification.RoundStarts }], []);
+        hud.ArenaWinPanel.Visible.ShouldBeFalse();
+        said.ShouldBe(["Ambient.Siren"]);
+        Play([opened], [new SceneUserMessage(900, 60, new byte[] { 1, 1 }) { Name = SceneUserMessage.HudArenaNotify }]);
+        (hud.ArenaWinPanel.Visible, hud.ArenaNotification.Visible).ShouldBe((true, true));
+
+        bool Landed(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            state = state with { CurTime = sought.Host.CurTime };
+
+            for (int frame = 0; frame < 3; frame++)
+            {
+                Tick();
+                hud.Frame(state, reset: frame == 0);
+            }
+
+            return hud.ArenaWinPanel.Visible;
+        }
+
+        // The clock the panel's ticks run on, which no seek sets back.
+        void Tick()
+        {
+            state = state with { RealTime = state.RealTime + 1f };
+            host.BeginFrame(640, 480);
+        }
+
+        void Play(IReadOnlyList<SceneGameEvent> fired, IReadOnlyList<SceneUserMessage> messages)
+        {
+            for (int frame = 0; frame < 3; frame++)
+            {
+                Tick();
+                hud.Frame(state, frame == 0 ? HudEventFeed.ResolveFrame(fired, string.Empty) : [], userMessages: frame == 0 ? messages : []);
+            }
+        }
+    }
+
     private static HudCarry Carry(DemoPlayback playback) => playback.Host.Hud.ShouldBeOfType<HudCarry>();
 
     /// <summary>

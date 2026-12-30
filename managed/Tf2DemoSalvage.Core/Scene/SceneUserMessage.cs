@@ -39,6 +39,9 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
     /// <summary>`Damage`: how much the recorder lost and from where (tf_hud_damageindicator.cpp:281), B1309.</summary>
     public const string DamageName = "Damage";
 
+    /// <summary>`HudArenaNotify`: a player and a `TF_ARENA_NOTIFICATION_*`, a byte each (tf_hud_arena_notification.cpp:272), B1309.</summary>
+    public const string HudArenaNotify = "HudArenaNotify";
+
     /// <summary>What a `Damage` says; null for any other.</summary>
     public SceneDamage? Damage { get; init; }
 

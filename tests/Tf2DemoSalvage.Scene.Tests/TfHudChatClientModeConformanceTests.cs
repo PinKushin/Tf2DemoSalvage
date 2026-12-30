@@ -51,6 +51,7 @@ public sealed class TfHudChatClientModeConformanceTests
         ["TF_Natascha"] = "Natascha",
         ["TF_Pistol"] = "Pistol",
         ["TF_Hat"] = "Hat",
+        ["TF_Arena_MaxStreak"] = "Team %s1 reached %s2 wins!",
         ["TF_PVE_Player_BuyBack"] = "\u0003%player%\u0001 has bought back for '%credits%' credits!",
         ["TF_PVE_Player_UsedUberBottle"] = "\u0003%player%\u0001 has used their \u0004UBERCHARGE\u0001 Power Up Canteen!",
     };
@@ -296,6 +297,17 @@ public sealed class TfHudChatClientModeConformanceTests
 
         chat.History.Text.ShouldBe("\nBlue has bought back for '150' credits!\nBlue has used their UBERCHARGE Power Up Canteen!");
         heard.ShouldBe(["MVM.PlayerBoughtIn", "MVM.PlayerUsedPowerup"]);
+    }
+
+    /// <summary>Arena's teams are scrambled after so many wins in a row (tf_hud_arena_notification.cpp:118-141); a team that is not there has no line.</summary>
+    [TestCase(2, "\nTeam RED reached 3 wins!")]
+    [TestCase(7, "")]
+    public void HandleGameEvent_AStreakAtItsEnd_IsWritten(int team, string written)
+    {
+        TfHudChat chat = Built();
+        chat.HandleGameEvent(Event("arena_match_maxstreak", ["team", team, "streak", 3]), TfHudChatConformanceTests.State() with { Teams = [new SceneTeam(2), new SceneTeam(3)] });
+
+        chat.History.Text.ShouldBe(written);
     }
 
     /// <summary>A broadcast is for its team, for who watches one of it, or with 255 for all; one of team 0 reaches nobody (`clientmode_shared.cpp:1178-1217`).</summary>

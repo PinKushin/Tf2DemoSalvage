@@ -76,6 +76,9 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     /// <summary>What opened the panel at the end of a round that is up, 15 seconds and more; null while none is (<see cref="TfWinPanel"/>, B1309).</summary>
     public SceneGameEvent? WinPanel { get; private set; }
 
+    /// <summary>The same of arena's, with whether nobody of the winners had died then (<see cref="TfArenaWinPanel"/>, B1309).</summary>
+    public (SceneGameEvent Fired, bool Flawless)? ArenaWinPanel { get; private set; }
+
     /// <summary>
     /// What Mann vs. Machine's status holds of what it heard (B1235): a wave's summary stands for 16 seconds, longer than the HUD's reach, and the server's
     /// last message as long as the server lasts. *Interpolated*: stepped each tick, where the panel steps ten times a second and neither steps nor hears of spies in the freeze cam.
@@ -134,6 +137,7 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         ArgumentNullException.ThrowIfNull(host);
 
         IReadOnlyList<SceneGameEvent> events = host.HudHeard.Events;
+        HudState state = HudStates.WithoutPlayers(host);
         TfMannVsMachineHeard mannVsMachine = MannVsMachine;
 
         // What earlier frames heard is still held for the HUD's reach.
@@ -161,6 +165,11 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
                 WinPanel = events[at].Name == TfWinPanel.Opens ? events[at] : null;
             }
 
+            if (TfArenaWinPanel.ListensFor.Contains(events[at].Name))
+            {
+                ArenaWinPanel = events[at].Name == TfArenaWinPanel.Opens ? (events[at], TfArenaWinPanel.Flawless(state, events[at].GetInt("winning_team"))) : null;
+            }
+
             if (TfMannVsMachineHeard.ListensFor.Contains(events[at].Name))
             {
                 mannVsMachine.Hear(events[at]);
@@ -171,8 +180,6 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         {
             _heard = events[^1].Read;
         }
-
-        HudState state = HudStates.WithoutPlayers(host);
 
         HearMessages(host.HudHeard.Messages, state, ref mannVsMachine);
 
