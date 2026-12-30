@@ -48518,7 +48518,9 @@ The status bar says the demo is mended, and `--mend` and File > Save mended copy
 recordings in one file the first's. *Found in review*: the copy's own walk of the demo knew nothing of a file with two recordings, so one that mended before would not have;
 it is now the walk that opens a demo (`ItemLookAhead`). The watch was in the wrong hand, and the menu refused a demo with no other damage.
 
-*Measured* on the demo: one made for each of the five classes, none refused any more, and a copy written with five entries more.
+*Measured* on the demo: one made for each of the five classes, none refused any more, and a copy written with five entries more. **Exactly five are lost**: the
+recording's table, in the signon and in its `dem_stringtables` block, ends at entry 52, and the first one the server adds later is number 58, so what stood at 53 to 57 came between the start of the recording and its
+first packet. The copy's five stand there, and nothing later lands on them.
 
 **Whether TF2 plays the copy is not known.** Tried on 2026-12-30: today's TF2 refuses it, the damaged original and the whole second map alike, long before any
 entity: `RecvProp type doesn't match server type for DT_ObjectDispenser/"healing_array"`, Valve's change of July 2023, which every older demo meets. No client of

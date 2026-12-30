@@ -33,9 +33,14 @@ internal sealed record DemoBaselines(byte[] Start, long Resume, int Count)
         (long PayloadAt, long End)? tables = null;
 
         // The first block: a mended demo's second has the players alone.
-        while (made.Count > 0 && tables is null && DemoMend.Command(demo, at) is { } step && DemoMend.IsLoadData(step.Type))
+        while (made.Count > 0 && DemoMend.Command(demo, at) is { } step && DemoMend.IsLoadData(step.Type))
         {
-            tables = step.Type == DemoCommandType.StringTables ? (step.PayloadAt, step.Next) : tables;
+            if (step.Type == DemoCommandType.StringTables)
+            {
+                tables = (step.PayloadAt, step.Next);
+                break;
+            }
+
             at = step.Next;
         }
 
