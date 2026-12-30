@@ -1369,16 +1369,26 @@ public sealed class BurstEffects
                 break;
             }
 
+            // `StopParticlesNamed( "drg_fiery_death", true, true )`: all but that, and at once. One that dissolved stops them, and they go out (B1303).
+            (int Tick, bool Ash)? hidden = ClientPhysics.Of(host)?.Dissolves.HiddenAt(body);
+
+            if (hidden is { Ash: true } && system != AshEffect)
+            {
+                continue;
+            }
+
+            int? stops = hidden is { Ash: false } gone ? gone.Tick : null;
+
             if (system == DecapitationBlood)
             {
                 if (_models.AttachmentPoint(body, "head") is { } head)
                 {
-                    _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick));
+                    _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick, StopTick: stops));
                 }
             }
-            else if ((Animates(host, body) ? _models.AbsOrigin(body) : Fallen(body)) is { } at)
+            else if ((Animates(host, body) ? _models.AbsOrigin(body) : Fallen(body) ?? Lying(host, body, hidden)) is { } at)
             {
-                _burstsNow.Add(new ParticleBurst(key, definition, at, corpse.FirstTick)
+                _burstsNow.Add(new ParticleBurst(key, definition, at, corpse.FirstTick, StopTick: stops)
                 {
                     // The boxes are on the bones, and the prop's own pose is where he died: they were posed with this point.
                     Model = () => _models.PosedHitboxes(body) is { } posed ? (posed.Boxes, at.At) : null,
@@ -1393,6 +1403,10 @@ public sealed class BurstEffects
 
     /// <summary>`GetRagdollOrigin()` and no angles, which `RagdollMoved` puts the entity at (`c_baseanimating.cpp:4608-4609`).</summary>
     private ParticleControlPoint? Fallen(int body) => _models.RootBone(body) is { } root ? ParticleControlPoint.Facing(root.At, 0f) : null;
+
+    /// <summary>The same of one that is hidden, whose bones nothing sets up any more; null for one in sight.</summary>
+    private static ParticleControlPoint? Lying(DemoHost? host, int body, (int, bool)? hidden) =>
+        hidden is not null && ClientPhysics.Of(host)?.Corpses.Root(body) is { } root ? ParticleControlPoint.Facing(root, 0f) : null;
 
     /// <summary>The effects `CreateTFRagdoll` makes on a corpse, in its order; none on one in pieces, which it never makes.</summary>
     /// <param name="corpse">The corpse.</param>
@@ -1417,7 +1431,15 @@ public sealed class BurstEffects
         {
             yield return corpse.Team == SceneTeams.Red ? "electrocuted_red" : "electrocuted_blue";
         }
+
+        if (corpse.Ash)
+        {
+            yield return AshEffect;
+        }
     }
+
+    /// <summary>What one that burns to ash is made with, and is all that is left of it (`c_tf_player.cpp:941-945`, `:1447-1448`, B1303).</summary>
+    private const string AshEffect = "drg_fiery_death";
 
     /// <summary>
     /// Whether a corpse spurts: made as a ragdoll, a decapitation, and not an invading robot in Mann vs. Machine

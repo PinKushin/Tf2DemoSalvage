@@ -225,6 +225,7 @@ public sealed class ImpactParticles
         _sparkEffects.Clear();
         _blastEffects.Clear();
         _splashEffects.Clear();
+        _dissolveEffects.Clear();
         _tracerLines.Clear();
         _smokeCells.Clear();
         _steamLight.Clear();
@@ -341,6 +342,7 @@ public sealed class ImpactParticles
         StepSparks(frame.Tick);
         StepBlasts(frame.Tick);
         StepSplashes(frame.Tick);
+        StepDissolves(frame.Tick);
         StepSnow();
     }
 
@@ -557,6 +559,7 @@ public sealed class ImpactParticles
         _sparkEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
         _blastEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
         _splashEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
+        _dissolveEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
 
         // A map's own dust and smoke (B990), the host's: dormant or not, as the effect is in the leaf system and not the entity.
         if (_frame.Host?.Entities is { } entities)
@@ -1007,6 +1010,39 @@ public sealed class ImpactParticles
                 ? world
                 : BulletWater.Surface(from, to, contents);
         }
+    }
+
+    /// <summary>What the dissolving dead throw off (`C_EntityDissolve::DrawModel`, B1303).</summary>
+    private readonly ImpactEffectRunner _dissolveEffects = new();
+
+    /// <summary>How many frames of the dissolving are running, for an instrument.</summary>
+    internal int RunningDissolves => _dissolveEffects.Count;
+
+    private void StepDissolves(int tick)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_frame.Demo is not { } demo || _map is not { Level: { } level } || ClientPhysics.Of(_frame.Host)?.Dissolves is not { } dissolves)
+        {
+            return;
+        }
+
+        IReadOnlyList<DissolveDraw> draws = dissolves.Draws;
+        int first = dissolves.Dropped;
+        _sparkEvents.Clear();
+
+        for (int index = 0; index < draws.Count; index++)
+        {
+            _sparkEvents.Add((first + index, draws[index].Tick, SeededDraw.Of(draws[index].Entity, draws[index].Tick, salt: 7)));
+        }
+
+        // *Interpolated*: from where the view is now, for a frame that passed unseen.
+        (float x, float y, float z) = _frame.Viewing.Origin;
+        (float fx, float fy, float fz) = AngleVectors.Forward(_frame.Viewing.Angles.Pitch, _frame.Viewing.Angles.Yaw);
+        Vector3 eye = new(x, y, z);
+
+        _dissolveEffects.Advance(
+            _sparkEvents, tick, demo.IntervalPerTick, (index, random) => DissolveEffects.Create(draws[index - first], eye, new Vector3(fx, fy, fz), random),
+            WorldTrace(level), _drawEffectsAt);
     }
 
     /// <summary>The world trace the legacy particles collide with — `MASK_SOLID_BRUSHONLY`, terrain included.</summary>

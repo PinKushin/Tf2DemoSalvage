@@ -324,6 +324,7 @@ internal static partial class ClientReads
         bool gibDispenser = false;
         int? wearerTeam = null;
         int playerSkin = 0;
+        bool miniBoss = false;
 
         if (deadIndex is { } modelled && entities.TryGet(modelled, out EntityState? owning))
         {
@@ -334,6 +335,7 @@ internal static partial class ClientReads
             int? deadTeam = PlayerTeam(owning, resource);
             customModel = owning.CustomModel();
             playerSkin = owning.Skin() ?? 0;
+            miniBoss = owning.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0;
             drawnAsDisguise = DrawnAsDisguise(owning, localTeam, deadTeam);
 
             // **What `ValidateModelIndex` drew him as**, which his pieces break from (B766): the dispenser crouched on a
@@ -362,7 +364,7 @@ internal static partial class ClientReads
 
         return new SceneRagdoll(
             corpse.EntityIndex, corpse.SerialNumber, playerClass, team, x, y, z,
-            gib, burning, feign, disguised, tick, CorpseFeed.Open, facing, corpse.DamageCustom(),
+            SceneRagdoll.Gibbed(corpse.DamageCustom(), gib), burning, feign, disguised, tick, CorpseFeed.Open, facing, corpse.DamageCustom(),
             deadIndex, worn, corpse.RagdollOnGround(),
             corpse.RagdollGold(), corpse.RagdollIce(),
 
@@ -377,6 +379,8 @@ internal static partial class ClientReads
             Gear = paired,
             PlayerSkin = playerSkin,
             Electrocuted = corpse.RagdollElectrocuted(),
+            Ash = corpse.RagdollAsh(),
+            MiniBoss = miniBoss,
         };
     }
 

@@ -308,6 +308,7 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
         }
 
         ClientPhysics.Of(host)?.Corpses.LeaveOutRefused(into);
+        ClientPhysics.Of(host)?.Dissolves.Dress(into);
     }
 
     /// <summary>The tick <see cref="PropsInto"/> last filled at.</summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 
@@ -211,6 +212,48 @@ public sealed class CorpseBodies
         CorpseSeed? seed = poser.SeedCorpse(body, clock.CurTickAt(tick) * (double)interval);
         _posers.Add(poser);
         return seed;
+    }
+
+    /// <summary>The hitboxes of a body and of what it wears, where they stand (`HitboxToWorldTransforms`), and where each entity does (B1303).</summary>
+    /// <param name="body">The body.</param>
+    /// <param name="worn">What follows it.</param>
+    /// <param name="frame">The frame.</param>
+    /// <returns>Those that have any.</returns>
+    internal IReadOnlyList<(int Entity, Vector3 Origin, IReadOnlyList<ModelHitbox> Boxes)> Boxes(
+        CorpseBody body, IReadOnlyList<SceneProp> worn, PhysicsFrame frame)
+    {
+        // One whose death animation still plays is no ragdoll, and stands as it plays.
+        if ((body.Gib ? body.Standing() : body.Prop ?? body.Waiting) is not { } prop)
+        {
+            return [];
+        }
+
+        List<(int, Vector3, IReadOnlyList<ModelHitbox>)> found = [];
+        EntityModelSet poser = Rent(prop, frame.Tick, frame.Interval, frame.Clock);
+        List<SceneProp> posed = [prop, .. worn.Where(item => poser.HoldForTrace(item.ModelPath, Geometry))];
+        poser.BeginTracePoses();
+
+        if (poser.PoseForTrace(posed, Geometry, frame.Clock.CurTickAt(frame.Tick) * (double)frame.Interval))
+        {
+            Vector3 origin = new(prop.Pose.X, prop.Pose.Y, prop.Pose.Z);
+
+            if (body is { Gib: false, Ragdoll: { } ragdoll })
+            {
+                poser.PoseByRagdoll(prop.EntityIndex, ragdoll);
+                origin = ragdoll.State()[0].Position;
+            }
+
+            foreach (SceneProp one in posed)
+            {
+                if (poser.PosedHitboxes(one.EntityIndex) is { } on)
+                {
+                    found.Add((one.EntityIndex, origin, on.Boxes));
+                }
+            }
+        }
+
+        _posers.Add(poser);
+        return found;
     }
 
     private EntityModelSet Rent(SceneProp body, int tick, float interval, ClientClock clock)

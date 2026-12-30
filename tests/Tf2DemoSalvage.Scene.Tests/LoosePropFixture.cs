@@ -76,13 +76,22 @@ internal static class LoosePropFixture
     /// <param name="speed">How fast it goes along x.</param>
     /// <param name="gib">`m_bGib`.</param>
     /// <param name="effects">What the server sends in it.</param>
-    public static byte[] DemoOfADeath(float height, float speed, bool gib, params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+    public static byte[] DemoOfADeath(float height, float speed, bool gib, params SyntheticEffects.Effect[] effects) =>
+        DemoOfADeath(height, speed, gib, [], effects);
+
+    /// <summary>The same, with more said of the corpse.</summary>
+    /// <param name="height">How high.</param>
+    /// <param name="speed">How fast it goes along x.</param>
+    /// <param name="gib">`m_bGib`.</param>
+    /// <param name="more">Its other numbers, by name.</param>
+    /// <param name="effects">What the server sends in it.</param>
+    public static byte[] DemoOfADeath(float height, float speed, bool gib, (string Name, int Value)[] more, params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [
             new SyntheticEffects.Placed(Swinger, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9000f, 0f, Red)),
             new SyntheticEffects.Placed(Runner, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9500f, 0f, Red)),
             new SyntheticEffects.Placed(
                 Corpse, SyntheticEffects.RagdollClass,
-                new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                new Dictionary<string, PropertyValue>(more.Select(static one => KeyValuePair.Create(one.Name, PropertyValue.FromInt(one.Value))), StringComparer.Ordinal)
                 {
                     ["m_iClass"] = PropertyValue.FromInt(3),
                     ["m_iTeam"] = PropertyValue.FromInt(Red),

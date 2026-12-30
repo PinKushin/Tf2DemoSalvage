@@ -188,11 +188,11 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         if (!ReferenceEquals(now, Level) || World is not { } world)
         {
             Level = now;
-            float gravity = host.ConVars.Number("sv_gravity");
-            World = world = now.Environment(host.IntervalPerTick, float.IsFinite(gravity) ? gravity : PhysicsEnvironment.DefaultGravity);
+            World = world = now.Environment(host.IntervalPerTick, GravityOf(host));
             Props.RecreateAll(host, now, world);
             Corpses.Clear();
             Splashes.Forget();
+            Dissolves.Clear();
         }
 
         PhysicsFrame frame = PhysicsFrame.Of(host);
@@ -201,12 +201,24 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         Listen(now);
         Corpses.Leave(frame, host.Corpses.All);
         Props.Fade(host);
+        Dissolves.Think(frame, host.Corpses.All, Corpses, GravityOf(host), entity => EndEffects(host, entity));
 
         // `Simulate( frametime * cl_phys_timescale.GetFloat() )`.
         Simulate(frame with { FrameTime = frame.FrameTime * MapClientProps.Number("cl_phys_timescale", host.Entities?.ClientConVars) }, world);
         Splash(host, frame, world);
         StartEffects(host);
+        Dissolves.Draw(frame, Corpses, now.Corpses);
     }
+
+    /// <summary>`GetCurrentGravity()`.</summary>
+    private static float GravityOf(DemoHost host)
+    {
+        float gravity = host.ConVars.Number("sv_gravity");
+        return float.IsFinite(gravity) ? gravity : PhysicsEnvironment.DefaultGravity;
+    }
+
+    /// <summary>Those a plasma weapon killed, and those who burn to ash (B1303).</summary>
+    public ClientDissolves Dissolves { get; } = new();
 
     /// <summary>What its dead splash as they fall into water (`CCollisionEvent::FluidStartTouch`, B1074).</summary>
     public BodySplashes Splashes { get; } = new();
@@ -270,7 +282,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         foreach (int entity in gone)
         {
             _known.Remove(entity);
-            End(entity);
+            EndEffects(host, entity);
         }
 
         void Look(int entity, int which)
@@ -282,7 +294,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
             }
 
             _known[entity] = which;
-            End(entity);
+            EndEffects(host, entity);
             ScenePose at = stands.Pose;
             if (entities.StartPiece(entity, stands.ModelPath, (host.CurTime, at.X, at.Y, at.Z), (at.Pitch, at.Yaw, at.Roll)) is { } piece)
             {
@@ -290,12 +302,14 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
             }
         }
 
-        void End(int entity)
+    }
+
+    /// <summary>Ends the effects of one of them, which go out by themselves.</summary>
+    private void EndEffects(DemoHost host, int entity)
+    {
+        if (Effecting.Remove(entity, out ClientEntity? piece))
         {
-            if (Effecting.Remove(entity, out ClientEntity? piece))
-            {
-                entities.EndPiece(piece);
-            }
+            host.Entities?.EndPiece(piece);
         }
     }
 

@@ -164,6 +164,12 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         _frame.AddRange(MedigunSounds.For(acts, at.Scripts, at.MedigunMode, act));
         Weapons(host, list, weapons.Acts, at);
         _frame.AddRange(DecapitationSounds.For(corpses, at.Scripts, corpse));
+
+        if (ClientPhysics.Of(host) is { } physics)
+        {
+            _frame.AddRange(DissolveSounds.For(host.PlaybackTick, corpses, physics.Dissolves.Begun, at.Scripts));
+        }
+
         Simulated(host, list, at);
         Tumbled(host, at);
         Landed(host, list, at, impacts, impact, dispatches, dispatch);

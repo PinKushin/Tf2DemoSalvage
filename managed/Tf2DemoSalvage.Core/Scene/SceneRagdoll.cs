@@ -237,6 +237,32 @@ public readonly record struct SceneRagdoll(
     /// <summary>`m_bElectrocuted`: killed by a medic's charged attack, whose sparks it is made with (`c_tf_player.cpp:934-940`, B1092).</summary>
     public bool Electrocuted { get; init; }
 
+    /// <summary>`m_bBecomeAsh`: half a second after it is made it is gone, and its ash is left (`c_tf_player.cpp:941-945`, `:1435-1465`, B1303).</summary>
+    public bool Ash { get; init; }
+
+    /// <summary>Its player's `IsMiniBoss()`: a giant robot, which nothing dissolves.</summary>
+    public bool MiniBoss { get; init; }
+
+    /// <summary><c>TF_DMG_CUSTOM_PLASMA</c> (`tf_shareddefs.h:1227`): a Cow Mangler's, a Righteous Bison's or a Pomson's kill.</summary>
+    public const int PlasmaDamage = 46;
+
+    /// <summary><c>TF_DMG_CUSTOM_PLASMA_CHARGED</c> (`:1228`): the Cow Mangler's charged shot, which blows its victim to pieces that dissolve.</summary>
+    public const int ChargedPlasmaDamage = 47;
+
+    /// <summary>`m_bDissolving`, as `C_TFRagdoll::OnDataChanged` sets it (`c_tf_player.cpp:1202-1222`, B1303).</summary>
+    public bool Dissolves => DamageCustom is PlasmaDamage or ChargedPlasmaDamage && !Ash && !MiniBoss;
+
+    /// <summary>`m_bGib`, which a plasma kill overrules either way whatever was sent (`c_tf_player.cpp:1202-1222`, B1303).</summary>
+    /// <param name="damageCustom">`m_iDamageCustom`.</param>
+    /// <param name="sent">The flag as sent.</param>
+    /// <returns>Whether it is in pieces.</returns>
+    public static bool Gibbed(int? damageCustom, bool sent) => damageCustom switch
+    {
+        PlasmaDamage => false,
+        ChargedPlasmaDamage => true,
+        _ => sent,
+    };
+
     /// <summary>The player's own `m_nSkin` then, which his pieces and a thrown hat are given (`:7506`, `:7607`); 0 when unsent.</summary>
     public int PlayerSkin { get; init; }
 

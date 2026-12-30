@@ -13,6 +13,7 @@ using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
+using Tf2DemoSalvage.Scene.Tests;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -54,7 +55,7 @@ public sealed class BurstEffectsStepTests
         ExplosionEffects.DefaultEffect, "bullet_tracer01_red", BloodEffects.Impact, BloodEffects.Spray, BloodEffects.SprayFar,
         "water_bulletsplash01", SentryMuzzleFlash.Level1, SentryMuzzleFlash.Level2, "rocketjump_smoke", "muzzle_scattergun",
         WeaponMuzzleFlashes.BackblastSystem, "test_finished", "blood_decap",
-        "burningplayer_corpse", "electrocuted_blue",
+        "burningplayer_corpse", "electrocuted_blue", "drg_fiery_death",
     }.ToDictionary(
         static name => name,
         static name => new ParticleSystem(
@@ -632,8 +633,43 @@ public sealed class BurstEffectsStepTests
 
         BurstEffects.MadeWith(all).ShouldBe(["xms_icicle_impact_dryice", "burningplayer_corpse", "electrocuted_red"]);
         BurstEffects.MadeWith(all with { Team = Blue, Ice = false, Burning = false }).ShouldBe(["electrocuted_blue"]);
-        BurstEffects.MadeWith(all with { Gib = true }).ShouldBeEmpty();
+        BurstEffects.MadeWith(all with { Ice = false, Ash = true }).ShouldBe(["burningplayer_corpse", "electrocuted_red", "drg_fiery_death"]);
+        BurstEffects.MadeWith(all with { Gib = true, Ash = true }).ShouldBeEmpty();
         BurstEffects.MadeWith(Corpse(90, null)).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// One that burns to ash is hidden half a second on: its flames go with it at once, and the ash stays where its body lies, though nothing poses it any
+    /// more (`c_tf_player.cpp:1435-1465`). One that dissolves stops its flames as it is gone, and they go out by themselves (`c_entitydissolve.cpp:578`), B1303.
+    /// </summary>
+    [TestCase("m_bBecomeAsh", 1, 33)]
+    [TestCase("m_iDamageCustom", SceneRagdoll.PlasmaDamage, 134)]
+    public void StepOver_ACorpseThatIsHidden_KeepsItsAshAloneOrStopsItsFlames(string how, int value, int hidden)
+    {
+        const string Flames = "burningplayer_corpse";
+        const string Ash = "drg_fiery_death";
+        bool ash = value == 1;
+        byte[] demo = LoosePropFixture.DemoOfADeath(60f, 0f, gib: false, [("m_bBurning", 1), (how, value)]);
+        ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent()) with { Corpses = LoosePropFixture.JointedBodies() };
+        DemoMoments moments = Hosted.On(demo, new DemoPlayback(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level) }, 0.25));
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        const int Body = RagdollProps.FirstCorpseEntityIndex;
+        const int Dies = LoosePropFixture.Death;
+
+        Through(moments, [.. Enumerable.Range(Dies - 5, hidden + 5).Select(static tick => (double)tick)]).Count.ShouldBe(1);
+        models.Roots[Body] = ParticleControlPoint.Facing(new Vector3(1f, 2f, 3f), 0f);
+        bursts.StepOver(Bleeding(moments, Dies + hidden - 1) with { Seeked = true }, World());
+        bursts.Bursts.Select(static burst => (burst.Definition.Name, burst.StopTick)).ShouldBe(ash ? [(Flames, null), (Ash, null)] : [(Flames, null)]);
+
+        Through(moments, Dies + hidden);
+        models.Roots.Clear();
+        bursts.StepOver(Bleeding(moments, Dies + hidden) with { Seeked = true }, World());
+
+        Vector3 root = ClientPhysics.Of(moments.Host)!.Corpses.Root(Body)!.Value;
+        bursts.Bursts.Select(static burst => (burst.Definition.Name, burst.StopTick, burst.At.At)).ShouldBe(
+            [ash ? (Ash, (int?)null, root) : (Flames, Dies + hidden, root)]);
     }
 
     /// <remarks>**An ordinary corpse spurts nothing** (`c_tf_player.cpp:1239`), its body answering a head as the bleeding one's does.</remarks>
