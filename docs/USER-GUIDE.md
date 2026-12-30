@@ -453,6 +453,11 @@ it: the viewer only reads its models, and some of these copies come with a chang
 viewer plays up to that place and ends there, as TF2 does. Another copy of the file may be whole. If it says *this file could not be read*, nothing plays,
 and the log says why.
 
+**The status bar says *mended*.** The file is damaged in a way the viewer can put right: two servers recorded into it at once, so that a few bytes near its
+start are lost or doubled. It plays whole. A lost byte is stood in for by a `?` in one of the game's own names, and the list of players near the start of the file is left
+out, since it is the other server's: whoever joined after the recording began has his name, and one who was there before has none. File > Save mended copy writes
+the mended demo to a new file, which other programs can read. The damaged file is never changed.
+
 **The map is missing.** If your install lacks the map, the viewer downloads it to
 `%LOCALAPPDATA%\Tf2DemoSalvage\maps`. It also downloads the older version of a map when your demo was recorded on
 one, and keeps the versions side by side. If that version cannot be found, the one you have is drawn and the status bar

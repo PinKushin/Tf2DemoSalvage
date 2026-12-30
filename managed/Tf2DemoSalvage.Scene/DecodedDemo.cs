@@ -6,6 +6,7 @@ using System.IO;
 using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Logging;
@@ -62,6 +63,9 @@ public sealed record DecodedDemo(LoadedDemo Demo)
         }
     }
 
+    /// <summary>What was mended of a damaged file as it was read (D309); null for nothing.</summary>
+    public string? Mended { get; init; }
+
     /// <summary>The model facts the demo's hosts read at the update that sets a model (B870).</summary>
     public IModelFacts? Models { get; init; }
 
@@ -98,12 +102,13 @@ public sealed record DecodedDemo(LoadedDemo Demo)
             (loaded.LengthWasMeasured ? ", length measured (truncated)" : string.Empty));
 
         DemoPreRead? preRead = null;
+        DemoMend? mend = null;
         CarriedItems items = [];
         Action<double> report = Logged(progress, demo, Path.GetFileName(path));
 
         try
         {
-            byte[] bytes = File.ReadAllBytes(path);
+            byte[] bytes = DemoFile.ReadAllBytes(path, out mend);
             DemoPreRead read;
             using (demo.Time("pre-reading the demo"))
             {
@@ -130,8 +135,14 @@ public sealed record DecodedDemo(LoadedDemo Demo)
             demo.LogWarning(failure, "{Message}", "pre-reading the demo");
         }
 
+        if (mend is not null)
+        {
+            demo.LogWarning("{Message}", mend.Said);
+        }
+
         return new DecodedDemo(loaded)
         {
+            Mended = mend?.Said,
             Items = items,
             PreRead = preRead,
             Interpolation = preRead?.Interpolation(interp ?? new ClientInterp()),

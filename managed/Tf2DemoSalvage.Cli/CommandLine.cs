@@ -69,6 +69,9 @@ public sealed record CommandLine
     /// </remarks>
     public bool Compile { get; init; }
 
+    /// <summary>Whether to write a mended copy of a damaged demo (D309); like <see cref="Compile"/>, a direction and not a format.</summary>
+    public bool Mend { get; init; }
+
     /// <summary>What to write.</summary>
     public OutputFormat Format { get; init; }
 
@@ -111,6 +114,7 @@ public sealed record CommandLine
         string? outputPath = null;
         OutputFormat format = OutputFormat.Dump;
         bool compile = false;
+        bool mend = false;
         bool entities = false;
         int limit = 0;
         Verbosity verbosity = Verbosity.Normal;
@@ -154,6 +158,10 @@ public sealed record CommandLine
 
                 case "-c" or "--compile":
                     compile = true;
+                    break;
+
+                case "-m" or "--mend":
+                    mend = true;
                     break;
 
                 case "-v" or "--verbose":
@@ -201,6 +209,11 @@ public sealed record CommandLine
             return Invalid("--compile needs -o: a demo cannot go to standard output");
         }
 
+        if (mend && (outputPath is null || compile))
+        {
+            return Invalid(compile ? "--mend and --compile are two different things to do" : "--mend needs -o: a demo cannot go to standard output");
+        }
+
         return new CommandLine
         {
             DemoPath = demoPath,
@@ -209,6 +222,7 @@ public sealed record CommandLine
             IncludeEntities = entities,
             EntitySnapshotLimit = limit,
             Compile = compile,
+            Mend = mend,
             Verbosity = verbosity,
         };
     }

@@ -56,6 +56,9 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     /// <summary>Automation id of the File &gt; Export assembly item.</summary>
     public const string ExportItemId = "ExportMenuItem";
 
+    /// <summary>Automation id of the File &gt; Save mended copy item (D309).</summary>
+    public const string MendItemId = "MendMenuItem";
+
     /// <summary>Automation id of the File &gt; TF2 folder item (D210).</summary>
     public const string GameFolderItemId = "GameFolderMenuItem";
 
@@ -768,6 +771,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
                 // Posted, so the menu's click returns and the menu closes before the modal dialog
                 // opens; a dialog shown inside the click left UIA's Invoke waiting on it.
                 ExportDemo: () => BeginInvoke(ExportDemo),
+                SaveMended: () => BeginInvoke(SaveMended),
                 CompileDemo: () => BeginInvoke(CompileDemo),
                 Exit: Close,
                 SetFullScreen: SetFullScreen,
@@ -2102,6 +2106,30 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         if (ShowModal(dialog) == DialogResult.OK)
         {
             _session.Export(dialog.FileName);
+        }
+    }
+
+    /// <summary>Writes the open demo as it was mended — the CLI's <c>--mend</c> — to a new file the user picks.</summary>
+    private void SaveMended()
+    {
+        if (_session.OfferMended() is not { } suggested)
+        {
+            return;
+        }
+
+        using SaveFileDialog dialog = new()
+        {
+            Filter = "Source demos (*.dem)|*.dem|All files (*.*)|*.*",
+            Title = "Save mended copy",
+            FileName = suggested,
+
+            // No file is written over, so there is nothing to ask about.
+            OverwritePrompt = false,
+        };
+
+        if (ShowModal(dialog) == DialogResult.OK)
+        {
+            _session.SaveMended(dialog.FileName);
         }
     }
 

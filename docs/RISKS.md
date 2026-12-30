@@ -48382,12 +48382,18 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
-## B1295 — the corn of `cp_granary` is drawn near black (2026-12-29) — OPEN
+## B1295 — the corn of `cp_granary` is drawn near black (2026-12-29) — CLOSED 2026-12-29, no fault: TF2 draws it so
+
+*Seen* side by side with TF2 (Direct3D 9, frag-video settings) from the same place: as black, as speckled, the same shape. As it was filed:
 
 *Seen* in old demos from the map's overview camera (0 0 512, pitch 35): the row of `models/props_foliage/corn_plant01.mdl` at 832 -736 -405 is near black, and speckled below. The same in beta.76, so nothing of this release. *Not compared with TF2 yet*; it may be so there.
 *Read*, and not the cause: its first material has `$translucent` and `$alphatest`, which TF2 draws as we do, tested and not blended, since `EvaluateBlendRequirements` leaves a tested texture's alpha out (`BaseVSShader.cpp:1589-1591`). Its lighting has not been looked at.
 
-## B1294 — a damaged demo ends at the damage, though the recording goes on after it (2026-12-29) — OPEN, above Valve
+## B1294 — a damaged demo ends at the damage, though the recording goes on after it (2026-12-29) — OPEN, gated parts merge (D278): damage in the load data is mended (branch `fix/b1294-mend`); damage behind it is left
+
+**Mended** (D309): `DemoMend` finds the splice and rewrites the string tables across it, and everything that reads a demo opens it through `DemoFile`; the assembly text alone has the file's own bytes. `--mend` and File > Save mended copy write what is read. The player list in the tables is emptied, as it is the other server's.
+*Seen*: `163984_auto-20120825-1303-cp_badlands`, tick 147200, through a player's eyes, all twelve names right. Tests: `DemoMendTests`, `SaveMended_OfADemoTwoServersWrote_WritesACopyThatIsWhole`.
+*Left*: `auto-20120824-2104-cp_granary`, whose lost 26 bytes held a count; the seven files that break off behind their load data and go on at another tick; a name from a server log for a player who was there before the recording began. As it was filed and measured:
 
 *Asked by the owner* of B1293's files: *"can we fix it somehow?"*. *Measured* over the 113 files of the i46 archive, by looking after each damaged place for twelve commands in a row that are whole and in order: 12 are damaged, and 98.67 to 100 percent of each is readable commands.
 Five are damaged only in the load data at the start, some 11 KB from within `dem_stringtables` to the signon's end, and the packets after it run on; in `163984_auto-20120825-1303-cp_badlands` they are all 56,661 the header states, ticks 1 to 226,663. In the other seven the packets break off and go on at another tick, forwards or back.
@@ -48395,7 +48401,14 @@ Most breaks lie within a few hundred bytes of a multiple of 65,536, and so does 
 
 The engine itself goes on after one kind of damage: of a payload whose length is below zero it reads nothing and takes the next byte for a command (`0x1800bf8a0`, `0x1800741e0`), and ours ends there. *Not seen* to matter: in the one file here that has one, `163984_auto-20120825-1536-cp_granary`, what follows is no command.
 
-*To find out*: whether the string tables and baselines of the damaged start can be read up to the damage and the rest taken from what follows, or from another demo of the same server and map (then said so on screen); and whether a packet after a break is of the same server, since entity deltas mean nothing without the snapshot they count from.
+**The start is mended by a splice** (*measured*, on copies): in all five the string tables break at 458,752, seven times 65,536: from there the bytes are another writer's, whose load data had a few bytes more or less before that place. 1 byte is missing in `163984_auto-20120825-1303-cp_badlands` and in `auto-20120824-2308-cp_gullywash_final1`,
+2 are too many in `auto-20120824-2102-cp_granary` and 462 in `auto-20120824-1952-cp_badlands`. With as many put in or taken out there, the tables' own walk ends at their stated size, and the signon commands after them run to the first packet; two healthy demos do the same with none. `auto-20120824-2104-cp_granary`, 26 missing, does not read yet.
+In the healthy demo of the same map and server build every byte before 458,752 is the same, and every one after it stands one further on. How to know the splice without a healthy demo: the signon commands are found by trying places near the break until they run on to `dem_synctick` and a packet, and the last multiple of 65,536 before the break is the seam.
+
+**The players' names need no log where the server recorded before they came**: the player list in the load data is the other server's, and `player_connect` has each one's name, slot and Steam ID. In the mended `1303` they are all twelve of a whole match, 276 kills and `tf_game_over`. So a mended demo's roster starts empty and is filled by its events; a player who was there from the start
+has no name in it, and for him there is the server log (D309).
+
+*To find out*, as it was first written: whether the string tables and baselines of the damaged start can be read up to the damage and the rest taken from what follows, or from another demo of the same server and map (then said so on screen); and whether a packet after a break is of the same server, since entity deltas mean nothing without the snapshot they count from.
 The file is never written to: this is the viewer reading past damage, not demo repair (D1).
 
 ## B1293 — a damaged demo opens and plays nothing, and nobody is told why (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1293-damaged-demo`)

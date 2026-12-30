@@ -98,7 +98,7 @@ public static class DemoCommandReader
     /// <remarks>
     /// For a reader that is reopened rather than held: a demo player's snapshot resumes by enumerating again (D283 step 4),
     /// and holding the bytes instead is the whole file for the demo's life. A tail cut off mid-command ends it, as
-    /// <see cref="Read(Stream, Action{long, string})"/> does.
+    /// <see cref="Read(Stream, Action{long, string})"/> does; a damaged one that can be mended is read mended (<see cref="DemoFile"/>).
     /// </remarks>
     public static IEnumerable<DemoCommand> ReadFile(string path)
     {
@@ -108,7 +108,7 @@ public static class DemoCommandReader
 
     private static IEnumerable<DemoCommand> ReadFileCore(string path)
     {
-        using FileStream stream = File.OpenRead(path);
+        using Stream stream = DemoFile.OpenRead(path);
         stream.Seek(DemoHeader.SizeBytes, SeekOrigin.Begin);
         foreach (DemoCommand command in ReadStream(stream, null))
         {

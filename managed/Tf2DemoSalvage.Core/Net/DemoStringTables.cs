@@ -56,6 +56,39 @@ public static class DemoStringTables
         return tables;
     }
 
+    /// <summary>Writes a block at the layout <see cref="Read"/> reads, with no client-side entries.</summary>
+    /// <param name="tables">The tables, in order.</param>
+    /// <returns>The command's payload.</returns>
+    public static byte[] Write(IReadOnlyList<DemoStringTable> tables)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+
+        BitWriter writer = new();
+        writer.Write((uint)tables.Count, 8);
+
+        foreach (DemoStringTable table in tables)
+        {
+            writer.WriteString(table.Name);
+            writer.Write((uint)table.Entries.Count, 16);
+
+            foreach (StringTableEntry entry in table.Entries)
+            {
+                writer.WriteString(entry.Text ?? string.Empty);
+                writer.WriteBit(entry.UserData.Count > 0);
+
+                if (entry.UserData.Count > 0)
+                {
+                    writer.Write((uint)entry.UserData.Count, 16);
+                    writer.WriteBytes([.. entry.UserData]);
+                }
+            }
+
+            writer.WriteBit(false);
+        }
+
+        return writer.Build();
+    }
+
     /// <summary>Every table in the block, as the create that would have built it.</summary>
     /// <param name="payload">The command's payload.</param>
     /// <returns>One decoded, uncompressed create per table, in block order.</returns>

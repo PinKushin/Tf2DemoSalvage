@@ -71,7 +71,7 @@ public sealed class MainFormTests
         file.DropDownItems.OfType<ToolStripMenuItem>()
             .Select(item => item.Name)
             .ShouldBe([
-                MainForm.OpenDemoItemId, MainForm.ExportItemId, MainForm.CompileItemId, MainForm.GameFolderItemId,
+                MainForm.OpenDemoItemId, MainForm.MendItemId, MainForm.ExportItemId, MainForm.CompileItemId, MainForm.GameFolderItemId,
                 MainForm.OldGameFolderItemId, MainForm.ExitItemId]);
     }
 

@@ -3518,6 +3518,34 @@ public sealed class ViewerSessionTests
         (await File.ReadAllBytesAsync(rebuilt).ConfigureAwait(false)).ShouldBe(await File.ReadAllBytesAsync(demo).ConfigureAwait(false));
     }
 
+    /// <summary>A damaged demo opens mended and says so, and its mended copy is a new file that needs no mending (D309).</summary>
+    [Test]
+    public async Task SaveMended_OfADemoTwoServersWrote_WritesACopyThatIsWhole()
+    {
+        string damaged = Path.Combine(_folder, "lan.dem"), copy = Path.Combine(_folder, "copy.dem");
+        byte[] bytes = Core.Tests.TwoWriterDemo.Bytes(-1);
+
+        // The header's map (`demoheader_t.mapname`): the one this folder has.
+        bytes.AsSpan(536, 260).Clear();
+        System.Text.Encoding.ASCII.GetBytes(Map).CopyTo(bytes, 536);
+        await File.WriteAllBytesAsync(damaged, bytes).ConfigureAwait(false);
+        using Rig rig = Build();
+        rig.Session.OfferMended().ShouldBeNull();
+        rig.Window.Status.ShouldBe("Open a demo first.");
+
+        (await rig.Session.Presenter.LoadDemoAsync(damaged).ConfigureAwait(false)).Message.ShouldContain("(mended: 1 byte of its load data lost");
+        rig.Session.OfferMended().ShouldBe("lan-mended.dem");
+        rig.Session.SaveMended(copy);
+        (await rig.Session.FileWork.ConfigureAwait(false)).ShouldStartWith($"Saved {copy}: mended: 1 byte");
+
+        rig.Session.SaveMended(copy);
+        (await rig.Session.FileWork.ConfigureAwait(false)).ShouldStartWith("Failed: ", customMessage: "a file that is there is left alone");
+
+        (await rig.Session.Presenter.LoadDemoAsync(copy).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.OfferMended().ShouldBeNull();
+        rig.Window.Status.ShouldBe(ViewerPresenter.NeedsNoMending);
+    }
+
     /// <remarks>
     /// **The path a dialog returned is logged as the work starts** (B558): a UI test whose save dialog stayed open after OK
     /// left the viewer's log with the press and nothing after it, so whether the dialog ever answered was unreadable. The
