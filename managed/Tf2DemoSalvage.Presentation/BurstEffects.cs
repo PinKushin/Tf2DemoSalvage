@@ -1196,7 +1196,7 @@ public sealed class BurstEffects
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if ((_frame.Entities?.Physics as ClientPhysics)?.Splashes.All is not { Count: > 0 } splashes ||
-            !systems.TryGetValue(ImpactEffects.SlimeSplashSystem, out ParticleSystem? definition))
+            !systems.TryGetValue(ImpactEffects.SlimeSplash(4f), out ParticleSystem? definition))
         {
             return;
         }
@@ -2874,6 +2874,15 @@ public sealed class BurstEffects
         // which is only how far back a seek replays it.
         foreach ((int index, SceneEffectDispatch dispatch) in _particleDispatchesNow)
         {
+            // One the server sends in slime (B1074); in water they are <see cref="ImpactParticles"/>'.
+            if ((dispatch.Flags & ImpactEffects.InSlime) != 0 && ImpactEffects.IsSplash(dispatches.Names.Name(dispatch.Name)) &&
+                systems.TryGetValue(ImpactEffects.SlimeSplash(dispatch.Scale), out ParticleSystem? slime))
+            {
+                Vector3 splashed = new(dispatch.Origin.X, dispatch.Origin.Y, dispatch.Origin.Z);
+                _burstsNow.Add(new ParticleBurst(ParticleDispatchKeys + index, slime, ParticleControlPoint.Unoriented(splashed), dispatch.Tick));
+                continue;
+            }
+
             // Finished, it is offered as it last was (B577): a point fixed at first sight, so a fresh build offers the same.
             if ((dispatch.Flags & DispatchFromEntity) == 0 &&
                 !Reoffer(ParticleDispatchKeys + index) &&

@@ -242,6 +242,7 @@ public sealed class IvpFluidConformanceTests
         world.Simulation.Wake(cube.Bodies[0].Unit.ShouldNotBeNull());
         Middle(world, cube).ShouldBe(Surface, 0.1f);
         cube.Bodies[0].Controllers.FindAll(static controller => controller is IvpBuoyancyController).Count.ShouldBe(1);
+        world.TakeFluidTouches().Count.ShouldBe(1, "the game is told of it as it came in, and not again as it woke");
     }
 
     private static void Run(IvpRagdollWorld world, int ticks)

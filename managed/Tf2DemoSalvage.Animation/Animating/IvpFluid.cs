@@ -68,6 +68,9 @@ public sealed class IvpFluid : IIvpPhantomListener
 
     private const float MetresPerInch = 0.0254f;
 
+    /// <summary>An object's `+0x78` while it sleeps.</summary>
+    private const int Asleep = 8;
+
     /// <summary><c>DAT_1800ed2fc</c>, <c>5.0f</c>.</summary>
     private const float SmallestVolume = 5f;
 
@@ -85,8 +88,18 @@ public sealed class IvpFluid : IIvpPhantomListener
         IvpBuoyancyController controller = new(this, core);
         _controllers[core] = controller;
         IvpSimulationUnit.Register(core, controller);
-        _entered?.Invoke(this, core);
+
+        if (!_slept.Remove(core))
+        {
+            _entered?.Invoke(this, core);
+        }
     }
+
+    /// <summary>
+    /// The phantom's <c>+0x70</c>: who fell asleep in it, of whom the game is not told again as it wakes (<c>FUN_18008ae50</c>). *Not carried*: one that is
+    /// revived and is not inside is forgotten (<c>FUN_18008ad40</c>); a sleeper is woken where it lies, so it is.
+    /// </summary>
+    private readonly HashSet<IvpRigidBody> _slept = [];
 
     /// <inheritdoc/>
     public void CoreLeft(IvpRigidBody core)
@@ -95,6 +108,11 @@ public sealed class IvpFluid : IIvpPhantomListener
 
         if (_controllers.Remove(core, out IvpBuoyancyController? controller))
         {
+            if (core.Objects.Exists(static one => one.MovementState == Asleep))
+            {
+                _slept.Add(core);
+            }
+
             core.Controllers.Remove(controller);
             core.Unit?.RebuildEntries();
         }

@@ -93,7 +93,7 @@ public sealed class ImpactParticlesTests
                 new(Victim, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(300f, 0f, 0f, Blue)),
                 .. more,
             ],
-            [string.Empty, "Tracer"],
+            [string.Empty, "Tracer", "watersplash", "waterripple"],
             [],
             changes,
             effects));
@@ -789,6 +789,32 @@ public sealed class ImpactParticlesTests
         Black(burning).ShouldBe(0);
         Black(At(fired + 1, dark)).ShouldBe(4 + 8 + 32);
         At(fired + 270, bright).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// What the server saw fall into water (`SplashCallback`, `fx_water.cpp:415`; B1074): sixteen drops and eight gouts, and no ring where the map has no
+    /// water; in slime they are a particle system and not these, and a `waterripple` is a ring alone.
+    /// </summary>
+    [TestCase(2, 0, 24)]
+    [TestCase(2, 1, 0)]
+    [TestCase(3, 0, 0)]
+    public void StepOver_ASplashTheServerSent_ThrowsUpItsDropsAndGouts(int effect, int flags, int quads)
+    {
+        DemoMoments played = Timeline(Effect(
+            100,
+            "CTEEffectDispatch",
+            ("m_iEffectName", PropertyValue.FromInt(effect)),
+            ("m_vOrigin[0]", PropertyValue.FromFloat(500f)),
+            ("m_vOrigin[2]", PropertyValue.FromFloat(64f)),
+            ("m_fFlags", PropertyValue.FromInt(flags)),
+            ("m_flScale", PropertyValue.FromFloat(8f))));
+        int tick = Hosted.Fired(played).ShouldNotBeNull().Dispatches.All.ShouldHaveSingleItem().Tick + 2;
+        (ImpactParticles impacts, _) = Presenter();
+        Map map = new();
+
+        impacts.StepOver(Frame(played, tick), map.Data());
+
+        Quads(impacts.WithOver([], Frame(played, tick), map.Data())).Count.ShouldBe(quads * 6);
     }
 
     [TestCase(660, 1, TestName = "StepOver_ASparkTenSecondsOld_IsStillOffered")]

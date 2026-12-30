@@ -48,6 +48,7 @@ public sealed class ClientFrameSoundsEffectTests
         Entry(DecapitationSounds.Name, "head.wav"),
         Entry("WeaponMedigun.HealingWorld", "heal.wav"),
         Entry("WeaponMedigun.HealingDetachWorld", "detach.wav"),
+        Entry(ImpactEffects.SplashSound, "splash.wav"),
     }.ToDictionary(static entry => entry.Name, StringComparer.OrdinalIgnoreCase);
 
     private static readonly ClientSoundWorld World = new(Scripts, null, DecalEffectsTests.Decals(), DecalEffectsTests.Surfaces)
@@ -110,10 +111,33 @@ public sealed class ClientFrameSoundsEffectTests
                 ("m_hOwnerEntity", PropertyValue.FromInt(Shooter | (Shooter << 11))),
                 ("DT_BaseEntity.m_iTeamNum", PropertyValue.FromInt(entityTeam)))),
         ],
-        [string.Empty, "Impact"],
+        [string.Empty, "Impact", "watersplash", "waterripple"],
         [],
         [],
         effects);
+
+    /// <summary>`FX_GunshotSplash` ends with a sound from the world, in slime as in water (`fx_water.cpp:237`, `:399`; B1074); a ripple has none.</summary>
+    [TestCase(2, 0, true)]
+    [TestCase(2, 1, true)]
+    [TestCase(3, 0, false)]
+    public void Frame_ASplashTheServerSent_SoundsOnceFromTheWorld(int effect, int flags, bool sounds)
+    {
+        using DemoHost host = Played(EntityDemo(Blue, new SyntheticEffects.Effect(100, "CTEEffectDispatch", Values(
+            ("m_iEffectName", PropertyValue.FromInt(effect)),
+            ("m_vOrigin[0]", PropertyValue.FromFloat(500f)),
+            ("m_fFlags", PropertyValue.FromInt(flags)),
+            ("m_flScale", PropertyValue.FromFloat(8f))))));
+
+        if (!sounds)
+        {
+            SoundsOf(host).Made.ShouldBeEmpty();
+            return;
+        }
+
+        SceneSound heard = SoundsOf(host).Made.ShouldHaveSingleItem();
+        heard.WaveDraw.ShouldNotBeNull().Script.ShouldBe(ImpactEffects.SplashSound);
+        (heard.X, heard.EntityIndex).ShouldBe((500f, ExplosionSounds.FromWorld));
+    }
 
     /// <summary>A shooter at the origin firing along +x at a man 300 units off.</summary>
     private static byte[] ShotDemo(int manTeam, params SyntheticEffects.Effect[] effects) => SyntheticEffects.Demo(

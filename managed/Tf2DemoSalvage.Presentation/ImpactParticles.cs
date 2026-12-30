@@ -918,33 +918,52 @@ public sealed class ImpactParticles
     /// <summary>`MASK_WATER`: `CONTENTS_WATER | CONTENTS_MOVEABLE | CONTENTS_SLIME`.</summary>
     private const int WaterMask = 0x4030;
 
+    /// <summary>Every splash the server sent in the window, reused.</summary>
+    private readonly List<(int Index, SceneEffectDispatch Sent)> _sentNow = [];
+
     private void StepSplashes(int tick)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Demo is not { } demo || _map is not { Level: { } level, Lighting: { } lighting } || ClientPhysics.Of(_frame.Host)?.Splashes.All is not { } splashes)
+        if (_frame.Demo is not { } demo || _map is not { Level: { } level, Lighting: { } lighting })
         {
             return;
         }
 
-        TickWindow.Between(splashes, static splash => splash.Tick, tick - ImpactWindowTicks, tick, _splashesNow);
+        IReadOnlyList<BodySplash> bodies = ClientPhysics.Of(_frame.Host)?.Splashes.All ?? [];
+        EffectDispatchFeed? sent = _frame.Effects?.Dispatches;
         _sparkEvents.Clear();
+        TickWindow.Between(bodies, static splash => splash.Tick, tick - ImpactWindowTicks, tick, _splashesNow);
 
+        // One runner for both: a corpse's have the even numbers.
         foreach ((int index, BodySplash splash) in _splashesNow)
         {
-            _sparkEvents.Add((index, splash.Tick, SeededDraw.Of(index, 0, salt: 6)));
+            _sparkEvents.Add((2 * index, splash.Tick, SeededDraw.Of(index, 0, salt: 6)));
         }
 
-        _splashEffects.Advance(
-            _sparkEvents,
-            tick,
-            demo.IntervalPerTick,
-            (index, random) => ImpactEffects.BodySplash(
-                splashes[index],
-                at => EffectEntities.LightAt(lighting, at),
-                (from, to) => level.TraceBrushOnly((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f, WaterMask),
-                random),
-            WorldTrace(level),
-            _drawEffectsAt);
+        if (sent is not null)
+        {
+            TickWindow.Between(sent.All, static splash => splash.Tick, tick - ImpactWindowTicks, tick, _sentNow);
+
+            foreach ((int index, SceneEffectDispatch splash) in _sentNow)
+            {
+                string? name = sent.Names.Name(splash.Name);
+
+                if (ImpactEffects.IsSplash(name) || ImpactEffects.IsRipple(name))
+                {
+                    _sparkEvents.Add(((2 * index) + 1, splash.Tick, SeededDraw.Of(index, 1, salt: 6)));
+                }
+            }
+        }
+
+        _splashEffects.Advance(_sparkEvents, tick, demo.IntervalPerTick, Made, WorldTrace(level), _drawEffectsAt);
+
+        ImpactEffect? Made(int number, Func<float, float, float> random) => number % 2 == 0
+            ? ImpactEffects.BodySplash(bodies[number / 2], LightAt, WaterUnder, random)
+            : ImpactEffects.SentSplash(sent!.All[number / 2], ImpactEffects.IsRipple(sent.Names.Name(sent.All[number / 2].Name)), LightAt, WaterUnder, random);
+
+        Vector3 LightAt(Vector3 at) => EffectEntities.LightAt(lighting, at);
+
+        BspTrace WaterUnder(Vector3 from, Vector3 to) => level.TraceBrushOnly((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f, WaterMask);
     }
 
     /// <summary>The world trace the legacy particles collide with — `MASK_SOLID_BRUSHONLY`, terrain included.</summary>

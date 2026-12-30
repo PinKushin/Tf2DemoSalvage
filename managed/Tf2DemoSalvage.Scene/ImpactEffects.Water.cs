@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -15,8 +16,72 @@ public static partial class ImpactEffects
     /// <summary>A ripple.</summary>
     public const string Ripple = "effects/splashwake1";
 
-    /// <summary>`FX_GunshotSlimeSplash` of a scale of four and more, as every one here is (`fx_water.cpp:392-395`).</summary>
-    public const string SlimeSplashSystem = "slime_splash_03";
+    /// <summary>What each splash sounds as, from the world.</summary>
+    public const string SplashSound = "Physics.WaterSplash";
+
+    /// <summary>`FX_WATER_IN_SLIME` (`shareddefs.h:608`), of a sent splash's `m_fFlags`.</summary>
+    public const int InSlime = 0x1;
+
+    /// <summary>`FX_GunshotSlimeSplash`'s systems, by its scale: under 2, under 4 and the rest, as every one of a corpse is (`fx_water.cpp:384-395`).</summary>
+    /// <param name="scale">The scale.</param>
+    /// <returns>The system.</returns>
+    public static string SlimeSplash(float scale) => scale switch
+    {
+        < 2f => SlimeSplashes[0],
+        < 4f => SlimeSplashes[1],
+        _ => SlimeSplashes[2],
+    };
+
+    /// <summary>All of them.</summary>
+    public static IReadOnlyList<string> SlimeSplashes { get; } = ["slime_splash_01", "slime_splash_02", "slime_splash_03"];
+
+    /// <summary>Whether an effect the server sends is `SplashCallback` or `GunshotSplashCallback` (`fx_water.cpp:415-450`), which are one.</summary>
+    /// <param name="effect">Its name.</param>
+    /// <returns>Whether it is.</returns>
+    public static bool IsSplash(string? effect) => effect is "watersplash" or "gunshotsplash";
+
+    /// <summary>Whether it is `RippleCallback`.</summary>
+    /// <param name="effect">Its name.</param>
+    /// <returns>Whether it is.</returns>
+    public static bool IsRipple(string? effect) => effect is "waterripple";
+
+    /// <summary>
+    /// What the server saw fall into water, a dropped weapon or an ammo box (`PhysicsSplash`, `game/server/physics_fx.cpp`), as it is sent: `SplashCallback`
+    /// and `RippleCallback` (`fx_water.cpp:415-469`), straight up whatever it says.
+    /// </summary>
+    /// <param name="sent">The dispatch.</param>
+    /// <param name="ripple">Whether it is a `waterripple`.</param>
+    /// <param name="light">`engine->GetLightForPoint( at, true )`.</param>
+    /// <param name="water">A line traced to water, `MASK_WATER`.</param>
+    /// <param name="random">`random->RandomFloat`.</param>
+    /// <returns>The effect; null for a splash in slime.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static ImpactEffect? SentSplash(
+        SceneEffectDispatch sent, bool ripple, Func<Vector3, Vector3> light, Func<Vector3, Vector3, BspTrace> water, Func<float, float, float> random)
+    {
+        ArgumentNullException.ThrowIfNull(light);
+        ArgumentNullException.ThrowIfNull(water);
+        ArgumentNullException.ThrowIfNull(random);
+
+        Draw draw = new(random);
+        ImpactEffect effect = new();
+        Vector3 at = new(sent.Origin.X, sent.Origin.Y, sent.Origin.Z);
+
+        if (ripple)
+        {
+            (Vector3 color, float luminosity) = SplashLight(light(at + new Vector3(0f, 0f, 4f)));
+            WaterRipple(effect, at, sent.Scale / 8f, color, 1.5f, luminosity, water, draw);
+            return effect;
+        }
+
+        if ((sent.Flags & InSlime) != 0)
+        {
+            return null;
+        }
+
+        GunshotSplash(effect, at, Vector3.UnitZ, sent.Scale, light, water, draw);
+        return effect;
+    }
 
     /// <summary>What `PhysicsSplash` draws (`game/client/physics.cpp:846-898`) but for slime, whose splashes are particle systems.</summary>
     /// <param name="splash">The splash.</param>

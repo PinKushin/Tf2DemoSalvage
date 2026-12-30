@@ -201,10 +201,11 @@ public sealed class BodySplashConformanceTests
 
         int ticks = 1;
         float lowest = 0f;
-        for (; gouts.Particles.Count > 0; ticks++)
+        while (gouts.Particles.Count > 0)
         {
             lowest = gouts.Particles[0].Position.Z;
             gouts.Step(0.015f, static (_, _) => default, Middle);
+            ticks++;
         }
 
         ticks.ShouldBeLessThan(40, "well before its two seconds");
