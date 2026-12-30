@@ -18,6 +18,7 @@ internal sealed unsafe partial class WorldRenderer
     private ComPtr<ID3D11Buffer> _overlayConstants;
     private ComPtr<ID3D11DepthStencilState> _overlayDepth;
     private ComPtr<ID3D11PixelShader> _overlayFadeShader;
+    private ComPtr<ID3D11PixelShader> _overlayProductShader;
 
     /// <summary>Draws one screen overlay over whatever the bound target holds.</summary>
     /// <param name="context">The context, with the frame's target and viewport bound.</param>
@@ -44,7 +45,9 @@ internal sealed unsafe partial class WorldRenderer
 
         MapTexture? flat = underwater ? overlay.Plain : overlay.Fade;
 
-        if (overlay.Refract is null && flat is null)
+        (IReadOnlyList<MapTexture> First, IReadOnlyList<MapTexture> Second)? product = underwater ? null : overlay.Product;
+
+        if (overlay.Refract is null && flat is null && product is null)
         {
             return false;
         }
@@ -66,8 +69,7 @@ internal sealed unsafe partial class WorldRenderer
         int width = (int)viewport.Width;
         int height = (int)viewport.Height;
 
-        // The frame copy's rectangle, `0, 0, sw - 1, sh - 1, sw, sh` (viewrender.cpp:1228-1240, :1318-1331). The fade keeps
-        // it too: `ViewDrawFade`'s quad is engine.dll's, its texcoords not read (*interpolated*).
+        // The frame copy's rectangle, `0, 0, sw - 1, sh - 1, sw, sh` (viewrender.cpp:1228-1240, :1318-1331).
         (float Left, float Top, float Right, float Bottom) edges = ScreenRectangle.Edges(
             width, height, 0f, 0f, FrameCopySize - 1, FrameCopySize - 1, FrameCopySize, FrameCopySize);
         ComPtr<ID3D11BlendState> blend = _overlayBlend;
@@ -94,15 +96,38 @@ internal sealed unsafe partial class WorldRenderer
             CopyFrameForRefract(context);
             BindRefractModel(context, (refract with { RefractAmount = amount, RefractTint = tintColour, Fogged = false }, normal, textures.Tint));
         }
+        else if (product is { } two)
+        {
+            (int first, int second, bump) = overlay.ProductAt(seconds);
+
+            context.PSSetShader(_overlayProductShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
+            BindTexture(context, 0, Frames(overlay.Name, two.First)[first]);
+            BindTexture(context, 2, Frames(overlay.Name + SecondKey, two.Second)[second]);
+            edges = FadeEdges(two.First[0]);
+            blend = _overlayAdd;
+
+            ComPtr<ID3D11ShaderResourceView>[] Frames(string key, IReadOnlyList<MapTexture> frames)
+            {
+                if (!_overlayTextures.TryGetValue(key, out (ComPtr<ID3D11ShaderResourceView>[] Normal, ComPtr<ID3D11ShaderResourceView> Tint) held))
+                {
+                    held = ([.. frames.Select(frame => Upload(_device, context, frame))], default);
+                    _overlayTextures[key] = held;
+                }
+
+                return held.Normal;
+            }
+        }
         else
         {
+            edges = FadeEdges(flat!.Value);
+
             // Keyed apart: one material can be both slots' (the fade's texture and the plain rectangle's are the same file,
             // but the error material has only the plain one).
             string key = underwater ? overlay.Name + PlainKey : overlay.Name;
 
             if (!_overlayTextures.TryGetValue(key, out (ComPtr<ID3D11ShaderResourceView>[] Normal, ComPtr<ID3D11ShaderResourceView> Tint) textures))
             {
-                textures = ([Upload(_device, context, flat!.Value)], default);
+                textures = ([Upload(_device, context, flat.Value)], default);
                 _overlayTextures[key] = textures;
             }
 
@@ -117,7 +142,7 @@ internal sealed unsafe partial class WorldRenderer
                 // pixel and texel 1's at the last, so the texture runs from about 0.5 to 1.5 and wraps, under the
                 // material's `SetDefaultBlendingShadowState` (`BlendType_t`, BaseShader.h).
                 edges = ScreenRectangle.Edges(width, height, 0f, 0f, 1f, 1f, 1, 1);
-                blend = PlainBlend(flat!.Value);
+                blend = PlainBlend(flat.Value);
             }
         }
 
@@ -156,6 +181,7 @@ internal sealed unsafe partial class WorldRenderer
         (into[0], into[1], into[2], into[3]) = bump.Row0;
         (into[4], into[5], into[6], into[7]) = bump.Row1;
         (into[8], into[9], into[10], into[11]) = edges;
+        (into[12], into[13], into[14], into[15]) = (LinearLightScale, 0f, 0f, 0f);
 
         context.Unmap(_overlayConstants, 0);
         context.VSSetConstantBuffers(6, 1, ref _overlayConstants);
@@ -220,8 +246,19 @@ internal sealed unsafe partial class WorldRenderer
     /// <summary>The power-of-two frame copy's edge, which the refract rectangle counts its texels against.</summary>
     private const int FrameCopySize = 1024;
 
-    /// <summary>The cache key suffix of a plain rectangle's texture.</summary>
-    private const string PlainKey = "\nplain";
+    /// <summary>The cache key suffix of a plain rectangle's texture, and of an overlay's second one.</summary>
+    private const string PlainKey = "\nplain", SecondKey = "\nsecond";
+
+    /// <summary>
+    /// `ViewDrawFade`'s quad: from half a texel of the material's mapping size to one less half (*read in disassembly*, engine.dll PE stamp
+    /// 0x6B2B582D, <c>0x1800db1c4</c> to <c>0x1800db1fe</c>; B1312).
+    /// </summary>
+    private static (float Left, float Top, float Right, float Bottom) FadeEdges(MapTexture texture)
+    {
+        (float x, float y) = (0.5f / texture.Width, 0.5f / texture.Height);
+
+        return (x, y, 1f - x, 1f - y);
+    }
 
     /// <summary>
     /// <c>SetDefaultBlendingShadowState</c> for a plain overlay: <c>BT_BLENDADD</c> or <c>BT_ADD</c> when additive,
@@ -263,10 +300,11 @@ internal sealed unsafe partial class WorldRenderer
         bytecode.Dispose();
 
         _overlayFadeShader = PixelShader(_device, compiler, "PsScreenFade");
+        _overlayProductShader = PixelShader(_device, compiler, "PsScreenProduct");
 
         BufferDesc buffer = new()
         {
-            ByteWidth = 12 * sizeof(float),
+            ByteWidth = 16 * sizeof(float),
             Usage = Usage.Dynamic,
             BindFlags = (uint)BindFlag.ConstantBuffer,
             CPUAccessFlags = (uint)CpuAccessFlag.Write,
@@ -316,6 +354,7 @@ internal sealed unsafe partial class WorldRenderer
         _overlayConstants.Dispose();
         _overlayDepth.Dispose();
         _overlayFadeShader.Dispose();
+        _overlayProductShader.Dispose();
         _overlayBlend.Dispose();
         _overlayOpaque.Dispose();
         _overlayAdd.Dispose();

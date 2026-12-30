@@ -625,7 +625,7 @@ public sealed class VguiHud
                 PlayerStatus.PlayerClass.HandleGameEvent(pickup, heard);
                 ItemEffectMeters.HandleGameEvent(pickup, heard);
             }
-            else if (message.Name is not null)
+            else if (message.Name is not null and not Core.Scene.SceneUserMessage.VoiceSubtitle)
             {
                 MannVsMachineStatus.HandleUserMessage(message, heard);
             }

@@ -65,9 +65,9 @@ material**. `SyncConditions` runs the hooks bit by bit, ascending, word by word.
   `TF_COND_STEALTHED_USER_BUFF` — the Halloween spell — and `effects/stealth_overlay.vmt` as shipped is not even
   Refract: its Refract block is commented out, leaving a grey VertexLitGeneric.
 - **Mad Milk has no overlay**: `OnAddMadMilk`'s is commented out.
-- **Catching fire sets `effects/imcookin`, which draws nothing.** It is UnlitTwoTexture, additive, with `$color` written
-  by `BurnLevel`; `PerformScreenOverlay` binds it with no entity, so `CProxyBurnLevel` takes its `!pEntity` branch and
-  writes 0. It still displaces whatever overlay was showing. *Read from source; not seen in TF2.*
+- **Catching fire sets `effects/imcookin`**: UnlitTwoTexture, additive, with `$color` written by `BurnLevel`. It was
+  written here that it draws nothing, since `CProxyBurnLevel` has no entity and writes 0. **Wrong**: TF2's film shows
+  the fire, and `ViewDrawFade` writes the color after the proxies have run (RISKS B1312). Read and not looked at.
 
 **Measured on the corpus** (`cloak` probe, 2026-10-06): `rgl-pug-2026-08-10-pov`'s recorder takes RED's invulnerability
 overlay 13 times; `serveme-627619-stv-2026-08-07`'s spy 7 cloaks from tick 63693 and reaches the 0.95 cap by 63765.
@@ -104,10 +104,8 @@ watch was wrong about the wire; it was true of this port's wiring, which asked t
 **`effects/stealth_overlay` is drawn by `ViewDrawFade`**, the branch for an overlay needing no frame copy
 (`viewrender.cpp:1242-1246`). As shipped it is a translucent VertexLitGeneric over `effects/grey`, whose colour is zero
 everywhere (probe `vmt`: mean RGBA 0 0 0 108) — so it darkens the frame by the texture's alpha, and the lighting the
-engine gives the fade quad (closed, *interpolated*) multiplies black. **`effects/imcookin` stays nothing**: additive,
-`$color` written by `BurnLevel`, and `IVRenderView::ViewDrawFade( byte *color, IMaterial *pMaterial )`
-(`ivrenderview.h:255`) carries no entity for the proxy to read, so `CProxyBurnLevel` takes its `!pEntity` branch and
-writes 0 (*read from source*; the engine body is closed, the signature is not).
+engine gives the fade quad (closed, *interpolated*) multiplies black. `effects/imcookin` goes the same way and is
+drawn (B1312).
 
 **Jarate, bleed and gas animate their normal map**: `AnimatedTexture` on `$normalmap` at 30 frames a second into
 `$bumpframe`, `water/tfwater001_normal` — the overlay now binds that frame, as water does.

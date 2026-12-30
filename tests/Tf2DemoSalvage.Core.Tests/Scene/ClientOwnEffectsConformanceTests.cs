@@ -95,6 +95,45 @@ public sealed class ClientOwnEffectsConformanceTests
         client.Made.ShouldHaveSingleItem().WhoeverWatches.ShouldBeFalse();
     }
 
+    /// <summary>A match's summary has none (`:8144`), and with no player of the client's own a call is everybody's (`pLocalPlayer &amp;&amp;`, `:8157`).</summary>
+    [TestCase(true, Mate, Blue, 0)]
+    [TestCase(false, Mate, Blue, 1)]
+    [TestCase(false, Other, Red, 1)]
+    public void Call_InASummaryOrWithNobodyWatching_IsAsTheEngineAsks(bool summary, int player, int team, int shown)
+    {
+        Client client = new();
+        client.List.GameRules = client.List.GameRules with { ShowMatchSummary = summary };
+        client.List.LocalPlayer = summary ? Watcher : 0;
+
+        // The parity is over already in his first packet, against a client's that starts at 0.
+        client.Player(110, player, team, called: true);
+
+        client.Made.Count.ShouldBe(shown);
+    }
+
+    /// <summary>With no health to divide by, the share is a number still.</summary>
+    [Test]
+    public void Call_WithNoMostHealthAndNone_IsNotNotANumber()
+    {
+        Client client = new() { MaxHealth = null };
+        client.Player(110, Mate, Blue, health: 0, called: true);
+
+        client.Made.ShouldHaveSingleItem().ControlPoint1.ShouldBe((0f, 0f, 0f));
+    }
+
+    /// <summary>A robot spy never smokes (`:5842`); the same spy in any other mode does.</summary>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void Think_ARobotSpy_NeverSmokes(bool robots, int smokes)
+    {
+        Client client = new();
+        client.List.GameRules = client.List.GameRules with { MannVsMachine = robots };
+
+        client.Player(110, Mate, Blue, Spy);
+
+        client.Made.Count.ShouldBe(smokes);
+    }
+
     /// <summary>His death, his cloak as an enemy and his undressing each take the bubble at once.</summary>
     [TestCase("dies")]
     [TestCase("cloaks")]
@@ -148,14 +187,16 @@ public sealed class ClientOwnEffectsConformanceTests
     }
 
     /// <summary>Under at once is a dive, whose point 1 is where his middle was; wading in is none.</summary>
-    [TestCase(10, true)]
-    [TestCase(40, false)]
-    public void DataChanged_EyesUnderWater_IsADiveWithinHalfASecond(int ticks, bool dives)
+    [TestCase(10, 0, 48f)]
+    [TestCase(10, 2, 38f)]
+    [TestCase(40, 0, null)]
+    public void DataChanged_EyesUnderWater_IsADiveWithinHalfASecond(int ticks, int flags, float? middle)
     {
         Client client = new();
         client.Player(100, Mate, Blue);
         client.Player(110, Mate, Blue, water: 1);
-        client.Player(110 + ticks, Mate, Blue, water: 3);
+        client.Player(110 + ticks, Mate, Blue, water: 3, flags: flags);
+        bool dives = middle is not null;
 
         if (!dives)
         {
@@ -164,7 +205,7 @@ public sealed class ClientOwnEffectsConformanceTests
         }
 
         SceneEffectDispatch made = client.Made.ShouldHaveSingleItem();
-        (made.System, made.DamageType, made.ControlPoint1).ShouldBe(("water_playerdive", AbsOriginFollow, (5f, 6f, 48f)));
+        (made.System, made.DamageType, made.ControlPoint1).ShouldBe(("water_playerdive", AbsOriginFollow, (5f, 6f, middle!.Value)));
     }
 
     /// <summary>Up from under water he drips until he is dead; a respawn does not count as coming up.</summary>
@@ -221,6 +262,7 @@ public sealed class ClientOwnEffectsConformanceTests
 
     /// <summary>A payload cart's has no model of its own; Player Destruction's is on its carrier, at his chest.</summary>
     [TestCase("CObjectCartDispenser", 0x04, 0f)]
+    [TestCase("CRobotDispenser", 0x04, 0f)]
     [TestCase("CPlayerDestructionDispenser", 0x0c, 50f)]
     public void Dispenser_WithNoModel_BeamsFromItsOrigin(string className, int flags, float raised)
     {
@@ -244,6 +286,24 @@ public sealed class ClientOwnEffectsConformanceTests
 
         client.Made.ShouldBeEmpty();
         client.List.WeaponSounds.Playing.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The proxies ask for the beams whenever the array is carried, changed or not (`:32`, `:43`): one the client had not is found then, and a
+    /// packet without it asks for nothing.
+    /// </summary>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void Dispenser_TheSameTargetsSentAgain_AreAskedForAgain(bool carried, int beams)
+    {
+        Client client = new();
+        client.Dispenser(100, Blue, [Mate]);
+        client.Made.ShouldBeEmpty("the control: the client does not have him");
+        client.Player(105, Mate, Blue);
+
+        client.Dispenser(110, Blue, carried ? [Mate] : null);
+
+        client.Made.Count.ShouldBe(beams);
     }
 
     [Test]
@@ -371,6 +431,38 @@ public sealed class ClientOwnEffectsConformanceTests
         client.Made.Select(static made => (made.System, made.DamageType, made.Attachment)).ShouldBe(system is null ? [] : [(system, Point, Head)]);
     }
 
+    /// <summary>A giant's hundred is bigger still and one out of sight has none (`tf_hud_account.cpp:320-374`).</summary>
+    [TestCase(false, "healthgained_red_giant")]
+    [TestCase(true, null)]
+    public void Healed_AGiantInSightOrOut_HasTheGiantsNumberOrNone(bool gone, string? system)
+    {
+        Client client = new();
+        client.Player(90, Other, Red, giant: true);
+
+        if (gone)
+        {
+            client.Leave(95, Other);
+        }
+
+        client.Hear(100, "player_healonhit", ("entindex", Other), ("amount", 100));
+
+        client.Made.Select(static made => made.System).ShouldBe(system is null ? [] : [system]);
+    }
+
+    /// <summary>`building_healed` (`tf_hud_account.cpp:375-384`): the large number of its team, 32 over it, whatever the amount.</summary>
+    [TestCase(Red, "healthgained_red_large")]
+    [TestCase(Blue, "healthgained_blu_large")]
+    public void BuildingHealed_ABuilding_HasTheLargeNumberOverIt(int team, string system)
+    {
+        Client client = new();
+        client.Dispenser(90, team, []);
+
+        client.Hear(100, "building_healed", ("building", Machine), ("amount", 1));
+
+        SceneEffectDispatch made = client.Made.ShouldHaveSingleItem();
+        (made.System, made.Attachment, made.Origin).ShouldBe((system, -1, (0f, 0f, 32f)));
+    }
+
     /// <summary>An enemy spy dressed as one of ours heals in our color, not to give him away.</summary>
     [Test]
     public void Healed_AnEnemySpyDressedAsOurs_IsInOurColor()
@@ -416,13 +508,16 @@ public sealed class ClientOwnEffectsConformanceTests
 
         public ClientEntityList List { get; }
 
+        /// <summary>What the player resource says is every player's most health.</summary>
+        public int? MaxHealth { get; init; } = 200;
+
         public IReadOnlyList<SceneEffectDispatch> Made => List.Particles.Created;
 
         public IReadOnlyList<int?> Stops => List.Particles.CreatedStops;
 
         public void Player(
             int tick, int player, int team, int playerClass = Soldier, IReadOnlyCollection<int>? conditions = null, int health = 200, bool called = false,
-            int disguiseTeam = 0, int disguiseClass = 0, int water = 0, int spawn = 0, bool dead = false)
+            int disguiseTeam = 0, int disguiseClass = 0, int water = 0, int spawn = 0, bool dead = false, int flags = 0, bool giant = false)
         {
             int Word(int word) =>
                 (conditions ?? []).Where(one => one / 32 == word).Aggregate(0, static (bits, one) => bits | (1 << (one % 32)));
@@ -442,21 +537,32 @@ public sealed class ClientOwnEffectsConformanceTests
                 Int(10, "DT_BasePlayer", "m_iHealth", health),
                 Int(11, "DT_BasePlayer", "m_lifeState", dead ? 2 : 0),
                 Of(12, "DT_BaseEntity", "m_vecOrigin", PropertyValue.FromVector(5f, 6f, 7f), SendPropType.Vector),
+                Int(13, "DT_BasePlayer", "m_fFlags", flags),
+                Int(14, "DT_TFPlayer", "m_bIsMiniBoss", giant ? 1 : 0),
             ]);
         }
 
-        public void Dispenser(int tick, int team, IReadOnlyList<int> healed, string className = "CObjectDispenser", int flags = 0)
+        public void Dispenser(int tick, int team, IReadOnlyList<int>? healed, string className = "CObjectDispenser", int flags = 0)
         {
             _table.SetClassName(9, className);
-            Send(tick, Machine, 9,
+            List<DecodedProperty> properties =
             [
                 Int(0, "DT_BaseEntity", "m_iTeamNum", team),
                 Int(1, "DT_BaseObject", "m_fObjectFlags", flags),
                 Int(3, "DT_BaseEntity", "m_nModelIndex", 9),
-                Of(2, "DT_ObjectDispenser", "\"healing_array\"",
-                    PropertyValue.FromArray([.. healed.Select(static one => PropertyValue.FromInt(one | (Serial << EdictBits)))]), SendPropType.Array),
-            ]);
+            ];
+
+            if (healed is not null)
+            {
+                properties.Add(Of(2, "DT_ObjectDispenser", "\"healing_array\"",
+                    PropertyValue.FromArray([.. healed.Select(static one => PropertyValue.FromInt(one | (Serial << EdictBits)))]), SendPropType.Array));
+            }
+
+            Send(tick, Machine, 9, properties);
         }
+
+        /// <summary>He leaves the recorder's sight.</summary>
+        public void Leave(int tick, int player) => Send(tick, player, 5, [], EntityUpdateType.Leave);
 
         public void Hurt(int tick, int attacker, int victim, params (string Name, int Value)[] fields) =>
             Hear(tick, "player_hurt", [("attacker", 100 + attacker), ("userid", 100 + victim), .. fields]);
@@ -475,15 +581,16 @@ public sealed class ClientOwnEffectsConformanceTests
         }
 
         /// <summary>A packet, its data's change, and the thinks of its frame.</summary>
-        private void Send(int tick, int entity, int classId, IReadOnlyList<DecodedProperty> properties)
+        private void Send(int tick, int entity, int classId, IReadOnlyList<DecodedProperty> properties, EntityUpdateType? update = null)
         {
-            DecodedEntity sent = new(entity, classId, Serial, _made.Add(entity) ? EntityUpdateType.Enter : EntityUpdateType.Delta, [.. properties]);
+            DecodedEntity sent = new(entity, classId, Serial, update ?? (_made.Add(entity) ? EntityUpdateType.Enter : EntityUpdateType.Delta), [.. properties]);
 
             _table.Apply(sent);
             List.FrameTick = tick;
             _packets.Apply([sent], _table, Clock);
             List.ProcessOnDataChangedEvents(
-                tick * 0.015f, static player => new ScenePlayer(player.Index, 0f, 0f, 0f, player.Team, player.Health, player.PlayerClass) { MaxHealth = 200 });
+                tick * 0.015f,
+                player => new ScenePlayer(player.Index, 0f, 0f, 0f, player.Team, player.Health, player.PlayerClass) { MaxHealth = MaxHealth });
             List.PerformThinkFunctions(tick * 0.015f, tick: tick);
         }
 

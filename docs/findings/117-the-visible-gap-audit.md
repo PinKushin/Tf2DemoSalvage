@@ -78,9 +78,10 @@ would draw on a map that places them; no sampled TF2 map does. **Not read:** `DT
 
 ## What this audit could not see (2026-12-30)
 
-It asked which fields a demo sends and nobody reads. A dispenser's targets, a call for a medic, a crit in `player_hurt` and a player's water level were all
-read, for something else, so each counted as covered while what TF2 *draws* from it was missing: the dispenser's beams, the red cross in its bubble,
-"CRITICAL HIT!!!", the splash of a dive (B1307, B1308). One film of a pug beside TF2's showed the first of them within a minute.
+It asked which fields a demo sends and nobody reads, and ranked what it found. A player's water level was read for something else, so it counted as covered
+while the splash of a dive was missing; a crit is a field of an event, not of an entity, so no list of properties holds it; a dispenser's targets and the
+turn of `m_bSaveMeParity` were unread rows among hundreds and nobody asked what TF2 draws from them (B1307, B1308). One film of a pug beside TF2's showed the
+first of them within a minute.
 
 **The denominator that sees them is what the client creates.** Two lists, each generated from TF2 itself and each a few seconds' work:
 

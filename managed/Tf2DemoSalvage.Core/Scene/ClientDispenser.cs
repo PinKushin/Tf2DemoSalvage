@@ -24,7 +24,7 @@ public sealed class ClientDispenser
     private const string Cart = "CObjectCartDispenser", PlayerDestruction = "CPlayerDestructionDispenser", RobotDestruction = "CRobotDispenser";
 
     /// <summary>The marks are in the name on the wire: `SendPropArray2` makes text of an argument that is text already (`#arrayName`, `dt_send.h:795`).</summary>
-    private const string HealingArray = "DT_ObjectDispenser.\"healing_array\"";
+    internal const string HealingArray = "DT_ObjectDispenser.\"healing_array\"";
 
     /// <summary>`Building_Dispenser.Heal`.</summary>
     private const string Hum = "Building_Dispenser.Heal";
@@ -62,21 +62,21 @@ public sealed class ClientDispenser
     /// <summary>The receive.</summary>
     /// <param name="state">The entity as the packet left it.</param>
     /// <param name="table">The entity table its handles resolve in.</param>
-    internal void Receive(EntityState state, EntityStateTable table)
+    /// <param name="sent">Whether the packet carried `healing_array`.</param>
+    internal void Receive(EntityState state, EntityStateTable table, bool sent)
     {
         _flags = state.Integer("DT_BaseObject.m_fObjectFlags") ?? 0;
-        int[] handles = state.WholeElements(HealingArray);
 
-        if (handles.AsSpan().SequenceEqual(_handles))
+        if (!sent)
         {
             return;
         }
 
-        _handles = handles;
+        _handles = state.WholeElements(HealingArray);
         _targets.Clear();
         _update = true;
 
-        foreach (int handle in handles)
+        foreach (int handle in _handles)
         {
             if (table.Resolve(handle) is { } target)
             {

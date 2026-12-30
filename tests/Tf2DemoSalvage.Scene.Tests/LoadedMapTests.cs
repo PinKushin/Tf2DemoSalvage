@@ -53,6 +53,20 @@ public sealed class LoadedMapTests
         used.ShouldContain("medicgun_beam_blue");
     }
 
+    /// <summary>What the client makes by itself is loaded whether or not any table names it (B1307, B1308).</summary>
+    [Test]
+    public void ParticleSystemsUsed_WithNoTable_HasTheClientsOwn()
+    {
+        DemoPreRead read = DemoPreRead.Read(
+            SyntheticDemo.From(SyntheticDemo.DefaultProtocol, SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], []))));
+
+        List<string> used = LoadedMap.ParticleSystemsUsed(GameContent.Open(folder: null, NullLoggerFactory.Instance), read.Precached, [], []);
+
+        used.ShouldContain("speech_mediccall");
+        used.ShouldContain("dispenser_heal_blue");
+        used.ShouldContain("crit_text");
+    }
+
     /// <summary>
     /// **Every name in the demo's <c>ParticleEffectNames</c> table is loaded, whether or not a message names it** (B905):
     /// the client precaches each entry as it arrives (<c>OnParticleSystemStringTableChanged</c>,

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -19,7 +20,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// OnRemoveDisguised   not predictable → StopSaveMeEffect( true )                                 (tf_player_shared.cpp:7236-7253)
 /// </code>
 /// *Interpolated*: any cloak is one of the cloaking conditions, since the host keeps no `m_flInvisibility`: smoke is back a moment early as a
-/// spy uncloaks. The recorder's own call is made and not drawn from his eyes, so a view of him from outside has it.
+/// spy uncloaks. The recorder's own call is made and not drawn from his eyes, where TF2 makes none in his first person (`:8141`): which view is
+/// the watcher's choice, which nothing the client keeps may hang on (D270). It shows only where the view leaves his eyes within the bubble's life.
 /// *Not built*: the medic's automatic callers (`hud_medicautocallers`, off unless set) and his panel of callers (`CTFMedicCallerPanel`).
 /// </remarks>
 public sealed class PlayerEffects
@@ -56,14 +58,20 @@ public sealed class PlayerEffects
     /// <param name="list">The client's entities.</param>
     /// <param name="player">The player.</param>
     /// <param name="maxHealth">`GetMaxHealth()`, the player resource's; null with none.</param>
-    /// <param name="curtime">`gpGlobals->curtime`.</param>
-    internal void DataChanged(ClientEntityList list, ClientEntity player, int? maxHealth, float curtime)
+    internal void DataChanged(ClientEntityList list, ClientEntity player, int? maxHealth)
     {
         if (player.SaveMeParity != player.OldSaveMeParity)
         {
             Call(list, player, maxHealth);
         }
+    }
 
+    /// <summary>`OnDataChanged`'s, after `m_Shared.OnDataChanged()`.</summary>
+    /// <param name="list">The client's entities.</param>
+    /// <param name="player">The player.</param>
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    internal void WaterChanged(ClientEntityList list, ClientEntity player, float curtime)
+    {
         bool spawned = _spawn is { } spawn && spawn != player.SpawnCounter;
         _spawn = player.SpawnCounter;
 
@@ -142,7 +150,7 @@ public sealed class PlayerEffects
     {
         bool dressedUp = player.Conditions.Has(PlayerConditions.Disguised) && player.DisguiseTeam != player.Team && !player.Conditions.IsStealthed;
 
-        if (list.GameRules.ShowMatchSummary || (!dressedUp && list.Get(list.LocalPlayer)?.Team != player.Team))
+        if (list.GameRules.ShowMatchSummary || (!dressedUp && list.Get(list.LocalPlayer) is { } local && local.Team != player.Team))
         {
             return;
         }
@@ -155,7 +163,7 @@ public sealed class PlayerEffects
 
         if (player.Model?.LookupAttachment?.Invoke("head") is > 0 and int head)
         {
-            float left = (float)player.Health / (maxHealth is > 0 and int most ? most : player.Health);
+            float left = (float)player.Health / (maxHealth is > 0 and int most ? most : Math.Max(player.Health, 1));
 
             _call = list.Particles.Create(
                 player.Index, "speech_mediccall", PointFollow, head, list.FrameTick,

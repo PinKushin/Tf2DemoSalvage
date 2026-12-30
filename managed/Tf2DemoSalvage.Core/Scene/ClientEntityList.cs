@@ -713,12 +713,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `if ( !IsHLTV() )` (`:4557`), which is false only for SourceTV's own local player (`c_baseplayer.cpp:527-530`).
             if (entity.IsPlayer)
             {
-                // Before it, his call for a medic (`:4550`); after it, his water (`:4612`), which neither reads of the other.
+                // Before it, his call for a medic (`:4550`); after it, his water (`:4612`).
                 int? most = entity.SaveMeParity == entity.OldSaveMeParity ? null : received?.Invoke(entity)?.MaxHealth;
                 entity.OwnEffects ??= new PlayerEffects();
-                entity.OwnEffects.DataChanged(this, entity, most, curtime);
+                entity.OwnEffects.DataChanged(this, entity, most);
                 StunDataChanged(entity, curtime);
                 ConditionsDataChanged(entity, received, curtime);
+                entity.OwnEffects.WaterChanged(this, entity, curtime);
                 ObserverDataChanged(entity);
             }
 

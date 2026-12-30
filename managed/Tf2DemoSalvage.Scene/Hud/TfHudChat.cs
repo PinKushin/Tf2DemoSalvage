@@ -208,7 +208,8 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
         int shown = client;
 
         if (state.HasLocalPlayer && state.Player(client) is { } player && player.Conditions.Has(PlayerConditions.Disguised) &&
-            player.DisguiseTeam != player.Team && TeamOf(state, state.LocalIndex) != player.Team && player.DisguiseTarget is { } target)
+            player.DisguiseTeam != player.Team && TeamOf(state, state.LocalIndex) != player.Team && player.DisguiseTarget is { } target &&
+            state.Names?.ContainsKey(target) == true)
         {
             shown = target;
         }

@@ -535,7 +535,7 @@ public sealed class ClientEntityPackets(
                 state.Integer("DT_BaseObject.m_bCarryDeploy") is > 0);
         }
 
-        entity.Dispenser?.Receive(state, table);
+        entity.Dispenser?.Receive(state, table, sent.HealingTargets);
 
         if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {

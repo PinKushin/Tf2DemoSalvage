@@ -126,6 +126,31 @@ public sealed class TfHudChatConformanceTests
         chat.History.Text.ShouldBe("\nBlue joined");
     }
 
+    /// <summary>`cl_showtextmsg 0` (`hud_basechat.cpp:893`): no text message is read at all.</summary>
+    [Test]
+    public void TextMsg_WithTextMessagesOff_IsNotWritten()
+    {
+        TfHudChat chat = Built();
+        HudState state = State();
+
+        chat.HandleUserMessage(
+            Message(SceneUserMessage.TextMsg, [3], "#game_joined", "Blue", string.Empty, string.Empty, string.Empty),
+            state with { ConVars = state.ConVars with { Client = static name => name == "cl_showtextmsg" ? "0" : null } });
+
+        chat.History.Text.ShouldBe(string.Empty);
+    }
+
+    /// <summary>A line of a voice menu said before a seek stands where playing would have left it (D270).</summary>
+    [Test]
+    public void Restore_AVoiceLine_IsInTheHistory()
+    {
+        TfHudChat chat = Built();
+
+        chat.Restore([Spoken(2, 0, 0)], [], State());
+
+        chat.History.Text.ShouldBe("\n(Voice) Blue: MEDIC!");
+    }
+
     [Test]
     public void TextMsg_ACentrePrint_IsNotChat()
     {

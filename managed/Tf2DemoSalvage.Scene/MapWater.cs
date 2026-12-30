@@ -156,14 +156,23 @@ public sealed record MapWater(
     /// <param name="seconds">Playback time.</param>
     /// <param name="frames">How many frames the texture has.</param>
     /// <returns>The frame; 0 with no such proxy or one frame.</returns>
-    public static int NormalFrameAt(IReadOnlyList<MaterialProxy> proxies, double seconds, int frames)
+    public static int NormalFrameAt(IReadOnlyList<MaterialProxy> proxies, double seconds, int frames) =>
+        FrameAt(proxies, "$normalmap", seconds, frames);
+
+    /// <summary>The same for any texture a material's <c>AnimatedTexture</c> names.</summary>
+    /// <param name="proxies">The material's proxies.</param>
+    /// <param name="texture">The texture's variable, such as <c>$basetexture</c>.</param>
+    /// <param name="seconds">Playback time.</param>
+    /// <param name="frames">How many frames the texture has.</param>
+    /// <returns>The frame; 0 with no such proxy or one frame.</returns>
+    public static int FrameAt(IReadOnlyList<MaterialProxy> proxies, string texture, double seconds, int frames)
     {
         ArgumentNullException.ThrowIfNull(proxies);
 
         foreach (MaterialProxy proxy in proxies)
         {
             if (proxy.Name.Equals("AnimatedTexture", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(proxy.Argument("animatedTextureVar"), "$normalmap", StringComparison.OrdinalIgnoreCase))
+                string.Equals(proxy.Argument("animatedTextureVar"), texture, StringComparison.OrdinalIgnoreCase))
             {
                 return frames <= 1
                     ? 0

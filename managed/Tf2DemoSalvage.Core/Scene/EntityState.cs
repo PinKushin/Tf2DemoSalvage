@@ -1159,6 +1159,8 @@ public sealed partial class EntityState
                 return sent with { HitTarget = true };
             case "DT_LocalFlameThrower.m_bHasHalloweenSpell":
                 return sent with { HalloweenSpell = true };
+            case ClientDispenser.HealingArray:
+                return sent with { HealingTargets = true };
             default:
                 break;
         }
