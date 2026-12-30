@@ -26,6 +26,9 @@ public interface IViewerDevice
     /// <summary>`mat_disable_bloom`.</summary>
     public bool DisableBloom { get; set; }
 
+    /// <summary>`mat_colorcorrection` (B1253).</summary>
+    public bool ColorCorrects { get; set; }
+
     /// <summary>Valve's <c>r_lightmap_bicubic</c>: bicubic lightmap reads (B679).</summary>
     public bool BicubicLightmap { get; set; }
 
@@ -91,6 +94,9 @@ public interface IViewerDevice
 
     /// <summary>The tonemap controller's state this frame.</summary>
     public SceneTonemap Tonemap { get; set; }
+
+    /// <summary>The map's color tables this frame, with their weights (B1253).</summary>
+    public ColorCorrectionDraw ColorCorrection { get; set; }
 
     /// <summary>Whether the bloom amount holds this frame, the viewer being paused, and the landing it is paused on (D279, B915).</summary>
     public BloomHold BloomHold { get; set; }

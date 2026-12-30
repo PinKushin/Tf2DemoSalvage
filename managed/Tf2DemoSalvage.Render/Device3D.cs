@@ -236,6 +236,10 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <remarks>The game thread's; the draw reads its half's <see cref="DrawFeeds"/>, so this takes no lock (finding 98 §9 step 4).</remarks>
     public Core.Scene.SceneTonemap Tonemap { get; set; }
 
+    /// <summary>The map's color tables this frame (B1253).</summary>
+    /// <remarks>Game-thread only, like <see cref="Tonemap"/>.</remarks>
+    public Tf2DemoSalvage.Scene.ColorCorrectionDraw ColorCorrection { get; set; } = Tf2DemoSalvage.Scene.ColorCorrectionDraw.None;
+
     /// <summary>Whether the post-processing has settled, which a comparison capture waits for (D192).</summary>
     /// <remarks>
     /// The bloom walks per FRAME, as TF2's does, except while the viewer itself is paused (D279, B915): then it holds, counts
@@ -1037,7 +1041,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         DrawFeeds feeds = new(
             _specular, _fullbright, _debug, _phong, _worldFog, _skyFog, Tonemap, ExposureSeconds,
-            ResetToneMapping: false, _freezeFrameDraw, BloomHold, ClearFogColor);
+            ResetToneMapping: false, _freezeFrameDraw, BloomHold, ClearFogColor, ColorCorrection);
 
         // The take is sent with this draw; what follows it is the hold.
         if (_freezeFrameDraw == FreezeFrameDraw.Take)
@@ -1571,6 +1575,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
     /// <summary>Valve's <c>mat_disable_bloom</c>, default 0 (`viewpostprocess.cpp:57`): no bloom pass.</summary>
     public bool DisableBloom { get; set { Lock(); field = value; } }
+
+    /// <summary>Valve's <c>mat_colorcorrection</c>: whether a map's color tables are applied (B1253).</summary>
+    public bool ColorCorrects { get; set { Lock(); field = value; } } = true;
 
     /// <summary>Valve's <c>r_glint_alwaysdraw</c> and <c>r_glint_procedural</c>, default 0: handed to the eyes (B725).</summary>
     public Scene.GlintSwitches EyeGlint
@@ -3214,9 +3221,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 _drawnSettled = exposureSettled && _bloomAmount.Settled;
                 _drawnBloom = DisableBloom ? 0f : bloom;
 
-                if (bloom > 0f && !DisableBloom)
+                // **`Engine_Post` colors the picture by the map's tables in the same pass** (viewpostprocess.cpp:2325-2336, B1253).
+                Tf2DemoSalvage.Scene.ColorCorrectionDraw correction =
+                    ColorCorrects && view.Feeds.ColorCorrection is { } tables ? tables : Tf2DemoSalvage.Scene.ColorCorrectionDraw.None;
+
+                if (_drawnBloom > 0f || correction.Tables.Count > 0)
                 {
-                    DrawBloom(bloom);
+                    DrawBloom(_drawnBloom, correction);
                 }
 
                 Passed(profile, RenderPass.Bloom);
@@ -3382,14 +3393,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     /// <summary>Runs <see cref="BloomRenderer"/> over the back buffer, then puts the frame's target and viewport back.</summary>
-    private void DrawBloom(float amount)
+    private void DrawBloom(float amount, Tf2DemoSalvage.Scene.ColorCorrectionDraw correction)
     {
         SilkMarshal.ThrowHResult(_swapChain.GetBuffer(0u, out ComPtr<ID3D11Texture2D> back));
 
         try
         {
             _bloom ??= BloomRenderer.Create(_device);
-            _bloom.Draw(_device, _context, back, _gammaView, _width, _height, amount);
+            _bloom.Draw(_device, _context, back, _gammaView, _width, _height, amount, correction);
         }
         finally
         {

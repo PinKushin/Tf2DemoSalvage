@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 
 using Silk.NET.Core.Native;
@@ -33,6 +34,10 @@ namespace Tf2DemoSalvage.Render;
 /// **Interpolated: the tap positions within a block.** The downsample's four taps sit 0.5 and 2.5 texels into each
 /// 4×4 block; where the quad's half-texel offset lands them is D3D9 rasterisation this does not reproduce to the
 /// fraction of a texel. The blur that follows spreads ±45 full-size pixels, so a sub-texel shift is not visible.
+///
+/// **A map's color tables go on in the same pass** (B1253), after the add and on the unclamped sum, as `Engine_Post_ps2x.fxc`'s
+/// <c>PerformColorCorrection</c> has it: <c>offset = c · 31/32 + 0.5/32</c>, then
+/// <c>c = c · default weight + Σ tex3D( table, offset ) · weight</c>, all of gamma values.
 /// </remarks>
 public sealed unsafe class BloomRenderer : IDisposable
 {
@@ -40,10 +45,16 @@ public sealed unsafe class BloomRenderer : IDisposable
         cbuffer Bloom : register(b0)
         {
             float4 source;   // xy one over the source size, z the blur scale
-            float4 step;     // xy one blur texel step in uv
+            float4 step;     // xy one blur texel step in uv, z the picture's own weight under the color tables, w the bloom's
+            float4 tables;   // each table's weight
         };
 
         Texture2D input : register(t0);
+        Texture2D picture : register(t1);
+        Texture3D table0 : register(t2);
+        Texture3D table1 : register(t3);
+        Texture3D table2 : register(t4);
+        Texture3D table3 : register(t5);
         SamplerState linearClamp : register(s0);
 
         struct VsOut { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -93,12 +104,36 @@ public sealed unsafe class BloomRenderer : IDisposable
         {
             return float4(input.Sample(linearClamp, i.uv).rgb, 0.0f);
         }
+
+        float4 PsCorrect(VsOut i) : SV_TARGET
+        {
+            float4 was = picture.Load(int3(i.pos.xy, 0));
+            float3 c = was.rgb + input.Sample(linearClamp, i.uv).rgb * step.w;
+            float3 at = c * (31.0f / 32.0f) + 0.5f / 32.0f;
+
+            c = c * step.z
+                + table0.Sample(linearClamp, at).rgb * tables.x + table1.Sample(linearClamp, at).rgb * tables.y
+                + table2.Sample(linearClamp, at).rgb * tables.z + table3.Sample(linearClamp, at).rgb * tables.w;
+
+            return float4(c, was.a);
+        }
         """;
+
+    /// <summary>The floats of the constant buffer.</summary>
+    private const int ConstantFloats = 12;
+
+    /// <summary>`COLOR_CORRECTION_MAX_TABLES`.</summary>
+    private const int MostTables = 4;
 
     private ComPtr<ID3D11VertexShader> _vertex;
     private ComPtr<ID3D11PixelShader> _downsample;
     private ComPtr<ID3D11PixelShader> _blur;
     private ComPtr<ID3D11PixelShader> _add;
+    private ComPtr<ID3D11PixelShader> _correct;
+
+    /// <summary>Each table on the device, made when it is first drawn with. A map names a handful, and another map's are let go.</summary>
+    private readonly Dictionary<ColorTable, ComPtr<ID3D11ShaderResourceView>> _tables = [];
+
     private ComPtr<ID3D11Buffer> _constants;
     private ComPtr<ID3D11SamplerState> _sampler;
     private ComPtr<ID3D11BlendState> _additive;
@@ -145,10 +180,11 @@ public sealed unsafe class BloomRenderer : IDisposable
         bloom._downsample = Pixel(device, compiler, ShaderSource, "PsDownsample");
         bloom._blur = Pixel(device, compiler, ShaderSource, "PsBlur");
         bloom._add = Pixel(device, compiler, ShaderSource, "PsAdd");
+        bloom._correct = Pixel(device, compiler, ShaderSource, "PsCorrect");
 
         BufferDesc buffer = new()
         {
-            ByteWidth = 8 * sizeof(float),
+            ByteWidth = ConstantFloats * sizeof(float),
             Usage = Usage.Dynamic,
             BindFlags = (uint)BindFlag.ConstantBuffer,
             CPUAccessFlags = (uint)CpuAccessFlag.Write,
@@ -186,14 +222,15 @@ public sealed unsafe class BloomRenderer : IDisposable
         SilkMarshal.ThrowHResult(device.CreateRasterizerState(in raster, ref bloom._noCull));
     }
 
-    /// <summary>Blooms the back buffer in place: downsample, blur twice, add.</summary>
+    /// <summary>Blooms the back buffer in place: downsample, blur twice, add; and colors it by the map's tables.</summary>
     /// <param name="device">The device.</param>
     /// <param name="context">The context; its render target and viewport are left for the caller to restore.</param>
     /// <param name="backBuffer">The frame, <c>B8G8R8A8_UNORM</c>.</param>
     /// <param name="gammaTarget">A NON-sRGB view of the frame, so the add happens on the stored gamma values.</param>
     /// <param name="width">The frame's width.</param>
     /// <param name="height">The frame's height.</param>
-    /// <param name="amount"><c>GetBloomAmount()</c>, the vertical blur's <c>$bloomamount</c>.</param>
+    /// <param name="amount"><c>GetBloomAmount()</c>, the vertical blur's <c>$bloomamount</c>; 0 for no bloom.</param>
+    /// <param name="correction">The map's color tables; <see cref="ColorCorrectionDraw.None"/> for none.</param>
     public void Draw(
         ComPtr<ID3D11Device> device,
         ComPtr<ID3D11DeviceContext> context,
@@ -201,9 +238,12 @@ public sealed unsafe class BloomRenderer : IDisposable
         ComPtr<ID3D11RenderTargetView> gammaTarget,
         int width,
         int height,
-        float amount)
+        float amount,
+        ColorCorrectionDraw correction)
     {
-        if (amount <= 0f || width < 4 || height < 4)
+        ArgumentNullException.ThrowIfNull(correction);
+
+        if ((amount <= 0f && correction.Tables.Count == 0) || width < 4 || height < 4)
         {
             return;
         }
@@ -227,18 +267,129 @@ public sealed unsafe class BloomRenderer : IDisposable
         Viewport small = new(0f, 0f, smallWidth, smallHeight, 0f, 1f);
         context.RSSetViewports(1, in small);
 
-        Pass(context, _downsample, _frameView, _smallTarget[0], (1f / width, 1f / height, 0f), (0f, 0f));
-        Pass(context, _blur, _smallView[0], _smallTarget[1], (0f, 0f, 1f), (1f / smallWidth, 0f));
-        Pass(context, _blur, _smallView[1], _smallTarget[0], (0f, 0f, amount), (0f, 1f / smallWidth));
+        if (amount > 0f)
+        {
+            Pass(context, _downsample, _frameView, _smallTarget[0], (1f / width, 1f / height, 0f), (0f, 0f));
+            Pass(context, _blur, _smallView[0], _smallTarget[1], (0f, 0f, 1f), (1f / smallWidth, 0f));
+            Pass(context, _blur, _smallView[1], _smallTarget[0], (0f, 0f, amount), (0f, 1f / smallWidth));
+        }
 
         Viewport full = new(0f, 0f, width, height, 0f, 1f);
         context.RSSetViewports(1, in full);
-        context.OMSetBlendState(_additive, blendFactor, 0xFFFFFFFF);
-        Pass(context, _add, _smallView[0], gammaTarget, (0f, 0f, 0f), (0f, 0f));
 
         ComPtr<ID3D11ShaderResourceView> none = default;
+
+        if (correction.Tables.Count > 0)
+        {
+            Correct(device, context, gammaTarget, amount > 0f, correction);
+        }
+        else
+        {
+            context.OMSetBlendState(_additive, blendFactor, 0xFFFFFFFF);
+            Pass(context, _add, _smallView[0], gammaTarget, (0f, 0f, 0f), (0f, 0f));
+        }
+
         context.PSSetShaderResources(0, 1, ref none);
         context.OMSetBlendState(default(ComPtr<ID3D11BlendState>), blendFactor, 0xFFFFFFFF);
+    }
+
+    /// <summary>The add and the tables in one pass, over the frame's copy.</summary>
+    private void Correct(
+        ComPtr<ID3D11Device> device,
+        ComPtr<ID3D11DeviceContext> context,
+        ComPtr<ID3D11RenderTargetView> target,
+        bool blooms,
+        ColorCorrectionDraw correction)
+    {
+        int count = Math.Min(correction.Tables.Count, MostTables);
+        Span<float> weights = stackalloc float[MostTables];
+        weights.Clear();
+
+        // Another map's tables are let go once this many are held.
+        if (_tables.Count > 4 * MostTables)
+        {
+            ReleaseTables();
+        }
+
+        context.PSSetShaderResources(1, 1, ref _frameView);
+
+        for (int at = 0; at < count; at++)
+        {
+            (ColorTable table, weights[at]) = correction.Tables[at];
+
+            if (!_tables.TryGetValue(table, out ComPtr<ID3D11ShaderResourceView> view))
+            {
+                view = Upload(device, table);
+                _tables[table] = view;
+            }
+
+            context.PSSetShaderResources((uint)(2 + at), 1, ref view);
+        }
+
+        Pass(
+            context, _correct, _smallView[0], target, (0f, 0f, 0f), (0f, 0f), (correction.Unchanged, blooms ? 1f : 0f),
+            (weights[0], weights[1], weights[2], weights[3]));
+
+        ComPtr<ID3D11ShaderResourceView> none = default;
+
+        for (uint slot = 1; slot < 2 + MostTables; slot++)
+        {
+            context.PSSetShaderResources(slot, 1, ref none);
+        }
+    }
+
+    /// <summary>A table as a 32 by 32 by 32 texture, linear between its entries and clamped, read as the bytes are.</summary>
+    private static ComPtr<ID3D11ShaderResourceView> Upload(ComPtr<ID3D11Device> device, ColorTable table)
+    {
+        const int Edge = ColorTable.Edge;
+        ReadOnlySpan<byte> rgb = table.Rgb.Span;
+        byte[] texels = new byte[Edge * Edge * Edge * 4];
+
+        for (int from = 0, to = 0; to < texels.Length; from += 3, to += 4)
+        {
+            (texels[to], texels[to + 1], texels[to + 2], texels[to + 3]) = (rgb[from], rgb[from + 1], rgb[from + 2], 255);
+        }
+
+        Texture3DDesc desc = new()
+        {
+            Width = Edge,
+            Height = Edge,
+            Depth = Edge,
+            MipLevels = 1,
+            Format = Silk.NET.DXGI.Format.FormatR8G8B8A8Unorm,
+            Usage = Usage.Immutable,
+            BindFlags = (uint)BindFlag.ShaderResource,
+        };
+        ComPtr<ID3D11Texture3D> texture = default;
+        ComPtr<ID3D11ShaderResourceView> view = default;
+
+        fixed (byte* data = texels)
+        {
+            SubresourceData initial = new() { PSysMem = data, SysMemPitch = Edge * 4, SysMemSlicePitch = Edge * Edge * 4 };
+            SilkMarshal.ThrowHResult(device.CreateTexture3D(in desc, in initial, ref texture));
+        }
+
+        try
+        {
+            SilkMarshal.ThrowHResult(device.CreateShaderResourceView(texture, null, ref view));
+        }
+        finally
+        {
+            // The view holds it.
+            texture.Dispose();
+        }
+
+        return view;
+    }
+
+    private void ReleaseTables()
+    {
+        foreach (ComPtr<ID3D11ShaderResourceView> view in _tables.Values)
+        {
+            view.Dispose();
+        }
+
+        _tables.Clear();
     }
 
     private void Pass(
@@ -247,7 +398,9 @@ public sealed unsafe class BloomRenderer : IDisposable
         ComPtr<ID3D11ShaderResourceView> input,
         ComPtr<ID3D11RenderTargetView> output,
         (float X, float Y, float Scale) source,
-        (float X, float Y) step)
+        (float X, float Y) step,
+        (float Unchanged, float Bloom) share = default,
+        (float X, float Y, float Z, float W) tables = default)
     {
         // Unbind the input before it can be an output of the next pass, then bind this pass's pair.
         ComPtr<ID3D11ShaderResourceView> none = default;
@@ -258,7 +411,8 @@ public sealed unsafe class BloomRenderer : IDisposable
         SubmitCounters.Upload(); SilkMarshal.ThrowHResult(context.Map(_constants, 0, Map.WriteDiscard, 0, ref mapped));
         float* into = (float*)mapped.PData;
         (into[0], into[1], into[2], into[3]) = (source.X, source.Y, source.Scale, 0f);
-        (into[4], into[5], into[6], into[7]) = (step.X, step.Y, 0f, 0f);
+        (into[4], into[5], into[6], into[7]) = (step.X, step.Y, share.Unchanged, share.Bloom);
+        (into[8], into[9], into[10], into[11]) = tables;
         context.Unmap(_constants, 0);
 
         context.PSSetShader(shader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
@@ -353,10 +507,12 @@ public sealed unsafe class BloomRenderer : IDisposable
     public void Dispose()
     {
         ReleaseTargets();
+        ReleaseTables();
         _vertex.Dispose();
         _downsample.Dispose();
         _blur.Dispose();
         _add.Dispose();
+        _correct.Dispose();
         _constants.Dispose();
         _sampler.Dispose();
         _additive.Dispose();

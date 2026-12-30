@@ -208,6 +208,7 @@ internal readonly record struct CameraUpload(
 /// <param name="FreezeFrame">Whether the frame is drawn, taken or held (B738).</param>
 /// <param name="Bloom">Whether the bloom amount holds, the viewer being paused (D279, B915).</param>
 /// <param name="ClearFogColor">The render context's fog colour <c>SetClearColorToFogColor</c> reads, or null.</param>
+/// <param name="ColorCorrection">The map's color tables (B1253); null for none.</param>
 internal readonly record struct DrawFeeds(
     bool Specular, Fullbright Fullbright, DebugModes Debug, bool Phong,
     Tf2DemoSalvage.Core.Scene.SceneFog? WorldFog, Tf2DemoSalvage.Core.Scene.SceneFog? SkyFog,
@@ -215,4 +216,5 @@ internal readonly record struct DrawFeeds(
     float ExposureSeconds, bool ResetToneMapping,
     Tf2DemoSalvage.Scene.FreezeFrameDraw FreezeFrame = Tf2DemoSalvage.Scene.FreezeFrameDraw.Normal,
     Tf2DemoSalvage.Scene.BloomHold Bloom = default,
-    (float Red, float Green, float Blue)? ClearFogColor = null);
+    (float Red, float Green, float Blue)? ClearFogColor = null,
+    Tf2DemoSalvage.Scene.ColorCorrectionDraw? ColorCorrection = null);

@@ -643,6 +643,9 @@ public sealed partial class DemoHost : IDisposable
     /// <summary>`env_tonemap_controller`'s overrides as each received packet left them.</summary>
     public TonemapFeed Tonemap { get; } = new();
 
+    /// <summary>The map's color tables, as this frame weighs them (B1253).</summary>
+    public ColorCorrectionFeed ColorCorrection { get; } = new();
+
     /// <summary>`shadow_control`'s globals as each received packet left them.</summary>
     public ShadowControlFeed ShadowControl { get; } = new();
 
@@ -943,6 +946,11 @@ public sealed partial class DemoHost : IDisposable
             (int? handle, FogParams? controller) = FogController(local!);
             _fog.Update(handle, controller, frame.CurTime);
         }
+
+        // `ResetColorCorrectionWeights`, then each one's `ClientThink` (`cdll_client_int.cpp:2204-2207`, B1253).
+        ColorCorrection.Frame(
+            Entities?.Get(_playerSlot + 1)?.AbsPlace,
+            Entities?.ClientConVars?.Invoke(ColorCorrectionFeed.DisableConVar) is { } off && LocalVisionFlags.IsTrue(off));
 
         // `PhysicsSimulate()` (`cdll_client_int.cpp:2208`): what the frame's shots strike is where this left it.
         Entities?.Physics?.Frame(this);
@@ -1994,11 +2002,12 @@ public sealed partial class DemoHost : IDisposable
         // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
         _escort.Note(table, stamp);
 
-        // The four entity feeds, observed per received entity and sampled per packet.
+        // The entity feeds, observed per received entity and sampled per packet.
         foreach (DecodedEntity entity in applied)
         {
             EntityState? state = table.TryGet(entity.EntityIndex, out EntityState? found) ? found : null;
             Tonemap.Observe(entity.EntityIndex, state, entity.UpdateType);
+            ColorCorrection.Observe(entity.EntityIndex, state, entity.UpdateType);
             ShadowControl.Observe(state, entity.UpdateType);
             Suns.Observe(entity.EntityIndex, state, entity.UpdateType);
 

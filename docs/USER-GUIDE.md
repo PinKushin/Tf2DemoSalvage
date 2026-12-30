@@ -269,7 +269,7 @@ and `CTRL+w` do not.
 
 `r_3dsky`, `cl_detaildist` and `cl_detailfade` take effect the moment they are set, from your config, the console, an
 exec'd cfg or a key, as do `r_lightmap_bicubic`, `mat_filterlightmaps`, `mat_disable_bloom`, `r_shader_srgb`, `cl_drawmonitors`,
-`mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
+`mat_colorcorrection` (a map's own coloring of the picture; `0` turns it off), `mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
 A live `cl_detaildist` or `cl_detailfade` stays under a map's own detail cap and lasts until the next level load, where
 TF2's overrides the cap and reverts at the next level (B800).
 

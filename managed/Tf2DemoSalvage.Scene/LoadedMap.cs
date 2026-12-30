@@ -85,6 +85,9 @@ public sealed class LoadedMap
     /// <summary>What the client's shots trace against as they fire (<see cref="ClientShots"/>); null for a map read without one.</summary>
     public ShotWorld? Shots { get; private init; }
 
+    /// <summary>The map's color tables (B1253).</summary>
+    public ColorTables? ColorTables { get; private init; }
+
     /// <summary>What decal each impact leaves, or null for a map read without a demo.</summary>
     public ImpactDecals? ImpactDecals { get; private init; }
 
@@ -266,7 +269,9 @@ public sealed class LoadedMap
         assetLog.LogInformation("{Message}", $"{level.StaticProps.Count.ToString(CultureInfo.InvariantCulture)} solid static props for traces");
 
         // The pakfile ahead of the archives, as the material system finds a material (B683: each one's reflectivity).
-        LevelLighting lighting = LevelLighting.From(level, renderLog, PakFile.ReadFrom(bytes).AheadOf(game.Archives.Read));
+        Func<string, byte[]?> levelFile = PakFile.ReadFrom(bytes).AheadOf(game.Archives.Read);
+        LevelLighting lighting = LevelLighting.From(level, renderLog, levelFile);
+        ColorTables colorTables = new(level.Entities, levelFile, game.Archives.Read, assetLog);
 
         // **What the client's shots trace against as they fire** (D283 group G, `ClientShots`): the game's weapon scripts,
         // read once for every host, and the texinfo a bolt's sky test reads. Nothing is traced here any more.
@@ -431,6 +436,7 @@ public sealed class LoadedMap
             return new LoadedMap(outline, level, assets, lighting, game, null)
             {
                 Shots = shots with { Bodies = new HostBodies(assets.Geometry) },
+                ColorTables = colorTables,
                 ImpactDecals = impactDecals,
                 LightSamples = lightSamples,
             };
@@ -448,6 +454,7 @@ public sealed class LoadedMap
                 "Map content unavailable: " + failure.Message)
             {
                 Shots = shots,
+                ColorTables = colorTables,
                 ImpactDecals = impactDecals,
                 LightSamples = lightSamples,
             };

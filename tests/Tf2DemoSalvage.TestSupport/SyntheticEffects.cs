@@ -191,6 +191,11 @@ internal static class SyntheticEffects
             ]),
             new(ClientWorldText.Table, NeedsDecoder: true,
                 [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Text("m_szText"), Int("m_bRainbow")]),
+            new(ColorCorrectionFeed.Table, NeedsDecoder: true,
+            [
+                Vector("m_vecOrigin"), Float("m_MinFalloff"), Float("m_MaxFalloff"), Float("m_flCurWeight"), Text("m_netlookupFilename"),
+                Int("m_bEnabled"),
+            ]),
             new("DT_Precipitation", NeedsDecoder: true,
                 [Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"), Int("m_nPrecipType")]),
 
@@ -267,6 +272,7 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 14 + EffectTables.Length, ClientPrecipitation.ClassName, "DT_Precipitation"),
                 new ServerClass(players.ServerClasses.Count + 15 + EffectTables.Length, ClientSteamJet.ClassName, ClientSteamJet.Table),
                 new ServerClass(players.ServerClasses.Count + 16 + EffectTables.Length, ClientWorldText.ClassName, ClientWorldText.Table),
+                new ServerClass(players.ServerClasses.Count + 17 + EffectTables.Length, ColorCorrectionFeed.ClassName, ColorCorrectionFeed.Table),
             ]);
     }
 
