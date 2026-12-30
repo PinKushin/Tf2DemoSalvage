@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
@@ -176,6 +177,30 @@ public static class HudStates
         }
 
         return state with { Players = placed };
+    }
+
+    /// <summary>The state with each building that hangs from another entity at its `GetAbsOrigin()`: a sapper on its building's (B1228).</summary>
+    /// <param name="state">The state, such a building's place still from its parent.</param>
+    /// <param name="absOrigin">`GetAbsOrigin()` as the frame posed it, or null for an entity it does not hold.</param>
+    /// <returns>The state; one with no place there has none.</returns>
+    internal static HudState WithHungBuildings(HudState state, Func<int, System.Numerics.Vector3?> absOrigin)
+    {
+        if (state.Buildings is not { } buildings || !buildings.Any(static building => building.Hangs))
+        {
+            return state;
+        }
+
+        return state with { Buildings = [.. buildings.Select(Placed)] };
+
+        SceneBuilding Placed(SceneBuilding building)
+        {
+            if (!building.Hangs)
+            {
+                return building;
+            }
+
+            return building with { Position = absOrigin(building.EntityIndex) is { } at ? (at.X, at.Y, at.Z) : null };
+        }
     }
 
     /// <summary>`GetPlayerName` by entity index: the `userinfo` name of the slot's holder now (`engine->GetPlayerInfo`).</summary>

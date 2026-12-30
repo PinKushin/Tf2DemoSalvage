@@ -17,6 +17,9 @@ public readonly record struct SceneBuilding(int EntityIndex)
     /// <summary>`CObjectTeleporter` (tf_obj_teleporter.cpp:85).</summary>
     internal const string TeleporterClass = "CObjectTeleporter";
 
+    /// <summary>`CObjectSapper` (tf_obj_sapper.cpp:33): a `C_BaseObject` too, though no Engineer's.</summary>
+    public const string SapperClass = "CObjectSapper";
+
     /// <summary>Whether a class is an Engineer building.</summary>
     /// <param name="className">The networked class name, or null.</param>
     /// <returns>True for a sentry, a dispenser or a teleporter.</returns>
@@ -147,6 +150,9 @@ public readonly record struct SceneBuilding(int EntityIndex)
     /// <summary>Whether a trace can stop on it: some solid type, and not `FSOLID_NOT_SOLID`.</summary>
     public bool IsSolid => SolidType != 0 && (SolidFlags & 4) == 0;
 
-    /// <summary>The world position, when the entity has sent one.</summary>
+    /// <summary>`m_vecOrigin`, when the entity has sent one: the world position, or for one that <see cref="Hangs"/> its place from its parent.</summary>
     public (float X, float Y, float Z)? Position { get; init; }
+
+    /// <summary>Whether it has a move parent: a sapper on its building, a building on a train.</summary>
+    public bool Hangs { get; init; }
 }

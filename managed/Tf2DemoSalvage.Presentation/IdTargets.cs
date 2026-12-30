@@ -226,6 +226,7 @@ public sealed class IdTargets
             // `EyePosition() + vecForward * TF_WEAPON_PICKUP_RANGE`, the same mask and filter as the ID trace.
             WeaponPickupTraceHit = traces.Solid(from, from + (forward * 150f), state.LocalIndex).Entity,
             EyePosition = (eye.Origin.X, eye.Origin.Y, eye.Origin.Z),
+            InSight = to => level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskVisible)(from, to) >= 1f,
         };
     }
 }

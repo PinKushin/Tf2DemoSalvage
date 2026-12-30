@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Numerics;
 using System.Text;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -139,6 +140,45 @@ public sealed class TfTargetIdGenericConformanceTests
 
         Hidden(Playing(Dropped(), active: bow)).ShouldBeFalse("CanPickupOtherWeapon: charge begin time non-zero (tf_weapon_compound_bow.h:81)");
     }
+
+    /// <summary>
+    /// `CTFDroppedWeapon::ClientThink` (tf_dropped_weapon.cpp:416-442): yellow for what the recorder can take and sees, unless it is the item he
+    /// holds by number and kind (econ_item_view.cpp:419). His shotgun is kind 10, number 7.
+    /// </summary>
+    [TestCase(20, 8UL, true, true)]
+    [TestCase(20, 7UL, true, true)]
+    [TestCase(10, 8UL, true, true)]
+    [TestCase(10, 7UL, true, false)]
+    [TestCase(20, 8UL, false, false)]
+    [TestCase(21, 8UL, true, false, Description = "a shovel, and he has none to give for it")]
+    public void DroppedWeaponGlows_AWeaponOnTheGround_IsForWhoCanTakeItAndHasItNot(int kind, ulong number, bool seen, bool glows)
+    {
+        SceneItem held = new(9, "CTFShotgun_Soldier", 10, Wire, IsWeapon: true) { ItemId = 7 };
+        SceneIdEntity dropped = Dropped() with { ItemDefinition = kind, ItemId = number, Mins = (-1f, -1f, -1f), Maxs = (1f, 1f, 1f) };
+
+        Built().DroppedWeaponGlows(Playing(dropped, active: held) with { InSight = _ => seen })
+            .ShouldBe(glows ? [new GlowObject(60, new Vector3(0.745f, 0.773f, 0.157f))] : []);
+    }
+
+    /// <summary>`WorldSpaceCenter()` is what must be seen, not the origin: a box 20 long in front, turned to face along y.</summary>
+    [Test]
+    public void DroppedWeaponGlows_AWeaponTurned_IsSeenByItsMiddle()
+    {
+        List<Vector3> asked = [];
+        SceneIdEntity dropped = Dropped() with { Position = (100f, 0f, 0f), Angles = (0f, 90f, 0f), Mins = (0f, 2f, 4f), Maxs = (20f, 4f, 8f) };
+
+        List<GlowObject> glowing = [.. Built().DroppedWeaponGlows(Playing(dropped) with { InSight = at => { asked.Add(at); return true; } })];
+
+        glowing.Count.ShouldBe(1);
+
+        // Ten ahead is y, three to the left is −x.
+        Vector3.Distance(asked.ShouldHaveSingleItem(), new Vector3(97f, 10f, 6f)).ShouldBeLessThan(0.001f);
+    }
+
+    /// <summary>Whoever is dead or watches has no line of sight of his own.</summary>
+    [Test]
+    public void DroppedWeaponGlows_WithNobodyToSee_IsNone() =>
+        Built().DroppedWeaponGlows(Playing(Dropped() with { Mins = (0f, 0f, 0f), Maxs = (1f, 1f, 1f) })).ShouldBeEmpty();
 
     [Test]
     public void UpdateId_TheWeaponInPickupRange_ShowsThePickupPrompt()

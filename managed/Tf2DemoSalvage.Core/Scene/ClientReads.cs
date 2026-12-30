@@ -153,8 +153,8 @@ internal static partial class ClientReads
     private const string TeleporterClass = "CObjectTeleporter";
 
     /// <summary>
-    /// Every Engineer building `CTargetID::UpdateID`'s object branch reads (tf_hud_target_id.cpp:719);
-    /// null when there is none, which costs no allocation.
+    /// `IBaseObjectAutoList` (c_baseobject.cpp:47): every Engineer building and every sapper; null when there is none, which costs no
+    /// allocation.
     /// </summary>
     private static List<SceneBuilding>? Buildings(EntityStateTable entities)
     {
@@ -162,7 +162,8 @@ internal static partial class ClientReads
 
         foreach (EntityState building in entities.OfClass(SentrygunClass)
             .Concat(entities.OfClass(DispenserClass))
-            .Concat(entities.OfClass(TeleporterClass)))
+            .Concat(entities.OfClass(TeleporterClass))
+            .Concat(entities.OfClass(SceneBuilding.SapperClass)))
         {
             (buildings ??= []).Add(new SceneBuilding(building.EntityIndex)
             {
@@ -199,6 +200,7 @@ internal static partial class ClientReads
                 SolidType = building.Integer("DT_CollisionProperty.m_nSolidType") ?? 0,
                 SolidFlags = building.Integer("DT_CollisionProperty.m_usSolidFlags") ?? 0,
                 Position = building.Origin(),
+                Hangs = entities.Resolve(building.MoveParent()) is not null,
             });
         }
 
@@ -223,6 +225,7 @@ internal static partial class ClientReads
                 ItemDefinition = weapon.ItemDefinitionIndex(),
                 ItemQuality = weapon.Integer("DT_ScriptCreatedItem.m_iEntityQuality") ?? 0,
                 AccountId = unchecked((uint)(weapon.Integer("DT_ScriptCreatedItem.m_iAccountID") ?? 0)),
+                ItemId = ItemFields.ItemIdOf(weapon),
                 ChargeLevel = weapon.Number("DT_TFDroppedWeapon.m_flChargeLevel") ?? 0f,
             });
         }

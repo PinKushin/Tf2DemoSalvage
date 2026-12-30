@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
@@ -677,13 +678,16 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
         entity.Kind == SceneIdEntityKind.ReviveMarker || CanPickupDroppedWeapon(state, local, entity);
 
     /// <summary>`CTFPlayer::CanPickupDroppedWeapon` (tf_player_shared.cpp:14723).</summary>
-    private bool CanPickupDroppedWeapon(HudState state, ScenePlayer local, SceneIdEntity weapon)
+    private bool CanPickupDroppedWeapon(HudState state, ScenePlayer local, SceneIdEntity weapon) => WeaponGivenFor(state, local, weapon) is not null;
+
+    /// <summary>The same, answering `pOwnedWeaponToDrop`: his weapon in the slot of the one on the ground, or null where he cannot take that.</summary>
+    private SceneItem? WeaponGivenFor(HudState state, ScenePlayer local, SceneIdEntity weapon)
     {
         HudViewport? viewport = HudViewport.Of(this);
 
         if (!weapon.ItemValid || viewport?.Items is not { } schema || weapon.ItemDefinition is not { } definition)
         {
-            return false;
+            return null;
         }
 
         int playerClass = local.PlayerClass ?? 0;
@@ -692,26 +696,67 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
             && (local.Conditions.Has(PlayerConditions.Disguised)
                 || PlayerInvisibility.Percent(local, state.ServerTime, TfHudPlayerClass.HasMotionCloak(local, viewport)) > 0f))
         {
-            return false;
+            return null;
         }
 
         if (local.Conditions.Has(ConditionTaunting) || !local.IsAlive)
         {
-            return false;
+            return null;
         }
 
         // `GetActiveTFWeapon()->CanPickupOtherWeapon()`: true but for a bow mid-draw (tf_weapon_compound_bow.h:81).
         SceneItem? active = local.ActiveWeaponItem();
 
-        if (active is null ||(active.ClassName == "CTFCompoundBow" && active.ChargeBeginTime != 0f))
+        if (active is null || (active.ClassName == "CTFCompoundBow" && active.ChargeBeginTime != 0f))
         {
-            return false;
+            return null;
         }
 
         // `CanBeUsedByClass` is `LoadoutSlot` answering a slot; `IsValidPickupWeaponSlot` (tf_item_constants.h:152) is 0-2.
         int slot = schema.LoadoutSlot(definition, playerClass);
 
-        return slot is >= 0 and <= 2 && TfHudPlayerClass.WeaponForLoadoutSlot(local, slot, schema) is not null;
+        return slot is >= 0 and <= 2 ? TfHudPlayerClass.WeaponForLoadoutSlot(local, slot, schema) : null;
+    }
+
+    /// <summary>
+    /// `CTFDroppedWeapon::ClientThink` and `UpdateGlowEffect` (tf_dropped_weapon.cpp:416-465): the outline of each weapon on the ground that the
+    /// local player, alive, could take, sees the middle of, and does not hold already.
+    /// </summary>
+    /// <param name="state">The frame, as the HUD reads it.</param>
+    /// <returns>Them, in TF2's yellow.</returns>
+    public IEnumerable<GlowObject> DroppedWeaponGlows(HudState state)
+    {
+        if (state.InSight is not { } sees || state.Player(state.LocalIndex) is not { } local)
+        {
+            yield break;
+        }
+
+        foreach (SceneIdEntity weapon in state.IdEntities ?? [])
+        {
+            // `CEconItemView::operator==` (econ_item_view.cpp:419): the same item, by its number and its kind.
+            if (weapon.Kind == SceneIdEntityKind.DroppedWeapon && WeaponGivenFor(state, local, weapon) is { } held &&
+                (held.ItemId != weapon.ItemId || held.DefinitionIndex != weapon.ItemDefinition) && Middle(weapon) is { } middle && sees(middle))
+            {
+                yield return new GlowObject(weapon.EntityIndex, new Vector3(0.745f, 0.773f, 0.157f));
+            }
+        }
+    }
+
+    /// <summary>`WorldSpaceCenter()`: the middle of its box, which turns with it.</summary>
+    private static Vector3? Middle(SceneIdEntity weapon)
+    {
+        if (weapon is not { Position: { } at, Mins: { } low, Maxs: { } high })
+        {
+            return null;
+        }
+
+        (float pitch, float yaw, float roll) = weapon.Angles ?? default;
+        (float fx, float fy, float fz) = AngleVectors.Forward(pitch, yaw);
+        (float rx, float ry, float rz) = AngleVectors.Right(pitch, yaw, roll);
+        (float ux, float uy, float uz) = AngleVectors.Up(pitch, yaw, roll);
+        Vector3 middle = new Vector3(low.X + high.X, low.Y + high.Y, low.Z + high.Z) * 0.5f;
+
+        return new Vector3(at.X, at.Y, at.Z) + (new Vector3(fx, fy, fz) * middle.X) - (new Vector3(rx, ry, rz) * middle.Y) + (new Vector3(ux, uy, uz) * middle.Z);
     }
 
     /// <summary>`CTFPlayer::GetDroppedWeaponInRange` (tf_player_shared.cpp:14754), its trace precomputed.</summary>

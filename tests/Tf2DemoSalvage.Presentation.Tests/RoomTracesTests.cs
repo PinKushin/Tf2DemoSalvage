@@ -76,7 +76,7 @@ public sealed class RoomTracesTests
         RoomTraces.Of(level, null, new VphysicsSurfaceProps([]))(new Vector3(100f, 0f, 0f), new Vector3(-100f, 0f, 0f), props);
 
     /// <summary>Everything at x ≥ 0 is an empty leaf; behind it a leaf and a brush of these contents.</summary>
-    private static MapLevel Level(int contents, SurfaceProperties flags = SurfaceProperties.None)
+    internal static MapLevel Level(int contents, SurfaceProperties flags = SurfaceProperties.None)
     {
         byte[] planes = new byte[40];
         BinaryPrimitives.WriteSingleLittleEndian(planes, 1f);

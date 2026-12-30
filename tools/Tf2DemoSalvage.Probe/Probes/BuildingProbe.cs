@@ -64,7 +64,7 @@ public sealed class BuildingProbe : IProbe
                     $"sapped {building.Sapped} disabled {building.Disabled} pct {building.PercentageConstructed:0.##} " +
                     $"shells {building.SentryAmmoShells} rockets {building.SentryAmmoRockets} metalammo {building.DispenserAmmoMetal} teleport {building.TeleporterState} " +
                     $"recharge {building.TeleporterRechargeTime:0.##}/{building.TeleporterRechargeDuration:0.##} box {building.Mins}..{building.Maxs} " +
-                    $"solid {building.SolidType}/{building.SolidFlags}");
+                    $"solid {building.SolidType}/{building.SolidFlags} at {building.Position} hangs {building.Hangs}");
 
                 if (last.TryGetValue(building.EntityIndex, out string? previous) && previous == state)
                 {

@@ -188,6 +188,11 @@ public readonly record struct HudState(
     /// <summary>`TFObjectiveResource()`'s Mann vs. Machine wave; null in any other mode (B1235).</summary>
     public Core.Scene.SceneWave? Wave { get; init; }
 
+    /// <summary>
+    /// `IsLineOfSightClear` from the living recorder's eye to a place (basecombatcharacter_shared.cpp:686-723); null for anyone else (B1228).
+    /// </summary>
+    public Func<System.Numerics.Vector3, bool>? InSight { get; init; }
+
     /// <summary>The local player's `GetCurrency()`: his credits (B1235).</summary>
     public int Currency { get; init; }
 

@@ -251,6 +251,20 @@ public sealed class HudStatesTests
         HudStates.WithDrawnPositions(state, null).Players.ShouldBeSameAs(state.Players);
     }
 
+    /// <summary>A sapper's `GetAbsOrigin()` is its building's build point's, not the zeros it is sent at; one standing is where it is sent (B1228).</summary>
+    [Test]
+    public void WithHungBuildings_ASapperAndASentry_MovesTheSapperAlone()
+    {
+        SceneBuilding sentry = new(55) { Position = (10f, 20f, 30f) };
+        SceneBuilding sapper = new(56) { Position = (0f, 0f, 0f), Hangs = true };
+        SceneBuilding lost = new(57) { Position = (0f, 0f, 0f), Hangs = true };
+
+        HudState placed = HudStates.WithHungBuildings(
+            default(HudState) with { Buildings = [sentry, sapper, lost] }, static index => index == 57 ? null : new System.Numerics.Vector3(11f, 20f, 64f));
+
+        placed.Buildings.ShouldBe([sentry, sapper with { Position = (11f, 20f, 64f) }, lost with { Position = null }]);
+    }
+
     private static DemoHost SourceTv => Hosted.At(SyntheticPlayer.DemoWithMessagesAt((100, [])), 100);
 
     private static DemoHost Pov => Hosted.At(SyntheticPlayer.DemoWithRecordedViews(
