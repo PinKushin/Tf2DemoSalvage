@@ -48494,6 +48494,13 @@ made the commonest). Each is *read* as to where it is made and not further:
 
 *Not in the list*: what the server sends by name, which any demo carries, and Pyrovision's other names for all of them (not built).
 
+## B1318 — a spy's watch and his disguise kit have no panel in his own eyes (2026-12-30) — OPEN
+
+*Read* for the dispenser's gauge (B1315): a `CVGuiScreen` of `VGUI_SCREEN_ATTACHED_TO_VIEWMODEL` hangs on the view model's `controlpanel` attachments
+(`baseviewmodel_shared.cpp`), the cloak's meter on a watch (`pda_panel_spy_invis` and its `_pocket`, `_ttg`, `_hm`, `tf_weapon_invis.cpp:351`,
+`scripts/screens/pda_spy_invis*.res`) and the pictures of the disguise kit (`pda_panel_spy`, `tf_weapon_pda.cpp:132`). Nothing here names either. A map's own
+`vgui_screen` too, which no map of TF2's has been searched for.
+
 ## B1305 — Halloween's dead: a zombie blown to pieces, and the Bombinomicon's blast (2026-12-30) — OPEN
 
 *Read*, while B1303 was built; nothing here does either, and no demo at hand has been looked through for them.
