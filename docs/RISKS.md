@@ -48398,11 +48398,21 @@ that do the same from three tenths of a second on; a Phlogistinator's victim is 
 - `DrawModel`: sparks and glows in each hitbox (`DissolveEffects`), from the boxes the host kept of its last 1.1 seconds, so a seek lands on the same;
 - `TFPlayer.Dissolve`, and `drg_fiery_death`, which alone outlives the one it is on.
 
-*Seen* beside TF2's film of the same demo (`F:/tmp-tour/b1303.dem`, frag-max in both): a RED medic half a second into it, blackened, with the same light and the same sparks about him.
+*Seen* beside TF2's film of the same demo (`F:/tmp-tour/b1303.dem`, frag-max in both): a RED medic at 0.4, 1.2 and 1.95 seconds, first
+sparks and light, then black against his own light as he rises, then light alone; the swirl of ash of a soldier and a pyro; a scout's pieces, torn, then
+black in a cloud of red. The first pictures had no red, for a model of one bone had no hitboxes to a caller (`PosedHitboxes`).
+
+**Found on the way** (the reviews): the pieces of the dead had the numbers of arrows from the 81st corpse of a demo on, and of what a corpse wears from the
+113th on, so what is kept by number, a skeleton or a light, was handed from one to the other. Each has a range of its own now
+(`GibEntityIndex_OfTheLastCorpseThereIsRoomFor_IsNobodyElses`). And one hidden by `EF_NODRAW` cast a shadow still.
 
 *Interpolated*: the sparks and glows come once a tick, where TF2 makes them in every frame it draws, so at 300 pictures a second TF2 has some four
 times as many; at the 66 of a film they are alike. The sound stays where he died. *Not here*: `HasBombinomiconEffectOnDeath`, whose dead blow up in
-the middle of it, and a zombie, whom nothing blows to pieces (`:1226-1229`): both B1305.
+the middle of it, and a zombie, whom nothing blows to pieces (`:1226-1229`): both B1305. *Not checked*: whether the two damage numbers, 46 and 47, were
+others in the builds of 2011 that first had such weapons.
+
+**Tests**: `ClientDissolvesConformanceTests`, `PhysicsMotionConformanceTests`, `StepOver_ACorpseThatIsHidden_KeepsItsAshAloneOrStopsItsFlames`,
+`StepOver_ACorpseThatDissolves_ThrowsOffWhatItsHostDrew`, `Frame_ACorpseThatDissolves_IsHeardOnce`. That a giant robot is told from his own entity has none.
 
 ## B1302 — nothing floats in water or is slowed by it (2026-12-30) — FIXED
 
@@ -52582,7 +52592,7 @@ the networked velocity, which `IvpRagdollWorld` says of itself. So every corpse 
 4. And it is made with `burningplayer_corpse`, one frozen with `xms_icicle_impact_dryice`, one shocked with `electrocuted_red` or `_blue` (`:735-740`, `:928-940`), all on the ragdoll's origin, which nothing here created. `BurstEffects.AddCorpseEffects`, beside the decapitation's blood.
 
 **Beside TF2's film** (*measured*, `-vulkan`, tick 21414 on, a RED Soldier alight and then dead): the body has the same bright overlay, fading in again on the corpse, and the flames he leaves hang in the same place. The corpse's own flames are small (radius 1.5) and were seen on ours close up; on
-TF2's they could not be told from his. *Not seen beside TF2*: jarate, ice, electrocution; no demo here has them. *Not carried*: the medic's charged death's sound; `cl_burninggibs`; (the dissolve and the ash: B1303) a player's jarate on the extra models an item of his carries.
+TF2's they could not be told from his. *Not seen beside TF2*: jarate, ice, electrocution; no demo here has them. *Not carried*: the medic's charged death's sound; `cl_burninggibs`; a player's jarate on the extra models an item of his carries. The dissolve and the ash are B1303.
 **Tests**: `BurnSceneWiringTests`, `BurnClockTests`, `Fill_ACorpse_HasBurnedSinceItsDeathIfItDiedAlight`, `StepOver_ACorpseThatDiedAlightAndShocked_BurnsWhereItsBodyIs`, `MadeWith_ByItsFlagsAndTeam_IsTheEnginesList`.
 
 ## B1091 — a Caber that has gone off, a broken bottle and a bitten Sandvich were whole in the player's own hands (2026-12-27) — FIXED (branch `fix/b1091-caber-in-hand`)

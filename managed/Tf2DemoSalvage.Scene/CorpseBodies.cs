@@ -233,7 +233,7 @@ public sealed class CorpseBodies
         List<SceneProp> posed = [prop, .. worn.Where(item => poser.HoldForTrace(item.ModelPath, Geometry))];
         poser.BeginTracePoses();
 
-        if (poser.PoseForTrace(posed, Geometry, frame.Clock.CurTickAt(frame.Tick) * (double)frame.Interval))
+        if (poser.PoseForTrace(posed, Geometry, frame.CurTime))
         {
             Vector3 origin = new(prop.Pose.X, prop.Pose.Y, prop.Pose.Z);
 
@@ -252,6 +252,8 @@ public sealed class CorpseBodies
             }
         }
 
+        // Its bones were the ragdoll's: whoever has this one next seeds a corpse from its own pose.
+        poser.ForgetEntities();
         _posers.Add(poser);
         return found;
     }

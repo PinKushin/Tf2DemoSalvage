@@ -1378,18 +1378,21 @@ public sealed class BurstEffects
             }
 
             int? stops = hidden is { Ash: false } gone ? gone.Tick : null;
+            bool atOnce = corpse.Ash && system != AshEffect;
 
             if (system == DecapitationBlood)
             {
                 if (_models.AttachmentPoint(body, "head") is { } head)
                 {
-                    _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick, StopTick: stops));
+                    _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick, StopTick: stops) { RemovedWhenUnoffered = atOnce });
                 }
             }
-            else if ((Animates(host, body) ? _models.AbsOrigin(body) : Fallen(body) ?? Lying(host, body, hidden)) is { } at)
+            else if (((Animates(host, body) ? _models.AbsOrigin(body) : Fallen(body)) ?? Lying(host, body, hidden)) is { } at)
             {
                 _burstsNow.Add(new ParticleBurst(key, definition, at, corpse.FirstTick, StopTick: stops)
                 {
+                    RemovedWhenUnoffered = atOnce,
+
                     // The boxes are on the bones, and the prop's own pose is where he died: they were posed with this point.
                     Model = () => _models.PosedHitboxes(body) is { } posed ? (posed.Boxes, at.At) : null,
                 });
@@ -1406,7 +1409,7 @@ public sealed class BurstEffects
 
     /// <summary>The same of one that is hidden, whose bones nothing sets up any more; null for one in sight.</summary>
     private static ParticleControlPoint? Lying(DemoHost? host, int body, (int, bool)? hidden) =>
-        hidden is not null && ClientPhysics.Of(host)?.Corpses.Root(body) is { } root ? ParticleControlPoint.Facing(root, 0f) : null;
+        hidden is not null && ClientPhysics.Of(host)?.Corpses.Place(body) is { } root ? ParticleControlPoint.Facing(root, 0f) : null;
 
     /// <summary>The effects `CreateTFRagdoll` makes on a corpse, in its order; none on one in pieces, which it never makes.</summary>
     /// <param name="corpse">The corpse.</param>

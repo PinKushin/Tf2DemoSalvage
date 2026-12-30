@@ -38,9 +38,11 @@ public sealed class ClientDissolvesConformanceTests
     public void Frame_APlasmaKill_BlackensRisesAndIsGone()
     {
         Dictionary<int, Seen> seen = [];
+        List<string> drawn = [];
         DemoHost? kept = null;
         using DemoHost played = Played(Death(gib: false, SceneRagdoll.PlasmaDamage), LoosePropFixture.JointedBodies(), host =>
         {
+            drawn.Add(Drawn(host));
             seen[host.PlaybackTick] = Look(host);
             kept = host.PlaybackTick == LoosePropFixture.Death + 60 ? host.Checkpoint() : kept;
         });
@@ -75,14 +77,57 @@ public sealed class ClientDissolvesConformanceTests
         seen[gone].Hidden.ShouldBeNull();
 
         using DemoHost again = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
+        List<string> resumed = [];
 
         while (!again.Stopped)
         {
             again.RunFrame(again.IntervalPerTick);
+            resumed.Add(Drawn(again));
         }
 
-        ClientPhysics.Of(again)!.Dissolves.HiddenAt(Body).ShouldBe((gone, false));
-        ClientPhysics.Of(again)!.Dissolves.Dropped.ShouldBe(ClientPhysics.Of(played)!.Dissolves.Dropped);
+        // Where it is, how it looks, and every box its sparks come from, frame by frame.
+        resumed.ShouldBe(drawn.Skip(drawn.Count - resumed.Count));
+        resumed[0].ShouldNotBe(resumed[1], "the control: it moves");
+    }
+
+    /// <summary>All a frame drew of it.</summary>
+    private static string Drawn(DemoHost host)
+    {
+        ClientDissolves dissolves = ClientPhysics.Of(host)!.Dissolves;
+        return $"{host.PlaybackTick} {Look(host)} {dissolves.Dropped} {string.Join('|', dissolves.Draws.Select(static draw => $"{draw.Tick} {draw.Age} {string.Join(',', draw.Boxes)}"))}";
+    }
+
+    /// <summary>What he wears dissolves with him, each from its own boxes, and is hidden with him (`c_tf_player.cpp:1414-1425`).</summary>
+    [Test]
+    public void Frame_APlasmaKillInHats_DissolvesThemToo()
+    {
+        HashSet<int> drawn = [];
+        using DemoHost played = Played(
+            SyntheticPlayer.DemoOfACorpse(3, string.Empty, gear: true, damageCustom: SceneRagdoll.PlasmaDamage), LoosePropFixture.JointedBodies(),
+            host => drawn.UnionWith(ClientPhysics.Of(host)!.Dissolves.Draws.Select(static draw => draw.Entity)));
+
+        IReadOnlyList<SceneProp> worn = ClientPhysics.Of(played)!.Corpses.Outfits[0].Worn;
+        worn.Count.ShouldBeGreaterThan(0, "the control: he wears something");
+        drawn.Order().ShouldBe(worn.Select(static hat => hat.EntityIndex).Prepend(Body).Order());
+        ClientPhysics.Of(played)!.Dissolves.Count.ShouldBe(drawn.Count, "the demo ends before it is over");
+
+        List<SceneProp> props = [.. worn];
+        ClientPhysics.Of(played)!.Dissolves.Dress(props);
+        props.ShouldAllBe(static hat => hat.Pose.RenderMode == RenderModes.TransColor);
+    }
+
+    /// <summary>
+    /// Every corpse there is room for has numbers of its own for its pieces and for what it wears, and none of them an arrow's or a shield's: what is
+    /// kept by number, a look or a skeleton, is nobody else's.
+    /// </summary>
+    [Test]
+    public void GibEntityIndex_OfTheLastCorpseThereIsRoomFor_IsNobodyElses()
+    {
+        const int Corpses = ViewmodelScene.ArmsEntityIndex - RagdollProps.FirstCorpseEntityIndex;
+
+        RagdollProps.GibEntityIndex(0, 0).ShouldBeGreaterThanOrEqualTo(BoltImpacts.FirstArrowEntityIndex + 1024);
+        RagdollProps.GibEntityIndex(Corpses - 1, RagdollProps.MaximumGibsPerCorpse - 1).ShouldBeLessThan(RagdollProps.FirstWornEntityIndex);
+        (RagdollProps.FirstWornEntityIndex + (Corpses * 8)).ShouldBeLessThanOrEqualTo(ResistShields.FirstEntityIndex);
     }
 
     /// <summary>One sent as in pieces is whole all the same; every frame of it is drawn from its boxes where they stand, what was drawn is kept for as long as a spark lives, and it ends with it.</summary>
@@ -150,7 +195,16 @@ public sealed class ClientDissolvesConformanceTests
     {
         CorpseBodies whole = LoosePropFixture.Bodies();
         PhysicsBreakPiece[] broken = [new("shard", 0f, 10f), new("shard", 0f, 10f)];
-        CorpseBodies pieces = new() { Geometry = whole.Geometry, ClassModels = whole.ClassModels, Gibs = _ => broken };
+        List<DissolveDraw> drawn = [];
+
+        // A piece is one bone, baked where it stands.
+        PropModels.ModelFrames rigid = whole.Geometry(string.Empty)! with
+        {
+            Skinned = null,
+            BakedBones = [[1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f]],
+            Hitboxes = [[new StudioHitbox(0, 0, new Vector3(-2f), new Vector3(2f), 0x40000000)]],
+        };
+        CorpseBodies pieces = new() { Geometry = path => path.Contains("shard", StringComparison.Ordinal) ? rigid : whole.Geometry(path), ClassModels = whole.ClassModels, Gibs = _ => broken };
         List<int> begun = [];
         List<(int Tick, int Count)> counts = [];
         using DemoHost played = Played(Death(gib: false, SceneRagdoll.ChargedPlasmaDamage), pieces, host =>
@@ -158,6 +212,12 @@ public sealed class ClientDissolvesConformanceTests
             ClientPhysics physics = ClientPhysics.Of(host)!;
             begun.AddRange(physics.Dissolves.Begun);
             counts.Add((host.PlaybackTick, physics.Dissolves.Count));
+
+            foreach (DissolveDraw draw in physics.Dissolves.Draws.Where(draw => draw.Tick == host.PlaybackTick))
+            {
+                drawn.Add(draw);
+                (draw.Boxes.ShouldHaveSingleItem().Within(new Vector3(0.5f)) - physics.Corpses.Root(draw.Entity)!.Value).Length().ShouldBeLessThan(0.01f);
+            }
 
             if (host.PlaybackTick == LoosePropFixture.Death)
             {
@@ -170,6 +230,7 @@ public sealed class ClientDissolvesConformanceTests
         (dissolving[0] - LoosePropFixture.Death).ShouldBeInRange(19, 20);
         dissolving.Count.ShouldBe((int)(2f / Interval) + 1);
         counts.ShouldAllBe(static one => one.Count == 0 || one.Count == 2);
+        drawn.Count.ShouldBe(2 * dissolving.Count, "each piece from its own box, in each frame of it");
         ClientPhysics.Of(played)!.Dissolves.HiddenAt(ClientPhysics.Of(played)!.Corpses.Bodies.Keys.First()).ShouldBe((dissolving[^1] + 1, false));
     }
 
@@ -212,6 +273,7 @@ public sealed class ClientDissolvesConformanceTests
     public void FadeIn_AndTheWaysOut_AreTheEnginesAtTheirEdges()
     {
         (ClientDissolves.FadeIn(0f), ClientDissolves.FadeIn(0.25f), ClientDissolves.FadeIn(1f), ClientDissolves.FadeIn(1.7f)).ShouldBe((1f, 0.25f, 1f, 1f));
+        ClientDissolves.FadeIn(-0.1f).ShouldBe(0f, "the clock can go back");
         ClientDissolves.ModelFadeOut(1.9f).ShouldBe(1f);
         ClientDissolves.ModelFadeOut(1.95f).ShouldBe(0.5f, 1e-4f);
         ClientDissolves.ModelFadeOut(2.01f).ShouldBe(0f);
@@ -222,7 +284,7 @@ public sealed class ClientDissolvesConformanceTests
     [Test]
     public void Simulate_ByItsSpeed_IsLiftedAndHeldToFifty()
     {
-        DissolveMotion motion = new(800f);
+        DissolveMotion motion = new() { Gravity = 800f };
 
         motion.Simulate(Vector3.Zero, Interval).ShouldBe(new Vector3(0f, 0f, 816f));
 
@@ -254,9 +316,9 @@ public sealed class ClientDissolvesConformanceTests
 
     /// <summary>
     /// What one box throws off by its age: in the first third of a second sparks alone, small and twice as long; once it is black three glows as well; and
-    /// all of no size in the very first frame.
+    /// all a quarter smaller in the very first frame.
     /// </summary>
-    [TestCase(0f, 3, 0, 0.4f, 0)]
+    [TestCase(0f, 3, 3, 0.4f, 6)]
     [TestCase(0.2f, 0, 2, 0.8f, 0)]
     [TestCase(0.5f, 1, 4, 0.4f, 8)]
     [TestCase(1.5f, 3, 4, 0.4f, 8)]

@@ -1021,7 +1021,8 @@ public sealed class ImpactParticles
     private void StepDissolves(int tick)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Demo is not { } demo || _map is not { Level: { } level } || ClientPhysics.Of(_frame.Host)?.Dissolves is not { } dissolves)
+        if (_frame.Demo is not { } demo || _map is not { Level: { } level } || ClientPhysics.Of(_frame.Host)?.Dissolves is not { } dissolves ||
+            (dissolves.Draws.Count == 0 && _dissolveEffects.Count == 0))
         {
             return;
         }

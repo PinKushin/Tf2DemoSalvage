@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
@@ -32,8 +33,7 @@ public sealed record DissolveDraw(int Tick, int Entity, float Age, Vector3 Color
 ///                               on each body; the color down to black in a second; the alpha out from 1.9 to 2; past 2, EF_NODRAW and StopEmission
 /// DrawModel                     sparks and glows in each hitbox (<see cref="DissolveEffects"/>)
 /// </code>
-/// *Not here*: `HasBombinomiconEffectOnDeath`, whose dead blow up in the middle of it. *Interpolated*: the pull is `sv_gravity` as a dissolve began, where
-/// the engine asks at every step.
+/// *Not here*: `HasBombinomiconEffectOnDeath`, whose dead blow up in the middle of it (B1305).
 /// </remarks>
 public sealed class ClientDissolves
 {
@@ -68,11 +68,21 @@ public sealed class ClientDissolves
     /// <summary>The corpses that began to dissolve this frame, whole, by their place in the host's list: `EmitSound( "TFPlayer.Dissolve" )`.</summary>
     public IReadOnlyList<int> Begun => _begun;
 
+    /// <summary>The pieces that began to this frame, whose own effects stop (`StopParticlesInvolving`, `c_tf_player.cpp:1501`).</summary>
+    internal IReadOnlyList<int> Pieces => _pieces;
+
+    private readonly List<int> _pieces = [];
+
     /// <summary>How many things dissolve now, a corpse and each thing it wears apart.</summary>
     public int Count => _dissolving.Count;
 
     /// <summary>`GetFadeInPercentage`: 1 at the very start, which only what is drawn in that frame sees (`c_entitydissolve.cpp:431-450`).</summary>
-    internal static float FadeIn(float age) => age is > 0f and < 1f ? age : 1f;
+    internal static float FadeIn(float age) => age switch
+    {
+        < 0f => 0f,
+        > 0f and < 1f => age,
+        _ => 1f,
+    };
 
     /// <summary>`GetModelFadeOutPercentage`, from 1.9 seconds to 2 (`:481-501`).</summary>
     internal static float ModelFadeOut(float age)
@@ -107,7 +117,8 @@ public sealed class ClientDissolves
         {
             SceneProp prop = props[at];
 
-            if (!_looks.TryGetValue(prop.EntityIndex, out Look look))
+            // One hidden already stays so: the recorder's own head before his death cam (`RagdollProps`).
+            if (!_looks.TryGetValue(prop.EntityIndex, out Look look) || prop.Pose.RenderMode == RenderModes.None)
             {
                 continue;
             }
@@ -128,22 +139,33 @@ public sealed class ClientDissolves
         _dissolving.Clear();
         _waiting.Clear();
         _looks.Clear();
+        Dropped += _draws.Count;
+        _draws.Clear();
         _met = 0;
     }
+
+    /// <summary>A new frame: none has begun.</summary>
+    internal void Begin()
+    {
+        _begun.Clear();
+        _pieces.Clear();
+    }
+
+    /// <summary>What every controller asks: they differ in nothing, and the pull is asked at every step.</summary>
+    private readonly DissolveMotion _motion = new();
 
     /// <summary>The thinks.</summary>
     /// <param name="frame">The frame.</param>
     /// <param name="corpses">The host's dead.</param>
     /// <param name="bodies">Their bodies.</param>
     /// <param name="gravity">`GetCurrentGravity()`.</param>
-    /// <param name="stop">Told of each piece whose own effects stop (`StopParticlesInvolving`).</param>
-    internal void Think(PhysicsFrame frame, IReadOnlyList<SceneRagdoll> corpses, ClientCorpses bodies, float gravity, Action<int> stop)
+    internal void Think(PhysicsFrame frame, IReadOnlyList<SceneRagdoll> corpses, ClientCorpses bodies, float gravity)
     {
-        _begun.Clear();
+        _motion.Gravity = gravity;
 
         for (int index = _dissolving.Count - 1; index >= 0; index--)
         {
-            if (!Think(frame, _dissolving[index], corpses, bodies, gravity))
+            if (!Think(frame, _dissolving[index], corpses, bodies))
             {
                 _dissolving.RemoveAt(index);
             }
@@ -162,7 +184,11 @@ public sealed class ClientDissolves
             if (corpse.Dissolves && !corpse.Gib)
             {
                 _begun.Add(_met);
-                Each(_met, bodies, entity => Begin(frame, corpses, _met, entity));
+
+                foreach (int entity in Whole(_met, bodies))
+                {
+                    Begin(frame, corpses, _met, entity);
+                }
             }
             else if (corpse.Dissolves || (corpse.Ash && !corpse.Gib))
             {
@@ -190,7 +216,11 @@ public sealed class ClientDissolves
 
             if (!corpses[at].Gib)
             {
-                Each(at, bodies, entity => _looks[entity] = new Look(default, 0, frame.Tick, Ash: true));
+                foreach (int entity in Whole(at, bodies))
+                {
+                    _looks[entity] = new Look(default, 0, frame.Tick, Ash: true);
+                }
+
                 continue;
             }
 
@@ -200,7 +230,7 @@ public sealed class ClientDissolves
                 if (piece is { Gib: true, Wearable: false } && piece.Corpse == at)
                 {
                     Begin(frame, corpses, at, piece.Entity);
-                    stop(piece.Entity);
+                    _pieces.Add(piece.Entity);
                 }
             }
         }
@@ -244,7 +274,7 @@ public sealed class ClientDissolves
     }
 
     /// <summary>`C_EntityDissolve::ClientThink`; false once it is over.</summary>
-    private bool Think(PhysicsFrame frame, Dissolve one, IReadOnlyList<SceneRagdoll> corpses, ClientCorpses bodies, float gravity)
+    private bool Think(PhysicsFrame frame, Dissolve one, IReadOnlyList<SceneRagdoll> corpses, ClientCorpses bodies)
     {
         CorpseBody? body = bodies.Bodies.GetValueOrDefault(one.Entity);
 
@@ -257,7 +287,7 @@ public sealed class ClientDissolves
         // `VPhysicsGetObjectList` finds none while its death animation plays, and it is asked again.
         if (!one.Held && body?.Ragdoll is { } ragdoll)
         {
-            ragdoll.Move(new DissolveMotion(gravity));
+            ragdoll.Move(_motion);
             one.Held = true;
         }
 
@@ -282,20 +312,9 @@ public sealed class ClientDissolves
     });
 
     /// <summary>A whole corpse and everything that follows it.</summary>
-    private static void Each(int corpse, ClientCorpses bodies, Action<int> each)
-    {
-        if (bodies.Outfits[corpse] is not { Body: { } body } outfit)
-        {
-            return;
-        }
-
-        each(body.EntityIndex);
-
-        foreach (SceneProp worn in outfit.Worn)
-        {
-            each(worn.EntityIndex);
-        }
-    }
+    private static IEnumerable<int> Whole(int corpse, ClientCorpses bodies) => bodies.Outfits[corpse] is { Body: { } body } outfit
+        ? outfit.Worn.Select(static worn => worn.EntityIndex).Prepend(body.EntityIndex)
+        : [];
 
     /// <summary>One dissolve, and what it is on.</summary>
     private sealed class Dissolve
@@ -322,9 +341,11 @@ public sealed class ClientDissolves
 }
 
 /// <summary>`C_EntityDissolve::Simulate` (`c_entitydissolve.cpp:108-150`): a little more than gravity upward, and a speed over 50 taken down by 40 a step.</summary>
-/// <param name="gravity">`GetCurrentGravity()`.</param>
-internal sealed class DissolveMotion(float gravity) : IPhysicsMotionEvent
+internal sealed class DissolveMotion : IPhysicsMotionEvent
 {
+    /// <summary>`GetCurrentGravity()`.</summary>
+    public float Gravity { get; set; }
+
     /// <summary>`flLinearLimit`.</summary>
     private const float Limit = 50f;
 
@@ -334,7 +355,7 @@ internal sealed class DissolveMotion(float gravity) : IPhysicsMotionEvent
     /// <inheritdoc/>
     public Vector3 Simulate(Vector3 velocity, float deltaTime)
     {
-        Vector3 linear = new(0f, 0f, (float)(1.02 * gravity));
+        Vector3 linear = new(0f, 0f, (float)(1.02 * Gravity));
         Vector3 moving = velocity + (linear * deltaTime);
         float speed = moving.Length();
 

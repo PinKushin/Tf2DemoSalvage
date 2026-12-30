@@ -636,6 +636,12 @@ public sealed class ClientCorpses
         return null;
     }
 
+    /// <summary>The same, and of one that plays its death animation yet, where he died.</summary>
+    /// <param name="entity">The index it is drawn under.</param>
+    /// <returns>It; null for one that is not here.</returns>
+    public Vector3? Place(int entity) => Root(entity) ??
+        (_bodies.GetValueOrDefault(entity)?.Waiting is { Pose: { } stood } ? new Vector3(stood.X, stood.Y, stood.Z) : null);
+
     /// <summary>Where one's root body is; null for one that has none.</summary>
     /// <param name="entity">The index it is drawn under.</param>
     /// <returns>It.</returns>

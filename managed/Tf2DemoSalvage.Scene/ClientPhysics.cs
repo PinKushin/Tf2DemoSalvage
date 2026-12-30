@@ -179,6 +179,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         _frictions.Clear();
         _splats.Clear();
         Splashes.Begin();
+        Dissolves.Begin();
 
         if (level() is not { } now)
         {
@@ -201,7 +202,12 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         Listen(now);
         Corpses.Leave(frame, host.Corpses.All);
         Props.Fade(host);
-        Dissolves.Think(frame, host.Corpses.All, Corpses, GravityOf(host), entity => EndEffects(host, entity));
+        Dissolves.Think(frame, host.Corpses.All, Corpses, GravityOf(host));
+
+        for (int index = 0; index < Dissolves.Pieces.Count; index++)
+        {
+            EndEffects(host, Dissolves.Pieces[index]);
+        }
 
         // `Simulate( frametime * cl_phys_timescale.GetFloat() )`.
         Simulate(frame with { FrameTime = frame.FrameTime * MapClientProps.Number("cl_phys_timescale", host.Entities?.ClientConVars) }, world);

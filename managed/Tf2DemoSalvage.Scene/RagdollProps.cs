@@ -911,10 +911,11 @@ public static class RagdollProps
     /// <remarks>
     /// **Its own range again, for B318's reason.** These are not the wearable entities the demo
     /// sent — those belong to a player who is alive again by now, wearing them — so borrowing their
-    /// indices would key two different models to one per-entity cache. Above the corpses' own
-    /// 2048..4095 and the viewmodel's 4096..4098, with room for eight per corpse.
+    /// indices would key two different models to one per-entity cache. Above the pieces', and eight for each of the
+    /// 2,048 corpses there is room for end before the shields (<see cref="ResistShields.FirstEntityIndex"/>); from 8192,
+    /// as it was, they were the pieces' of every corpse from the 113th on (B1303).
     /// </remarks>
-    private const int FirstWornEntityIndex = 8192;
+    internal const int FirstWornEntityIndex = 1 << 17;
 
     /// <summary>The server class a cosmetic arrives as.</summary>
     private const string WearableClassName = "CTFWearable";
@@ -956,14 +957,15 @@ public static class RagdollProps
     /// <summary>The class every gib prop is filed under, as corpses have their own.</summary>
     public const string GibClassName = "CTFPlayerGib";
 
-    /// <summary>Where gib indices start, clear of the corpses at 2048 and the viewmodel at 4096.</summary>
+    /// <summary>Where gib indices start, clear of everything else that is numbered here.</summary>
     /// <remarks>
     /// **The same reasoning as <see cref="FirstCorpseEntityIndex"/> and for the same crash.** A gib
     /// is a client-side object with per-entity caches keyed by index, and nine of them come from one
-    /// corpse — so each needs a slot that nothing else can take. `NUM_ENT_ENTRIES` is 8192, so
-    /// 4608 upward is free of the networked range, the corpses and the viewmodel alike.
+    /// corpse — so each needs a slot that nothing else can take. Thirty-two for each of the 2,048 corpses there is room
+    /// for end where <see cref="FirstWornEntityIndex"/> begins. From 4608, as it was, the 81st corpse's pieces were
+    /// the arrows' (<see cref="BoltImpacts.FirstArrowEntityIndex"/>) and the 113th's what a corpse wears (B1303).
     /// </remarks>
-    public const int FirstGibEntityIndex = 4608;
+    public const int FirstGibEntityIndex = 1 << 16;
 
     /// <summary>How many pieces one corpse may spawn, so the index space cannot be overrun.</summary>
     /// <remarks>

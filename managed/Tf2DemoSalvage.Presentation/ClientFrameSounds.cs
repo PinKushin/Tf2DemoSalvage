@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
 
@@ -227,6 +228,8 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         // `FX_GunshotSplash` and its slime twin end with a sound each, from the world (`fx_water.cpp:237-248`), and a hard splash is five of them (B1074).
+        UniformRandomStream? splashing = null;
+
         for (int index = physics.Splashes.All.Count - physics.Splashes.Now; index < physics.Splashes.All.Count; index++)
         {
             BodySplash splash = physics.Splashes.All[index];
@@ -235,7 +238,10 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             {
                 if (EntitySounds.Emit(
                     host.PlaybackTick, ExplosionSounds.FromWorld, ImpactSounds.WaterSplash, (splash.Center.X, splash.Center.Y, splash.Center.Z),
-                    at.Scripts, emitted: false, ClientSoundPhase.Physics) is { } heard)
+                    at.Scripts, emitted: false, ClientSoundPhase.Physics,
+
+                    // Each draws its own volume and pitch, one after another (B1306).
+                    splashing ??= EntitySounds.Stream(host.PlaybackTick, ExplosionSounds.FromWorld)) is { } heard)
                 {
                     _frame.Add(heard);
                 }

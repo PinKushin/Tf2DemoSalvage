@@ -26,7 +26,7 @@ public interface IPhysicsMotionEvent
 ///     SIM_GLOBAL_ACCELERATION   core+0x140 += (x, −z, y) · 0.0254 · step
 ///     the limit every push ends with (FUN_180076710)
 /// </code>
-/// *Not carried*: the other three answers, and a turn, which nothing asked for here gives.
+/// *Not carried*: the other three answers, and a turn, which nothing asked for here gives; and `IsMoveable`, which every body of the client's is.
 /// </remarks>
 internal sealed class IvpMotionController(IPhysicsMotionEvent handler, IvpImpactEnvironment environment) : IIvpUnitController
 {

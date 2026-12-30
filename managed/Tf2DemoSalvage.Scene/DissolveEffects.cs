@@ -40,8 +40,9 @@ public static class DissolveEffects
         float along = ClientDissolves.FadeIn(drawn.Age);
         Vector3 skew = forward * (8f - ((1f - along) * 32f));
 
-        // The age over a length of none, held to 0.75 and 1: one from the frame after the first, whose nothing over nothing makes them of no size.
-        float scale = drawn.Age > 0f ? 1f : 0f;
+        // The age over a length of none, held to 0.75 and 1: one, but in the first frame, where `clamp` makes 0.75 of nothing over nothing
+        // (`_mm_max_ss` answers with its second operand, `mathlib.h:109-117`).
+        float scale = drawn.Age > 0f ? 1f : 0.75f;
         int glows = (int)Math.Clamp(3f * along, 0f, 3f);
         (byte R, byte G, byte B) color = ((byte)drawn.Color.X, (byte)drawn.Color.Y, (byte)drawn.Color.Z);
 

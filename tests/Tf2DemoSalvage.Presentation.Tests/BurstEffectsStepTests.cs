@@ -661,7 +661,8 @@ public sealed class BurstEffectsStepTests
         Through(moments, [.. Enumerable.Range(Dies - 5, hidden + 5).Select(static tick => (double)tick)]).Count.ShouldBe(1);
         models.Roots[Body] = ParticleControlPoint.Facing(new Vector3(1f, 2f, 3f), 0f);
         bursts.StepOver(Bleeding(moments, Dies + hidden - 1) with { Seeked = true }, World());
-        bursts.Bursts.Select(static burst => (burst.Definition.Name, burst.StopTick)).ShouldBe(ash ? [(Flames, null), (Ash, null)] : [(Flames, null)]);
+        bursts.Bursts.Select(static burst => (burst.Definition.Name, burst.StopTick, burst.RemovedWhenUnoffered)).ShouldBe(
+            ash ? [(Flames, null, true), (Ash, null, false)] : [(Flames, null, false)]);
 
         Through(moments, Dies + hidden);
         models.Roots.Clear();

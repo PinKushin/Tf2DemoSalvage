@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Animation.Tests;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
@@ -234,4 +235,19 @@ internal static class LoosePropFixture
             .. Encoding.ASCII.GetBytes(solids + more + "\0"),
         ];
     }
+
+    /// <summary>The world model of a map with a solid far off and a pool eight metres across, two and a half deep.</summary>
+    /// <param name="surface">Where its water stands, in inches.</param>
+    /// <param name="stuff">Its surface property.</param>
+    public static MapPhysicsModel Water(float surface, string stuff = "water") => new(
+        0, 2, [], string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"fluid {{ \"index\" \"1\" \"surfaceprop\" \"{stuff}\" \"damping\" \"0.01\" \"surfaceplane\" \"0 0 1 {surface}\" }}"), [])
+    {
+        Surfaces =
+        [
+            IvpTestSurface.Boxes((new Vector3(0f, 500f, 0f), new Vector3(0.5f))),
+            IvpTestSurface.Boxes((new Vector3(0f, -1.25f, 0f), new Vector3(4f, 1.25f, 4f))),
+        ],
+    };
 }
