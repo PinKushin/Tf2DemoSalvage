@@ -15,7 +15,18 @@ public sealed class TfHudMannVsMachineScoreboardConformanceTests
 {
     private const int Running = 4, BetweenRounds = 10;
 
-    /// <summary>The defenders alone, and whoever has no team yet (:297-311, c_tf_playerresource.cpp:92), in the order of their slots.</summary>
+    /// <summary>Until the server says a mission there is none to name, not a file of no name (:647).</summary>
+    [Test]
+    public void Update_BeforeAMissionIsSaid_NamesNone()
+    {
+        (TfHudMannVsMachineScoreboard board, HudState state) = Built();
+        board.Update(state with { Wave = state.Wave! with { PopFile = string.Empty } });
+
+        VguiPanel difficulty = board.FindChildByName("DifficultyContainer")!;
+        (board.DialogVariable("popfile"), difficulty.Visible).ShouldBe((null, true));
+    }
+
+    /// <summary>The defenders alone (:297-311), in the order of their slots; the host has whoever has no team yet among them.</summary>
     [Test]
     public void Update_TheList_IsTheDefendersBySlot()
     {
@@ -24,7 +35,7 @@ public sealed class TfHudMannVsMachineScoreboardConformanceTests
         {
             ScoreboardPlayers =
             [
-                Player(2) with { TotalScore = 1 }, Player(3) with { Team = SceneTeams.Blu }, Player(4) with { Team = 0, TotalScore = 9 },
+                Player(2) with { TotalScore = 1 }, Player(3) with { Team = SceneTeams.Blu }, Player(4) with { TotalScore = 9 },
                 Player(5) with { Connected = false, Valid = true }, Player(6) with { Team = SceneTeams.Spectator },
             ],
         });

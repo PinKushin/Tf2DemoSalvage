@@ -33,6 +33,33 @@ public sealed class TfHudScoreboardDetailsConformanceTests
         (board.Visible, Drawn()).ShouldBe((false, true));
     }
 
+    /// <summary>A layout hides it, though its file shows it (:363); `ShowPanel` opens it.</summary>
+    [Test]
+    public void ApplySchemeSettings_WhatTheFileShows_IsHidden()
+    {
+        (_, TfClientScoreBoardDialog board, HudState state) = Built();
+        board.Visible.ShouldBeFalse();
+
+        board.ShowPanel(true, state);
+        board.Visible.ShouldBeTrue();
+    }
+
+    /// <summary>The teams' emblems, or with premade parties their leaders' frames; neither in Mann vs. Machine (:1046-1061).</summary>
+    [TestCase(0, 0, false, true, false)]
+    [TestCase(3, 4, false, false, true)]
+    [TestCase(3, 0, false, true, false)]
+    [TestCase(0, 0, true, false, false)]
+    public void Update_TheTeams_HaveTheirEmblemOrTheirLeader(int red, int blue, bool mannVsMachine, bool emblems, bool leaders)
+    {
+        (_, TfClientScoreBoardDialog board, HudState state) = Built();
+        board.Update(state with { Rules = new SceneGameRules(mannVsMachine, 0, false) { PartyLeaderRed = red, PartyLeaderBlue = blue } });
+
+        foreach (string team in (string[])["Red", "Blue"])
+        {
+            (board.FindChildByName(team + "TeamImage")!.Visible, board.FindChildByName(team + "LeaderAvatarBG")!.Visible).ShouldBe((emblems, leaders));
+        }
+    }
+
     /// <summary>`MoveToCenterOfScreen` (clientscoreboarddialog.cpp:580), over the `.res`' own place.</summary>
     [Test]
     public void Update_ItsPlace_IsTheMiddleOfTheScreen()
@@ -187,7 +214,9 @@ public sealed class TfHudScoreboardDetailsConformanceTests
         Dictionary<string, byte[]> files = new()
         {
             ["resource/UI/Scoreboard.res"] = Encoding.UTF8.GetBytes(
-                "R { \"scores\" { \"ControlName\" \"CTFClientScoreBoardDialog\" \"xpos\" \"3\" \"ypos\" \"31\" \"wide\" \"600\" \"tall\" \"448\" }"
+                "R { \"scores\" { \"ControlName\" \"CTFClientScoreBoardDialog\" \"xpos\" \"3\" \"ypos\" \"31\" \"wide\" \"600\" \"tall\" \"448\" \"visible\" \"1\" }"
+                + string.Concat(((string[])["RedTeamImage", "BlueTeamImage"]).Select(static name => $" \"{name}\" {{ \"ControlName\" \"ImagePanel\" \"fieldName\" \"{name}\" \"visible\" \"1\" }}"))
+                + string.Concat(((string[])["RedLeaderAvatarBG", "BlueLeaderAvatarBG"]).Select(static name => $" \"{name}\" {{ \"ControlName\" \"EditablePanel\" \"fieldName\" \"{name}\" \"visible\" \"0\" }}"))
                 + " \"LocalPlayerStatsPanel\" { \"ControlName\" \"EditablePanel\" \"wide\" \"600\" \"tall\" \"100\" \"visible\" \"1\" " + numbers + " }" + labels + " }"),
         };
         KeyValuesTree scheme = KeyValuesTree.Load(Encoding.UTF8.GetBytes("Scheme { Colors { } Borders { } Fonts { } }"), "scheme.res", _ => null);

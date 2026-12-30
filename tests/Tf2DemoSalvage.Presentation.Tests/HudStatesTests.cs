@@ -67,6 +67,11 @@ public sealed class HudStatesTests
         (state.LevelName, state.ServerName).ShouldBe((map, "synthetic"), "the scoreboard's, as written (B1235)");
     }
 
+    /// <summary>The scoreboard's strip has the recorder's `m_ScoreData` as the host has it (B1235).</summary>
+    [Test]
+    public void For_ARecordersScore_IsTheHosts() =>
+        HudStates.For(Hosted.At(SyntheticPlayer.DemoOfAWave(1234, spentMessage: 66), 105)).Score.ShouldBe(default(SceneLocalScore) with { Captures = 3, KillAssists = 11 });
+
     [Test]
     public void For_NoHost_IsTheDefaultState() => HudStates.For(null).ShouldBe(default(HudState));
 

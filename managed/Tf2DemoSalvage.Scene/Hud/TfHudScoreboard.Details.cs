@@ -8,7 +8,7 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Hud;
 
-/// <summary>What the scoreboard shows besides its lists: the recorder, the server, the map's time and who watches (tf_clientscoreboard.cpp, B1235).</summary>
+/// <summary>What the scoreboard shows besides its lists: the recorder, the server, the map's time and who watches (vgui/tf_clientscoreboard.cpp, B1235).</summary>
 public sealed partial class TfClientScoreBoardDialog
 {
     /// <summary>`szSpectatorList`, `szCoachList` and `wzText`: 512 with the end.</summary>

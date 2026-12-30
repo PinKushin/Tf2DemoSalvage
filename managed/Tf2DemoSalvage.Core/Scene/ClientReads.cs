@@ -310,7 +310,7 @@ internal static partial class ClientReads
             {
                 Connected = connected,
                 Valid = valid,
-                Team = resource.Integer(ResourceKey.Team[slot]),
+                Team = TeamOf(resource, slot, mannVsMachine: tally is not null),
                 Alive = resource.Integer(ResourceKey.Alive[slot]) is > 0,
                 Score = resource.Integer(ResourceKey.Score[slot]) ?? 0,
                 TotalScore = resource.Integer(ResourceKey.TotalScore[slot]) ?? 0,
@@ -330,6 +330,14 @@ internal static partial class ClientReads
         }
 
         return players;
+    }
+
+    /// <summary>`C_TF_PlayerResource::GetTeam` (c_tf_playerresource.cpp:86): in Mann vs. Machine whoever has no team yet is one of the defenders.</summary>
+    private static int? TeamOf(EntityState resource, int slot, bool mannVsMachine)
+    {
+        int? team = resource.Integer(ResourceKey.Team[slot]);
+
+        return mannVsMachine && (team ?? 0) == SceneTeams.Unassigned ? SceneTeams.Red : team;
     }
 
     /// <summary>`g_TF_PR`.</summary>
@@ -546,8 +554,7 @@ internal static partial class ClientReads
                 Wave = rules.MannVsMachine
                     ? SceneWave.Read(
                         entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Wave, entities.OfClass("CMannVsMachineStats").FirstOrDefault(),
-                        SceneWave.BossesOf(entities, ResourceOf(entities), last?.Wave, isDormant),
-                        wave => tally.Spending(account, wave))
+                        SceneWave.BossesOf(entities, ResourceOf(entities), last?.Wave, isDormant), tally, account)
                     : null,
             };
     }

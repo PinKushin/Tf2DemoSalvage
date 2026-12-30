@@ -117,7 +117,18 @@ public sealed partial class DemoHost : IDisposable
     private readonly MannVsMachineTally _tally = new();
 
     /// <summary>`GetSteamID`'s account of a player by his entity, as `userinfo` has him; 0 for a bot or for none.</summary>
-    private uint AccountOf(int entity) => _roster.Values.FirstOrDefault(player => player.EntityIndex == entity).FriendsId;
+    private uint AccountOf(int entity)
+    {
+        foreach (PlayerInfo player in _roster.Values)
+        {
+            if (player.EntityIndex == entity)
+            {
+                return player.FriendsId;
+            }
+        }
+
+        return 0;
+    }
 
     /// <summary>`engine->GetLocalPlayer()`: `svc_ServerInfo`'s player slot plus one, or null before one is read.</summary>
     public int? LocalPlayer { get; private set; }

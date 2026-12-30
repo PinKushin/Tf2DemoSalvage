@@ -12,8 +12,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <summary>`CTFHudMannVsMachineScoreboard` (tf_hud_mann_vs_machine_scoreboard.cpp): the scoreboard's middle in Mann vs. Machine, B1235.</summary>
 /// <remarks>
 /// The wave as the HUD has it, the defenders with what each has done in all waves, what came of the last wave's credits and of the game's, and the mission.
-/// **Not here, for no recording has it:** the players' pictures, which are Steam's, and the tour and squad surplus, which the match's lobby holds (:377-409);
-/// TF2 shows neither column in a demo either.
+/// **Not here, for no recording has it:** the players' pictures, which are Steam's, and the tour and squad surplus, which the match's lobby holds (:377-409).
+/// *Interpolated*: TF2 has no lobby while it plays a demo (`GetLobby()`, :376), so it would leave both blank too.
 /// </remarks>
 public sealed class TfHudMannVsMachineScoreboard : VguiEditablePanel
 {
@@ -32,8 +32,8 @@ public sealed class TfHudMannVsMachineScoreboard : VguiEditablePanel
     private readonly VguiEditablePanel _difficulty;
     private VguiFontAmalgam? _scoreFont;
 
-    // `m_popfile`; null has the next tick name the mission anew.
-    private string? _popFile;
+    // `m_popfile`; emptied (:137) it has the next tick name the mission anew, and until the server has said one there is nothing to name.
+    private string _popFile = string.Empty;
 
     /// <summary>`CTFHudMannVsMachineScoreboard( parent, "MvMScoreboard" )`.</summary>
     /// <param name="parent">The scoreboard.</param>
@@ -87,7 +87,7 @@ public sealed class TfHudMannVsMachineScoreboard : VguiEditablePanel
         base.ApplySchemeSettings(context);
         LoadControlSettings("resource/UI/MvMScoreboard.res", context);
         InitPlayerList(context);
-        _popFile = null;
+        _popFile = string.Empty;
     }
 
     /// <summary>`OnTick` (:183).</summary>
@@ -146,13 +146,13 @@ public sealed class TfHudMannVsMachineScoreboard : VguiEditablePanel
         void Add(string name, string text, SectionedListColumn flags, string width) => Players.AddColumnToSection(0, name, text, flags, GetInt(width));
     }
 
-    /// <summary>`UpdatePlayerList` (:286-441): the defenders by their slots, and whoever has chosen no team yet (c_tf_playerresource.cpp:92).</summary>
+    /// <summary>`UpdatePlayerList` (:286-441): the defenders by their slots.</summary>
     private void UpdatePlayers(HudState state)
     {
         Players.ClearSelection();
         Players.ClearItems();
 
-        foreach (SceneScoreboardPlayer player in (state.ScoreboardPlayers ?? []).Where(static player => player is { Connected: true, Team: null or 0 or SceneTeams.Red }))
+        foreach (SceneScoreboardPlayer player in (state.ScoreboardPlayers ?? []).Where(static player => player is { Connected: true, Team: SceneTeams.Red }))
         {
             // A dead recorder has the class he comes back as.
             int playerClass = player.EntityIndex == state.LocalIndex && !player.Alive && state.DesiredPlayerClass != ClassRandom

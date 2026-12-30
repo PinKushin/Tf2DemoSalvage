@@ -231,6 +231,10 @@ public sealed class TfTargetIdGenericConformanceTests
         // RemapValClamped( 2, 1, 8, 0.25, 1 ) = 0.25 + 0.75/7; 6 × that is under 5, so 5 (:3479).
         TfRespawnWave.GetRespawnWaveMaxLength(two, 2, scaleWithNumPlayers: true).ShouldBe(5f);
         TfRespawnWave.GetRespawnWaveMaxLength(two, 2, scaleWithNumPlayers: false).ShouldBe(6f);
+
+        // Eight are a full team. With none told of, as every recording was read until its "player_array" was (B1235), a wave was a second short.
+        TfRespawnWave.GetRespawnWaveMaxLength(state with { Teams = [new SceneTeam(2) { Players = [1, 2, 3, 4, 5, 6, 7, 8] }] }, 2, true).ShouldBe(6f);
+        TfRespawnWave.GetRespawnWaveMaxLength(state with { Teams = [new SceneTeam(2)] }, 2, true).ShouldBe(5f);
         TfRespawnWave.GetRespawnWaveMaxLength(state with { Rules = state.Rules with { RobotDestructionRespawnScale = (0.25f, 0.5f) } }, 2, true)
             .ShouldBe(4.5f, "× ( 1 − RED's scale ) (tf_gamerules.cpp:3649)");
         TfRespawnWave.GetRespawnWaveMaxLength(state with { RoundState = 5 }, 2, true).ShouldBe(0f, "only GR_STATE_RND_RUNNING (:3464)");

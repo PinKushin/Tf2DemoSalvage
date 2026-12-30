@@ -18,9 +18,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <list type="bullet">
 /// <item><description>
 /// Avatars, the medal column's images, killstreak icons, the dominating/nemesis icons, and the class and ping
-/// images — every `COLUMN_IMAGE` column is declared with its own width so the layout matches Valve's, but
-/// <see cref="VguiSectionedListPanel"/> itself draws nothing for an image cell (see its own remarks), and this
-/// element does not have a `CTFClientScoreBoardDialog`'s image list to select an index from.
+/// images — every `COLUMN_IMAGE` column is declared with its own width so the layout matches Valve's, but the lists
+/// here are given no <see cref="VguiSectionedListPanel.ImageList"/>, as Mann vs. Machine's own is, so each cell is blank.
 /// </description></item>
 /// <item><description>
 /// A player's kill streak (`m_Shared.m_nStreaks`) — off the weapon/attacker state this project does not carry
@@ -32,11 +31,10 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// matchmaking notion a demo does not carry; every listed slot is treated as `connected == 2` here.
 /// </description></item>
 /// <item><description>
-/// `IsFakePlayer` (bots) is not read off <see cref="SceneScoreboardPlayer"/> at all — see its own remarks — so
-/// the bot ping icon branch (:1398-1409) is not modelled; ping is always a plain number.
+/// A bot's ping icon (:1398-1409), of those images; the cell holds the plain number, which is not drawn.
 /// </description></item>
 /// <item><description>
-/// The premade-party leader avatars, whose pictures are Steam's.
+/// The premade-party leaders' pictures, which are Steam's; their frames are here.
 /// </description></item>
 /// </list>
 /// </remarks>
@@ -131,7 +129,7 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
 
         ScoreFontDefault = context.GetFont("Default", proportional: true);
 
-        // `SetVisible( false )` (:364), over the `.res`; whoever holds the key has it back at the next `ShowPanel`.
+        // `SetVisible( false )` (:363), over the `.res`; whoever holds the key has it back at the next `ShowPanel`, which every frame calls after its layout.
         Visible = false;
     }
 
@@ -253,6 +251,21 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
 
         RedTeamName.Visible = showTournamentName;
         BlueTeamName.Visible = showTournamentName;
+
+        // With premade parties their leaders stand where the teams' emblems do; Mann vs. Machine has neither (:1046-1061).
+        bool parties = state.ScoreboardPlayers is not null && state.Rules.HasPremadeParties;
+
+        foreach ((string name, bool visible) in ((string, bool)[])
+            [("LeaderAvatar", parties), ("LeaderAvatarBG", parties), ("TeamImage", !parties && !mannVsMachine)])
+        {
+            foreach (string team in (string[])["Red", "Blue"])
+            {
+                if (FindChildByName(team + name) is { } child)
+                {
+                    child.Visible = visible;
+                }
+            }
+        }
     }
 
     /// <summary>`ShowPanel`'s reload (:415-421): the `.res` of the mode, loaded anew when that changes.</summary>

@@ -161,10 +161,25 @@ public sealed class VguiHudResizeConformanceTests
             .ShouldBe((40f, 60f, string.Empty, 0));
     }
 
+    /// <summary>A first frame with the key held, as a picture is, has the board, and so has the frame at a new size (B1235).</summary>
+    [Test]
+    public void Frame_OpenedWithTheScoreboard_ShowsItAtOnce()
+    {
+        VguiSurfaceHost host = Host(new OwnedGdi());
+        VguiHud hud = new(host, new EntityModelSet());
+        host.BeginFrame(640, 480);
+        hud.Frame(Speaking("Ab"), showScoreboard: true);
+        hud.Scoreboard.Visible.ShouldBeTrue();
+
+        host.BeginFrame(1280, 960);
+        hud.Frame(Speaking("Ab"), showScoreboard: true);
+        hud.Scoreboard.Visible.ShouldBeTrue();
+    }
+
     /// <summary>
     /// While the scoreboard is up the elements of the HUD are not (`gHUD.LockRenderGroup( "global" )`, tf_clientscoreboard.cpp:437-441), in the frame it opens
     /// in (B1235); as it closes they are back. **Four answer for themselves**, whatever their group: the kill feed (tf_hud_deathnotice.cpp:688), who speaks
-    /// (hud_voicestatus.cpp), names over heads (tf_hud_spectator_extras.cpp) and the freeze panel.
+    /// (hud_voicestatus.cpp), spectators' name tags (tf_hud_spectator_extras.cpp) and the freeze panel.
     /// </summary>
     [Test]
     public void Frame_WithTheScoreboard_HidesWhatAsksItsGroup()

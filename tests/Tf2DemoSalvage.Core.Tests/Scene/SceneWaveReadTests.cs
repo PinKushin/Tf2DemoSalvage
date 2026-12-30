@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -68,10 +69,38 @@ public sealed class SceneWaveReadTests
         EntityState stats = new EntityWorld().Add(
             "CMannVsMachineStats", 2, 1, Int("DT_MannVsMachineStats.m_iCurrentWaveIdx", 2), Int("DT_MannVsMachineStats.m_iCurrencyCollectedForRespec", 750));
         EntityState resource = new EntityWorld().Add("CTFObjectiveResource", 1, 1, Str(Table + "m_iszMvMPopfileName", "scripts/population/mvm_decoy.pop"));
-        SceneWave wave = SceneWave.Read(resource, null, stats, spending: static at => new SceneWaveSpending(at, default, default, default)).ShouldNotBeNull();
+        SceneWave wave = SceneWave.Read(resource, null, stats, tally: new MannVsMachineTally(), account: 1).ShouldNotBeNull();
 
         (wave.PopFile, wave.Stats.ForRespec, wave.Spending.Wave).ShouldBe(("scripts/population/mvm_decoy.pop", 750, 2));
-        SceneWave.Read(resource, wave, stats, spending: static at => new SceneWaveSpending(at, new SceneSpending(1, 0, 0), default, default)).ShouldNotBeSameAs(wave);
+    }
+
+    /// <summary>
+    /// The host hears a wave's end, what was spent in it and whose account the recorder's is, and reads them into the frame; so does one resumed from a
+    /// checkpoint, and a level begun anew has none of it (c_tf_playerresource.cpp:325, tf_mann_vs_machine_stats.cpp:112). A player with no team yet is a
+    /// defender (c_tf_playerresource.cpp:86). His score is `m_ScoreData`'s.
+    /// </summary>
+    [Test]
+    public void Frame_OfAWave_HasWhatTheHostHeard()
+    {
+        const uint Account = 1234;
+        int spent = Enumerable.Range(0, 256).Single(static id => UserMessageNames.Lookup(id, SyntheticDemo.DefaultProtocol) == "MVMLocalPlayerWaveSpendingValue");
+        PlayedDemo played = PlayedDemo.Build(SyntheticPlayer.DemoOfAWave(Account, spent, newLevelAt: 200));
+
+        DemoHost host = played.At(105);
+        SceneScoreboardPlayer before = host.Frame.ShouldNotBeNull().ScoreboardPlayers.ShouldNotBeNull().ShouldHaveSingleItem();
+        (before.Team, before.Stats.Damage, Spent(host)).ShouldBe((SceneTeams.Red, 100, 0));
+        (host.LocalScore.Captures, host.LocalScore.KillAssists, host.ServerName).ShouldBe((3, 11, "synthetic"));
+
+        DemoHost after = played.At(125);
+        (Damage(after), Spent(after)).ShouldBe((130, 400));
+        using DemoHost resumed = DemoHost.FromCheckpoint(after.Checkpoint());
+        (Damage(resumed), Spent(resumed)).ShouldBe((130, 400));
+
+        DemoHost anew = played.At(205);
+        (Damage(anew), Spent(anew)).ShouldBe((100, 0));
+
+        static int Damage(DemoHost of) => of.Frame.ShouldNotBeNull().ScoreboardPlayers.ShouldNotBeNull().ShouldHaveSingleItem().Stats.Damage;
+        static int Spent(DemoHost of) => of.Frame.ShouldNotBeNull().Wave.ShouldNotBeNull().Spending.Current.Upgrades;
     }
 
     /// <summary>`m_ScoreData` as the board's strip reads it (tf_player_shared.cpp:487-508), each number from its own.</summary>
