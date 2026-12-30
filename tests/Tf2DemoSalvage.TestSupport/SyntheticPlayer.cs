@@ -5585,6 +5585,7 @@ internal static class SyntheticPlayer
     {
         const int TeamClassId = 2;
         const int PlayerArraySlots = 4;
+        const string PlayerArray = "\"player_array\"";
         redPlayers ??= [];
         bluePlayers ??= [];
         DemoSchema baseline = Schema(OriginTable.NonLocal);
@@ -5597,11 +5598,12 @@ internal static class SyntheticPlayer
                 [
                     UnsignedInt("m_iTeamNum", bits: 5), Int("m_iScore", bits: 32),
                     Int("m_iRoundsWon", bits: 8), String("m_szTeamname"),
-                    Table("player_array", "player_array"),
+
+                    // `SendPropArray2` (team.cpp:46-52): the element's template, marked `SPROP_INSIDEARRAY`, then the array, the quotes in its name and all.
+                    UnsignedInt("player_array_element", bits: 10) with { Flags = UnsignedFlag | (1 << 8) },
+                    new SendProperty(SendPropType.Array, PlayerArray, 0, string.Empty, 0f, 0f, 0, PlayerArraySlots),
                 ]),
             new SendTable("DT_TFTeam", NeedsDecoder: true, [Table("baseclass", "DT_Team")]),
-            new SendTable("player_array", NeedsDecoder: true,
-                [.. Enumerable.Range(0, PlayerArraySlots).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 11))]),
         ];
 
         DemoSchema schema = new(
@@ -5624,23 +5626,14 @@ internal static class SyntheticPlayer
             Entity(decoder, TeamClassId, 3, PlayerArrayEntity(3, blueScore, blueRoundsWon, "Blue", bluePlayers)),
         ];
 
-        static Dictionary<string, PropertyValue> PlayerArrayEntity(int teamNum, int score, int roundsWon, string name, IReadOnlyList<int> players)
+        static Dictionary<string, PropertyValue> PlayerArrayEntity(int teamNum, int score, int roundsWon, string name, IReadOnlyList<int> players) => new()
         {
-            Dictionary<string, PropertyValue> data = new()
-            {
-                ["m_iTeamNum"] = PropertyValue.FromInt(teamNum),
-                ["m_iScore"] = PropertyValue.FromInt(score),
-                ["m_iRoundsWon"] = PropertyValue.FromInt(roundsWon),
-                ["m_szTeamname"] = PropertyValue.FromString(name),
-            };
-
-            for (int slot = 0; slot < players.Count; slot++)
-            {
-                data[$"player_array.{slot:D3}"] = PropertyValue.FromInt(players[slot]);
-            }
-
-            return data;
-        }
+            ["m_iTeamNum"] = PropertyValue.FromInt(teamNum),
+            ["m_iScore"] = PropertyValue.FromInt(score),
+            ["m_iRoundsWon"] = PropertyValue.FromInt(roundsWon),
+            ["m_szTeamname"] = PropertyValue.FromString(name),
+            [PlayerArray] = PropertyValue.FromArray([.. players.Select(static player => PropertyValue.FromInt(player))]),
+        };
 
         byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
 

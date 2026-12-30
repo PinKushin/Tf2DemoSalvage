@@ -552,6 +552,15 @@ internal static partial class ClientReads
         public static readonly ElementKeys BuybackCredits = new("m_iBuybackCredits", Slots);
         public static readonly ElementKeys ChargeLevel = new("m_iChargeLevel", Slots);
         public static readonly ElementKeys PlayerClassWhenKilled = new("m_iPlayerClassWhenKilled", Slots);
+        public static readonly ElementKeys ArenaSpectator = new("m_bArenaSpectator", Slots);
+        public static readonly ElementKeys Damage = new("m_iDamage", Slots);
+        public static readonly ElementKeys DamageAssist = new("m_iDamageAssist", Slots);
+        public static readonly ElementKeys DamageBoss = new("m_iDamageBoss", Slots);
+        public static readonly ElementKeys Healing = new("m_iHealing", Slots);
+        public static readonly ElementKeys HealingAssist = new("m_iHealingAssist", Slots);
+        public static readonly ElementKeys DamageBlocked = new("m_iDamageBlocked", Slots);
+        public static readonly ElementKeys CurrencyCollected = new("m_iCurrencyCollected", Slots);
+        public static readonly ElementKeys BonusPoints = new("m_iBonusPoints", Slots);
     }
 
     private static readonly string[] HealthProperties =

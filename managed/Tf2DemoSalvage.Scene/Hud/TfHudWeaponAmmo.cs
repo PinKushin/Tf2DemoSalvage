@@ -49,7 +49,7 @@ public sealed class TfHudWeaponAmmo : VguiEditablePanel, IHudElement
     /// <returns>Whether it draws.</returns>
     public bool ShouldDraw(HudState state) =>
         state.Ammo.Shown && !state.Conditions.Has(PlayerConditions.HalloweenGhostMode) && !state.Rules.ActiveMinigame
-        && !state.Rules.ShowMatchSummary && !HudVisibility.IsHidden(state, HiddenBits);
+        && !state.Rules.ShowMatchSummary && HudVisibility.ShouldDraw(state, this);
 
     /// <inheritdoc/>
     public override void ApplySchemeSettings(VguiContext context)

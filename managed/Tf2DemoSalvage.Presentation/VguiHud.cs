@@ -401,6 +401,13 @@ public sealed class VguiHud
         MatchStatus.RoundSignModel.FrameTime = modelPanel.FrameTime;
         modelPanel.ParticleSystems = Viewport.ParticleSystems;
         modelPanel.ParticleMaterials = Viewport.ParticleMaterials;
+
+        if (Scoreboard.PlayerModelPanel is { } boardModel)
+        {
+            (boardModel.RealTimeSeconds, boardModel.FrameTime) = (modelPanel.RealTimeSeconds, modelPanel.FrameTime);
+            (boardModel.ParticleSystems, boardModel.ParticleMaterials) = (modelPanel.ParticleSystems, modelPanel.ParticleMaterials);
+        }
+
         _lastCurTime = state.CurTime;
 
         // `cl_hud_minmode`'s change callback runs `hud_reloadscheme` (clientmode_tf.cpp:284-287), which this reload is; the
@@ -412,6 +419,9 @@ public sealed class VguiHud
         {
             Reload(minMode);
         }
+
+        // A console command, so before the HUD's elements ask whether to draw.
+        Scoreboard.ShowPanel(showScoreboard, state);
 
         if (_resetOwed)
         {
@@ -641,7 +651,7 @@ public sealed class VguiHud
         // from `SimulateEntities` at `FRAME_RENDER_START` (cdll_client_int.cpp:2005, :2207, :2279) — which `SCR_UpdateScreen`
         // (0x1800e8b40, an earlier build's; 0x1800e9d40 in PE 0x6AC41507) raises in `_Host_RunFrame_Render` (0x1801a5d30,
         // the earlier build's), after the packets.
-        ItemEffectMeters.ScoreboardVisible = showScoreboard;
+        ItemEffectMeters.ScoreboardVisible = Scoreboard.Visible;
         ItemEffectMeters.Update(local);
 
         // `CTFClientScoreBoardDialog::ShowPanel`/`OnTick` (tf_clientscoreboard.cpp:400, :939-951): shown or hidden
@@ -649,12 +659,9 @@ public sealed class VguiHud
         // frame it is shown — TF's own `Update()` override drops `CClientScoreBoardDialog`'s 1-second throttle
         // (`NeedsUpdate`, ClientScoreBoardDialog.cpp:260-301) and runs unconditionally from `OnTick` instead, and a
         // demo tick is already coarser than a real frame, so there is no throttle left to reproduce.
-        Scoreboard.Visible = showScoreboard;
-
-        if (showScoreboard)
+        if (Scoreboard.Visible)
         {
-            Scoreboard.UpdateTeamInfo(state);
-            Scoreboard.UpdatePlayerList(state.ScoreboardPlayers, state.Names, state.LocalIndex);
+            Scoreboard.Update(state);
         }
 
         // `CBaseViewport::OnThink`'s `Update()` of each panel that `NeedsUpdate` — the spectator GUI while it is shown.

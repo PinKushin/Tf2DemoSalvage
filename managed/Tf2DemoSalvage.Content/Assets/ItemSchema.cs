@@ -373,6 +373,13 @@ public sealed class ItemSchema
 
     private readonly Dictionary<int, Entry> _items = [];
 
+    private readonly Dictionary<string, MvmMission> _mvmMissions = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>`FindMvmMissionByName` (tf_item_schema.cpp:2422).</summary>
+    /// <param name="popFile">The mission's file, without its folder and extension.</param>
+    /// <returns>The mission, or null for one TF2 does not ship.</returns>
+    public MvmMission? FindMvmMission(string popFile) => _mvmMissions.TryGetValue(popFile, out MvmMission found) ? found : null;
+
     private readonly Dictionary<string, Entry> _prefabs = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The top-level <c>attributes</c> section's name → definition index bridge.</summary>
@@ -1110,6 +1117,10 @@ public sealed class ItemSchema
         string collectionBlock = string.Empty;
         string collectionRarity = string.Empty;
 
+        // A Mann vs. Machine map's `missions`, and the mission being read.
+        bool inMissions = false;
+        string mission = string.Empty;
+
         KeyValuesReader.Read(schema, (key, value, depth) =>
         {
             switch (depth)
@@ -1392,6 +1403,29 @@ public sealed class ItemSchema
                     }
 
                     read._masterMaps[GetInt(sectionChild, 0)] = map;
+                    break;
+
+                // `CTFItemSchema::BInitMvmMissions` (tf_item_schema.cpp:2214): each map's `missions`, by the name of the mission's file.
+                case 3 when entry is null && string.Equals(section, "mvm_maps", StringComparison.OrdinalIgnoreCase):
+                    inMissions = value is null && string.Equals(key, "missions", StringComparison.OrdinalIgnoreCase);
+                    break;
+
+                case 4 when entry is null && inMissions && value is null
+                    && string.Equals(section, "mvm_maps", StringComparison.OrdinalIgnoreCase):
+                    mission = key;
+                    read._mvmMissions[mission] = new MvmMission(string.Empty, string.Empty, string.Empty);
+                    break;
+
+                case 5 when entry is null && inMissions && value is not null
+                    && string.Equals(section, "mvm_maps", StringComparison.OrdinalIgnoreCase)
+                    && read._mvmMissions.TryGetValue(mission, out MvmMission opened):
+                    read._mvmMissions[mission] = key.ToUpperInvariant() switch
+                    {
+                        "DISPLAY_NAME" => opened with { DisplayName = value },
+                        "MODE" => opened with { Mode = value },
+                        "DIFFICULTY" => opened with { Difficulty = value },
+                        _ => opened,
+                    };
                     break;
 
                 case 3 when entry is not null:

@@ -59,8 +59,13 @@ public sealed class HudStatesTests
     // goes with the `maps/`, and only `.bsp` is cut, so `.ugc12345` stays (tf_spectatorgui.cpp:692).
     [TestCase("cp_process_f12", "cp_process_f12")]
     [TestCase("workshop/cp_example.ugc12345", "cp_example.ugc12345")]
-    public void For_ADemosServerInfoMap_IsTheLevelsFileBase(string map, string expected) =>
-        HudStates.For(Hosted.At(Demo(map), 0)).LevelBaseName.ShouldBe(expected);
+    public void For_ADemosServerInfoMap_IsTheLevelsFileBase(string map, string expected)
+    {
+        HudState state = HudStates.For(Hosted.At(Demo(map), 0));
+
+        state.LevelBaseName.ShouldBe(expected);
+        (state.LevelName, state.ServerName).ShouldBe((map, "synthetic"), "the scoreboard's, as written (B1235)");
+    }
 
     [Test]
     public void For_NoHost_IsTheDefaultState() => HudStates.For(null).ShouldBe(default(HudState));

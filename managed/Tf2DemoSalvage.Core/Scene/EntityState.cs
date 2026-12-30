@@ -2837,18 +2837,16 @@ public sealed partial class EntityState
     /// </remarks>
     public int? ActiveWeaponHandle() => Integer($"{CombatCharacterTable}.{ActiveWeaponProperty}");
 
-    /// <summary>`MAX_PLAYERS` on `TF_DLL` (`shareddefs.h:254`): `player_array`'s fixed length.</summary>
-    private const int MaxTeamPlayers = 101;
-
     /// <summary>`MAX_WEAPONS`: `m_hMyWeapons`' fixed length.</summary>
     private const int MaxWeapons = 48;
 
     /// <summary>The most wearables `m_hMyWearables` is read for.</summary>
     private const int MaxWearables = 8;
 
-    // Each element's key built once, not per call (B613, ElementKeys).
-    private static readonly ElementKeys TeamPlayerKeys = new("player_array", MaxTeamPlayers);
+    // Its quotes are in the name: `SendPropArray2` makes a string of its last argument, and team.cpp:51 gives it one already. An array comes as one value.
+    private const string TeamPlayersKey = "DT_Team.\"player_array\"";
 
+    // Each element's key built once, not per call (B613, ElementKeys).
     private static readonly ElementKeys MyWeaponKeys = new("m_hMyWeapons", MaxWeapons);
 
     private static readonly ElementKeys MyWearableKeys = new("_ST_m_hMyWearables_8", MaxWearables);
@@ -2862,20 +2860,10 @@ public sealed partial class EntityState
     /// this is not an `EHANDLE` array and needs no <see cref="Slot"/> masking. A zero element is an
     /// unfilled slot (`SetSize` grows with zeros, `:27-28`), never a valid entity index.
     /// </remarks>
-    public IReadOnlyList<int> TeamPlayers()
-    {
-        List<int> players = [];
-
-        for (int element = 0; element < MaxTeamPlayers; element++)
-        {
-            if (Integer(TeamPlayerKeys[element]) is { } playerIndex and > 0)
-            {
-                players.Add(playerIndex);
-            }
-        }
-
-        return players;
-    }
+    public IReadOnlyList<int> TeamPlayers() =>
+        _properties.TryGetValue(TeamPlayersKey, out PropertyValue value) && value.Kind == PropertyValueKind.Array
+            ? [.. value.AsArray.Where(static player => player.Kind == PropertyValueKind.Int && player.AsInt > 0).Select(static player => (int)player.AsInt)]
+            : [];
 
     /// <summary>`m_hMyWeapons`: every weapon the player carries, as entity slots, in array order.</summary>
     /// <returns>The slots; empty when none were sent.</returns>

@@ -61,6 +61,33 @@ public sealed class SceneWaveReadTests
         SceneWave.Read(resource, wave, stats, [tank with { Progress = 0.4f }]).ShouldNotBeSameAs(wave);
     }
 
+    /// <summary>What the scoreboard asks besides: the mission's file, the credits toward a refund, and what the recorder spent, by the wave the stats say it is.</summary>
+    [Test]
+    public void Read_WhatTheScoreboardAsks_IsWhatTheServerSaysOfIt()
+    {
+        EntityState stats = new EntityWorld().Add(
+            "CMannVsMachineStats", 2, 1, Int("DT_MannVsMachineStats.m_iCurrentWaveIdx", 2), Int("DT_MannVsMachineStats.m_iCurrencyCollectedForRespec", 750));
+        EntityState resource = new EntityWorld().Add("CTFObjectiveResource", 1, 1, Str(Table + "m_iszMvMPopfileName", "scripts/population/mvm_decoy.pop"));
+        SceneWave wave = SceneWave.Read(resource, null, stats, spending: static at => new SceneWaveSpending(at, default, default, default)).ShouldNotBeNull();
+
+        (wave.PopFile, wave.Stats.ForRespec, wave.Spending.Wave).ShouldBe(("scripts/population/mvm_decoy.pop", 750, 2));
+        SceneWave.Read(resource, wave, stats, spending: static at => new SceneWaveSpending(at, new SceneSpending(1, 0, 0), default, default)).ShouldNotBeSameAs(wave);
+    }
+
+    /// <summary>`m_ScoreData` as the board's strip reads it (tf_player_shared.cpp:487-508), each number from its own.</summary>
+    [Test]
+    public void Read_ARecordersScore_IsWhatTheServerSentHim()
+    {
+        string[] names =
+        [
+            "m_iCaptures", "m_iDefenses", "m_iDominations", "m_iRevenge", "m_iBuildingsDestroyed", "m_iHeadshots",
+            "m_iBackstabs", "m_iHealPoints", "m_iInvulns", "m_iTeleports", "m_iKillAssists", "m_iBonusPoints",
+        ];
+        EntityState player = new EntityWorld().Add("CTFPlayer", 1, 1, [.. names.Select(static (name, at) => Int("DT_TFPlayerScoringDataExclusive." + name, at + 1))]);
+
+        SceneLocalScore.Read(player).ShouldBe(new SceneLocalScore(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12));
+    }
+
     /// <summary>
     /// A robot told to by its own share of health and its class' picture, then the tanks as they came whatever their numbers; nobody dormant
     /// (tf_hud_mann_vs_machine_status.cpp:300-313, c_tf_player.cpp:10754-10772, c_tf_base_boss.h).
