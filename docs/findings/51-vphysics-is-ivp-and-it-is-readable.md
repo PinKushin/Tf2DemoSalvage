@@ -8689,3 +8689,43 @@ number above measured against the DLL called in process.*
 own axes** before the inverse inertia. The port left it in the world's, which is right only for a body standing upright. And
 `ApplyForceCenter`, `ApplyForceOffset` and `AddVelocity` each end in the speed limit of `FUN_180076710`, so a blow is held to 2,000
 in/s before the inherited velocity is added to it; `CRagdoll::Init` applies them in that order (`game/client/ragdoll.cpp:115`, `:121`).
+
+## Water: a solid nothing strikes, that knows who is in it (B1302, 2026-12-30)
+
+*Read* from the decompiler and the disassembly, the same build as above; *measured* beside the DLL at the end.
+
+**What a map says.** `vbsp` writes a `fluid` block per water volume into the world's collision text (`utils/vbsp/ivp.cpp:359-372`): its solid,
+its surface property, `damping` (always 0.01), the surface's plane and a current that is always zero. `PhysCreateWorld_Shared` makes the solid a
+static object and hands it to `CreateFluidController` (`physics_shared.cpp:653-673`; `env` slot 11, `FUN_180012a60`), which turns the object into a
+trigger and hangs an IVP buoyancy attacher on it.
+
+**A phantom's pairs.** `BecomeTrigger` (`FUN_18001ab20`) gives the object an `IVP_Controller_Phantom` with an extra gap of 0.1 m. Its pairs are made
+and minimized as any other, carry `0x1000` in their flags, and never reach the scheduler, so nothing strikes the water. A pair whose length is over
+zero is clear. One that is not is *inside* (`0x10400`), its phantom is told, and it is filed to be asked again when its hulls have moved as far as it
+is deep plus the gap (`FUN_180097940`, `FUN_1800983e0`). The phantom counts pairs per core: the first brings the core in, the last lets it out
+(`FUN_18008ae50`, `FUN_18008b0a0`). A core that falls asleep inside loses its pairs and is set aside instead, until it is revived (`FUN_18008ad40`).
+
+**A larger mindist counts as inside by its hull alone.** Slot 6 is called to say it is one, and its answer is thrown away: `TEST EAX,EAX` at
+`180098828` with no jump after it.
+
+**The lift** (`FUN_18008bce0`, a core controller of priority 1600). For each object, every triangle under the plane gives the wedge from it to the point of the
+surface over the object's origin, a triangle that is cut only its part; the sum is the volume under and its middle (`FUN_1800ad720`, `FUN_1800aeb90`).
+The impulse is that volume times the density times the step times gravity, upward, at that middle.
+
+**The density is the water's times the body's own ratio** (`FUN_180017830`), and the ratio is what `SetVolume` makes of `volume` in the `.phy`:
+`mass / (0.0254³ · max( volume, 5 )) / the surface property's density` (`FUN_18001e290`), 1 without a `volume`. A corpse's limb weighs what its model's
+author wrote, not what flesh of its size would; the ratio takes that out again, so everything floats as its *stuff* would. A cube at rest has its
+stuff's density over 1000 of it under, whatever it weighs, which is what the conformance tests ask.
+
+**The grip** (`FUN_1800adab0`, `FUN_18008b8c0`). Each face the water runs against is pushed along the stream by half the density times the speed squared times
+( `damping` · its area as the stream sees it + 0.05 · its area ), and turned back by a hundredth of what the stream along the face would turn. It is a small
+hold, and by the square of the speed: a thing in TF2's water bobs for a long time. The controller also keeps water that is dragged along: a tenth
+of a second's share of the core's speed past it, which never fades (the template's `viscosity_factor` is 0) and shrinks only as more of the body goes under.
+
+*Measured*, `vphysics-drop floating ctf_2fort models/player/gibs/scoutgib001.mdl 0 0 -170 1000`: one piece of a scout let fall into the moat, in the DLL and in the port. It
+goes in, sinks 52 inches, comes up and bobs. For 100 steps the two agree to two thousandths of an inch, speed, spin and the water it drags along too, and at step 140, on its
+way up, to three. Then it tumbles at the surface and they part, by a foot at step 400. *Arithmetic, not a rule left out*: a face is pushed or not by the sign of a product, so a
+last digit turns into a whole push. The scout's own ragdoll (`models/player/scout.mdl 0 0 -100 1400`) sinks 120 inches, rises and floats with its root 6.5 inches under the
+surface in the DLL and 6.1 in the port; limb by limb they are from a third of an inch to eight inches apart.
+
+**And IVP puts what floats to sleep.** A core that stays near one place for long enough is frozen (`TestRest`), wherever in its bob it is: the DLL's piece stops for good at step 750.

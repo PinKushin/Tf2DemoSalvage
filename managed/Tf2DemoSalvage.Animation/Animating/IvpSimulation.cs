@@ -73,9 +73,8 @@ public sealed class IvpSimulation
             // it a compound surface — a displacement's hull, a brush tree's inner node — cannot open.**
             HullPassed = HullPassed,
 
-            // vphysics has no phantom objects in a demo's ragdolls; a pair with one would need `FUN_180097940`, unported.
-            BecomePhantom = mindist => throw new NotSupportedException(
-                "A phantom object's pair needs FUN_180097940, which is not ported; nothing in this project creates one."),
+            // `FUN_180097940(env+0x20, m)`: a pair with a water volume (B1302).
+            BecomePhantom = BecomePhantom,
         };
 
         // **One manager**, the environment's own `+0x20`: the broad phase files pairs into it and the pipeline walks the same list.
@@ -146,7 +145,19 @@ public sealed class IvpSimulation
     /// *1 stood here, on the reasoning that a clear state would give a far pair's whole allowance to the static side*; the binary's
     /// own value is 0, and with 1 a new body paired with the ground at its filing instead of at its revive (B369, 2026-09-28).
     /// </remarks>
-    public IvpCollisionObject Collide(IvpRigidBody core, PhysicsLedgeTree surface, IIvpMaterial material)
+    public IvpCollisionObject Collide(IvpRigidBody core, PhysicsLedgeTree surface, IIvpMaterial material) => Collide(core, surface, material, null);
+
+    /// <summary>The same made a phantom, which nothing strikes — <c>BecomeTrigger</c> (B1302).</summary>
+    /// <param name="core">The core.</param>
+    /// <param name="surface">The surface's ledge tree.</param>
+    /// <param name="material">The object's own material.</param>
+    /// <param name="phantom">What is told of who is inside, or null for a solid.</param>
+    /// <returns>The object.</returns>
+    /// <exception cref="ArgumentNullException">An argument but the phantom is null.</exception>
+    /// <remarks>
+    /// The engine makes the object first and turns it, its collisions off and on again, which deletes and makes its pairs; here it is one before its first pair.
+    /// </remarks>
+    public IvpCollisionObject Collide(IvpRigidBody core, PhysicsLedgeTree surface, IIvpMaterial material, IvpPhantom? phantom)
     {
         ArgumentNullException.ThrowIfNull(core);
         ArgumentNullException.ThrowIfNull(surface);
@@ -167,7 +178,12 @@ public sealed class IvpSimulation
             core.Offset08 = (float)((double)(surface.Deviation * 0.004f * surface.Radius) + distance);
         }
 
-        return File(core, new IvpPolygonSurfaceManager(surface), material);
+        if (phantom is not null)
+        {
+            _phantoms.Add(phantom);
+        }
+
+        return File(core, new IvpPolygonSurfaceManager(surface), material, phantom);
     }
 
     /// <summary>Gives a static core a collision object over a displacement's virtual mesh — <c>PhysCreateVirtualTerrain</c>.</summary>
@@ -197,10 +213,11 @@ public sealed class IvpSimulation
         return File(core, mesh, material);
     }
 
-    private IvpCollisionObject File(IvpRigidBody core, IIvpSurfaceManager surface, IIvpMaterial material)
+    private IvpCollisionObject File(IvpRigidBody core, IIvpSurfaceManager surface, IIvpMaterial material, IvpPhantom? phantom = null)
     {
         IvpCollisionObject collisionObject = new(Environment)
         {
+            Phantom = phantom,
             Core = core,
             Environment = Collisions,
             Surface = surface,
@@ -450,6 +467,12 @@ public sealed class IvpSimulation
         }
 
         core.Objects.Clear();
+
+        // One that slept in water was never told to have left it (`IVP_Controller_Phantom`'s listener, slot 0).
+        foreach (IvpPhantom phantom in _phantoms)
+        {
+            phantom.Revived(core);
+        }
 
         // `CPhysicsEnvironment::DestroyObject`'s own swap-with-last out of `env+0x20`, and the drop of the core from the
         // active bucket that `FUN_180073700` opens with (`FUN_180075610` small-array, `FUN_1800758e0` hashed).
@@ -758,8 +781,25 @@ public sealed class IvpSimulation
         _units.Wake(unit, core =>
         {
             IvpUnitManager.Revive(core, Environment);
-            return RebuildRestingContacts(core);
+            bool rebuilt = RebuildRestingContacts(core);
+
+            // "every object's listeners told": a phantom that kept it as it slept asks whether it is inside still.
+            foreach (IvpPhantom phantom in _phantoms)
+            {
+                phantom.Revived(core);
+            }
+
+            return rebuilt;
         });
+
+    private void BecomePhantom(IvpMindist mindist) =>
+        IvpPhantom.Become(mindist, Collisions, MinimizeWithoutBudget, clear => Examine(clear, IvpRecheck.AfterMiss));
+
+    /// <summary>The map's water volumes.</summary>
+    private readonly List<IvpPhantom> _phantoms = [];
+
+    /// <summary>The flags of a pair with a phantom, and their mask.</summary>
+    private const int PhantomPairMask = 0x3000, PhantomPair = 0x1000;
 
     /// <summary>A revived core's resting contacts rebuilt — <c>FUN_180086500(core)</c>, <c>FUN_1800892b0</c>'s answer.</summary>
     /// <param name="core">The core.</param>
@@ -1159,7 +1199,7 @@ public sealed class IvpSimulation
                 SecondBody = secondCore,
                 FirstBounds = IvpRangeManager.Bounds(firstCore),
                 SecondBounds = IvpRangeManager.Bounds(secondCore),
-                HandOff = BecomeExact,
+                HandOff = (mindist.Flags & PhantomPairMask) == PhantomPair ? BecomePhantom : BecomeExact,
 
                 // `FUN_180095ad0`, the minimize with no step budget, which a larger mindist runs first when its hull passes.
                 // *This was a scheduler examine*, which unlinks the pair from an exact list a larger mindist is never on.
