@@ -32,9 +32,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (<c>ex: -9</c>, samples <c>lo -12</c>, mean −3.000), and the packet at 4,553 finds it 37 ahead and slams it back
 /// (<c>hi 37</c>, mean 2.312).
 ///
-/// A stamp is carried onto the demo's clock at ONE offset, the first <c>net_Tick</c>'s, <c>d₀ − n₀</c> (the sum above is
-/// 0 then, so that packet always slams). Spans between entries are the engine's, and a frame's target is moved back
-/// by this lag, <c>c − (d₀ − n₀)</c>.
+/// The lag kept here is counted from the first <c>net_Tick</c>'s offset, <c>c − (d₀ − n₀)</c> (the sum above is 0 then, so that
+/// packet always slams), and <see cref="CurTickAt"/> adds that offset back (B1267).
 /// </remarks>
 public sealed class ClientClock
 {
@@ -64,7 +63,7 @@ public sealed class ClientClock
     /// <summary>The seconds per tick the drift limit is counted in: the recording's <c>svc_ServerInfo</c>.</summary>
     internal float IntervalPerTick { get; set; } = (float)SceneMath.Tf2TickInterval;
 
-    /// <summary>The first <c>net_Tick</c>'s demo-minus-server offset: the one every stamp is carried by, null before.</summary>
+    /// <summary>The first <c>net_Tick</c>'s demo-minus-server offset, which every lag is counted from; null before.</summary>
     public int? FirstOffset { get; private set; }
 
     /// <summary>Runs one <c>net_Tick</c> through <c>SetServerTick</c>.</summary>

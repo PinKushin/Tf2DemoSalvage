@@ -422,8 +422,8 @@ public sealed class ActorFace
 
     private readonly Core.Scene.InterpolationSchedule? _interpolation;
 
-    /// <summary>The demo seconds this frame's <c>FRAME_START</c> had read through (B860).</summary>
-    private double _frameRead;
+    /// <summary>The demo's tick this frame's <c>FRAME_START</c> had read through (B860), and the last frame's.</summary>
+    private double _frameRead, _lastTick;
 
     /// <summary>A player's face, reset as <c>OnNewModel</c> leaves it.</summary>
     /// <param name="data">The player model's flex tables.</param>
@@ -471,7 +471,7 @@ public sealed class ActorFace
         }
     }
 
-    /// <summary>The demo seconds of the last step, or NaN before the first.</summary>
+    /// <summary>`curtime` at the last step, or NaN before the first.</summary>
     public double LastSeconds { get; private set; } = double.NaN;
 
     /// <summary>This frame's length, as the last step measured it.</summary>
@@ -490,17 +490,16 @@ public sealed class ActorFace
     /// wearable (<c>CEconEntity::SetupWeights</c>) and a dead player's corpse (<c>C_TFRagdoll::SetupWeights</c>) each
     /// call it, and each call decays the controllers again, so the decay runs once per such draw.
     /// </summary>
-    /// <param name="seconds">Demo seconds now.</param>
+    /// <param name="clock">The frame's clocks.</param>
     /// <param name="caller">The drawing entity; a second call from it in one frame changes nothing.</param>
     /// <param name="scenes">The scenes the actor is in.</param>
     /// <param name="voices">The mouth's voice sources.</param>
-    /// <param name="ran">The client's run time now, which the voices' starts are on (<see cref="FaceVoice.StartedSeconds"/>); null where it is `curtime`.</param>
-    public void Step(double seconds, int caller, IReadOnlyList<FaceScene> scenes, IReadOnlyList<FaceVoice> voices, double? ran = null)
+    public void Step(FaceClock clock, int caller, IReadOnlyList<FaceScene> scenes, IReadOnlyList<FaceVoice> voices)
     {
         ArgumentNullException.ThrowIfNull(scenes);
         ArgumentNullException.ThrowIfNull(voices);
 
-        BeginFrame(seconds);
+        BeginFrame(clock);
 
         if (!_callers.Add(caller))
         {
@@ -564,15 +563,17 @@ public sealed class ActorFace
             }
         }
 
-        ProcessVisemes(ran ?? seconds, voices);
+        ProcessVisemes(clock.Ran, voices);
     }
 
     /// <summary>
     /// A frame's bookkeeping, drawn or not — once per distinct time: the history interpolates and latches.
     /// </summary>
-    /// <param name="seconds">Demo seconds now.</param>
-    public void BeginFrame(double seconds)
+    /// <param name="now">The frame's clocks.</param>
+    public void BeginFrame(FaceClock now)
     {
+        double seconds = now.CurTime;
+
         if (!double.IsNaN(LastSeconds) && !(seconds < LastSeconds) && !(seconds > LastSeconds))
         {
             return;
@@ -582,10 +583,11 @@ public sealed class ActorFace
 
         // `FRAME_START` hands the variable its amount before the frame's packets are read (B860): moving forward, the
         // amount as the last frame left it; after a seek back or on the first frame, this one's.
-        _frameRead = !double.IsNaN(LastSeconds) && LastSeconds < seconds ? LastSeconds : seconds;
+        _frameRead = !double.IsNaN(LastSeconds) && LastSeconds < seconds ? _lastTick : now.Tick;
 
         _callers.Clear();
         LastSeconds = seconds;
+        _lastTick = now.Tick;
 
         if (_history is not null)
         {
@@ -613,7 +615,7 @@ public sealed class ActorFace
     /// The delay <c>m_iv_flexWeight</c> is read behind this frame: the server's bounds as they stood when the frame
     /// started (B849, B860).
     /// </summary>
-    private double Interpolation() => _interpolation?.SecondsAtTime(_frameRead) ?? 0d;
+    private double Interpolation() => _interpolation?.SecondsAt(_frameRead) ?? 0d;
 
     /// <summary>The scene's own ramp at its clock, <c>GetSceneRampIntensity</c>.</summary>
     private static float SceneRamp(SceneTaunt plan, float now) =>

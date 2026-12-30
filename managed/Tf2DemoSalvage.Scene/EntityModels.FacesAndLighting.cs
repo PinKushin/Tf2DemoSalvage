@@ -606,11 +606,10 @@ public sealed partial class EntityModelSet
         long scenesAt = Stopwatch.GetTimestamp();
         IReadOnlyList<FaceScene> scenes = Faces?.Scenes(actor) ?? [];
         long voicesAt = Stopwatch.GetTimestamp();
-        double ran = RunSeconds ?? seconds;
-        IReadOnlyList<FaceVoice> voices = Faces?.Voices(actor, ran) ?? [];
+        IReadOnlyList<FaceVoice> voices = Faces?.Voices(actor, RunSeconds) ?? [];
         long stepAt = Stopwatch.GetTimestamp();
 
-        face.Face.Step(seconds, prop.EntityIndex, scenes, voices, ran);
+        face.Face.Step(FaceNow(seconds), prop.EntityIndex, scenes, voices);
 
         FlexTally tally = _flexTally;
         tally.Scenes += voicesAt - scenesAt;
@@ -648,11 +647,13 @@ public sealed partial class EntityModelSet
 
                 if (_faces.TryGetValue(prop.EntityIndex, out (string Model, ActorFace Face) face))
                 {
-                    face.Face.BeginFrame(seconds);
+                    face.Face.BeginFrame(FaceNow(seconds));
                 }
             }
         }
     }
+
+    private FaceClock FaceNow(double seconds) => new(seconds, RunSeconds, CurrentTick);
 
     /// <summary>A player's face for a model: kept while the model holds, reset when it changes or the clock runs back.</summary>
     private void EnsureFace(int actor, string modelPath, double seconds)

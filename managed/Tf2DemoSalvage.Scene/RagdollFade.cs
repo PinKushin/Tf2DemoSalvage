@@ -94,7 +94,7 @@ public sealed class RagdollFade(float intervalPerTick)
     /// <param name="visible">Whether it was visible on the previous frame.</param>
     /// <param name="createdSeconds">
     /// When it was made, on the same clock as <paramref name="seconds"/>: `gpGlobals->curtime` at `CreateTFRagdoll`, the
-    /// client's clock a server pause holds (B880 review 14, item 1); null for its first tick on the demo's.
+    /// client's clock a server pause holds (B880 review 14, item 1).
     /// </param>
     /// <returns>True once it is gone, and it does not come back.</returns>
     /// <remarks>
@@ -113,11 +113,10 @@ public sealed class RagdollFade(float intervalPerTick)
     /// (`c_tf_player.cpp:1056`, B978). Null for one that plays none, or is still playing it.
     /// </param>
     public bool Gone(
-        SceneRagdoll corpse, double seconds, bool visible, double? createdSeconds = null, double? frameAge = null, double? limpSeconds = null)
+        SceneRagdoll corpse, double seconds, bool visible, double createdSeconds, double? frameAge = null, double? limpSeconds = null)
     {
         (int, int) key = (corpse.EntityIndex, corpse.Serial);
-        double created = createdSeconds ?? (corpse.FirstTick * intervalPerTick);
-        double age = frameAge ?? (seconds - created);
+        double age = frameAge ?? (seconds - createdSeconds);
 
         if (_expired.Contains(key))
         {
@@ -159,7 +158,7 @@ public sealed class RagdollFade(float intervalPerTick)
         // make a body's lifetime depend on where the viewer had been looking.
         if (!_deathTimes.TryGetValue(key, out double deathTime))
         {
-            deathTime = created + corpse.FadeTime;
+            deathTime = createdSeconds + corpse.FadeTime;
             _deathTimes[key] = deathTime;
         }
 

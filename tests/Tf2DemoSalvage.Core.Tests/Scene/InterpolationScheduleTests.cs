@@ -55,18 +55,17 @@ public sealed class InterpolationScheduleTests
     }
 
     /// <summary>
-    /// **A face's time on an exact step reads the step** (B848 review 2, Sonnet): 1.8 s at 0.015 s a tick is tick 120 by
-    /// arithmetic, which the division leaves a hair short of (review 4, Fable: at 100 it is exact, so the step moved to 120);
-    /// the delay there is the raised one, 5 ticks, 0.075 s.
+    /// **A face reads the step on its own tick** (B848 review 2, Sonnet): the delay at 120 is the raised one, 5 ticks, 0.075 s, and
+    /// a hair before it the 2 of before. Asked by tick, since a face's time is on the server's count (B1267).
     /// </summary>
     [Test]
-    public void SecondsAtTime_TheTimeOfAStep_IsTheStepsDelay()
+    public void SecondsAt_TheTickOfAStep_IsTheStepsDelay()
     {
         InterpolationSchedule schedule = InterpolationSchedule.From(
             Owner, new ServerConVars(), [(120, Set(("sv_client_min_interp_ratio", "4")))], Interval);
 
-        ((120 * Interval) / Interval).ShouldBeLessThan(120d, "the control: the division falls short of the step");
-        schedule.SecondsAtTime(120 * Interval).ShouldBe(5 * Interval, 1e-12);
+        schedule.SecondsAt(119.999).ShouldBe(2 * Interval, 1e-12);
+        schedule.SecondsAt(120).ShouldBe(5 * Interval, 1e-12);
     }
 
     /// <summary>

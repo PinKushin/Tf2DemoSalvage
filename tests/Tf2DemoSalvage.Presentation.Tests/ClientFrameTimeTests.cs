@@ -174,6 +174,24 @@ public sealed class ClientFrameTimeTests
     }
 
     /// <summary>
+    /// **One `curtime`, whichever is asked** (B1267): the host's own, which TF2's was seen to be, and the clock's that the drawing asks by tick, on each frame
+    /// of a demo begun at the server's tick 1,000 and slammed twice, and of one the server paused.
+    /// </summary>
+    [TestCase(true, 40)]
+    [TestCase(false, 10)]
+    public void CurTickAt_OnEachFrameOfADemo_IsTheHostsCurTime(bool slammed, int last)
+    {
+        byte[] demo = slammed ? SlammedDemo : PausedDemo;
+
+        foreach (int tick in Enumerable.Range(1, last))
+        {
+            DemoHost host = Hosted.At(demo, tick);
+
+            (host.Table.ShouldNotBeNull().Clock.CurTickAt(host.DrawnTick) * host.IntervalPerTick).ShouldBe(host.CurTime, 1e-4, $"at {tick}");
+        }
+    }
+
+    /// <summary>
     /// **A panel tells a seek by the run clock** (B880 review 15, item 3): across the slam's back-step at 20 the HUD's
     /// <c>HudState.SeekClock</c> runs on a tick where curtime steps 24 back — so no panel resets, re-arms its throttle or
     /// replays an unlock line, as the engine keeps `m_flNextThink` through it. The control: a seek from 30 back to 19 sets

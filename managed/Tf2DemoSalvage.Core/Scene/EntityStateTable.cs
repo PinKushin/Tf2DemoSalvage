@@ -165,14 +165,6 @@ public sealed class EntityStateTable
     /// </remarks>
     public int PacketTick { get; set; }
 
-    /// <summary>
-    /// The first <c>net_Tick</c>'s demo-minus-server offset: the ONE offset every tick-encoded time is carried by (B880
-    /// review 10, <see cref="ClientClock"/>), or null before one (stamps on the server's axis).
-    /// </summary>
-    /// <remarks>The first <c>net_Tick</c>, not the first entity packet (B880 review 11): until then the engine's
-    /// <c>clientTick + simTicksThisFrame − 1</c> is 0, which <c>SetServerTick</c> slams on, so that packet sets it.</remarks>
-    public int? StampOffset => Clock.FirstOffset;
-
     /// <summary>The engine's playback clock against the demo's, run at every <c>net_Tick</c> (<see cref="NoteNetTick"/>).</summary>
     public ClientClock Clock { get; } = new();
 

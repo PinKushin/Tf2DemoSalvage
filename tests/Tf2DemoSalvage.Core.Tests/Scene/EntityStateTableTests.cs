@@ -33,7 +33,7 @@ public sealed class EntityStateTableTests
         table.NoteNetTick(130, Core.Container.DemoCommandType.Packet, 0);
         table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 0);
 
-        table.StampOffset.ShouldBe(-100);
+        table.Clock.FirstOffset.ShouldBe(-100);
         table.Clock.CurTickAt(0).ShouldBe(130d, "30 ahead: lag -30");
         table.ReadAt(Core.Container.DemoCommandType.Signon, 9000).ShouldBe(1, "after the last packet read, at 0");
         table.NotePacket(7);

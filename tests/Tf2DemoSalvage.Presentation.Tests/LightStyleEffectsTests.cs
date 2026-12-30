@@ -68,7 +68,7 @@ public sealed class LightStyleEffectsTests
     }
 
     private static void Step(LightStyleEffects lights, Map map, FakeFrameDevice device, int tick) =>
-        lights.StepOver(Played.Styles, Played.Interval, map.Data(), tick, new DynamicLights(), [], device);
+        lights.StepOver(Played.Styles, tick * Played.Interval, map.Data(), tick, new DynamicLights(), [], device);
 
     [Test]
     public void StepOver_TheFirstFrame_SetsEveryStyleFromTheDemosTableAndRebuildsNoFaceHeldAtThem()
@@ -92,13 +92,13 @@ public sealed class LightStyleEffectsTests
         regions.ShouldBeEmpty("every style is new, but both faces are packed as they are now: style 0 at full and style 3 off (B514)");
     }
 
-    /// <summary>`R_AnimateLight` counts by `GetTime`, the server's clock, whatever tick of the demo it is (B1267): 1,007 is 15.1 s, step 151 of `az`.</summary>
+    /// <summary>`R_AnimateLight` counts by `GetTime`, the server's clock, whatever tick of the demo it is (B1267): 15.1 s is step 151 of `az`.</summary>
     [Test]
     public void StepOver_ADemoBegunLateOnTheServer_CountsByTheServersClock()
     {
         LightStyleEffects lights = new(new RecordingLogger());
 
-        lights.StepOver(Played.Styles, Played.Interval, new Map().Data(), 0, new DynamicLights(), [], new FakeFrameDevice(), curTick: 1007d);
+        lights.StepOver(Played.Styles, 15.105f, new Map().Data(), 0, new DynamicLights(), [], new FakeFrameDevice());
 
         lights.Scale(3).ShouldBe(550f / 264f, "z");
     }
@@ -144,7 +144,7 @@ public sealed class LightStyleEffectsTests
         Map map = new();
         FakeFrameDevice device = new();
 
-        lights.StepOver(Played.Styles, Played.Interval, map.Data(lightmaps: false), 0, new DynamicLights(), [], device);
+        lights.StepOver(Played.Styles, 0f, map.Data(lightmaps: false), 0, new DynamicLights(), [], device);
 
         device.Lightmaps.ShouldBeEmpty();
         lights.Scale(0).ShouldBe(0f, "the styles were never advanced");
@@ -228,7 +228,7 @@ public sealed class LightStyleEffectsTests
         };
         FakeFrameDevice device = new();
 
-        void At(int tick) => lights.StepOver(TwoAnimatedStyles.Styles, TwoAnimatedStyles.Interval, map.Data(), tick, new DynamicLights(), [], device);
+        void At(int tick) => lights.StepOver(TwoAnimatedStyles.Styles, tick * TwoAnimatedStyles.Interval, map.Data(), tick, new DynamicLights(), [], device);
 
         At(0);
         map.Lighting.StaticPlusDynamicLights(1000, 0f, 0f, 100f).Locals.ShouldBeEmpty("style 4 is a at time zero");

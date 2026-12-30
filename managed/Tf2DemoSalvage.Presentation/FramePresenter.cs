@@ -640,9 +640,7 @@ public sealed partial class FramePresenter
         long partAt = Parts is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
 
         _lights.Step(
-            new LightStyleFrame(
-                _frame.Demo?.IntervalPerTick ?? 0f, _frame.Loaded, tick, _moment.WorldLights, _moment.Drawn, _walk, _frame.CurTick, Host?.LightStyles),
-            device);
+            new LightStyleFrame(_frame.Loaded, tick, _moment.WorldLights, _moment.Drawn, _walk, Host?.CurTime ?? 0f, Host?.LightStyles), device);
 
         partAt = Part("camera particles/lights", partAt);
 

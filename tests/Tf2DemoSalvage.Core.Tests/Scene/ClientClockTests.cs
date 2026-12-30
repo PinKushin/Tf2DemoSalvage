@@ -38,20 +38,21 @@ public sealed class ClientClockTests
     }
 
     /// <remarks>
-    /// `bagel.dem`'s own `net_Tick`s, against what TF2 printed of `gpGlobals->curtime` while it played (`r_sequence_debug`, B1267): 6.3555 s
-    /// at demo tick 5.7, 10.2889 s at 267.93, 21.8889 s at 1,041.26, each at 0.015 s a tick.
+    /// `bagel.dem`'s own `net_Tick`s, against what TF2 printed while it played (B1267): `demo_debug 1` the tick of each packet it read, and
+    /// `r_sequence_debug` the `gpGlobals->curtime` of the frame drawn next. That frame is up to a tick past the packet, so its time is in the tick
+    /// that begins at the packet's.
     /// </remarks>
-    [TestCase(5.7d, 6.3555d)]
-    [TestCase(267.927d, 10.2889d)]
-    [TestCase(1041.26d, 21.8889d)]
-    public void CurTickAt_ADemoThatTf2Played_IsWhatItPrinted(double tick, double seconds)
+    [TestCase(27, 6.6889d)]
+    [TestCase(267, 10.2889d)]
+    [TestCase(1041, 21.8889d)]
+    public void CurTickAt_ADemoThatTf2Played_IsWhatItPrinted(int packet, double printed)
     {
         ClientClock clock = new();
         clock.Note(int.MinValue, 218);
         clock.Note(0, 403);
         clock.Note(4, 422);
 
-        (clock.CurTickAt(tick) * 0.015d).ShouldBe(seconds, 0.0001d);
+        ((printed / 0.015d) - clock.CurTickAt(packet)).ShouldBeInRange(0d, 1d);
     }
 
     /// <summary>

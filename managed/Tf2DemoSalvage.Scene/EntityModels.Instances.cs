@@ -53,10 +53,10 @@ public sealed partial class EntityModelSet
 
     /// <summary>
     /// The time the client has run, in seconds (<see cref="MomentInfo.RunSeconds"/>), which a voice is as old by as it has played
-    /// (<see cref="FaceSources.Voices"/>): a slam moves `curtime` and no sound. Null for a caller whose two are one.
+    /// (<see cref="FaceSources.Voices"/>): a slam moves `curtime` and no sound.
     /// </summary>
-    /// <remarks>Set by the caller each frame, as <see cref="RealTime"/> is.</remarks>
-    public double? RunSeconds { get; set; }
+    /// <remarks>Set by the caller each frame, as <see cref="RealTime"/> is; one that does not hears nothing past the start.</remarks>
+    public double RunSeconds { get; set; }
 
     /// <summary>Whether the viewer is paused, which holds every jiggle bone (D279, above Valve; B912).</summary>
     /// <remarks>Set by the caller each frame, as <see cref="RealTime"/> is; a pause recorded in the demo never sets it.</remarks>
