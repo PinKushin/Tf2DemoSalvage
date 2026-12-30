@@ -573,7 +573,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
             held.View.Dispose();
 
-            MapTexture texture = new(wide, tall, wide, tall, TextureImage.Rgba(rgba), IsTransparent: true);
+            MapTexture texture = new(wide, tall, wide, tall, TextureImage.Rgba(rgba), IsTransparent: true) { Flags = GlyphPageFlags };
 
             _pages[name] = (WorldRenderer.UploadTexture(device, context, texture), rgba, version);
         }

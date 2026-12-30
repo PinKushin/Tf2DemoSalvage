@@ -214,6 +214,31 @@ public readonly record struct MapTexture(
     /// </summary>
     public uint Flags { get; init; }
 
+    /// <summary>The size the VTF asks to be held to (<see cref="VtfTexture.SizeLimit"/>, B1262); none for a texture no file states.</summary>
+    public (byte Width, byte Height) SizeLimit { get; init; }
+
+    /// <summary>How many of its largest levels stay off the device at a `mat_picmip` (<see cref="VtfTexture.LevelsLeftOut"/>, B1262).</summary>
+    /// <param name="picmip">`mat_picmip`, or null where nobody states it: none stays off, whatever the file asks.</param>
+    /// <returns>The count, less what the viewer's own texture quality left in the file.</returns>
+    public int LevelsLeftOut(int? picmip)
+    {
+        if (picmip is not { } stated)
+        {
+            return 0;
+        }
+
+        // By the larger side, which no level has clamped to 1 before its last.
+        int held = Math.Max(Width, Height);
+        int unread = 0;
+
+        while (held > 0 && held << (unread + 1) <= Math.Max(MappingWidth, MappingHeight))
+        {
+            unread++;
+        }
+
+        return Math.Max(0, VtfTexture.LevelsLeftOut(MappingWidth, MappingHeight, SizeLimit, Flags, stated) - unread);
+    }
+
     /// <summary>The render target <c>CTFRenderTargets</c> creates for monitors (`baseclientrendertargets.cpp:37-46`).</summary>
     public const string CameraTargetName = "_rt_Camera";
 
@@ -240,6 +265,7 @@ public readonly record struct MapTexture(
             IsErrorTexture: decoded.IsError)
         {
             Flags = decoded.Flags,
+            SizeLimit = decoded.SizeLimit,
         };
     }
 }
@@ -1464,10 +1490,52 @@ public sealed class MapAssets
         }
     }
 
+    /// <summary>
+    /// Puts every texture up again, each read from its file anew, and lets them go as before: what TF2's own re-download does to them
+    /// when a setting of theirs changes (`materialsystem.dll` `0x1800192d0`, B1262).
+    /// </summary>
+    /// <param name="upload">Takes the lists to the device.</param>
+    public void Reupload(Action upload)
+    {
+        ArgumentNullException.ThrowIfNull(upload);
+
+        lock (_lateGate)
+        {
+            // Nothing let go yet, and the lists are still the table's own, which a late model grows.
+            if (!Released)
+            {
+                upload();
+                return;
+            }
+
+            EachImage(static image => image.TakenBack());
+
+            try
+            {
+                upload();
+            }
+            finally
+            {
+                ReleaseUnderGate();
+            }
+        }
+    }
+
     /// <summary><see cref="ReleaseUploaded"/>, under the late load's gate.</summary>
     private void ReleaseUnderGate()
     {
-        EachImage(static _ => TextureImage.None);
+        // Materials that name one file go on sharing one image, by which the device shares the texture (`WorldRenderer.Sharing`).
+        Dictionary<object, TextureImage> let = new(ReferenceEqualityComparer.Instance);
+
+        EachImage(image =>
+        {
+            if (!let.TryGetValue(image.Levels, out TextureImage gone))
+            {
+                let[image.Levels] = gone = image.LetGo();
+            }
+
+            return gone;
+        });
 
         // The table and the animated frames a later model appends to hold the same images (D283 group D); the device has
         // them too, and a later load uploads only a file not already in AnimatedDetails.
@@ -5051,6 +5119,7 @@ public sealed class MapAssets
                 IsSkinShader: material.UsesSkinShader)
             {
                 Flags = decoded.Flags,
+                SizeLimit = decoded.SizeLimit,
                 IsNoFog = material.NoFog,
                 SecondColourFactor = material.SecondColourFactor,
                 SelfIllumFresnel = VertexLitGeneric() && material.HasSelfIllumFresnel ? material.SelfIllumFresnelMinMaxExp : null,

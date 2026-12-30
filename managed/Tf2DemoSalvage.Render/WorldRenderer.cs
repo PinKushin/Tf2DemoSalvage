@@ -2628,7 +2628,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // with. A decal drawn against a flattened alpha paints its whole quad as solid colour,
         // which is what made the patch under a health pack look like a placeholder marker.
         ComPtr<ID3D11ShaderResourceView> view = CreateTexture(
-            device, context, present.Width, present.Height, present.Image, srgb);
+            device, context, present.Width, present.Height, present.Image, present.Flags, srgb, present.LevelsLeftOut(Picmip.Of(device)));
 
         TextureSamplers.Tag(view, present.Flags);
 
@@ -2741,6 +2741,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 .DistinctBy(asked => (asked.Item1.Image.Levels, asked.Item2)),
         ];
         ComPtr<ID3D11ShaderResourceView>[] views = new ComPtr<ID3D11ShaderResourceView>[wanted.Length];
+        int? picmip = Picmip.Of(device);
 
         // One array a core rather than one a file, which was 1.2 GB of garbage on f12: creation copies what it is given.
         System.Collections.Concurrent.ConcurrentBag<byte[]> buffers = [];
@@ -2765,7 +2766,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
                 try
                 {
-                    views[index] = CreateBlockTexture(device, texture.Width, texture.Height, texture.Image.Loaded(Into), srgb);
+                    views[index] = CreateBlockTexture(
+                        device, texture.Width, texture.Height, texture.Image.Loaded(Into), srgb, texture.Flags, texture.LevelsLeftOut(picmip));
                 }
                 catch (Exception failure) when (failure is System.IO.IOException or System.IO.InvalidDataException)
                 {
@@ -4169,6 +4171,24 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>The first material's base texture view, so a test can tell a tail upload from a full one.</summary>
     internal unsafe nint FirstMaterialView => _textures.Count > 0 ? (nint)_textures[0].Handle : 0;
 
+    /// <summary>
+    /// Every texture put up again as `mat_picmip` now has it, each read from its file, as TF2's re-download does at once and without
+    /// reading the map again (`materialsystem.dll` `0x1800192d0`, B1262).
+    /// </summary>
+    /// <param name="device">Device to create the textures on.</param>
+    /// <param name="context">Context to generate their mips on.</param>
+    /// <param name="assets">The map's assets.</param>
+    public void ReuploadTextures(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapAssets assets)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+
+        assets.Reupload(() => UploadTextures(device, context, assets));
+
+        // Uploaded at its first draw, which asks whether it is there.
+        _shadowBlobView.Dispose();
+        _shadowBlobView = default;
+    }
+
     /// <summary>How many references a material's base texture view has: one a slot, so a test can tell a leak.</summary>
     /// <param name="material">The material.</param>
     /// <returns>The count.</returns>
@@ -4177,6 +4197,28 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _textures[material].AddRef();
 
         return _textures[material].Release();
+    }
+
+    /// <summary>The largest level a material's base texture is read from, and how many follow it, itself counted: for a test.</summary>
+    internal (int Width, int Height, int Levels) SizeOnDevice(int material) => SizeOf(_textures[material]);
+
+    /// <summary>The same of any view of a flat texture.</summary>
+    internal static (int Width, int Height, int Levels) SizeOf(ComPtr<ID3D11ShaderResourceView> seen)
+    {
+        ShaderResourceViewDesc view = default;
+        seen.GetDesc(ref view);
+        ComPtr<ID3D11Resource> resource = default;
+        seen.GetResource(ref resource);
+        ComPtr<ID3D11Texture2D> texture = resource.QueryInterface<ID3D11Texture2D>();
+        Texture2DDesc made = default;
+        texture.GetDesc(ref made);
+        texture.Dispose();
+        resource.Dispose();
+
+        int first = (int)view.Texture2D.MostDetailedMip;
+
+        // A view of all of them says so with the largest number.
+        return ((int)made.Width >> first, (int)made.Height >> first, (int)made.MipLevels - first);
     }
 
     /// <summary>Every material's base texture view, so a test can tell which share one.</summary>
@@ -4400,7 +4442,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // 128 — this drew squares of eight, opaque, until 2026-11-10.
         if (full)
         {
-            _white = CreateTexture(device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image());
+            _white = CreateTexture(device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image(), VtfTexture.NoMip);
         }
 
         // **An actually white texture, because `_white` is not one** (B62). The field above is
@@ -4455,22 +4497,22 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         if (full)
         {
             _flatWhite = CreateTexture(
-                device, context, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }));
+                device, context, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }), VtfTexture.NoMip);
             _flatBlack = CreateTexture(
-                device, context, 1, 1, TextureImage.Rgba(new byte[] { 0, 0, 0, 255 }));
+                device, context, 1, 1, TextureImage.Rgba(new byte[] { 0, 0, 0, 255 }), VtfTexture.NoMip);
             // Raw, one level: the engine's is BGRA8888 with NOMIP (`0x40100`, `materialsystem.dll` 0x1800550e0), and a bump
             // sampler reads no sRGB.
             _errorTexture = CreatePixelTexture(
-                device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Rgba(), srgb: false, mips: false);
+                device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Rgba(), srgb: false, VtfTexture.NoMip);
 
             if (assets.DevGrid is { } grid)
             {
-                _devGrid = CreateTexture(device, context, grid.Width, grid.Height, grid.Image);
+                _devGrid = CreateTexture(device, context, grid.Width, grid.Height, grid.Image, grid.Flags);
             }
 
             if (assets.LuxelGrid is { } luxels)
             {
-                _luxelGrid = CreateTexture(device, context, luxels.Width, luxels.Height, luxels.Image);
+                _luxelGrid = CreateTexture(device, context, luxels.Width, luxels.Height, luxels.Image, luxels.Flags);
             }
         }
 
@@ -4570,7 +4612,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             _thumbnails.Add(
                 texture is { Thumbnail: { } thumbnail } whole
                     ? Shared(whole.Image.Levels, UploadedAs.Thumbnail, () => CreateTexture(
-                        device, context, thumbnail.Width, thumbnail.Height, thumbnail.Image))
+                        device, context, thumbnail.Width, thumbnail.Height, thumbnail.Image, VtfTexture.AllMips))
                     : default);
 
             if (texture is { IsNoCull: true })
@@ -5361,10 +5403,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             assets.Lightmaps.Height,
             assets.Lightmaps.Pixels,
             srgb: false,
-            Silk.NET.DXGI.Format.FormatR11G11B10Float,
 
-            // One, as TF2's page has (`materialsystem.dll` `0x180023ee0`): smaller ones would blend a face with its neighbours past its border (B1084).
-            mips: false);
+            // One level, as TF2's page has (`materialsystem.dll` `0x180023ee0`): smaller ones would blend a face with its neighbours past its border (B1084).
+            VtfTexture.NoMip,
+            format: Silk.NET.DXGI.Format.FormatR11G11B10Float);
 
         // Counted, because "we now skip additive materials" is a capability and this is the output.
         _render.LogInformation(
@@ -10915,7 +10957,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     }
 
-    /// <summary>Creates a texture with a full mip chain and a view onto it.</summary>
+    /// <summary>Creates a texture with the mips its flags give it (<see cref="VtfTexture.LevelsOnDevice"/>, B1256) and a view onto it.</summary>
     /// <remarks>
     /// **The mip chain is the whole point, and its absence was visible.** Uploaded with a single
     /// level, a 512-pixel texture is sampled at one texel per pixel however small the triangle is —
@@ -10959,7 +11001,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         int width,
         int height,
         TextureImage image,
-        bool srgb = true)
+        uint flags,
+        bool srgb = true,
+        int leftOut = 0)
     {
         // Read from its file here, one at a time, if it is still there (B968).
         try
@@ -10971,19 +11015,39 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // **One texture's file gone or changed since the load costs that texture**, as it does at the load: the error
             // texture stands in (B714).
             DecodeLog.Lost("render", "a texture's file could not be read again; the error texture stands in", failure);
-            (width, height, image) = (ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image());
+            (width, height, image, leftOut) = (ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image(), 0);
+        }
+
+        // An image let go and not taken back (`TextureImage.LetGo`): the driver would read past nothing.
+        if (image.IsEmpty)
+        {
+            throw new InvalidOperationException($"a texture of {width} by {height} has no image to put on the device");
         }
 
         return image.IsNative
-            ? CreateBlockTexture(device, width, height, image, srgb)
-            : CreatePixelTexture(device, context, width, height, image.Top.Span, srgb);
+            ? CreateBlockTexture(device, width, height, image, srgb, flags, leftOut)
+            : CreatePixelTexture(device, context, width, height, image.Top.Span, srgb, flags, leftOut);
     }
 
-    /// <summary>Uploads DXT blocks untouched, with the file's own mip chain.</summary>
-    private static ComPtr<ID3D11ShaderResourceView> CreateBlockTexture(
-        ComPtr<ID3D11Device> device, int width, int height, TextureImage image, bool srgb)
+    /// <summary>How many of the largest levels stay off the device: no more than leave a level of a block each way, the least Direct3D makes.</summary>
+    internal static int WithinBlocks(int leftOut, int width, int height, int levels)
     {
-        int levels = image.Levels.Count;
+        while (leftOut > 0 && (leftOut >= levels || Math.Min(width, height) >> leftOut < 4))
+        {
+            leftOut--;
+        }
+
+        return leftOut;
+    }
+
+    /// <summary>Uploads DXT blocks untouched, with as many of the file's own levels as its flags give it (<see cref="VtfTexture.LevelsOnDevice"/>).</summary>
+    private static ComPtr<ID3D11ShaderResourceView> CreateBlockTexture(
+        ComPtr<ID3D11Device> device, int width, int height, TextureImage image, bool srgb, uint flags, int leftOut)
+    {
+        leftOut = WithinBlocks(leftOut, width, height, image.Levels.Count);
+        (width, height) = (width >> leftOut, height >> leftOut);
+
+        int levels = Math.Min(image.Levels.Count - leftOut, VtfTexture.LevelsOnDevice(width, height, flags));
         Texture2DDesc description = new()
         {
             Width = (uint)width,
@@ -11008,7 +11072,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             for (int level = 0; level < levels; level++)
             {
-                pins[level] = image.Levels[level].Pin();
+                pins[level] = image.Levels[leftOut + level].Pin();
 
                 data[level] = new SubresourceData
                 {
@@ -11069,6 +11133,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             mips = Math.Min(mips, cubeFaces[face].Image.Levels.Count);
         }
 
+        // As any texture (B1256, B1262): a baked cube of 32 has no smaller level.
+        int leftOut = WithinBlocks(cubeFaces[0].LevelsLeftOut(Picmip.Of(device)), size, size, mips);
+        size >>= leftOut;
+        mips = Math.Min(mips - leftOut, VtfTexture.LevelsOnDevice(size, size, cubeFaces[0].Flags));
+
         Texture2DDesc description = new()
         {
             Width = (uint)size,
@@ -11099,7 +11168,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 {
                     int at = (face * mips) + mip;
 
-                    byte[] bytes = levels[mip].ToArray();
+                    byte[] bytes = levels[leftOut + mip].ToArray();
                     pins[at] = GCHandle.Alloc(bytes, GCHandleType.Pinned);
 
                     data[at] = new SubresourceData
@@ -11196,7 +11265,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         return Math.Max(1, (levelWidth + 3) / 4) * blockBytes;
     }
 
-    /// <summary>Uploads RGBA and lets the driver build the mips, unless <paramref name="mips"/> is false (a <c>TEXTUREFLAGS_NOMIP</c> texture).</summary>
+    /// <summary>Uploads RGBA and lets the driver build as many levels as the flags give it (<see cref="VtfTexture.LevelsOnDevice"/>).</summary>
     private static ComPtr<ID3D11ShaderResourceView> CreatePixelTexture(
         ComPtr<ID3D11Device> device,
         ComPtr<ID3D11DeviceContext> context,
@@ -11204,16 +11273,21 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         int height,
         ReadOnlySpan<byte> pixels,
         bool srgb,
-        Silk.NET.DXGI.Format? format = null,
-        bool mips = true)
+        uint flags,
+        int leftOut = 0,
+        Silk.NET.DXGI.Format? format = null)
     {
+        // The driver makes those left out too, on the way down to the first one read: the file's own are not kept, and few textures of
+        // these formats have any to leave out (B1262: 9 of TF2's own).
+        int levels = leftOut + VtfTexture.LevelsOnDevice(width >> leftOut, height >> leftOut, flags);
+        bool mips = levels > 1;
         Texture2DDesc description = new()
         {
             Width = (uint)width,
             Height = (uint)height,
 
-            // Zero means "every level down to 1x1", which the driver fills in.
-            MipLevels = mips ? 0u : 1u,
+            // The driver fills in all but the first.
+            MipLevels = (uint)levels,
             ArraySize = 1,
             Format = format ?? (srgb
                 ? Silk.NET.DXGI.Format.FormatR8G8B8A8UnormSrgb
@@ -11243,8 +11317,30 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             context.GenerateMips(view);
         }
 
+        if (leftOut > 0)
+        {
+            ComPtr<ID3D11ShaderResourceView> whole = view;
+            view = Smaller(device, texture, whole, leftOut);
+            whole.Dispose();
+        }
+
         texture.Dispose();
         return view;
+    }
+
+    /// <summary>A second view of a texture, without its largest levels (B1262).</summary>
+    internal static ComPtr<ID3D11ShaderResourceView> Smaller(
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11Texture2D> texture, ComPtr<ID3D11ShaderResourceView> whole, int leftOut)
+    {
+        ShaderResourceViewDesc description = default;
+        whole.GetDesc(ref description);
+        description.Texture2D.MostDetailedMip = (uint)leftOut;
+        description.Texture2D.MipLevels = uint.MaxValue;
+
+        ComPtr<ID3D11ShaderResourceView> smaller = default;
+        SilkMarshal.ThrowHResult(device.CreateShaderResourceView(texture, in description, ref smaller));
+
+        return smaller;
     }
 
     /// <summary>Uploads the lightmap atlas's rebuilt regions — faces whose light styles changed.</summary>

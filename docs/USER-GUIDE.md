@@ -269,9 +269,14 @@ and `CTRL+w` do not.
 
 `r_3dsky`, `cl_detaildist` and `cl_detailfade` take effect the moment they are set, from your config, the console, an
 exec'd cfg or a key, as do `r_lightmap_bicubic`, `mat_filterlightmaps`, `mat_disable_bloom`, `r_shader_srgb`, `cl_drawmonitors`,
-`mat_colorcorrection` (a map's own coloring of the picture; `0` turns it off), `mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
+`mat_colorcorrection` (a map's own coloring of the picture; `0` turns it off), `mat_picmip`, `mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
 A live `cl_detaildist` or `cl_detailfade` stays under a map's own detail cap and lasts until the next level load, where
 TF2's overrides the cap and reverts at the next level (B800).
+
+`mat_picmip` sets how sharp textures are near by, from `-10` to `4`, as in TF2: each step up halves them, and below 0 those that ask to
+be shown smaller than they are get their size back, save 67 of TF2's own that `-10` leaves at half. A config that has it is followed; keep it in your TF2 config, since the
+viewer's own `settings.cfg` is written anew without it. With nothing said, every texture is at its full size here, where TF2's own default is `0`. Changing it while a demo plays reloads the textures at once, which takes a moment. On the command line write
+`+exec` with a file that has it for a value below 0: `+mat_picmip -1` sets nothing, in TF2 neither.
 
 Sound settings are read from your TF2 config, or from `settings.cfg`, or for one run from the command line
 (`tf2demoview <demo> +cl_voice_filter bob`). `snd_surround_speakers` defaults to `-1`, TF2's headphone panning; `2`

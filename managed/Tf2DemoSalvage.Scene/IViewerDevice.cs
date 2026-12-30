@@ -26,6 +26,9 @@ public interface IViewerDevice
     /// <summary>`mat_disable_bloom`.</summary>
     public bool DisableBloom { get; set; }
 
+    /// <summary>`mat_picmip`, or null where nobody states it (B1262).</summary>
+    public int? PicMip { get; set; }
+
     /// <summary>`mat_colorcorrection` (B1253).</summary>
     public bool ColorCorrects { get; set; }
 

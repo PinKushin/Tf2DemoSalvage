@@ -1186,6 +1186,15 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         return (_world.UploadedMaterials, _world.FirstMaterialView, _world.TextureUploads);
     }
 
+    /// <summary>Sets `mat_picmip` for what goes up after it (<see cref="Picmip"/>, B1262).</summary>
+    /// <param name="value">The setting.</param>
+    internal void SetPicmip(int? value) => Picmip.Set(_device, value);
+
+    /// <summary>What <see cref="WorldRenderer.SizeOnDevice"/> says.</summary>
+    /// <param name="material">The material.</param>
+    /// <returns>The size and the count of levels.</returns>
+    internal (int Width, int Height, int Levels) SizeOnDevice(int material) => _world?.SizeOnDevice(material) ?? default;
+
     /// <summary>Every uploaded material's base texture view (<see cref="WorldRenderer.MaterialViews"/>).</summary>
     internal IReadOnlyList<nint> MaterialViews => _world?.MaterialViews ?? [];
 
@@ -1378,10 +1387,14 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="plan">The plan.</param>
     /// <param name="source">The source textures by name.</param>
     /// <returns>The composite's RGBA8 texels, sRGB-encoded, or null where it failed.</returns>
-    internal byte[]? Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan plan, Func<string, MapTexture?> source)
+    internal byte[]? Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan plan, Func<string, MapTexture?> source) =>
+        Composite(plan, source, out _);
+
+    /// <summary><see cref="Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan, Func{string, MapTexture?})"/>, and how many mips it has.</summary>
+    internal byte[]? Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan plan, Func<string, MapTexture?> source, out int levels)
     {
         using CompositorRenderer compositor = CompositorRenderer.Create(_device);
-        return compositor.CompositeToRgba(_device, _context, plan, source);
+        return compositor.CompositeToRgba(_device, _context, plan, source, out levels);
     }
 
     private ExposureHistogram? _exposure;
