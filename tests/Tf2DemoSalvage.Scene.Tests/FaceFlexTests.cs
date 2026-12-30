@@ -124,6 +124,31 @@ public sealed class FaceFlexTests
         face.Global["smile"].ShouldBe(0.6f, 1e-6f);
     }
 
+    /// <remarks>
+    /// A line is as old as it has played, the sum of the frames' times, and the server's `curtime` is seconds to hours ahead of that; asked at
+    /// `curtime` it is over before it starts (B1267). Half a second into a second's line on tick 0.
+    /// </remarks>
+    [TestCase(500d, 0.5d, 0.6f)]
+    [TestCase(0.5d, 500d, 0f)]
+    public void FaceDriving_AVoiceLine_IsAsOldAsTheClientHasRun(double curtime, double ran, float smile)
+    {
+        FaceSources sources = new(
+            Hearing([Sound(0, "vo/line.wav", channel: 2, entity: 4)]),
+            new Dictionary<string, Sentence>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["sound\\vo\\line.wav"] = new([new SentencePhoneme(0, 0f, 1f)], [], 22050, 22050),
+            },
+            name => name == "phonemes" ? Phonemes() : null,
+            new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase) { ["sound\\vo\\line.wav"] = 1f });
+        EntityModelSet models = new() { Faces = sources, RunSeconds = ran };
+        SceneProp player = new(
+            4, "models/player/scout.mdl", SceneMath.Classify("models/player/scout.mdl"), new ScenePose { Scale = 1f }, null);
+
+        models.Add([player], static _ => ModelFramesFixture.OneSecondLoop(string.Empty) with { Flex = Model });
+
+        models.FaceDriving(player, curtime).ShouldNotBeNull()["smile"].ShouldBe(smile, 1e-6f);
+    }
+
     [Test]
     public void Step_ASoundFlaggedIgnorePhonemes_MovesNoMouth()
     {

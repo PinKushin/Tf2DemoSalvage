@@ -92,6 +92,17 @@ public sealed class LightStyleEffectsTests
         regions.ShouldBeEmpty("every style is new, but both faces are packed as they are now: style 0 at full and style 3 off (B514)");
     }
 
+    /// <summary>`R_AnimateLight` counts by `GetTime`, the server's clock, whatever tick of the demo it is (B1267): 1,007 is 15.1 s, step 151 of `az`.</summary>
+    [Test]
+    public void StepOver_ADemoBegunLateOnTheServer_CountsByTheServersClock()
+    {
+        LightStyleEffects lights = new(new RecordingLogger());
+
+        lights.StepOver(Played.Styles, Played.Interval, new Map().Data(), 0, new DynamicLights(), [], new FakeFrameDevice(), curTick: 1007d);
+
+        lights.Scale(3).ShouldBe(550f / 264f, "z");
+    }
+
     /// <summary>Tick 7 is style 3's `z`: a first frame there finds the face packed without it.</summary>
     [Test]
     public void StepOver_AFirstFrameWithASwitchedStyleOn_RebuildsTheFaceItLights()

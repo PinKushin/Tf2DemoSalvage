@@ -18,6 +18,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="WorldLights">The dynamic lights as the frame drew them.</param>
 /// <param name="Drawn">The entities the frame drew, for the brush models the dynamic lights reach.</param>
 /// <param name="Walk">The map as the engine's light walk sees it, built once per map by whoever owns it.</param>
+/// <param name="CurTick">`gpGlobals->curtime` in ticks (<see cref="ViewFrame.CurTick"/>).</param>
 /// <param name="Styles">The `lightstyles` table as the drawn host received it (D283 group G); null steps nothing.</param>
 public readonly record struct LightStyleFrame(
     float SecondsPerTick,
@@ -26,6 +27,7 @@ public readonly record struct LightStyleFrame(
     DynamicLights WorldLights,
     IReadOnlyList<SceneProp> Drawn,
     Func<LoadedMap, DecalWorld> Walk,
+    double CurTick,
     LightStyleFeed? Styles = null);
 
 /// <summary>What a loaded map holds that the light styles read, as data (D214): a test supplies it by hand.</summary>
@@ -88,9 +90,9 @@ public sealed class LightStyleEffects
     /// <param name="device">The device that holds the lightmaps.</param>
     /// <exception cref="ArgumentNullException"><paramref name="device"/> is null.</exception>
     /// <remarks>
-    /// `R_AnimateLight` (`engine.dll` `0x1800d3ec0`) once a frame from the `lightstyles` table, then each face answering
+    /// `R_AnimateLight` (`engine.dll` `0x1800d50c0`) once a frame from the `lightstyles` table, then each face answering
     /// to a changed style rebuilt and uploaded, as `R_BuildLightMap` rebuilds a face whose style was stamped. The time is
-    /// the tick's, so a seek lands on the same step however it was reached.
+    /// `GetTime`'s (`0x1800a4320`), `curtime`, so a seek lands on the same step however it was reached.
     /// </remarks>
     public void Step(in LightStyleFrame frame, ILightmapUpload device)
     {
@@ -117,7 +119,8 @@ public sealed class LightStyleEffects
             frame.Tick,
             frame.WorldLights,
             frame.Drawn,
-            device);
+            device,
+            frame.CurTick);
     }
 
     /// <summary>The same, over what the map holds as data and any device (D214).</summary>
@@ -128,6 +131,7 @@ public sealed class LightStyleEffects
     /// <param name="worldLights">The dynamic lights as the frame drew them.</param>
     /// <param name="drawn">The entities the frame drew.</param>
     /// <param name="device">The device that holds the lightmaps.</param>
+    /// <param name="curTick">`curtime` in ticks; null where it is the tick.</param>
     internal void StepOver(
         LightStyleFeed styles,
         float intervalPerTick,
@@ -135,7 +139,8 @@ public sealed class LightStyleEffects
         int tick,
         DynamicLights worldLights,
         IReadOnlyList<SceneProp> drawn,
-        ILightmapUpload device)
+        ILightmapUpload device,
+        double? curTick = null)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (map.Lightmaps is not { } lightmaps)
@@ -148,7 +153,7 @@ public sealed class LightStyleEffects
             _lightStyles.Set(style, styles.PatternAt(style, tick));
         }
 
-        IReadOnlyList<int> changed = _lightStyles.Advance(tick * intervalPerTick);
+        IReadOnlyList<int> changed = _lightStyles.Advance((curTick ?? tick) * intervalPerTick);
 
         // The world lights answer to the same values (`0x1801b8e20`), so a model under a switched lamp samples again.
         LevelLighting lighting = map.Lighting;

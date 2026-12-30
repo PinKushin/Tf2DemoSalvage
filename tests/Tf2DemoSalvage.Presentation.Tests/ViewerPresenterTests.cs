@@ -1970,10 +1970,9 @@ public sealed class ViewerPresenterTests
     /// <remarks>
     /// **The material proxies' clock is `curtime` at the moment drawn** (B914): every time-driven proxy (`Sine`,
     /// `TextureScroll`, `AnimatedTexture`, water's scroll) reads `gpGlobals->curtime`, which the window never handed the
-    /// device, so each drew at 0. The window shows tick 12 of a demo whose packets run to 20, with no pause and no slam, and
-    /// whose ServerInfo states 0.01 s a tick, not the default 0.015; the fake device starts at NaN, so a frame that sets
-    /// nothing fails. With no pause or slam `CurTickAt` equals the shown tick, so this holds the wiring and the interval, not
-    /// the choice of clock: that is `ClientClock`'s own tests. The device's copy into `WorldRenderer.Seconds` needs a window
+    /// device, so each drew at 0. The window shows tick 12 of a demo whose packets run to 20, begun at the server's tick
+    /// 1,000, and whose ServerInfo states 0.01 s a tick, not the default 0.015; the fake device starts at NaN, so a frame that sets
+    /// nothing fails. It is the host's own `curtime`, to which TF2's was equal on a demo both played (B1267). The device's copy into `WorldRenderer.Seconds` needs a window
     /// and is covered by no test here.
     /// </remarks>
     [Test]
@@ -2008,7 +2007,7 @@ public sealed class ViewerPresenterTests
             File.WriteAllBytes(demo, Core.Tests.SyntheticDemo.From(
                 Core.Tests.SyntheticDemo.DefaultProtocol,
                 Core.Tests.SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
-                Core.Tests.SyntheticDemo.Packet(Core.Tests.SyntheticDemo.DefaultProtocol, 0, info),
+                Core.Tests.SyntheticDemo.Packet(Core.Tests.SyntheticDemo.DefaultProtocol, 0, info, new Core.Net.NetTickMessage(1000, 0, 0)),
                 Core.Tests.SyntheticDemo.PacketAfter(info, 20)));
             loader.LoadDemo(demo).Loaded.ShouldBeTrue();
             loader.Client.ShouldNotBeNull().IntervalPerTick.ShouldBe(0.01f, "the control: the stated interval was read");
@@ -2016,7 +2015,7 @@ public sealed class ViewerPresenterTests
 
             loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, new FrameOverlay(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0))));
 
-            device.ProxySeconds.ShouldBe(12d * 0.01f, 1e-6, "the demo's own interval, not the default 0.015");
+            device.ProxySeconds.ShouldBe(1012d * 0.01f, 1e-6, "the server's count, at the demo's own interval");
         }
     }
 

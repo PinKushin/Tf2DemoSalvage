@@ -233,7 +233,7 @@ public sealed class FaceSources
 
     /// <summary>The voice sources an entity's mouth holds now (<c>CMouthInfo</c>), at most four, in the order added.</summary>
     /// <param name="entity">The entity.</param>
-    /// <param name="seconds">Demo seconds.</param>
+    /// <param name="seconds">The client's run time now (<see cref="MomentInfo.RunSeconds"/>), which the starts are on; not `curtime` (B1267).</param>
     /// <returns>Each source with the start of the channel last mixing it.</returns>
     /// <remarks>
     /// **The mixer's rule, read in disassembly** (x64 <c>engine.dll</c>, <c>snd_mix.cpp</c>'s

@@ -606,10 +606,11 @@ public sealed partial class EntityModelSet
         long scenesAt = Stopwatch.GetTimestamp();
         IReadOnlyList<FaceScene> scenes = Faces?.Scenes(actor) ?? [];
         long voicesAt = Stopwatch.GetTimestamp();
-        IReadOnlyList<FaceVoice> voices = Faces?.Voices(actor, seconds) ?? [];
+        double ran = RunSeconds ?? seconds;
+        IReadOnlyList<FaceVoice> voices = Faces?.Voices(actor, ran) ?? [];
         long stepAt = Stopwatch.GetTimestamp();
 
-        face.Face.Step(seconds, prop.EntityIndex, scenes, voices);
+        face.Face.Step(seconds, prop.EntityIndex, scenes, voices, ran);
 
         FlexTally tally = _flexTally;
         tally.Scenes += voicesAt - scenesAt;

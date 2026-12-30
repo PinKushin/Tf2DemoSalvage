@@ -256,17 +256,20 @@ public sealed class ClientClock
     public double ClientTickAt(double tick) => (ServerPausedAt(tick) ? Math.Floor(tick) : tick) - PausedTicksAt(tick);
 
     /// <summary>
-    /// **`gpGlobals->curtime` in ticks**: <see cref="ClientTickAt"/> moved by every slam since the first <c>net_Tick</c>
-    /// (B880 review 14, item 5).
+    /// **`gpGlobals->curtime` in ticks**: <see cref="ClientTickAt"/> on the server's count, which the first <c>net_Tick</c> gives it, moved by every
+    /// slam since (B880 review 14, item 5; B1267).
     /// </summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
     /// <returns>The client tick the frame drawing it reads, which a slam steps back or forward.</returns>
     /// <remarks>
+    /// **Of no use beside a time kept on <see cref="ClientTickAt"/>**, which starts with the demo: the two are seconds to hours apart.
+    /// *Observed* on `bagel.dem`: TF2 printed the demo's tick and 418 from its fourth tick to its last.
+    ///
     /// `CClockDriftMgr::SetServerTick` (<c>0x180165fa0</c>) sets the client tick itself, and `GetTime` (<c>0x1800a4320</c>)
     /// is that tick plus the remainder — so curtime steps where the clock is slammed. `gpGlobals->frametime` does not: it is
     /// `host_frametime` (`Host_FilterTime`, <c>0x1801a1920</c>), and a consumer that sums it reads <see cref="ClientTickAt"/>.
     /// </remarks>
-    public double CurTickAt(double tick) => ClientTickAt(tick) - SlamLagAt(tick);
+    public double CurTickAt(double tick) => ClientTickAt(tick) - SlamLagAt(tick) - (FirstOffset ?? 0);
 
     /// <summary>
     /// The highest <see cref="CurTickAt"/> the frames from one demo tick to a moment drew: the `m_flAnimTime` a
@@ -301,7 +304,7 @@ public sealed class ClientClock
 
             int before = _ticks[index] - 1;
             double approached = ServerPausedAt(before) ? ClientTickAt(before) : ClientTickAt(before) + 1d;
-            highest = Math.Max(highest, approached - (index == 0 ? 0 : _lags[index - 1]));
+            highest = Math.Max(highest, approached - (index == 0 ? 0 : _lags[index - 1]) - (FirstOffset ?? 0));
         }
 
         return highest;

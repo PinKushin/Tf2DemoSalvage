@@ -494,7 +494,8 @@ public sealed class ActorFace
     /// <param name="caller">The drawing entity; a second call from it in one frame changes nothing.</param>
     /// <param name="scenes">The scenes the actor is in.</param>
     /// <param name="voices">The mouth's voice sources.</param>
-    public void Step(double seconds, int caller, IReadOnlyList<FaceScene> scenes, IReadOnlyList<FaceVoice> voices)
+    /// <param name="ran">The client's run time now, which the voices' starts are on (<see cref="FaceVoice.StartedSeconds"/>); null where it is `curtime`.</param>
+    public void Step(double seconds, int caller, IReadOnlyList<FaceScene> scenes, IReadOnlyList<FaceVoice> voices, double? ran = null)
     {
         ArgumentNullException.ThrowIfNull(scenes);
         ArgumentNullException.ThrowIfNull(voices);
@@ -563,7 +564,7 @@ public sealed class ActorFace
             }
         }
 
-        ProcessVisemes(seconds, voices);
+        ProcessVisemes(ran ?? seconds, voices);
     }
 
     /// <summary>

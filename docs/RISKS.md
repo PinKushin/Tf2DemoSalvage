@@ -48384,6 +48384,27 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1267 — a taunt's spoken line moved no mouth, and what pulses by the clock was out of step with TF2's (2026-12-30) — FIXED (branch `fix/b1267-curtime`)
+
+*Found* while B1266 was measured. `ClientClock.CurTickAt`, which the drawing reads for `gpGlobals->curtime`, was TF2's less a constant, the first
+`net_Tick`'s offset: a rest of when stamps were carried onto the demo's clock, which none is now. *Observed* on `bagel.dem`: TF2 printed the demo's
+tick and 418 from its fourth tick to its last (`developer 2; demo_debug 1; r_sequence_debug <entity>`), `DemoHost.CurTime` had the same, the drawing the
+demo's tick and 200. It has the constant now, and the highest it has reached with it.
+
+- **A voice line is aged by the frames' times, not by `curtime`.** Its start was kept on the client's run time and the face asked at `curtime`, by the
+  slam at a demo's start alone 200 to 10,048 ticks later on five of five demos, so each line was over before it began. TF2 takes the elapsed time off
+  the mixer's sample position (engine.dll `0x180046cf0`), which no slam moves. In since beta.72 (B880, review 15).
+- *Seen* beside TF2 on a demo made for it, an Engineer who speaks `soldier_tank_14.wav`: over 150 frames of a thirtieth the contrast about his mouth
+  goes with TF2's at 0.989, on the very frame the bots' turning puts the films together by; a build without this had a shut mouth throughout, 0.3.
+- *What it touched*: the 51 sounds TF2's caches hold phonemes for (finding 75): the Soldier's tank taunt, the Scout's motorcycle taunt, his
+  head-left and head-right, a burp. Every other line moves the face through its scene, which has its own clock.
+- *What the constant moves*: only what reads the time as such, not a difference of two: material proxies, a model's autoplay sequences and those on
+  real time, the pulsing render effects, beams' and sprites' own. *Measured* before, at `mat_queue_mode 0` (B1266): a sign's pulse of two seconds
+  84.4 ticks off TF2's, where the constant, 218, is 84.7 more than a whole pulse.
+- **Light styles count by `curtime` too** (`R_AnimateLight`, engine.dll `0x1800d50c0`, times `GetTime`, `0x1800a4320`); they counted by the demo's tick.
+- *Why no test had it*: the lip-sync test's clock never slammed. It has a recording's now, and the hand-over to the device is asked on a demo begun at
+  the server's tick 1,000.
+
 ## B1302 — nothing floats in water or is slowed by it (2026-12-30) — OPEN
 
 *Read*, while B1074 was built: vphysics gives each water volume a fluid controller, which lifts and slows whatever of the client's own bodies is in it: corpses, gibs, thrown props. Here none has one, so in water each falls as in air. *Not
@@ -48798,11 +48819,12 @@ the pieces of players.
 An effect told to be gone at once (`StopEmissionAndDestroyImmediately`) went on fading for everything but a flame; it goes now (`BurstEffects.AddOwned`).
 *Seen* on a recording made for it, `b1102robots` (SourceTV, wave 5 of `mvm_decoy`, 25 robots): beside TF2's film from the same spot and tick, the scouts have the same blue points under the cap's rim; the giant heavy's are orange in both, TF2's seen from afar and ours close up. Tests: `RobotEyesConformanceTests`.
 
-## B1103 — `MomentInfo.Seconds` calls itself `curtime` and is not the server's (2026-12-28) — OPEN
+## B1103 — `MomentInfo.Seconds` calls itself `curtime` and is not the server's (2026-12-28) — FIXED 2026-12-30 (branch `fix/b1267-curtime`, B1267)
 
 *Measured* for B1009: on a listen server's recording that began at server time 54.9 s, TF2's paint spell was at place 556 of its 776-frame round and one timed by `MomentInfo.Seconds` at 343; timed by `MomentInfo.ServerTime`, the host's
 `curtime`, at 557. So whatever shows a phase of the absolute time through `Seconds` runs at another phase than TF2's. `MomentScene` hands it to the model set's `Instances`, the dynamic lights and the view model's bob; which of them take only
 differences of it, and so are right, was not read. Not a matter of speed, only of where in its round each one is.
+`Seconds` is the server's now, for all of them at once: `ClientClock.CurTickAt` has the constant it lacked.
 
 ## B1056 — no player's eyes glow with his kill streak (2026-12-26) — FIXED (branch `fix/b1014-worn-effects`), but for a seek's color, below
 

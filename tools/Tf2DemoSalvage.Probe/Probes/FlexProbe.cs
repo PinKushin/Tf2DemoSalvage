@@ -95,6 +95,12 @@ public sealed class FlexProbe : IProbe
             }
 
             output.WriteLine($"{sentences.Count} cached sentences");
+
+            foreach ((string name, Sentence sentence) in sentences.Where(_ => arguments.Contains("list")))
+            {
+                output.WriteLine($"    {name} {sentence.Length.ToString("F2", CultureInfo.InvariantCulture)} s, {sentence.Phonemes.Count} phonemes");
+            }
+
             PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(spoken), game);
 
             foreach (SceneSound sound in played.Sounds.Where(s => !s.IsStop &&

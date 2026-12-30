@@ -24,10 +24,23 @@ public sealed class FaceLipSyncDemoTests
     private const int Scout = 9;
     private const int LineStart = 58230;
 
-    [Test]
+    /// <param name="served">
+    /// Whether the client's clock is a real recording's: on the server's count, and slammed forward as the first packet is read. A clock that does
+    /// neither had this green while no line moved a mouth (B1267).
+    /// </param>
+    [TestCase(false)]
+    [TestCase(true)]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void Instance_AScoutSpeakingACachedLine_MovesItsMouthBeyondTheSameMomentWithoutTheSentence()
+    public void Instance_AScoutSpeakingACachedLine_MovesItsMouthBeyondTheSameMomentWithoutTheSentence(bool served)
     {
+        ClientClock clock = new();
+
+        if (served)
+        {
+            clock.Note(int.MinValue, 218);
+            clock.Note(0, 403);
+        }
+
         ScenePlayer scout = new(
             EntityIndex: Scout,
             X: -1347.375f,
@@ -53,7 +66,10 @@ public sealed class FaceLipSyncDemoTests
                 new SceneSound(
                     LineStart, "vo/scout_HeadRight03.wav", 1555, Scout, Channel: 2, Volume: 0.81889766f, SoundLevel: 95,
                     Pitch: 100, DelaySeconds: 0f, OriginX: -1224f, OriginY: 2128f, OriginZ: -368f),
-            ]);
+            ])
+        {
+            Clock = clock,
+        };
 
         GameAppearance appearance = SyntheticMatch.Appearance(match);
         FaceSources speaking = appearance.Faces.ShouldNotBeNull();
