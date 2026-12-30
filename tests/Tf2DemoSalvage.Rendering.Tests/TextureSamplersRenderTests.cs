@@ -275,7 +275,7 @@ public sealed class TextureSamplersRenderTests
     }
 
     /// <summary>One white square of a texture in the corner of the screen.</summary>
-    private static VguiDrawList ARectangle(string texture, int edge)
+    internal static VguiDrawList ARectangle(string texture, int edge)
     {
         VguiPanel panel = new(null, "Panel") { Wide = Size, Tall = Size };
         VguiLayout.InternalSolveTraverse(panel);

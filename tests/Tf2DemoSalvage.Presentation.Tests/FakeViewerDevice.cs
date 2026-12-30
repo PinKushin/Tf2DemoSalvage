@@ -42,6 +42,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public bool DisableBloom { get => false; set => Note(nameof(DisableBloom), value); }
 
+    public int PicMip { get => 0; set => Note(nameof(PicMip), value); }
+
     public bool ColorCorrects { get => true; set => Note(nameof(ColorCorrects), value); }
 
     public bool BicubicLightmap { get => false; set => Note(nameof(BicubicLightmap), value); }

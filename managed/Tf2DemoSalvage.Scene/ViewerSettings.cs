@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 
 using Microsoft.Extensions.Logging;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Scene;
@@ -1117,6 +1118,19 @@ public sealed record ViewerSettings
     /// <summary>Command name for <see cref="BicubicLightmap"/>.</summary>
     public const string BicubicLightmapCommand = "r_lightmap_bicubic";
 
+    /// <summary>
+    /// <c>mat_picmip</c> (`materialsystem.dll` `0x180001bb0`, from -10 to 4): how many sizes smaller every texture is than the one its file
+    /// asks for, or below 0 how many larger, up to the file's full size (B1262).
+    /// </summary>
+    /// <remarks>
+    /// TF2's default is 0, at which 1,956 of its own textures are smaller than their files hold. **Where nobody states it, this is its lowest**, the
+    /// full size, since defaults here are the highest quality; a config's own value wins.
+    /// </remarks>
+    public int PicMip { get; init; } = VtfTexture.LowestPicmip;
+
+    /// <summary>Command name for <see cref="PicMip"/>.</summary>
+    public const string PicMipCommand = "mat_picmip";
+
     /// <summary><c>mat_filterlightmaps</c>, 1 by default (`materialsystem.dll` `0x180001690`): lightmaps blended between their luxels, or each luxel a square (B1084).</summary>
     public bool FilterLightmaps { get; init; } = true;
 
@@ -1644,6 +1658,11 @@ public sealed record ViewerSettings
             settings = settings with { BicubicLightmap = bicubic != 0 };
         }
 
+        if (Read(values, PicMipCommand) is { } picmip)
+        {
+            settings = settings with { PicMip = Math.Clamp(picmip, VtfTexture.LowestPicmip, VtfTexture.HighestPicmip) };
+        }
+
         if (Read(values, FilterLightmapsCommand) is { } filterLightmaps)
         {
             settings = settings with { FilterLightmaps = filterLightmaps != 0 };
@@ -2117,6 +2136,7 @@ public sealed record ViewerSettings
         (DisableBloomCommand, s => Switch(s.DisableBloom)),
         (ColorCorrectsCommand, s => Switch(s.ColorCorrects)),
         (BicubicLightmapCommand, s => Switch(s.BicubicLightmap)),
+        (PicMipCommand, s => Int(s.PicMip)),
         (FilterLightmapsCommand, s => Switch(s.FilterLightmaps)),
         (GlintAlwaysDrawCommand, s => Switch(s.GlintAlwaysDraw)),
         (GlintProceduralCommand, s => Switch(s.GlintProcedural)),

@@ -492,6 +492,7 @@ public sealed class ViewerSessionTests
     [TestCase("mat_disable_bloom 1", "DisableBloom True")]
     [TestCase("mat_colorcorrection 0", "ColorCorrects False")]
     [TestCase("r_lightmap_bicubic 0", "BicubicLightmap False")]
+    [TestCase("mat_picmip 2", "PicMip 2")]
     [TestCase("mat_filterlightmaps 0", "FilterLightmaps False")]
     [TestCase("r_shader_srgb 1", "ShaderSrgb 1")]
     [TestCase("mat_force_tonemap_scale 2", "ForceToneMapScale 2")]

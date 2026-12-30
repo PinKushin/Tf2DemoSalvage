@@ -582,6 +582,7 @@ public sealed class SettingsPresenter
         // takes (`ApplyLive`, B790), in the window's order. `cl_drawmonitors` (B511); the golden comparison's switches
         // (B161); `r_lightmap_bicubic` (B679), which TF2 turns on at its first start (B1084).
         Hand(device, ViewerSettings.DrawMonitorsCommand);
+        Hand(device, ViewerSettings.PicMipCommand);
         Hand(device, ViewerSettings.DisableBloomCommand);
         Hand(device, ViewerSettings.ColorCorrectsCommand);
         Hand(device, ViewerSettings.BicubicLightmapCommand);
@@ -644,6 +645,9 @@ public sealed class SettingsPresenter
     private static readonly (string Name, Action<IViewerDevice, ViewerSettings> Apply)[] LiveDeviceConVars =
     [
         (ViewerSettings.DrawMonitorsCommand, static (device, settings) => device.DrawMonitors = settings.DrawMonitors),
+
+        // The material system compares its config with the last frame's and downloads every texture again (`materialsystem.dll` `0x1800192d0`, B1262).
+        (ViewerSettings.PicMipCommand, static (device, settings) => device.PicMip = settings.PicMip),
         (ViewerSettings.DisableBloomCommand, static (device, settings) => device.DisableBloom = settings.DisableBloom),
         (ViewerSettings.ColorCorrectsCommand, static (device, settings) => device.ColorCorrects = settings.ColorCorrects),
         (ViewerSettings.BicubicLightmapCommand, static (device, settings) => device.BicubicLightmap = settings.BicubicLightmap),

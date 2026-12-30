@@ -165,6 +165,22 @@ public sealed unsafe class CompositorRenderer : IDisposable
         /// <summary>Its file's VTF flags; none for a pass's target, which is made without a clamp (findings 111 §4.1).</summary>
         public uint Flags { get; init; }
 
+        /// <summary>The same texture seen without its largest levels, these views let go (B1262).</summary>
+        public Views From(ComPtr<ID3D11Device> device, int leftOut)
+        {
+            if (leftOut == 0)
+            {
+                return this;
+            }
+
+            ComPtr<ID3D11ShaderResourceView> srgb = WorldRenderer.Smaller(device, Texture, Srgb, leftOut);
+            Views smaller = this with { Srgb = srgb, Linear = WorldRenderer.Smaller(device, Texture, Linear, leftOut) };
+            Srgb.Dispose();
+            Linear.Dispose();
+
+            return smaller;
+        }
+
         public void Release()
         {
             Linear.Dispose();
@@ -395,12 +411,15 @@ public sealed unsafe class CompositorRenderer : IDisposable
     /// <summary>The last target copied into a texture with the mips the engine's has, generated through the sRGB view.</summary>
     private static ComPtr<ID3D11ShaderResourceView> Finish(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, CompositorPlan plan, Views last)
     {
-        Views result = Target(device, plan.Width, plan.Height, ResultFlags);
+        // No file says a size for it, so `mat_picmip` alone can make it smaller (B1262).
+        int leftOut = VtfTexture.LevelsLeftOut(plan.Width, plan.Height, default, ResultFlags, Picmip.Of(device));
+        Views result = Target(device, plan.Width, plan.Height, ResultFlags, leftOut);
 
         try
         {
             context.CopySubresourceRegion(result.Texture, 0, 0, 0, 0, last.Texture, 0, ref Unsafe.NullRef<Box>());
             context.GenerateMips(result.Srgb);
+            result = result.From(device, leftOut);
         }
         catch
         {
@@ -415,13 +434,13 @@ public sealed unsafe class CompositorRenderer : IDisposable
     }
 
     /// <summary>An RGBA8 typeless target with as many levels as its flags give it (<see cref="VtfTexture.LevelsOnDevice"/>).</summary>
-    private static Views Target(ComPtr<ID3D11Device> device, int width, int height, uint flags)
+    private static Views Target(ComPtr<ID3D11Device> device, int width, int height, uint flags, int leftOut = 0)
     {
         Texture2DDesc description = new()
         {
             Width = (uint)width,
             Height = (uint)height,
-            MipLevels = (uint)VtfTexture.LevelsOnDevice(width, height, flags),
+            MipLevels = (uint)(leftOut + VtfTexture.LevelsOnDevice(width >> leftOut, height >> leftOut, flags)),
             ArraySize = 1,
             Format = Silk.NET.DXGI.Format.FormatR8G8B8A8Typeless,
             SampleDesc = new Silk.NET.DXGI.SampleDesc(1, 0),
@@ -503,7 +522,8 @@ public sealed unsafe class CompositorRenderer : IDisposable
         }
 
         // Widened texels, one level: the others generated through the sRGB view.
-        Views target = Target(device, texture.Width, texture.Height, texture.Flags);
+        int leftOut = texture.LevelsLeftOut(Picmip.Of(device));
+        Views target = Target(device, texture.Width, texture.Height, texture.Flags, leftOut);
 
         try
         {
@@ -513,7 +533,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
             }
 
             context.GenerateMips(target.Srgb);
-            return target;
+            return target.From(device, leftOut);
         }
         catch
         {
@@ -525,11 +545,13 @@ public sealed unsafe class CompositorRenderer : IDisposable
     private static ComPtr<ID3D11Texture2D> Blocks(ComPtr<ID3D11Device> device, MapTexture texture, Silk.NET.DXGI.Format format)
     {
         TextureImage image = texture.Image;
-        int levels = Math.Min(image.Levels.Count, VtfTexture.LevelsOnDevice(texture.Width, texture.Height, texture.Flags));
+        int leftOut = WorldRenderer.WithinBlocks(texture.LevelsLeftOut(Picmip.Of(device)), texture.Width, texture.Height, image.Levels.Count);
+        (int width, int height) = (texture.Width >> leftOut, texture.Height >> leftOut);
+        int levels = Math.Min(image.Levels.Count - leftOut, VtfTexture.LevelsOnDevice(width, height, texture.Flags));
         Texture2DDesc description = new()
         {
-            Width = (uint)texture.Width,
-            Height = (uint)texture.Height,
+            Width = (uint)width,
+            Height = (uint)height,
             MipLevels = (uint)levels,
             ArraySize = 1,
             Format = format,
@@ -545,11 +567,11 @@ public sealed unsafe class CompositorRenderer : IDisposable
         {
             for (int level = 0; level < levels; level++)
             {
-                pins[level] = image.Levels[level].Pin();
+                pins[level] = image.Levels[leftOut + level].Pin();
                 data[level] = new SubresourceData
                 {
                     PSysMem = pins[level].Pointer,
-                    SysMemPitch = (uint)WorldRenderer.BlockPitch(image.Format, texture.Width, level),
+                    SysMemPitch = (uint)WorldRenderer.BlockPitch(image.Format, width, level),
                 };
             }
 

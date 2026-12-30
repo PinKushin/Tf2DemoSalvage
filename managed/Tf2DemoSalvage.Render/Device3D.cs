@@ -1579,6 +1579,39 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>Valve's <c>mat_colorcorrection</c>: whether a map's color tables are applied (B1253).</summary>
     public bool ColorCorrects { get; set { Lock(); field = value; } } = true;
 
+    /// <summary>The size a material's base texture is read from, for a test.</summary>
+    internal (int Width, int Height, int Levels) SizeOnDevice(int material) => _world?.SizeOnDevice(material) ?? default;
+
+    /// <summary>Valve's <c>mat_picmip</c> (B1262): a change puts every texture up again at once, as TF2's re-download does (`materialsystem.dll` `0x1800192d0`).</summary>
+    public int PicMip
+    {
+        get;
+        set
+        {
+            Lock();
+
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            Picmip.Set(_device, value);
+
+            // The HUD's go up again at its next draw.
+            _vgui?.Dispose();
+            _vgui = null;
+
+            if (_worldAssets is { } assets && HasWorldTextures)
+            {
+                PutUpWorldTextures(assets, again: true);
+            }
+
+            SetSkyFaces(_skyFaces);
+            UploadDetailSheet();
+        }
+    } = Content.Assets.VtfTexture.LowestPicmip;
+
     /// <summary>Valve's <c>r_glint_alwaysdraw</c> and <c>r_glint_procedural</c>, default 0: handed to the eyes (B725).</summary>
     public Scene.GlintSwitches EyeGlint
     {
@@ -3522,7 +3555,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>Uploads a map's textures, without touching its geometry.</summary>
     /// <param name="assets">The map's textures and lightmap atlas.</param>
     /// <exception cref="ObjectDisposedException">The device has been disposed.</exception>
-    public void UploadWorldTextures(MapAssets assets)
+    public void UploadWorldTextures(MapAssets assets) => PutUpWorldTextures(assets, again: false);
+
+    private void PutUpWorldTextures(MapAssets assets, bool again)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(assets);
@@ -3530,7 +3565,15 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         EnsureWorld();
         ReleaseSheets();
-        _world.UploadTextures(_device, _context, assets);
+
+        if (again)
+        {
+            _world.ReuploadTextures(_device, _context, assets);
+        }
+        else
+        {
+            _world.UploadTextures(_device, _context, assets);
+        }
 
         // Each effect's texture goes up at its first draw, which reads its file: usually from Windows' memory after this (B968).
         _ = System.Threading.Tasks.Task.Run(assets.ReadSheetsAhead).ContinueWith(
@@ -4139,6 +4182,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         Lock();
 
         ReleaseSkyFaces();
+        _skyFaces = faces;
 
         if (faces.Count != SkyboxGeometry.Faces)
         {
@@ -4149,6 +4193,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _skybox ??= SkyboxRenderer.Create(_device);
         _skybox.UploadFaces(_device, _context, faces, _skyTextures);
     }
+
+    /// <summary>The faces last given, to put up again (<see cref="PicMip"/>).</summary>
+    private IReadOnlyList<MapTexture?> _skyFaces = [];
 
     private readonly List<ComPtr<ID3D11ShaderResourceView>> _skyTextures = [];
 
@@ -4199,8 +4246,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         ObjectDisposedException.ThrowIf(_disposed, this);
         Lock();
 
-        _detailSheet.Dispose();
-        _detailSheet = default;
+        _detailTexture = props.Count == 0 || rectangles.Count == 0 ? null : sheet;
 
         _detailProps = props;
         _detailRectangles = rectangles;
@@ -4211,6 +4257,18 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // has a controller, and the next map's props would otherwise be drawn at this one's
         // distance — the stale-pairing fault `SetWorldCulling` documents.
         _detailController = controller;
+
+        UploadDetailSheet();
+    }
+
+    /// <summary>The grass's texture as last given, to put up again (<see cref="PicMip"/>); null for a map with none.</summary>
+    private MapTexture? _detailTexture;
+
+    /// <summary>Puts the grass's texture up, and has every view build its grass anew.</summary>
+    private void UploadDetailSheet()
+    {
+        _detailSheet.Dispose();
+        _detailSheet = default;
 
         // Both halves: either could draw next.
         foreach (ViewHalf half in _views.Both)
@@ -4230,7 +4288,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             reflection.Forget();
         }
 
-        if (props.Count == 0 || rectangles.Count == 0 || sheet is null)
+        if (_detailTexture is not { } sheet)
         {
             _detailSprites?.SetSheet(default);
             return;

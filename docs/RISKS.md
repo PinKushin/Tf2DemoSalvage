@@ -48553,7 +48553,13 @@ Tests: `Pose_AParentNoViewIsHanded_CarriesItsChildUnlessDormant`, `Pose_AChildOn
 *Found* in the review of B1255. A `$phong` material with `$basemapalphaphongmask 1` leaves the skin shader under `mat_phong 0`, and the generic shader then lights it by `$selfillum_envmapmask_alpha` (`vertexlitgeneric_dx9_helper.cpp:466-472`, `:812`). What ours keeps for that setting, `MapGenericReflection`, carries no such glow.
 *Measured*: none of TF2's own files names the three together with an `$envmapmask`; only a map's or a player's own material could. `mat_phong` is 1 unless a config turns it off.
 
-## B1262 — a texture's own size limit is not taken (2026-12-29) — OPEN
+## B1262 — a texture's own size limit and `mat_picmip` are not taken (2026-12-29) — FIXED (branch `fix/b1262-mat-picmip`)
+
+**Decided** by the lead, 2026-12-29: `mat_picmip` is taken from the config, the launch line and the console in the engine's order; stated nowhere it is -10 here, every texture at its file's full size as before, because defaults here are the highest quality (the owner's rule).
+**Fixed** in `VtfTexture.LevelsLeftOut`, asked where the device gets a texture (`Picmip`), for files, cubes, the HUD's, the sky's and what paint kits compose. A set in play puts every texture up again from its file at once, as TF2 does (*read*, `0x1800192d0`), and the map is not read again: what the
+device has been given is let go as before (B407), and remembers its file. The menu's Texture quality stays, and is what is read from a file at all; it counts from the next map.
+*Not carried*: a cube the graphics card cannot read as it is in its file, which has one level here whatever the setting; TF2's own limits by material and by card, the card's being over any texture of TF2's.
+Tests: `LevelsLeftOut_ByTheLimitTheFlagAndPicmip_IsTheEnginesCount`, `UploadTextures_AFileWithASizeLimit_GoesUpAtItsSizeForPicmip`, `DrawVgui_AFileWithASizeLimit_ShowsTheLevelItIsHeldTo`, `PicMip_ChangedInPlay_PutsEveryTextureUpAgainFromItsFile`, `Parse_MatPicmip_IsWithinTheEnginesBoundsAndFullSizeUnsaid`.
 
 *Read* for B1256: before `mat_picmip` TF2 takes a texture down to the size its file's `LOD` resource says (`materialsystem.dll` of 2026-12-16, `0x1800381d0`), and a `mat_picmip` below 0 goes back up a level for each, never past the file's size. Ours uploads the largest level whatever the file says.
 *Measured*: 1,956 of the 34,971 textures of TF2's own files say less than they hold, 1,276 of them by one level, 556 by two and 124 by more; many are weapons'. So near by they are sharper here than in TF2 at `mat_picmip 0`, its default; at -1 the 680 of more than one level still are. *Not seen* beside TF2.

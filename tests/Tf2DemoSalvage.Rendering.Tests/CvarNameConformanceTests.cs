@@ -24,8 +24,8 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 ///
 /// **Why a wrong name is a real defect rather than a cosmetic one.** D69 is that a real TF2 config
 /// must work wholesale, and D101 is that every control goes through the config. A viewer that calls
-/// something `texture_quality` when the engine calls it `mat_picmip` silently ignores the line a
-/// user actually pasted — and ignoring unknown commands is the feature, so nothing complains. The
+/// something `texture_quality` when the engine calls it `mat_picmip` silently ignored the line a
+/// user actually pasted (B1262) — and ignoring unknown commands is the feature, so nothing complains. The
 /// failure is indistinguishable from the setting having no effect.
 ///
 /// **This does not check behaviour.** A name matching Valve's says nothing about whether the value
@@ -104,11 +104,9 @@ public sealed class CvarNameConformanceTests
             "named beside `demo_interpolateview`, which it refines.",
 
         ["texture_quality"] =
-            "PROVISIONAL — the one entry here that is a question rather than an answer. Valve ships " +
-            "`mat_picmip` (default -1, archived) for texture quality, so unlike every other name " +
-            "above there IS an engine convar in this area. It is not a rename: picmip counts mip " +
-            "levels DROPPED and this setting is a quality enum, so adopting the name means adopting " +
-            "the scale. Filed under D104 as a decision, not carried as a justification.",
+            "The menu's Texture quality: the most texels a side that are read from a texture's file. Valve's " +
+            "`mat_picmip` counts sizes from the one a file asks for, is a setting of its own here (B1262), and " +
+            "goes on from what this leaves.",
     };
 
     /// <summary>Valve's own names that its shipped list cannot show, each with the source that declares it.</summary>
