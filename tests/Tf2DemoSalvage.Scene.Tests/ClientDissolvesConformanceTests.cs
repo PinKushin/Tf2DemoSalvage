@@ -64,7 +64,7 @@ public sealed class ClientDissolvesConformanceTests
 
         int gone = seen.First(static one => one.Value.Hidden is not null).Key;
         (gone - Dies).ShouldBe((int)(2f / Interval) + 1);
-        seen[gone].Pose.RenderMode.ShouldBe(RenderModes.None);
+        (seen[gone].Pose.RenderMode, seen[gone].Pose.NoShadow, seen[gone - 1].Pose.NoShadow).ShouldBe((RenderModes.None, true, false));
         seen[gone].Hidden.ShouldBe((gone, false));
 
         // Two hundredths of 800 more than its weight, for two seconds from what one step of falling left it: half of 16 t² less some 12 t.

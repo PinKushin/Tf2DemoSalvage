@@ -1387,7 +1387,7 @@ public sealed class BurstEffects
                     _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick, StopTick: stops) { RemovedWhenUnoffered = atOnce });
                 }
             }
-            else if (((Animates(host, body) ? _models.AbsOrigin(body) : Fallen(body)) ?? Lying(host, body, hidden)) is { } at)
+            else if (((Animates(host, body) ? _models.AbsOrigin(body) : Fallen(body)) ?? Lying(host, body, hidden is not null || corpse.Ash)) is { } at)
             {
                 _burstsNow.Add(new ParticleBurst(key, definition, at, corpse.FirstTick, StopTick: stops)
                 {
@@ -1407,9 +1407,12 @@ public sealed class BurstEffects
     /// <summary>`GetRagdollOrigin()` and no angles, which `RagdollMoved` puts the entity at (`c_baseanimating.cpp:4608-4609`).</summary>
     private ParticleControlPoint? Fallen(int body) => _models.RootBone(body) is { } root ? ParticleControlPoint.Facing(root.At, 0f) : null;
 
-    /// <summary>The same of one that is hidden, whose bones nothing sets up any more; null for one in sight.</summary>
-    private static ParticleControlPoint? Lying(DemoHost? host, int body, (int, bool)? hidden) =>
-        hidden is not null && ClientPhysics.Of(host)?.Corpses.Place(body) is { } root ? ParticleControlPoint.Facing(root, 0f) : null;
+    /// <summary>
+    /// The same by the physics, for one that is hidden, whose bones nothing sets up any more, and one to be ash, whose flames are to go as it is
+    /// hidden and at no frame before that posed none; null for any other.
+    /// </summary>
+    private static ParticleControlPoint? Lying(DemoHost? host, int body, bool hidden) =>
+        hidden && ClientPhysics.Of(host)?.Corpses.Place(body) is { } root ? ParticleControlPoint.Facing(root, 0f) : null;
 
     /// <summary>The effects `CreateTFRagdoll` makes on a corpse, in its order; none on one in pieces, which it never makes.</summary>
     /// <param name="corpse">The corpse.</param>

@@ -48404,7 +48404,7 @@ black in a cloud of red. The first pictures had no red, for a model of one bone 
 
 **Found on the way** (the reviews): the pieces of the dead had the numbers of arrows from the 81st corpse of a demo on, and of what a corpse wears from the
 113th on, so what is kept by number, a skeleton or a light, was handed from one to the other. Each has a range of its own now
-(`GibEntityIndex_OfTheLastCorpseThereIsRoomFor_IsNobodyElses`). And one hidden by `EF_NODRAW` cast a shadow still.
+(`GibEntityIndex_OfTheLastCorpseThereIsRoomFor_IsNobodyElses`).
 
 *Interpolated*: the sparks and glows come once a tick, where TF2 makes them in every frame it draws, so at 300 pictures a second TF2 has some four
 times as many; at the 66 of a film they are alike. The sound stays where he died. *Not here*: `HasBombinomiconEffectOnDeath`, whose dead blow up in

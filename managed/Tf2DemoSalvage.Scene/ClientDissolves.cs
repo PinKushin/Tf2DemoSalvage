@@ -123,12 +123,12 @@ public sealed class ClientDissolves
                 continue;
             }
 
-            // Hidden and not taken out: `EF_NODRAW` leaves the entity, and the ash follows it.
+            // Hidden and not taken out: `EF_NODRAW` leaves the entity, and the ash follows it. It casts none either (`c_baseanimating.cpp:826`).
             props[at] = prop with
             {
                 Pose = look.Since is null
                     ? prop.Pose with { RenderMode = RenderModes.TransColor, RenderColor = look.Color, RenderAlpha = look.Alpha }
-                    : prop.Pose with { RenderMode = RenderModes.None },
+                    : prop.Pose with { RenderMode = RenderModes.None, NoShadow = true },
             };
         }
     }

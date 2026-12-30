@@ -141,7 +141,7 @@ public static class BoltImpacts
         return new StuckArrow(index, dispatch.Tick, arrow.Model, (at.X, at.Y, at.Z), pitch, yaw, dispatch.Colour, arrow.Scale, arrow.Life);
     }
 
-    /// <summary>Where the arrows' entity indices start: past the corpses' gibs, free of every networked index.</summary>
+    /// <summary>Where the arrows' entity indices start: past the corpses, free of every networked index.</summary>
     public const int FirstArrowEntityIndex = 7168;
 
     /// <summary>How many arrows can be told apart at once; an index is reused after this many.</summary>

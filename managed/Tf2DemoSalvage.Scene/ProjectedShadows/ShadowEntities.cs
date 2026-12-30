@@ -287,12 +287,6 @@ public sealed class ShadowEntities
             return ShadowCast.None;
         }
 
-        // `IsEffectActive( EF_NODRAW | EF_NOSHADOW )`, which a corpse that is hidden has as render mode None (B1303).
-        if (prop.Pose.RenderMode == RenderModes.None)
-        {
-            return ShadowCast.None;
-        }
-
         if (prop.ClassName is { } bot && NextBots.Contains(bot))
         {
             return NextBotLod(prop, context);
