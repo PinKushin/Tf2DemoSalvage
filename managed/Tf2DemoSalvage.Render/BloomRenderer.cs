@@ -108,12 +108,22 @@ public sealed unsafe class BloomRenderer : IDisposable
         float4 PsCorrect(VsOut i) : SV_TARGET
         {
             float4 was = picture.Load(int3(i.pos.xy, 0));
-            float3 c = was.rgb + input.Sample(linearClamp, i.uv).rgb * step.w;
+            float3 c = was.rgb;
+
+            // Valve compiles one shader for each number of tables (`COL_CORRECT_NUM_LOOKUPS`); the weights fall, so past the first zero there is none.
+            [branch] if (step.w > 0.0f) { c += input.SampleLevel(linearClamp, i.uv, 0).rgb * step.w; }
+
             float3 at = c * (31.0f / 32.0f) + 0.5f / 32.0f;
 
-            c = c * step.z
-                + table0.Sample(linearClamp, at).rgb * tables.x + table1.Sample(linearClamp, at).rgb * tables.y
-                + table2.Sample(linearClamp, at).rgb * tables.z + table3.Sample(linearClamp, at).rgb * tables.w;
+            c = c * step.z + table0.SampleLevel(linearClamp, at, 0).rgb * tables.x;
+            [branch] if (tables.y > 0.0f)
+            {
+                c += table1.SampleLevel(linearClamp, at, 0).rgb * tables.y;
+                [branch] if (tables.z > 0.0f)
+                {
+                    c += table2.SampleLevel(linearClamp, at, 0).rgb * tables.z + table3.SampleLevel(linearClamp, at, 0).rgb * tables.w;
+                }
+            }
 
             return float4(c, was.a);
         }
