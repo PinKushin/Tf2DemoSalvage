@@ -1351,7 +1351,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
     /// <summary>Blooms what this target holds, as <c>Device3D</c> does before the HUD (B514).</summary>
     /// <param name="amount">The vertical blur's <c>$bloomamount</c>.</param>
-    public void DrawBloom(float amount)
+    /// <param name="correction">The map's color tables (B1253); null for none.</param>
+    public void DrawBloom(float amount, Tf2DemoSalvage.Scene.ColorCorrectionDraw? correction = null)
     {
         RenderTargetViewDesc gamma = new()
         {
@@ -1365,7 +1366,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         try
         {
             _bloom ??= BloomRenderer.Create(_device);
-            _bloom.Draw(_device, _context, _texture, gammaView, _width, _height, amount);
+            _bloom.Draw(_device, _context, _texture, gammaView, _width, _height, amount, correction ?? Tf2DemoSalvage.Scene.ColorCorrectionDraw.None);
         }
         finally
         {

@@ -583,6 +583,7 @@ public sealed class SettingsPresenter
         // (B161); `r_lightmap_bicubic` (B679), which TF2 turns on at its first start (B1084).
         Hand(device, ViewerSettings.DrawMonitorsCommand);
         Hand(device, ViewerSettings.DisableBloomCommand);
+        Hand(device, ViewerSettings.ColorCorrectsCommand);
         Hand(device, ViewerSettings.BicubicLightmapCommand);
         Hand(device, ViewerSettings.FilterLightmapsCommand);
 
@@ -644,6 +645,7 @@ public sealed class SettingsPresenter
     [
         (ViewerSettings.DrawMonitorsCommand, static (device, settings) => device.DrawMonitors = settings.DrawMonitors),
         (ViewerSettings.DisableBloomCommand, static (device, settings) => device.DisableBloom = settings.DisableBloom),
+        (ViewerSettings.ColorCorrectsCommand, static (device, settings) => device.ColorCorrects = settings.ColorCorrects),
         (ViewerSettings.BicubicLightmapCommand, static (device, settings) => device.BicubicLightmap = settings.BicubicLightmap),
 
         // The material system compares its config with the last frame's and sets every page's filter anew (`materialsystem.dll` `0x180019494`, B1084).

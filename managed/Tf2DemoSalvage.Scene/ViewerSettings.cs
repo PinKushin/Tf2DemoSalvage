@@ -1095,6 +1095,15 @@ public sealed record ViewerSettings
     public const string DisableBloomCommand = "mat_disable_bloom";
 
     /// <summary>
+    /// <c>mat_colorcorrection</c>: whether a map's color tables are applied (B1253). ON, as in TF2 on any machine of DirectX 9 or
+    /// more: its built-in value is 0 and the game's own `bin/dxsupport.cfg` sets 1 at levels 90, 95 and 98, 0 below.
+    /// </summary>
+    public bool ColorCorrects { get; init; } = true;
+
+    /// <summary>Command name for <see cref="ColorCorrects"/>.</summary>
+    public const string ColorCorrectsCommand = "mat_colorcorrection";
+
+    /// <summary>
     /// <c>r_lightmap_bicubic</c>: every lightmap sample through `LightMapSample`'s bicubic branch
     /// (`common_lightmappedgeneric_fxc.h:195-224`) rather than bilinear (B679); ON, as in TF2 on a machine with DirectX 9.5.
     /// </summary>
@@ -1625,6 +1634,11 @@ public sealed record ViewerSettings
             settings = settings with { DisableBloom = noBloom != 0 };
         }
 
+        if (Read(values, ColorCorrectsCommand) is { } corrects)
+        {
+            settings = settings with { ColorCorrects = corrects != 0 };
+        }
+
         if (Read(values, BicubicLightmapCommand) is { } bicubic)
         {
             settings = settings with { BicubicLightmap = bicubic != 0 };
@@ -2101,6 +2115,7 @@ public sealed record ViewerSettings
         (HdrLevelCommand, s => Int(s.HdrLevel)),
         (AutoDirectorCommand, s => Switch(s.AutoDirector)),
         (DisableBloomCommand, s => Switch(s.DisableBloom)),
+        (ColorCorrectsCommand, s => Switch(s.ColorCorrects)),
         (BicubicLightmapCommand, s => Switch(s.BicubicLightmap)),
         (FilterLightmapsCommand, s => Switch(s.FilterLightmaps)),
         (GlintAlwaysDrawCommand, s => Switch(s.GlintAlwaysDraw)),

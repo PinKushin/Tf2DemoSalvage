@@ -172,6 +172,9 @@ public sealed partial class ViewerPresenter
         device.SkyFog = feeds.SkyFog;
         device.MonitorCameras = feeds.MonitorCameras;
         device.Tonemap = feeds.Tonemap;
+        device.ColorCorrection = feeds.ColorCorrection is { } correction && _loaded?.ColorTables is { } tables
+            ? tables.Of(correction)
+            : ColorCorrectionDraw.None;
 
         // The monitors `DrawMonitors` drew, culled on the view just set, before the pose collates over them.
         device.CullMonitors();

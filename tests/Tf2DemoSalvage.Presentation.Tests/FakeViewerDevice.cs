@@ -42,6 +42,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public bool DisableBloom { get => false; set => Note(nameof(DisableBloom), value); }
 
+    public bool ColorCorrects { get => true; set => Note(nameof(ColorCorrects), value); }
+
     public bool BicubicLightmap { get => false; set => Note(nameof(BicubicLightmap), value); }
 
     public bool FilterLightmaps { get => false; set => Note(nameof(FilterLightmaps), value); }
@@ -83,6 +85,9 @@ internal sealed class FakeViewerDevice : IViewerDevice
     public IReadOnlyList<ScenePointCamera> MonitorCameras { get => []; set => Note(nameof(MonitorCameras), value.Count); }
 
     public SceneTonemap Tonemap { get => default; set => Note(nameof(Tonemap), value == default ? "default" : "set"); }
+
+    /// <summary>The last color tables handed in, kept rather than noted so the call order tests stay as they are.</summary>
+    public ColorCorrectionDraw ColorCorrection { get; set; } = ColorCorrectionDraw.None;
 
     public float ExposureSeconds { get => 0f; set => Note(nameof(ExposureSeconds), value); }
 

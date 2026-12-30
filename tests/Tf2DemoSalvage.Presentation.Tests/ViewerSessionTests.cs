@@ -490,6 +490,7 @@ public sealed class ViewerSessionTests
     /// the hand-over itself: it set the property, and not to the key's value.
     /// </remarks>
     [TestCase("mat_disable_bloom 1", "DisableBloom True")]
+    [TestCase("mat_colorcorrection 0", "ColorCorrects False")]
     [TestCase("r_lightmap_bicubic 0", "BicubicLightmap False")]
     [TestCase("mat_filterlightmaps 0", "FilterLightmaps False")]
     [TestCase("r_shader_srgb 1", "ShaderSrgb 1")]

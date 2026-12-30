@@ -164,6 +164,10 @@ public sealed partial class EntityState
             // The mapmaker's exposure range and bloom scale (B514).
             [TonemapFeed.Table] = TonemapFeed.Properties,
 
+            // A map's color tables and their weights (B1253).
+            [ColorCorrectionFeed.Table] = ColorCorrectionFeed.Properties,
+            [ColorCorrectionFeed.VolumeTable] = ColorCorrectionFeed.VolumeProperties,
+
             // What the client shadow manager is told (B702), `c_shadowcontrol.cpp:37-42`.
             [ShadowControlFeed.Table] = ShadowControlFeed.Properties,
 

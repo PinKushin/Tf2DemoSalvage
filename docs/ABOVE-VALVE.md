@@ -9,6 +9,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 
 | Feature | Decision | Test |
 |---|---|---|
+| `mat_colorcorrection` is heard in the next frame (TF2 hears it at the next map load) | B1253 | `DrawScene_WithAColorTable_IsColoredWhileTheSettingIsOn` |
 | Instant rewind: a step back never reads the demo from its start | D217, D246 | `Rewind_AShortStepBack_ShowsNoMoreThanItsWindow` |
 | A demo two servers wrote into is mended as it is opened and plays whole, and the mended copy can be saved (TF2 ends at the damage) | D309 | `OpenRead_ADemoOfTwoWriters_ReadsWhole`, `SaveMended_OfADemoTwoServersWrote_WritesACopyThatIsWhole` |
 | The session itself turns rewind on | D246 | `RenderFrame_AStepBackAfterTheOpening_ShowsItsTick` |

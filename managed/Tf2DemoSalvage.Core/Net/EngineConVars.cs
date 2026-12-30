@@ -365,6 +365,8 @@ public static class EngineConVars
         new("mat_hdr_level", "2", Replicated: false, Cheat: false),                          // viewpostprocess.cpp:41
         new("spec_autodirector", "1", Replicated: false, Cheat: false),                      // hltvcamera.cpp:25
         new("mat_disable_bloom", "0", Replicated: false, Cheat: false),                      // viewpostprocess.cpp:57
+        new("mat_colorcorrection", "0", Replicated: false, Cheat: false),                    // bin/dxsupport.cfg sets it by level, B1253
+        new("mat_colcorrection_disableentities", "0", Replicated: false, Cheat: false),      // c_colorcorrection.cpp:16
         new("r_lightmap_bicubic", "0", Replicated: false, Cheat: false),                     // lightmappedgeneric_dx9_helper.cpp:24
         new("mat_filterlightmaps", "1", Replicated: false, Cheat: false),                    // materialsystem.dll 0x180001690, flags 0, B1084
         new("r_glint_alwaysdraw", "0", Replicated: false, Cheat: false),                     // studiorender.dll 0x180001060, B725

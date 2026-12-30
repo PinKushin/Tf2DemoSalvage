@@ -39,9 +39,10 @@ public readonly record struct CameraAsked(
 /// The render context's fog color `SetClearColorToFogColor` reads (`viewrender.cpp:754-768`):
 /// <see cref="DemoHost.ClearFogColor"/>.
 /// </param>
+/// <param name="ColorCorrection">The map's color tables and their weights (B1253); null for none.</param>
 public readonly record struct TickFeeds(
     SceneFog? WorldFog, SceneFog? SkyFog, IReadOnlyList<ScenePointCamera> MonitorCameras, SceneTonemap Tonemap,
-    (float Red, float Green, float Blue)? ClearFogColor = null)
+    (float Red, float Green, float Blue)? ClearFogColor = null, SceneColorCorrection? ColorCorrection = null)
 {
     /// <summary>
     /// The main view's `zFar`, `GetZFar` at the shipped convars (<see cref="FreeCamera.MainViewFarZ"/>): the client's fog
@@ -57,7 +58,7 @@ public readonly record struct TickFeeds(
     /// <returns>The feeds.</returns>
     public static TickFeeds Of(DemoHost? host, int tick) => host is null
         ? new(null, null, [], default)
-        : new(host.WorldFog, host.SkyFog, host.MonitorsDrawn, host.Tonemap.At(tick), host.ClearFogColor);
+        : new(host.WorldFog, host.SkyFog, host.MonitorsDrawn, host.Tonemap.At(tick), host.ClearFogColor, host.ColorCorrection.Current);
 }
 
 /// <summary>
