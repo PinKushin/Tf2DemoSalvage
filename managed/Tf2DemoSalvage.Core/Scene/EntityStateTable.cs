@@ -41,8 +41,26 @@ public sealed class EntityStateTable
         _baselines = baselines;
     }
 
+    /// <summary>The table of a demo, which knows what TF2 of its time numbered otherwise.</summary>
+    /// <param name="baselines">As the constructor's.</param>
+    /// <param name="schema">Its schema.</param>
+    /// <param name="protocol">Its network protocol.</param>
+    internal static EntityStateTable Of(IEntityBaselines baselines, DemoSchema schema, int protocol) => new(baselines)
+    {
+        HasOldObjectNumbers = ObjectNumbers.AreOld(schema),
+        HealedCondition = ConditionNumbers.HealedOf(schema),
+        HasOldObserverModes = ObserverModes.AreOld(schema),
+        Weapons = WeaponNumbers.Of(schema, protocol),
+    };
+
     /// <summary>Whether the demo has the old numbers of what an engineer builds (<see cref="ObjectNumbers.AreOld"/>).</summary>
     public bool HasOldObjectNumbers { get; init; }
+
+    /// <summary>The demo's number of `TF_COND_HEALTH_BUFF` (<see cref="ConditionNumbers.HealedOf"/>, B1301).</summary>
+    public int HealedCondition { get; init; } = ConditionNumbers.Healed;
+
+    /// <summary>Whether in the demo an observer who roams has mode 6 (<see cref="ObserverModes.AreOld"/>, B1301).</summary>
+    public bool HasOldObserverModes { get; init; }
 
     /// <summary>The demo's numbers of weapons (B1300).</summary>
     public WeaponNumbers Weapons { get; init; } = WeaponNumbers.Todays;
@@ -478,6 +496,8 @@ public sealed class EntityStateTable
                 _classNames.GetValueOrDefault(entity.ClassId))
             {
                 HasOldObjectNumbers = HasOldObjectNumbers,
+                HealedCondition = HealedCondition,
+                HasOldObserverModes = HasOldObserverModes,
             };
 
             _entities[entity.EntityIndex] = state;

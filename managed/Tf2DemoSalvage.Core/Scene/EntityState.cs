@@ -542,6 +542,12 @@ public sealed partial class EntityState
     /// <summary>Whether its demo has <see cref="ObjectNumbers"/>' old numbers.</summary>
     internal bool HasOldObjectNumbers { get; init; }
 
+    /// <summary>Its demo's number of `TF_COND_HEALTH_BUFF` (<see cref="ConditionNumbers"/>).</summary>
+    internal int HealedCondition { get; init; } = ConditionNumbers.Healed;
+
+    /// <summary>Whether in its demo roaming is 6 (<see cref="ObserverModes.AreOld"/>).</summary>
+    internal bool HasOldObserverModes { get; init; }
+
     /// <summary>The class's name, or <c>null</c> when no schema resolved it.</summary>
     public string? ClassName
     {
@@ -2237,7 +2243,7 @@ public sealed partial class EntityState
         if (_conditions is not { } held || held.Sequence != _sequence || held.Of != _properties.Count)
         {
             _conditions = held = (_sequence, _properties.Count, new PlayerConditions(
-                (Integer($"{PlayerSharedTable}.m_nPlayerCond") ?? 0) | (Integer($"{ConditionListTable}._condition_bits") ?? 0),
+                ConditionNumbers.Now(Integer($"{PlayerSharedTable}.m_nPlayerCond") ?? 0, HealedCondition) | (Integer($"{ConditionListTable}._condition_bits") ?? 0),
                 Integer($"{PlayerSharedTable}.m_nPlayerCondEx") ?? 0,
                 Integer($"{PlayerSharedTable}.m_nPlayerCondEx2") ?? 0,
                 Integer($"{PlayerSharedTable}.m_nPlayerCondEx3") ?? 0,
@@ -3144,7 +3150,12 @@ public sealed partial class EntityState
     ///
     /// The companion field is <see cref="ObserverTargetHandle"/>.
     /// </remarks>
-    public int? ObserverMode() => Integer($"{BasePlayerTable}.{ObserverModeProperty}");
+    public int? ObserverMode()
+    {
+        int? sent = Integer($"{BasePlayerTable}.{ObserverModeProperty}");
+
+        return HasOldObserverModes && sent == ObserverModes.PointOfInterest ? ObserverModes.Roaming : sent;
+    }
 
     /// <summary>`m_Shared.m_hDisguiseTarget` raw, serial included; null when unsent.</summary>
     public int? DisguiseTargetHandle() => Integer($"{PlayerSharedTable}.m_hDisguiseTarget");

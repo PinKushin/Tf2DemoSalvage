@@ -230,7 +230,7 @@ public static class ItemLookAhead
             {
                 DemoSchema schema = SendTableParser.Parse(command.Payload.Span, protocol);
                 decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
-                table = new EntityStateTable(decoder) { HasOldObjectNumbers = ObjectNumbers.AreOld(schema) };
+                table = EntityStateTable.Of(decoder, schema, protocol);
                 feed = new PropFeed(schema);
                 foreach (ServerClass serverClass in schema.ServerClasses)
                 {
