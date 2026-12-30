@@ -14,7 +14,7 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**490 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**525 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
@@ -36,12 +36,12 @@ Nothing unread.
 
 ### DT_BaseAnimating
 
-**18 of 21** mentioned.
+**19 of 21** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_hLightingOrigin, m_hLightingOriginRelative, m_nHitboxSet
+m_hLightingOriginRelative, m_nHitboxSet
 ```
 
 ### DT_BaseAnimatingOverlay
@@ -80,12 +80,12 @@ m_hUseEntity, m_hVehicle, m_hViewModel, m_hZoomOwner, m_iBonusChallenge, m_iBonu
 
 ### DT_TFPlayer
 
-**29 of 44** mentioned.
+**30 of 44** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_AttributeManager, m_PlayerClass, m_Shared, m_bArenaSpectator, m_bIsABot, m_bRegenerating, m_bSaveMeParity, m_bUseBossHealthBar, m_bUsingActionSlot, m_flHelpmeButtonPressTime, m_flInspectTime, m_hHighFivePartner, m_hRagdoll, m_hSecondaryLastWeapon, m_iCampaignMedals
+m_AttributeManager, m_PlayerClass, m_Shared, m_bArenaSpectator, m_bIsABot, m_bRegenerating, m_bSaveMeParity, m_bUsingActionSlot, m_flHelpmeButtonPressTime, m_flInspectTime, m_hHighFivePartner, m_hRagdoll, m_hSecondaryLastWeapon, m_iCampaignMedals
 ```
 
 ### DT_TFPlayerShared
@@ -100,12 +100,12 @@ m_ConditionList, m_bArenaFirstBloodBoost, m_bLoadoutUnavailable, m_bParachuteEqu
 
 ### DT_TFLocalPlayerExclusive
 
-**4 of 9** mentioned.
+**5 of 9** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_bMatchSafeToLeave, m_hCoach, m_nCurrency, m_nExperienceLevel, m_nExperienceLevelProgress
+m_bMatchSafeToLeave, m_hCoach, m_nExperienceLevel, m_nExperienceLevelProgress
 ```
 
 ### DT_TFNonLocalPlayerExclusive
@@ -146,7 +146,6 @@ Not declared in this SDK.
 
 | table | unread | declared |
 |---|---|---|
-| `DT_TFObjectiveResource` | 20 | 20 |
 | `DT_HL2Local` | 19 | 19 |
 | `DT_TFPlayerScoringDataExclusive` | 18 | 20 |
 | `DT_BaseHumanoid` | 16 | 16 |
@@ -162,14 +161,13 @@ Not declared in this SDK.
 | `DT_LocalPlayerExclusive` | 10 | 19 |
 | `DT_RocketTrail` | 10 | 15 |
 | `DT_SmokeTrail` | 10 | 15 |
-| `DT_World` | 10 | 10 |
 | `DT_PropCoreBall` | 9 | 9 |
 | `DT_PropScalable` | 9 | 9 |
 | `DT_TFPlayerSharedLocal` | 9 | 14 |
 | `DT_BreakableSurface` | 8 | 9 |
 | `DT_DustTrail` | 8 | 13 |
 | `DT_EntityDissolve` | 8 | 10 |
-| `DT_PointWorldText` | 8 | 8 |
+| `DT_World` | 8 | 10 |
 | `DT_DynamicLight` | 7 | 7 |
 | `DT_SlideshowDisplay` | 7 | 8 |
 | `DT_BaseBeam` | 6 | 15 |
@@ -186,3 +184,5 @@ Not declared in this SDK.
 | `DT_TEHL2MPFireBullets` | 5 | 10 |
 | `DT_VGuiScreen` | 5 | 7 |
 | `DT_WeaponGravityGun` | 5 | 5 |
+| `DT_Barnacle` | 4 | 4 |
+| `DT_ColorCorrection` | 4 | 6 |

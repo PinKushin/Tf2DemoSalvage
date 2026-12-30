@@ -48382,6 +48382,11 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1295 — the corn of `cp_granary` is drawn near black (2026-12-29) — OPEN
+
+*Seen* in old demos from the map's overview camera (0 0 512, pitch 35): the row of `models/props_foliage/corn_plant01.mdl` at 832 -736 -405 is near black, and speckled below. The same in beta.76, so nothing of this release. *Not compared with TF2 yet*; it may be so there.
+*Read*, and not the cause: its first material has `$translucent` and `$alphatest`, which TF2 draws as we do, tested and not blended, since `EvaluateBlendRequirements` leaves a tested texture's alpha out (`BaseVSShader.cpp:1589-1591`). Its lighting has not been looked at.
+
 ## B1294 — a damaged demo ends at the damage, though the recording goes on after it (2026-12-29) — OPEN, above Valve
 
 *Asked by the owner* of B1293's files: *"can we fix it somehow?"*. *Measured* over the 113 files of the i46 archive, by looking after each damaged place for twelve commands in a row that are whole and in order: 12 are damaged, and 98.67 to 100 percent of each is readable commands.
