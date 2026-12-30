@@ -1,4 +1,4 @@
-# Tf2DemoSalvage 0.1.0-beta.76
+# Tf2DemoSalvage 0.1.0-beta.77
 
 ## Changes in 0.1.0-beta.77
 
@@ -1537,7 +1537,11 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
   on a SourceTV demo, switching the camera or the player leaves the auto-director on, where TF2 turns it off (B855);
   the free camera starts where you last left it, where TF2's starts from the view before it (B1237).
-- **The world (beta.76), open:**
+- **The world (beta.77), open:**
+  the wire of far fences and spawn-door grates is thinner than TF2's or gone (B1256), and hazard stripes are a shade blurrier (B1258);
+  in demos older than TF2's outlines the payload cart has none (B1292);
+  a demo damaged behind its start still ends at the damage, and one of the five of the i46 LAN damaged near the start cannot be mended (B1294);
+  the panels after a lost wave and a won mission, and Mann vs. Machine's own scoreboard, are missing (B1235);
   a sapper has no name over it; with outlines on, a dropped weapon has none, nor what Mannpower and a coach outline, and all go for a moment while a jump runs (B1228);
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109).
 - **Effects, hats and corpses (beta.72), open:**
