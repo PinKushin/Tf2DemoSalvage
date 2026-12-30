@@ -135,10 +135,11 @@ public sealed class IvpFluidConformanceTests
         IIvpUnitController controller = core.Controllers.Find(static one => one is IvpBuoyancyController).ShouldNotBeNull();
 
         float lift = 8f * Gravity * Step / Mass;
-        Pushed().ShouldBe(-(lift + (20.8f * Step / Mass)), 1e-3f);
-        Pushed().ShouldBe(-(lift + (20.8f * Step / Mass)), 1e-3f);
+        // The dragged water changes the third by 0.00024, which the tolerance has to see.
+        Pushed().ShouldBe(-(lift + (20.8f * Step / Mass)), 2e-5f);
+        Pushed().ShouldBe(-(lift + (20.8f * Step / Mass)), 2e-5f);
         float past = 1f - (0.1f * Step);
-        Pushed().ShouldBe(-(lift + (20.8f * past * past * Step / Mass)), 1e-3f);
+        Pushed().ShouldBe(-(lift + (20.8f * past * past * Step / Mass)), 2e-5f);
 
         // And it does not turn it: every push is through its middle.
         core.PendingAngularVelocity.X.ShouldBe(0f, 1e-3f);
