@@ -3586,9 +3586,7 @@ public sealed class MapAssets
     /// material is: the first jarate of a match must not hitch.</summary>
     /// <remarks>
     /// **Every one is recorded, drawable or not**, because the slot is history: an overlay this port does not draw still
-    /// displaces the one before it. <c>effects/imcookin</c> is UnlitTwoTexture, additive, with <c>$color</c> written by
-    /// <c>BurnLevel</c> — and <c>PerformScreenOverlay</c> binds it with no entity, so <c>CProxyBurnLevel</c> answers 0
-    /// (`c_tf_player.cpp`, its <c>!pEntity</c> branch) and the overlay adds black: it draws nothing, faithfully.
+    /// displaces the one before it.
     /// </remarks>
     /// <param name="assets">The asset log.</param>
     /// <param name="pak">The map's pakfile, read first.</param>
@@ -3641,6 +3639,13 @@ public sealed class MapAssets
                     !vmt.IsAdditive && vmt.Value("$basetexture") is { } basetexture &&
                     LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + basetexture + ".vtf") is { } fade
                     ? Held(fade)
+                    : null,
+
+                // The same branch's `UnlitTwoTexture` that adds (B1312).
+                Product = vmt.IsTwoTexture && vmt.IsAdditive &&
+                    AllFrames(assets, archives, pak, maximumTextureSize, vmt.Value("$basetexture")) is { Count: > 0 } first &&
+                    AllFrames(assets, archives, pak, maximumTextureSize, vmt.SecondTexture) is { Count: > 0 } second
+                    ? (first, second)
                     : null,
 
                 // `DrawUnderwaterOverlay`'s plain rectangle (B660), decoded only for the under-water slot that draws it.
@@ -3696,6 +3701,23 @@ public sealed class MapAssets
             IsTranslucent = vmt.IsTranslucentOver(texture?.HasAlpha ?? ErrorTexture.HasAlpha),
             IsAdditive = vmt.IsAdditive,
         };
+    }
+
+    /// <summary>Every frame of an overlay's texture by its name in the material, with or without <c>.vtf</c>; empty for one that will not load.</summary>
+    private static List<MapTexture> AllFrames(ILogger assets, GameArchives archives, PakFile pak, int maximumTextureSize, string? named)
+    {
+        const string Extension = ".vtf";
+
+        if (named is null)
+        {
+            return [];
+        }
+
+        string name = named.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ? named[..^Extension.Length] : named;
+
+        return LoadPackedTexture(assets, archives, pak, maximumTextureSize, $"materials/{name}.vtf") is { IsErrorTexture: false } first
+            ? OverlayNormalFrames(assets, archives, pak, maximumTextureSize, name, Held(first))
+            : [];
     }
 
     /// <summary>Every frame of an overlay's <c>$normalmap</c>, frame 0 the one already read.</summary>

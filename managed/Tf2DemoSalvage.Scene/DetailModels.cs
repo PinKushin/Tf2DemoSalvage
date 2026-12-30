@@ -185,6 +185,17 @@ public static class DetailModels
         return new Frame(built, faded, aligned, translucent);
     }
 
+    /// <summary>`CDetailModel::GetColorModulation` (`detailobjectsystem.cpp:889-929`): the lump's light, from linear to gamma, which the draw is modulated by (B1317).</summary>
+    /// <param name="lighting">The lump's light, 255 for a whole one.</param>
+    /// <returns>The color, as <c>m_clrRender</c> is held.</returns>
+    /// <remarks>*Left out*: `ComputeDynamicLighting`'s, a rocket's glow on it, and the light styles past the first; and one brighter than whole is cut to it, as a sprite's is.</remarks>
+    public static (byte Red, byte Green, byte Blue) Modulation((float Red, float Green, float Blue) lighting)
+    {
+        return (Gamma(lighting.Red), Gamma(lighting.Green), Gamma(lighting.Blue));
+
+        static byte Gamma(float linear) => (byte)MathF.Round(MathF.Pow(Math.Clamp(linear / 255f, 0f, 1f), 1f / 2.2f) * 255f);
+    }
+
     /// <summary>
     /// One model as a view sees it: <c>EnumerateLeaf</c>'s fade and <c>ComputeAngles</c> from that view's origin
     /// (`detailobjectsystem.cpp:2742-2775`), which every view's <c>BuildDetailObjectRenderLists( origin )</c> runs (B711).

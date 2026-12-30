@@ -94,7 +94,7 @@ public sealed class TfHudCrosshair : VguiPanel, IHudElement
                 || state.ObserverMode == Core.Scene.ObserverModes.InEye
                 || (Settings.Observer != 0 && state.ObserverMode == Core.Scene.ObserverModes.Roaming));
 
-        return needsDraw && !HudVisibility.IsHidden(state, HiddenBits);
+        return needsDraw && HudVisibility.ShouldDraw(state, this);
     }
 
     /// <inheritdoc/>

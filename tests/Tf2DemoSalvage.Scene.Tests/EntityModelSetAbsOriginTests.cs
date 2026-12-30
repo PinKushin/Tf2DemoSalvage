@@ -25,6 +25,25 @@ public sealed class EntityModelSetAbsOriginTests
         ((IPosedEntities)models).AbsOrigin(3).ShouldBeNull("the control: not in the frame");
     }
 
+    /// <summary>A player's own place and angles, zero but for the recorder's, and not those he is drawn at (`c_baseentity.cpp:1348-1370`, B1265).</summary>
+    [Test]
+    public void AbsOrigin_OfAPlayer_IsHisEntitysAndNotAsHeIsDrawn()
+    {
+        EntityModelSet models = new();
+        models.PlaceFrame(
+        [
+            new SceneProp(2, "models/player/scout.mdl", SceneModelKind.Studio, new ScenePose { X = 300f, Z = 30f, Yaw = 90f })
+            {
+                Stands = ((300f, 0f, 0f), default),
+            },
+        ]);
+
+        ParticleControlPoint point = ((IPosedEntities)models).AbsOrigin(2).ShouldNotBeNull();
+
+        point.At.ShouldBe(new Vector3(300f, 0f, 0f));
+        point.Forward.ShouldBe(Vector3.UnitX);
+    }
+
     /// <summary>A merged child stands where its parent does — `MoveToAimEnt`, the base class's origin with no bone merged.</summary>
     [Test]
     public void AbsOrigin_ABoneMergedChild_IsComposedFromItsParent()

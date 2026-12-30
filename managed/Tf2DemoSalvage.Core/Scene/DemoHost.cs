@@ -113,6 +113,23 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     public IReadOnlyDictionary<int, PlayerInfo> Roster => _roster;
 
+    /// <summary>What the client counts of Mann vs. Machine's waves.</summary>
+    private readonly MannVsMachineTally _tally = new();
+
+    /// <summary>`GetSteamID`'s account of a player by his entity, as `userinfo` has him; 0 for a bot or for none.</summary>
+    private uint AccountOf(int entity)
+    {
+        foreach (PlayerInfo player in _roster.Values)
+        {
+            if (player.EntityIndex == entity)
+            {
+                return player.FriendsId;
+            }
+        }
+
+        return 0;
+    }
+
     /// <summary>`engine->GetLocalPlayer()`: `svc_ServerInfo`'s player slot plus one, or null before one is read.</summary>
     public int? LocalPlayer { get; private set; }
 
@@ -121,6 +138,9 @@ public sealed partial class DemoHost : IDisposable
 
     /// <summary>`svc_ServerInfo`'s map name as written, which `engine->GetLevelName()` answers as `maps/NAME.bsp`; null before one.</summary>
     public string? LevelName { get; private set; }
+
+    /// <summary>`svc_ServerInfo`'s host name, which the client's `server_spawn` tells the scoreboard (B1235); null before one.</summary>
+    public string? ServerName { get; private set; }
 
     /// <summary>The roster events read since its last change carry, shared between them.</summary>
     private Dictionary<int, PlayerInfo>? _rosterAtEvent;
@@ -190,6 +210,9 @@ public sealed partial class DemoHost : IDisposable
     /// no local player or none sent.
     /// </summary>
     public int LocalDesiredClass => TryLocal(out EntityState? local) ? local!.Integer(ClientReads.DesiredClassProperty) ?? 0 : 0;
+
+    /// <summary>The local player's `m_Shared.m_ScoreData`; nothing with none.</summary>
+    public SceneLocalScore LocalScore => TryLocal(out EntityState? local) ? SceneLocalScore.Read(local!) : default;
 
     /// <summary>The local player's `m_Shared.IsShieldEquipped()` (tf_player_shared.cpp:555, B1309).</summary>
     public bool LocalShieldEquipped => TryLocal(out EntityState? local) && local!.Integer("DT_TFPlayerShared.m_bShieldEquipped") is > 0;
@@ -1750,6 +1773,8 @@ public sealed partial class DemoHost : IDisposable
                 _isSourceTv = info.IsSourceTv;
                 LocalPlayer = info.PlayerSlot + 1;
                 LevelName = info.Map;
+                ServerName = info.ServerName;
+                _tally.Clear();
 
                 // A new level: his entity is another, and `CViewEffects::LevelInit` ends the shakes (`view_effects.cpp:192-196`).
                 _eyes = new RecorderEyes();
@@ -2019,7 +2044,7 @@ public sealed partial class DemoHost : IDisposable
         Frame = ClientReads.ReadFrame(
             read, table, Frame, ClientReads.LocalTeam(table, _playerSlot),
             index => received?.Get(index) is { IsDormant: true }, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)),
-            _materials, stamp);
+            _materials, stamp, _tally, AccountOf(LocalPlayer ?? 0));
 
         // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
         _escort.Note(table, stamp);
@@ -2213,6 +2238,7 @@ public sealed partial class DemoHost : IDisposable
             players.Add(list.Placed(received) with
             {
                 HostPose = pose,
+                AbsAngles = entity.AbsAngles,
                 Yaw = pose?.RenderAngles.Yaw ?? received.Yaw,
                 BurningFor = entity.BurnStartSeconds is { } since ? (float)(CurTime - since) : null,
                 Speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)),
@@ -2741,6 +2767,11 @@ public sealed partial class DemoHost : IDisposable
             HudHeard.Add(_precacheArrivals.Read(updatedName, updated.Entries, replace: false, tick, signon));
         }
 
+        if (message is UserMessage counted)
+        {
+            _tally.Hear(counted, _table, AccountOf);
+        }
+
         switch (message)
         {
             case CreateStringTableMessage { Name: RosterBuilder.TableName } roster:
@@ -2762,7 +2793,9 @@ public sealed partial class DemoHost : IDisposable
                     World = _worldAtEvent ??= WorldNow(),
                 };
                 HudHeard.Add(heard);
+                _tally.Hear(eventName, heard.GetInt("index"), _table);
                 Entities?.BodiesHear(heard);
+                Entities?.Hits.Hear(Entities, heard);
                 if (string.Equals(eventName, "recalculate_holidays", StringComparison.Ordinal))
                 {
                     Entities?.RecalculateHolidays();

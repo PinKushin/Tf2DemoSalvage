@@ -24,6 +24,9 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
     /// </summary>
     public const string PlayerPickupWeapon = "PlayerPickupWeapon";
 
+    /// <summary>`VoiceSubtitle`: a player, a voice menu and its line, a byte each (`multiplay_gamerules.cpp:1780-1784`), B1307.</summary>
+    public const string VoiceSubtitle = "VoiceSubtitle";
+
     /// <summary>`MVMAnnouncement`: a byte of what, and one of which wave (tf_hud_mann_vs_machine_status.cpp:67), B1235.</summary>
     public const string MvmAnnouncement = "MVMAnnouncement";
 

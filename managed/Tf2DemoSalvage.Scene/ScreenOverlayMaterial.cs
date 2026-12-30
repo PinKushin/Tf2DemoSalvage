@@ -33,12 +33,52 @@ public sealed record ScreenOverlayMaterial(
     /// <remarks>
     /// Only <c>effects/stealth_overlay</c> takes it: a translucent <c>VertexLitGeneric</c> over <c>effects/grey</c>, whose
     /// colour is black throughout (probe <c>vmt</c>: mean RGBA 0 0 0 108), so the overlay darkens the frame by the
-    /// texture's alpha whatever lighting the engine's fade quad is drawn under (*interpolated*: the quad's lighting and
-    /// texcoords are inside closed `engine.dll`; the black makes the first moot). <c>effects/imcookin</c> is additive, its
-    /// <c>$color</c> written 0 by <c>BurnLevel</c> with no entity to read — `IVRenderView::ViewDrawFade( byte *color,
-    /// IMaterial * )` (ivrenderview.h:255) is handed none — so it adds black and keeps no fade texture.
+    /// texture's alpha whatever lighting the engine's fade quad is drawn under (*interpolated*: the quad's lighting is inside
+    /// closed `engine.dll`; the black makes it moot). <c>effects/imcookin</c> is additive and two textures, which are its
+    /// own (<see cref="Product"/>).
     /// </remarks>
     public MapTexture? Fade { get; init; }
+
+    /// <summary>
+    /// The frames of <c>$basetexture</c> and of <c>$texture2</c> of an additive <c>UnlitTwoTexture</c> overlay, whose product
+    /// <c>ViewDrawFade</c> adds to the frame: <c>effects/imcookin</c>, the fire at the edges of a burning recorder's screen. Null for any other.
+    /// </summary>
+    /// <remarks>
+    /// **In full white, whatever its proxies write** (B1312). <c>BurnLevel</c> has no entity here and puts 0 in <c>$color</c>, and this drew
+    /// nothing until 2026-12-30 for it. But <c>ViewDrawFade</c> binds the material first and modulates after: <c>Bind</c>, then
+    /// <c>AlphaModulate( 1 )</c> and <c>ColorModulate( 1, 1, 1 )</c>, which writes <c>$color</c> (*read in disassembly*, engine.dll PE stamp
+    /// 0x6B2B582D, <c>0x1800db136</c>, <c>0x1800db156</c>, <c>0x1800db18e</c>). Its quad carries half a texel to one less half
+    /// (<c>0.5 / GetMappingWidth()</c>, <c>0x1800db1e0</c>).
+    /// </remarks>
+    public (IReadOnlyList<MapTexture> First, IReadOnlyList<MapTexture> Second)? Product { get; init; }
+
+    /// <summary>What <see cref="Product"/> binds at a moment.</summary>
+    /// <param name="seconds">`gpGlobals->curtime`, which the time-driven proxies read.</param>
+    /// <returns>The frame of each texture, and <c>$basetexturetransform</c>.</returns>
+    public (int First, int Second, TextureTransform Scroll) ProductAt(double seconds)
+    {
+        TextureTransform scroll = TextureTransform.Identity;
+
+        foreach (MaterialProxy proxy in Proxies)
+        {
+            if (proxy.Name.Equals("TextureScroll", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(proxy.Argument("texturescrollvar"), "$basetexturetransform", StringComparison.OrdinalIgnoreCase))
+            {
+                scroll = Scrolled(proxy, seconds);
+            }
+        }
+
+        return (
+            MapWater.FrameAt(Proxies, "$basetexture", seconds, Product?.First.Count ?? 0),
+            MapWater.FrameAt(Proxies, "$texture2", seconds, Product?.Second.Count ?? 0),
+            scroll);
+    }
+
+    private static TextureTransform Scrolled(MaterialProxy proxy, double seconds) => MaterialProxies.TextureScroll(
+        seconds,
+        MaterialProxies.Number(proxy.Argument("texturescrollrate"), 1f),
+        MaterialProxies.Number(proxy.Argument("texturescrollangle"), 0f),
+        MaterialProxies.Number(proxy.Argument("texturescale"), 1f));
 
     /// <summary>
     /// The base texture and blend of an under-water overlay that is not <c>Refract</c>, drawn by
@@ -118,11 +158,7 @@ public sealed record ScreenOverlayMaterial(
             else if (proxy.Name.Equals("TextureScroll", StringComparison.OrdinalIgnoreCase) &&
                      string.Equals(proxy.Argument("texturescrollvar"), "$bumptransform", StringComparison.OrdinalIgnoreCase))
             {
-                bump = MaterialProxies.TextureScroll(
-                    seconds,
-                    MaterialProxies.Number(proxy.Argument("texturescrollrate"), 1f),
-                    MaterialProxies.Number(proxy.Argument("texturescrollangle"), 0f),
-                    MaterialProxies.Number(proxy.Argument("texturescale"), 1f));
+                bump = Scrolled(proxy, seconds);
             }
         }
 

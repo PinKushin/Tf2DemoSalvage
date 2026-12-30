@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Tf2DemoSalvage.Content.Assets;
 
@@ -56,8 +57,7 @@ public delegate bool SectionedListSortFunc(VguiSectionedListPanel list, int item
 /// the ellipsis shortens what is drawn, never what centring or right-alignment measures.
 /// **Not modelled:** mouse and keyboard selection, the edit mode and its sub-panel, the context and edit menus, drag and
 /// drop, the scroll bar's own drawing (only its value offsets `y`, as `LayoutPanels` reads `m_pScrollBar->GetValue()`),
-/// actual images (a `COLUMN_IMAGE` cell tracks an image index but draws nothing unless an image list is set and asked
-/// for a texture), and per-column fallback fonts and colour overrides.
+/// and per-column fallback fonts and colour overrides.
 /// </remarks>
 public class VguiSectionedListPanel : VguiPanel
 {
@@ -134,8 +134,26 @@ public class VguiSectionedListPanel : VguiPanel
     /// </remarks>
     public (byte Red, byte Green, byte Blue, byte Alpha) OutOfFocusSelectedBgColor { get; set; }
 
-    /// <summary>`SetImageList`: only tracked so a `COLUMN_IMAGE` cell can be asked for its index; nothing is drawn from it.</summary>
-    public object? ImageList { get; set; }
+    /// <summary>`SetImageList`: what a `COLUMN_IMAGE` cell's number means. **0 is always the blank image** (SectionedListPanel.cpp:345), whatever stands there.</summary>
+    public IReadOnlyList<VguiBitmap> ImageList { get; set; } = [];
+
+    // `g_pVGuiLocalize->Find`, which a header's text and a cell's go through when they begin with '#'.
+    private Func<string, string?>? _localize;
+
+    /// <inheritdoc/>
+    /// <remarks>`ApplySettings` (:1139): a gap or spacing of 0, or none, is the default; each is scaled where the panel is.</remarks>
+    public override void ApplySettings(KeyValuesTree block, VguiContext context)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(context);
+
+        base.ApplySettings(block, context);
+        LineSpacing = Scaled(Int(block, "linespacing", 0) is not 0 and int spacing ? spacing : DefaultLineSpacing);
+        SectionGap = Scaled(Int(block, "sectiongap", 0) is not 0 and int gap ? gap : DefaultSectionGap);
+        LineGap = Scaled(Int(block, "linegap", 0));
+
+        int Scaled(int value) => Proportional ? context.Scale(value) : value;
+    }
 
     /// <inheritdoc/>
     /// <remarks>`SectionedListPanel::ApplySchemeSettings` (:1091): the background colour, and each header's fonts and colours.</remarks>
@@ -144,6 +162,7 @@ public class VguiSectionedListPanel : VguiPanel
         ArgumentNullException.ThrowIfNull(context);
 
         base.ApplySchemeSettings(context);
+        _localize = context.Localize;
         BgColor = context.Scheme.GetColor("SectionedListPanel.BgColor", BgColor);
         HeaderTextColor = context.Scheme.GetColor("SectionedListPanel.HeaderTextColor", HeaderTextColor);
         DividerColor = context.Scheme.GetColor("SectionedListPanel.DividerColor", DividerColor);
@@ -622,25 +641,28 @@ public class VguiSectionedListPanel : VguiPanel
         {
             Column column = section.Columns[i];
 
-            if (column.Flags.HasFlag(SectionedListColumn.ColumnImage))
+            string text = item.Data.TryGetValue(column.Name, out string? value) ? value : string.Empty;
+            bool pictured = column.Flags.HasFlag(SectionedListColumn.ColumnImage);
+            VguiBitmap? picture = null;
+
+            if (pictured && (picture = PictureOf(text)) is null)
             {
                 xpos += column.Width;
                 continue;
             }
 
-            string text = item.Data.TryGetValue(column.Name, out string? value) ? value : string.Empty;
             (byte, byte, byte, byte) color = item.FgColor
                 ?? (column.Flags.HasFlag(SectionedListColumn.ColumnBright) ? BrightTextColor : RowTextColor);
 
             // `CItemButton::PerformLayout` (:426-:471): the image's width scaled to the row's height, then placed.
-            VguiTextImage image = CellImage(font, text, color);
+            VguiImage image = picture ?? (VguiImage)CellImage(font, text, color);
             (int contentWide, int contentTall) = image.GetContentSize(surface);
             int imageWide = contentTall != 0 ? Math.Min(contentTall, tall) * contentWide / contentTall : 0;
             int columnWidth = column.Width;
             int cellX = xpos;
             int drawWidth = columnWidth - ColumnDataGap;
 
-            if (i == 0)
+            if (i == 0 && !pictured)
             {
                 cellX = xpos + ColumnDataIndent;
                 drawWidth = columnWidth - (ColumnDataIndent + ColumnDataGap);
@@ -656,17 +678,34 @@ public class VguiSectionedListPanel : VguiPanel
                 cellX = xpos + columnWidth - imageWide;
             }
 
-            Draw(surface, image, x + cellX, textY, drawWidth);
+            if (image is VguiTextImage words)
+            {
+                Draw(surface, words, x + cellX, textY, drawWidth);
+            }
+            else if (picture is not null)
+            {
+                // `Label::Paint` (Label.cpp:563-583): in the row's middle unless it is higher, and no wider than its cell, by squeezing. That squeeze stays
+                // in the engine's image, which the other rows share; every cell of a column is as wide, so none shows it.
+                picture.SetPos(x + cellX, y + (contentTall < tall ? (tall - contentTall) / 2 : 0));
+                picture.SetSize(drawWidth >= 0 ? Math.Min(contentWide, drawWidth) : contentWide, contentTall);
+                picture.Paint(surface);
+                picture.SetSize(contentWide, contentTall);
+            }
+
             xpos += column.Width;
         }
     }
 
+    /// <summary>The image a cell's number names (:337-363); null for the blank one and for one the list has not.</summary>
+    private VguiBitmap? PictureOf(string index) =>
+        int.TryParse(index, NumberStyles.Integer, CultureInfo.InvariantCulture, out int at) && at > 0 && at < ImageList.Count ? ImageList[at] : null;
+
     /// <summary>A cell's `TextImage`: its font, colour and text.</summary>
-    private static VguiTextImage CellImage(VguiFontAmalgam font, string text, (byte, byte, byte, byte) color)
+    private VguiTextImage CellImage(VguiFontAmalgam font, string text, (byte, byte, byte, byte) color)
     {
         VguiTextImage image = new(font) { Color = color };
 
-        image.SetText(text, localize: null);
+        image.SetText(text, _localize);
         return image;
     }
 

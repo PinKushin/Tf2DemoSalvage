@@ -352,6 +352,10 @@ public sealed class ResistShields
         return shown == SceneTeams.Red ? 0 : 1;
     }
 
-    private static bool IsEnemy(ClientEntityList list, ClientEntity player) =>
+    /// <summary>`IsEnemyPlayer()`: of the other of the two teams than the local player's.</summary>
+    /// <param name="list">The client's entities.</param>
+    /// <param name="player">The player.</param>
+    /// <returns>Whether he is.</returns>
+    internal static bool IsEnemy(ClientEntityList list, ClientEntity player) =>
         (list.Get(list.LocalPlayer)?.Team, player.Team) is (SceneTeams.Red, SceneTeams.Blu) or (SceneTeams.Blu, SceneTeams.Red);
 }

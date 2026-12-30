@@ -68,6 +68,9 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     /// <summary>The same of a flamethrower's <c>m_bHasHalloweenSpell</c>, which <c>CalculateHalloweenSpell</c> writes too (B1033).</summary>
     public bool HalloweenSpell { get; init; }
 
+    /// <summary>The same of a dispenser's <c>healing_array</c>, whose proxies ask for its beams anew whether or not it changed (B1308).</summary>
+    public bool HealingTargets { get; init; }
+
     /// <summary>
     /// Whether <c>m_nSequence</c> was carried: only then is it written, so the <c>SetSequence( 0 )</c> a TF weapon's
     /// <c>UpdateModelIndex</c> made (<c>tf_weaponbase.cpp:3480</c>) survives an update without it (B873 review 3, item 10).
@@ -90,6 +93,7 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
             PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true, NewSequenceParity = true, NextMeleeCrit = true,
             Sequence = true, ResetEventsParity = true, AllowMoveDuringTaunt = true, Body = true,
             ConsecutiveShots = true, WeaponState = true, WeaponCrit = true, HitTarget = true, HalloweenSpell = true,
+            HealingTargets = true,
         };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>

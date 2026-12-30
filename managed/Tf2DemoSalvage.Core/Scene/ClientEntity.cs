@@ -686,6 +686,15 @@ public sealed class ClientEntity
     /// <summary>What his conditions put on him, made at his first update (B987).</summary>
     internal ConditionParticles? ConditionParticles { get; set; }
 
+    /// <summary>What his class puts on him of itself, made at his first update (B1307).</summary>
+    internal PlayerEffects? OwnEffects { get; set; }
+
+    /// <summary>`m_bSaveMeParity` (`DT_TFPlayer`), which each call for a medic turns over.</summary>
+    internal bool SaveMeParity { get; set; }
+
+    /// <summary>`m_bOldSaveMeParity`, as `OnPreDataChanged` kept it (`c_tf_player.cpp:4380`).</summary>
+    internal bool OldSaveMeParity { get; set; }
+
     /// <summary>A player's eyes on a kill streak, made at his first think (B1056).</summary>
     public KillStreakEyes? KillStreakEyes { get; internal set; }
 
@@ -1285,6 +1294,9 @@ public sealed class ClientEntity
     /// <summary>A `C_SteamJet`'s steam, set on creation; null for every other class (B990).</summary>
     public ClientSteamJet? SteamJet { get; internal set; }
 
+    /// <summary>A `C_VGuiScreen`'s, set on creation; null for every other class (B1315).</summary>
+    public ClientVguiScreen? Screen { get; internal set; }
+
     /// <summary>A `C_PointWorldText`'s text, set on creation; null for every other class (B1201).</summary>
     public ClientWorldText? WorldText { get; internal set; }
 
@@ -1370,6 +1382,9 @@ public sealed class ClientEntity
 
     /// <summary>An Engineer building's smoke and fire; null for anything else (B1043).</summary>
     public ClientBuilding? Building { get; internal set; }
+
+    /// <summary>A dispenser's beams; null for anything else (B1308).</summary>
+    public ClientDispenser? Dispenser { get; internal set; }
 
     /// <summary>
     /// A sentry gun's, dispenser's or teleporter's `m_hBuilder`, resolved: a sentry's `GetOwner()`, and whose attack2 may pick it

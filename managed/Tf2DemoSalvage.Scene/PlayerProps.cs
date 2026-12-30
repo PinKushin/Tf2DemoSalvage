@@ -539,7 +539,10 @@ public static class PlayerProps
             Collision: PlayerHull.Collision(player.Flags, player.ModelScale ?? 1f),
 
             // A newcomer in the player's slot is a new C_TFPlayer, with none of the last one's state (B727).
-            SerialNumber: player.SerialNumber);
+            SerialNumber: player.SerialNumber)
+        {
+            Stands = ((player.X, player.Y, player.Z), player.AbsAngles),
+        };
     }
 
     /// <summary>The active weapon's `GetPlayerPoseParamList` for a holder: the host's anim state asks it (D283 step 6).</summary>

@@ -82,7 +82,7 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
     private const int ClassSpy = 8;
 
     // `LOADOUT_POSITION_PRIMARY` (tf_item_constants.h:51).
-    private const int LoadoutPositionPrimary = 0;
+    internal const int LoadoutPositionPrimary = 0;
 
     private readonly TfClassImage _classImage;
     private readonly TfImagePanel _classImageBg;
@@ -475,18 +475,32 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
             }
         }
 
-        PlayerModelPanel.ClearCarriedItems();
-        PlayerModelPanel.SetToPlayerClass(playerClass);
-        PlayerModelPanel.SetTeam(team);
+        Dress(PlayerModelPanel, playerClass, team, weapon, itemSlot, player.Value.Items ?? [], disguised, schema);
+    }
+
+    /// <summary>The panel's figure as a player (:478-507), which the scoreboard does too (tf_clientscoreboard.cpp:268-298).</summary>
+    /// <param name="panel">The panel.</param>
+    /// <param name="playerClass">The class.</param>
+    /// <param name="team">The team.</param>
+    /// <param name="weapon">The weapon, or null.</param>
+    /// <param name="itemSlot">The slot held.</param>
+    /// <param name="items">What the player has.</param>
+    /// <param name="disguised">Whether the disguise's wearables are the ones to wear.</param>
+    /// <param name="schema">The item schema.</param>
+    internal static void Dress(
+        TfPlayerModelPanel panel, int playerClass, int team, TfItemView? weapon, int itemSlot, IReadOnlyList<SceneItem> items, bool disguised,
+        Content.Assets.ItemSchema schema)
+    {
+        panel.ClearCarriedItems();
+        panel.SetToPlayerClass(playerClass);
+        panel.SetTeam(team);
 
         if (weapon is not null)
         {
-            PlayerModelPanel.AddCarriedItem(weapon);
+            panel.AddCarriedItem(weapon);
         }
 
         // `for ( int wbl = pPlayer->GetNumWearables()-1; wbl >= 0; wbl-- )` (:488): last worn first.
-        IReadOnlyList<SceneItem> items = player.Value.Items ?? [];
-
         for (int index = items.Count - 1; index >= 0; index--)
         {
             SceneItem item = items[index];
@@ -499,11 +513,11 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
 
             if (TfItemView.From(item, schema) is { } worn)
             {
-                PlayerModelPanel.AddCarriedItem(worn);
+                panel.AddCarriedItem(worn);
             }
         }
 
-        PlayerModelPanel.HoldItemInSlot(itemSlot);
+        panel.HoldItemInSlot(itemSlot);
     }
 
     /// <summary>

@@ -173,6 +173,13 @@ public readonly record struct ScenePlayer(
     /// </summary>
     public HostPlayerPose? HostPose { get => D.HostPose; init => _detail = ScenePlayerDetail.Normal(D with { HostPose = value }); }
 
+    /// <summary>
+    /// `GetAbsAngles()`, which what hangs from him turns by and he himself is not drawn at (`GetRenderAngles` is his anim state's, B1265). His send table
+    /// leaves `m_angRotation` out (`tf_player.cpp:773`), so they are zero for everyone but the local player, whose own are the view's
+    /// (`c_baseplayer.cpp:867-883`).
+    /// </summary>
+    public (float Pitch, float Yaw, float Roll) AbsAngles { get => D.AbsAngles; init => _detail = ScenePlayerDetail.Normal(D with { AbsAngles = value }); }
+
     /// <summary>`GetMaxHealth()` — the player resource's `m_iMaxHealth`, which `C_TFPlayer` reads; null when not sent.</summary>
     /// <remarks>A full heal to it clears the player's model decals (`C_TFPlayer::OnDataChanged`, B415).</remarks>
     public int? MaxHealth { get => D.MaxHealth; init => _detail = ScenePlayerDetail.Normal(D with { MaxHealth = value }); }

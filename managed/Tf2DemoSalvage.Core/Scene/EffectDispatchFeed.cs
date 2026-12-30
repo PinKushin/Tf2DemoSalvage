@@ -91,6 +91,9 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>Its further control points, each following an entity's `GetAbsOrigin()` and angles; null for none (B986).</summary>
     public IReadOnlyList<(int Point, int Entity)>? Points { get; init; }
 
+    /// <summary>`AddControlPoint`'s `vecOriginOffset` for each of <see cref="Points"/>, of which only a height is used (B1308).</summary>
+    public float PointsRaised { get; init; }
+
     /// <summary>For one an item's animation event created, the player it is on, whose eyes it is not drawn from either; else null.</summary>
     public int? Bearer { get; init; }
 
@@ -296,6 +299,7 @@ public sealed class EffectDispatchFeed
     /// <param name="eyeGlow"><see cref="SceneEffectDispatch.EyeGlow"/>.</param>
     /// <param name="raised"><see cref="SceneEffectDispatch.Raised"/>.</param>
     /// <param name="color">`SetControlPoint( 1, … )`, or null for none.</param>
+    /// <param name="pointsRaised"><see cref="SceneEffectDispatch.PointsRaised"/>.</param>
     /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
     internal int Create(
         int entity,
@@ -316,7 +320,8 @@ public sealed class EffectDispatchFeed
         int? inEyesOf = null,
         bool eyeGlow = false,
         float raised = 0f,
-        (float X, float Y, float Z)? color = null)
+        (float X, float Y, float Z)? color = null,
+        float pointsRaised = 0f)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0,
@@ -330,6 +335,7 @@ public sealed class EffectDispatchFeed
             Standing = skip is not null,
             Skip = skip ?? 0f,
             Points = points,
+            PointsRaised = pointsRaised,
             WhoeverWatches = whoeverWatches,
             AttachmentName = named,
             Flame = flame,

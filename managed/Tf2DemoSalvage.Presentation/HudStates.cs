@@ -81,6 +81,9 @@ public static class HudStates
             Buildings = frame?.Buildings ?? [],
             IdEntities = frame?.IdEntities ?? [],
             ScoreboardPlayers = frame?.ScoreboardPlayers ?? [],
+            Score = host.LocalScore,
+            ServerName = host.ServerName,
+            LevelName = host.LevelName,
 
             // `Q_FileBase( GetLevelName() )`: `GetLevelName` is `maps/%s.bsp` of the ServerInfo map, so the base is the map
             // past its last folder — with no formatting and stripping back each frame.

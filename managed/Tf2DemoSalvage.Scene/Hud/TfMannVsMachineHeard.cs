@@ -272,7 +272,7 @@ public record struct TfWaveSummary
     /// `RatingScoreUpdate` (:1427); with nothing dropped and nothing found it is an F. **A `float` against a `double`**: nine tenths and seven tenths
     /// round down as floats, so exactly 90 percent is a B and 70 a D.
     /// </summary>
-    private static string Score(SceneWaveCredits credits) => (double)((float)credits.Acquired / credits.Dropped) switch
+    internal static string Score(SceneWaveCredits credits) => (double)((float)credits.Acquired / credits.Dropped) switch
     {
         >= 1.0 => "A+",
         >= 0.9 => "A",

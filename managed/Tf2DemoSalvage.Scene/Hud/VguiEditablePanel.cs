@@ -336,6 +336,9 @@ public static class VguiControlFactory
         ["CBuildingHealthBar"] = () => new TfBuildingHealthBar(null, null),
         ["CBuildingStatusAlertTray"] = () => new TfBuildingAlertTray(null, null),
         ["CInWorldCurrencyStatus"] = () => new TfInWorldCurrencyStatus(null, null),
+        ["CWaveStatusPanel"] = () => new TfWaveStatusPanel(null),
+        ["CCreditDisplayPanel"] = () => new TfResFilePanel(null, null, "CCreditDisplayPanel", "resource/UI/MvMCreditSubPanel.res"),
+        ["CCreditSpendPanel"] = () => new TfResFilePanel(null, null, "CCreditSpendPanel", "resource/UI/MvMCreditSpendPanel.res"),
         ["CMvMBombCarrierProgress"] = () => new TfResFilePanel(null, null, "CMvMBombCarrierProgress", "resource/UI/MvMBombCarrierProgressPanel.res"),
     };
 

@@ -18,9 +18,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <list type="bullet">
 /// <item><description>
 /// Avatars, the medal column's images, killstreak icons, the dominating/nemesis icons, and the class and ping
-/// images — every `COLUMN_IMAGE` column is declared with its own width so the layout matches Valve's, but
-/// <see cref="VguiSectionedListPanel"/> itself draws nothing for an image cell (see its own remarks), and this
-/// element does not have a `CTFClientScoreBoardDialog`'s image list to select an index from.
+/// images — every `COLUMN_IMAGE` column is declared with its own width so the layout matches Valve's, but the lists
+/// here are given no <see cref="VguiSectionedListPanel.ImageList"/>, as Mann vs. Machine's own is, so each cell is blank.
 /// </description></item>
 /// <item><description>
 /// A player's kill streak (`m_Shared.m_nStreaks`) — off the weapon/attacker state this project does not carry
@@ -32,21 +31,19 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// matchmaking notion a demo does not carry; every listed slot is treated as `connected == 2` here.
 /// </description></item>
 /// <item><description>
-/// `IsFakePlayer` (bots) is not read off <see cref="SceneScoreboardPlayer"/> at all — see its own remarks — so
-/// the bot ping icon branch (:1398-1409) is not modelled; ping is always a plain number.
+/// A bot's ping icon (:1398-1409), of those images; the cell holds the plain number, which is not drawn.
 /// </description></item>
 /// <item><description>
-/// The premade-party leader avatars, whose pictures are Steam's.
-/// </description></item>
-/// <item><description>
-/// `m_nExtraSpace` (:907), which widens the name column to fill whatever space avatars and a hidden scrollbar
-/// leave at the dialog's actual screen width — this port's name column is always exactly `name_width`.
+/// The premade-party leaders' pictures, which are Steam's; their frames are here.
 /// </description></item>
 /// </list>
 /// </remarks>
-public sealed class TfClientScoreBoardDialog : VguiEditablePanel
+public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
 {
     private const string ResFile = "resource/UI/Scoreboard.res";
+
+    /// <summary>`PANEL_SCOREBOARD`, by which the `.res` has the board's own place and column widths in the block of that name.</summary>
+    private const string PanelName = "scores";
 
     /// <summary>`TF_TEAM_RED` (tf_shareddefs.h).</summary>
     public const int TeamRed = SceneTeams.Red;
@@ -54,35 +51,14 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
     /// <summary>`TF_TEAM_BLUE`.</summary>
     public const int TeamBlue = SceneTeams.Blu;
 
-    /// <summary>`name_width` (`clientscoreboarddialog.h:113`).</summary>
-    public const int NameWidthDefault = 136;
+    /// <summary>`SectionedListPanel::COLUMN_DATA_INDENT`, by which the list indents its columns at either end.</summary>
+    private const int ColumnDataIndent = 6;
 
-    /// <summary>`class_width` (`:114`).</summary>
-    public const int ClassWidthDefault = 35;
+    // `m_bIsPVEMode`, of which the `.res` was loaded.
+    private bool _mannVsMachine;
 
-    /// <summary>`score_width` (`:115`).</summary>
-    public const int ScoreWidthDefault = 35;
-
-    /// <summary>`ping_width` (`:117`).</summary>
-    public const int PingWidthDefault = 23;
-
-    /// <summary>`avatar_width` (`:112`).</summary>
-    public const int AvatarWidthDefault = 18;
-
-    /// <summary>`spacer` (`tf_clientscoreboard.cpp:152`).</summary>
-    public const int SpacerWidthDefault = 5;
-
-    /// <summary>`nemesis_width` (`:153`).</summary>
-    public const int NemesisWidthDefault = 20;
-
-    /// <summary>`medal_column_width` (`:155`).</summary>
-    public const int MedalColumnWidthDefault = 15;
-
-    /// <summary>`killstreak_width` (`:156`).</summary>
-    public const int KillstreakWidthDefault = 20;
-
-    /// <summary>`killstreak_image_width` (`:157`).</summary>
-    public const int KillstreakImageWidthDefault = 20;
+    /// <summary>`m_pMvMScoreboard` (B1235).</summary>
+    public TfHudMannVsMachineScoreboard MannVsMachine { get; }
 
     /// <summary>`m_pPlayerListBlue`.</summary>
     public VguiSectionedListPanel PlayerListBlue { get; }
@@ -99,12 +75,31 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
     /// <summary>`CTFClientScoreBoardDialog( IViewPort *pViewPort )`: both lists made up front, so the `.res` finds them by name.</summary>
     /// <param name="parent">The parent.</param>
     public TfClientScoreBoardDialog(VguiPanel? parent)
-        : base(parent, "Scoreboard")
+        : base(parent, PanelName)
     {
         PlayerListBlue = new VguiSectionedListPanel(this, "BluePlayerList");
         PlayerListRed = new VguiSectionedListPanel(this, "RedPlayerList");
+        _playerName = new TfExLabel(this, "PlayerNameLabel");
+        _horizontalLine = new VguiImagePanel(this, "HorizontalLine");
+        ClassImage = new TfClassImage(this, "ClassImage");
+        PlayerModelPanel = (parent as HudViewport)?.MdlCache is { } models ? new TfPlayerModelPanel(this, "classmodelpanel", models) : null;
+        LocalPlayerStats = new VguiEditablePanel(this, "LocalPlayerStatsPanel");
+        LocalPlayerDuelStats = new VguiEditablePanel(this, "LocalPlayerDuelStatsPanel");
         RedTeamName = new TfExLabel(this, "RedTeamLabel");
         BlueTeamName = new TfExLabel(this, "BlueTeamLabel");
+        MannVsMachine = new TfHudMannVsMachineScoreboard(this) { Visible = false };
+
+        // clientscoreboarddialog.h:112-117 and tf_clientscoreboard.h:152-157.
+        DeclareAnimationVar("avatar_width", VguiPanelVarType.ProportionalInt, "18");
+        DeclareAnimationVar("name_width", VguiPanelVarType.ProportionalInt, "136");
+        DeclareAnimationVar("class_width", VguiPanelVarType.ProportionalInt, "35");
+        DeclareAnimationVar("score_width", VguiPanelVarType.ProportionalInt, "35");
+        DeclareAnimationVar("ping_width", VguiPanelVarType.ProportionalInt, "23");
+        DeclareAnimationVar("spacer", VguiPanelVarType.ProportionalInt, "5");
+        DeclareAnimationVar("nemesis_width", VguiPanelVarType.ProportionalInt, "20");
+        DeclareAnimationVar("medal_column_width", VguiPanelVarType.ProportionalInt, "15");
+        DeclareAnimationVar("killstreak_width", VguiPanelVarType.ProportionalInt, "20");
+        DeclareAnimationVar("killstreak_image_width", VguiPanelVarType.ProportionalInt, "20");
     }
 
     /// <inheritdoc/>
@@ -127,44 +122,54 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
     {
         base.ApplySchemeSettings(context);
 
-        LoadControlSettings(ResFile, context);
+        LoadControlSettings(ResFile, context, _mannVsMachine ? ["if_mvm"] : null);
 
         InitPlayerList(PlayerListBlue);
         InitPlayerList(PlayerListRed);
 
         ScoreFontDefault = context.GetFont("Default", proportional: true);
+
+        // `SetVisible( false )` (:363), over the `.res`; whoever holds the key has it back at the next `ShowPanel`, which every frame calls after its layout.
+        Visible = false;
     }
 
     /// <summary>`InitPlayerList` (:886-925): the section, its sort func, and every column in Valve's order.</summary>
     /// <param name="list">The list to init.</param>
-    public static void InitPlayerList(VguiSectionedListPanel list)
+    public void InitPlayerList(VguiSectionedListPanel list)
     {
         ArgumentNullException.ThrowIfNull(list);
+
+        int avatar = GetInt("avatar_width"), spacer = GetInt("spacer"), nemesis = GetInt("nemesis_width"), medal = GetInt("medal_column_width");
+        int streak = GetInt("killstreak_width"), streakImage = GetInt("killstreak_image_width");
+        int score = GetInt("score_width"), playerClass = GetInt("class_width"), ping = GetInt("ping_width");
+
+        // `m_nExtraSpace` (:907): the name has whatever the others leave.
+        int name = list.Wide - medal - avatar - spacer - streak - streakImage - (2 * nemesis) - score - playerClass - ping - spacer - (2 * ColumnDataIndent);
 
         list.RemoveAllSections();
         list.AddSection(0, "Players", TfPlayerSortFunc);
         list.SetSectionAlwaysVisible(0, true);
         list.SetSectionFgColor(0, (255, 255, 255, 255));
 
-        list.AddColumnToSection(0, "medal", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, MedalColumnWidthDefault);
+        list.AddColumnToSection(0, "medal", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, medal);
 
         if (ShowAvatars)
         {
-            list.AddColumnToSection(0, "avatar", string.Empty, SectionedListColumn.ColumnImage, AvatarWidthDefault);
-            list.AddColumnToSection(0, "spacer", string.Empty, SectionedListColumn.None, SpacerWidthDefault);
+            list.AddColumnToSection(0, "avatar", string.Empty, SectionedListColumn.ColumnImage, avatar);
+            list.AddColumnToSection(0, "spacer", string.Empty, SectionedListColumn.None, spacer);
         }
 
-        list.AddColumnToSection(0, "name", "#TF_Scoreboard_Name", SectionedListColumn.None, NameWidthDefault);
-        list.AddColumnToSection(0, "killstreak", string.Empty, SectionedListColumn.ColumnRight, KillstreakWidthDefault);
-        list.AddColumnToSection(0, "killstreak_image", string.Empty, SectionedListColumn.ColumnImage, KillstreakImageWidthDefault);
-        list.AddColumnToSection(0, "dominating", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, NemesisWidthDefault);
-        list.AddColumnToSection(0, "nemesis", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, NemesisWidthDefault);
-        list.AddColumnToSection(0, "score", "#TF_Scoreboard_Score", SectionedListColumn.ColumnRight, ScoreWidthDefault);
-        list.AddColumnToSection(0, "class", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnRight, ClassWidthDefault);
+        list.AddColumnToSection(0, "name", "#TF_Scoreboard_Name", SectionedListColumn.None, name);
+        list.AddColumnToSection(0, "killstreak", string.Empty, SectionedListColumn.ColumnRight, streak);
+        list.AddColumnToSection(0, "killstreak_image", string.Empty, SectionedListColumn.ColumnImage, streakImage);
+        list.AddColumnToSection(0, "dominating", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, nemesis);
+        list.AddColumnToSection(0, "nemesis", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnCenter, nemesis);
+        list.AddColumnToSection(0, "score", "#TF_Scoreboard_Score", SectionedListColumn.ColumnRight, score);
+        list.AddColumnToSection(0, "class", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnRight, playerClass);
 
         // `tf_scoreboard_ping_as_text` is 0 by default (:919-924): the image branch, which here is
         // just the numeric fallback since no image list resolves an icon (see remarks).
-        list.AddColumnToSection(0, "ping", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnRight, PingWidthDefault);
+        list.AddColumnToSection(0, "ping", string.Empty, SectionedListColumn.ColumnImage | SectionedListColumn.ColumnRight, ping);
     }
 
     /// <summary>`TFPlayerSortFunc` (:2186-2210): score descending, then fully-connected first, then player index descending.</summary>
@@ -246,6 +251,43 @@ public sealed class TfClientScoreBoardDialog : VguiEditablePanel
 
         RedTeamName.Visible = showTournamentName;
         BlueTeamName.Visible = showTournamentName;
+
+        // With premade parties their leaders stand where the teams' emblems do; Mann vs. Machine has neither (:1046-1061).
+        bool parties = state.ScoreboardPlayers is not null && state.Rules.HasPremadeParties;
+
+        foreach ((string name, bool visible) in ((string, bool)[])
+            [("LeaderAvatar", parties), ("LeaderAvatarBG", parties), ("TeamImage", !parties && !mannVsMachine)])
+        {
+            foreach (string team in (string[])["Red", "Blue"])
+            {
+                if (FindChildByName(team + name) is { } child)
+                {
+                    child.Visible = visible;
+                }
+            }
+        }
+    }
+
+    /// <summary>`ShowPanel`'s reload (:415-421): the `.res` of the mode, loaded anew when that changes.</summary>
+    /// <remarks>
+    /// **Asked each frame, shown or not, and done at once**, where the engine asks as it opens the board: a `.res` makes panels that load theirs on the next
+    /// pass, three deep here, so the first frame of an open board would be half laid out. One frame at 1,000 a second is not seen; a picture of that frame is.
+    /// </remarks>
+    /// <param name="state">The frame.</param>
+    private void UpdateMode(HudState state)
+    {
+        if (_mannVsMachine == state.Rules.MannVsMachine || HudViewport.Of(this)?.Context is not { } context)
+        {
+            return;
+        }
+
+        _mannVsMachine = state.Rules.MannVsMachine;
+        InvalidateLayout(reloadScheme: true);
+
+        for (int pass = 0; pass < 3; pass++)
+        {
+            VguiLayout.SolveTraverse(this, context, forceApplySchemeSettings: true);
+        }
     }
 
     /// <summary>`C_TFTeam::Get_Localized_Name` — <see cref="TfTeamNames.Localized"/>.</summary>
