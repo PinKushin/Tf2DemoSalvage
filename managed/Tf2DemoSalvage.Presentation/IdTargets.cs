@@ -215,8 +215,8 @@ public sealed class IdTargets
             };
         }
 
-        // Made by the first who asks, which is nobody while outlines are off.
-        Func<Vector3, Vector3, float>? sight = null;
+        // Made by the first who asks, which is nobody while outlines are off, and nobody hits anyone.
+        Func<Vector3, Vector3, float>? sight = null, brushes = null;
 
         return state with
         {
@@ -230,6 +230,7 @@ public sealed class IdTargets
             WeaponPickupTraceHit = traces.Solid(from, from + (forward * 150f), state.LocalIndex).Entity,
             EyePosition = (eye.Origin.X, eye.Origin.Y, eye.Origin.Z),
             InSight = to => (sight ??= level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskVisible))(from, to) >= 1f,
+            NoBrushBetween = (place, to) => (brushes ??= level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskSolidBrushOnly))(place, to) >= 1f,
         };
     }
 }

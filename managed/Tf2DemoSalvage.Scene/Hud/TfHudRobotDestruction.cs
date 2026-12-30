@@ -898,7 +898,7 @@ public sealed class TfHudRobotDestruction : VguiEditablePanel, IVguiTickSignal
         _stealRightEdge = (int)(x + ProgressBarsContainer.Wide - GetInt("right_steal_edge_offset") + (RedStolenContainer.Wide / 2f));
     }
 
-    private static float RemapValClamped(float value, float a, float b, float c, float d)
+    internal static float RemapValClamped(float value, float a, float b, float c, float d)
     {
 #pragma warning disable S1244 // `RemapValClamped`'s own exact test (mathlib.h): a zero span divides by nothing.
         if (a == b)

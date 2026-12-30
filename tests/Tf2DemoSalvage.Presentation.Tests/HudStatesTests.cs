@@ -277,6 +277,34 @@ public sealed class HudStatesTests
         placed.Buildings.ShouldBe([sentry, sapper with { Position = (11f, 20f, 64f) }, lost with { Position = null }]);
     }
 
+    /// <summary>`GetNumActivePipebombs` is a Demoman's, by his launcher (tf_player_shared.cpp:13065), and `IsShieldEquipped` as the server says (B1309).</summary>
+    [TestCase(5, 4, true, 5)]
+    [TestCase(5, 3, false, 0)]
+    public void For_ARecordersSticky_IsCounted(int pipebombs, int playerClass, bool shield, int counted)
+    {
+        HudState state = HudStates.For(Hosted.At(SyntheticPlayer.DemoOfASticky(pipebombs, playerClass, shield), 100));
+
+        (state.Pipebombs, state.ShieldEquipped).ShouldBe((counted, shield));
+    }
+
+    /// <summary>A damage number asks of an entity its `GetAbsOrigin()` and `WorldSpaceCenter()` (tf_hud_account.cpp:624-630, B1309); there is none of no entity.</summary>
+    [Test]
+    public void PlaceOf_AnEntity_IsWhereTheClientHasIt()
+    {
+        HudState state = HudStates.For(Hosted.At(SyntheticPlayer.DemoWithBuilding(), 100));
+        HudEntityPlace place = state.PlaceOf.ShouldNotBeNull()(55).ShouldNotBeNull();
+
+        (place.Origin, place.Scale, place.FeignDeathReady).ShouldBe((new System.Numerics.Vector3(128.5f, -64.25f, 32.75f), 1f, false));
+        place.Player.ShouldBeNull("a building");
+        state.PlaceOf(1999).ShouldBeNull();
+
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoOfASticky(1, playerClass: 4, shield: false), 100);
+        ClientEntity spy = host.Entities.ShouldNotBeNull().Get(1).ShouldNotBeNull();
+        (spy.PlayerClass, spy.Team, spy.DisguiseTeam) = (8, 3, 2);
+        spy.Conditions = new PlayerConditions(1 << PlayerConditions.Stealthed, 0, 0, 0, 0);
+        HudStates.For(host).PlaceOf.ShouldNotBeNull()(1).ShouldNotBeNull().Player.ShouldBe(new HudHeldPlayer(8, 3, 2, true));
+    }
+
     /// <summary>One the frame does not hold, as where its model would not load, stands where the client has it: the engine asks no draw for `GetAbsOrigin()`.</summary>
     [Test]
     public void WithHungBuildings_OneTheFrameDoesNotHold_IsWhereTheClientHasIt()

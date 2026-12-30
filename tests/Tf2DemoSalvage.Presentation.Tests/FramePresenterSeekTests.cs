@@ -871,6 +871,18 @@ public sealed class FramePresenterSeekTests
         sound.Tick.ShouldBe(321);
     }
 
+    /// <summary>A hit's sound has the volume and pitch of the watcher's settings in place of its script's (tf_hud_account.cpp:598-615, B1309).</summary>
+    [Test]
+    public void HudSound_WithItsOwnVolumeAndPitch_HasThem()
+    {
+        Seeking seek = new();
+
+        seek.Frames.HudSound(321, HudScript, hudReplaying: false, (0.25f, 140));
+
+        SceneSound sound = seek.Sound.Emitted.ShouldHaveSingleItem();
+        (sound.Name, sound.Volume, sound.Pitch).ShouldBe(("ui/hint.wav", 0.25f, 140));
+    }
+
     [Test]
     public void HudSound_WhileTheHudHandlesASeeksReplayedEvents_IsSilent()
     {

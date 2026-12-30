@@ -113,6 +113,14 @@ public sealed class IdTargetsTests
         System.Func<System.Numerics.Vector3, bool> sees = state.InSight.ShouldNotBeNull();
         sees(new System.Numerics.Vector3(-50f, 0f, 64f)).ShouldBe(seen);
         sees(new System.Numerics.Vector3(10f, 0f, 64f)).ShouldBeTrue("this side of it");
+
+        // A damage number's is `MASK_SOLID_BRUSHONLY` (tf_hud_account.cpp:624, B1309): glass and a grate hide it, what is only opaque does not.
+        System.Func<System.Numerics.Vector3, System.Numerics.Vector3, bool> clear = state.NoBrushBetween.ShouldNotBeNull();
+        System.Numerics.Vector3 eye = new(50f, 0f, 64f);
+        clear(new System.Numerics.Vector3(-6000f, 0f, 64f), eye).ShouldBe(contents == 0x80, "beyond the wall, which ends at -5000");
+        clear(new System.Numerics.Vector3(-6000f, 0f, 64f), new System.Numerics.Vector3(-5500f, 0f, 64f)).ShouldBeTrue("the eye it is given, not the camera's");
+        clear(new System.Numerics.Vector3(-50f, 0f, 64f), eye).ShouldBeTrue("in it: a trace that starts in a brush and leaves it has a fraction of 1");
+        clear(new System.Numerics.Vector3(10f, 0f, 64f), eye).ShouldBeTrue();
     }
 
     [Test]

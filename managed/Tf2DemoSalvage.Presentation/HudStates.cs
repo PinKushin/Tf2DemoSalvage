@@ -89,6 +89,50 @@ public static class HudStates
             // past its last folder — with no formatting and stripping back each frame.
             LevelBaseName = host.LevelName is { } level ? level[(level.LastIndexOfAny(PathSeparators) + 1)..] : null,
             KeyLookupBinding = bindings is null ? null : bindings.KeyForCommand,
+            PlaceOf = index => PlaceOf(host.Entities?.Get(index)),
+            Pipebombs = PipebombsOf(host, players),
+            ShieldEquipped = host.LocalShieldEquipped,
+        };
+    }
+
+    /// <summary>`GetNumActivePipebombs` (tf_player_shared.cpp:13065): a Demoman's, by the launcher he has.</summary>
+    private static int PipebombsOf(DemoHost host, List<ScenePlayer> players)
+    {
+        const int Demoman = 4;
+
+        foreach (ScenePlayer player in players)
+        {
+            if (player.EntityIndex != host.LocalPlayer || player.PlayerClass != Demoman)
+            {
+                continue;
+            }
+
+            foreach (SceneItem item in player.Items ?? [])
+            {
+                if (item.ClassName == "CTFPipebombLauncher")
+                {
+                    return host.Entities?.Get(item.EntityIndex)?.PipebombCount ?? 0;
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    private static HudEntityPlace? PlaceOf(ClientEntity? entity)
+    {
+        if (entity is null)
+        {
+            return null;
+        }
+
+        (float x, float y, float z) = entity.AbsOrigin;
+        (float pitch, float yaw, float roll) = entity.AbsAngles;
+        ScenePose pose = new() { X = x, Y = y, Z = z, Pitch = pitch, Yaw = yaw, Roll = roll };
+
+        return new HudEntityPlace(new(x, y, z), WorldSpaceCenter.Of(pose, entity.Collision), entity.ModelScale, entity.FeignDeathReady)
+        {
+            Player = entity.IsPlayer ? new HudHeldPlayer(entity.PlayerClass, entity.Team, entity.DisguiseTeam ?? 0, entity.Conditions.IsStealthed) : null,
         };
     }
 

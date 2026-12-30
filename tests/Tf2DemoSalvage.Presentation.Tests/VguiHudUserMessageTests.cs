@@ -67,6 +67,91 @@ public sealed class VguiHudUserMessageTests
         said.ShouldBe(["Game.YourTeamWon"]);
     }
 
+    /// <summary>
+    /// `HOOK_HUD_MESSAGE( CHudDamageIndicator, Damage )` (tf_hud_damageindicator.cpp:106), `player_hurt` and `player_healonhit` (tf_hud_account.cpp:499, :309)
+    /// reach their elements, and a seek forgets what they had (D270), B1309.
+    /// </summary>
+    [Test]
+    public void Frame_WhatHurtsAndHeals_ReachesItsElements()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        ScenePlayer[] players = [new(1, 0f, 0f, 0f, 2, 100, 3, LifeState: 0), new(2, 50f, 0f, 0f, 3, 100, 3, LifeState: 0)];
+        HudState state = new(true, true, 0, 100, true, 100, 150, 1f, 2, LocalIndex: 1, Players: players)
+        {
+            PlaceOf = static _ => new HudEntityPlace(new(50f, 0f, 0f), new(50f, 0f, 40f), 1f, false),
+        };
+        Dictionary<int, Core.Net.PlayerInfo> roster = new() { [1] = new("a", 11, "A", 1, false, false), [2] = new("b", 12, "B", 2, false, false) };
+
+        HudGameEvent Told(string name, Dictionary<string, object?> fields) =>
+            new(new SceneGameEvent(10, name, fields, roster) { Read = 1 }, 1f, players, 1, state.Rules, string.Empty, 0);
+
+        host.BeginFrame(640, 480);
+        hud.Frame(
+            state,
+            [
+                Told("player_hurt", new() { ["userid"] = 12, ["attacker"] = 11, ["damageamount"] = 40, ["health"] = 60 }),
+                Told("player_healonhit", new() { ["entindex"] = 1, ["amount"] = 15 }),
+            ],
+            userMessages: [new SceneUserMessage(10, 21, default) { Name = SceneUserMessage.DamageName, Damage = new SceneDamage(50, new(9f, 0f, 0f), 1f) }]);
+
+        (hud.DamageAccount.ShouldDraw(state), hud.HealthAccount.ShouldDraw(state), hud.DamageIndicator.ShouldDraw(state)).ShouldBe((true, true, true));
+
+        host.BeginFrame(640, 480);
+        hud.Frame(state, reset: true);
+        (hud.DamageAccount.ShouldDraw(state), hud.HealthAccount.ShouldDraw(state), hud.DamageIndicator.ShouldDraw(state)).ShouldBe((false, false, false));
+
+        // Its other four events (:500-503).
+        foreach (HudGameEvent other in (HudGameEvent[])
+        [
+            Told("npc_hurt", new() { ["entindex"] = 90, ["attacker_player"] = 11, ["damageamount"] = 40, ["health"] = 60 }),
+            Told("player_healed", new() { ["patient"] = 12, ["healer"] = 11, ["amount"] = 40 }),
+            Told("player_bonuspoints", new() { ["points"] = 20, ["player_entindex"] = 1, ["source_entindex"] = 2 }),
+            Told("building_healed", new() { ["building"] = 90, ["healer"] = 1, ["amount"] = 40 }),
+        ])
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(state, [other], reset: true);
+            hud.DamageAccount.Items.Count.ShouldBe(1, other.Event.Name);
+        }
+
+        // What the host's events are sifted by on their way here (`HudEventFeed.ResolveFrame`).
+        VguiHud.ListensFor.IsSupersetOf(["player_hurt", "npc_hurt", "player_healed", "player_bonuspoints", "building_healed", "player_healonhit"]).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// A seek to where a shield's charge is full does not sound as if it filled just now, and has the charge at once (D270), B1309; while it plays it sounds
+    /// (tf_hud_demomanpipes.cpp:192).
+    /// </summary>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void Frame_AShieldsChargeFullWhereItLands_IsSilent(bool seeks, int sounds)
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        List<string> said = [];
+        hud.Viewport.SoundEmitter = said.Add;
+
+        HudState Charge(float charge, float now) => new(true, true, 0, 175, true, 175, 260, now, 2, LocalIndex: 1, PlayerClass: 4,
+            Players: [new ScenePlayer(1, 0f, 0f, 0f, 2, 175, 4, LifeState: 0) { ChargeMeter = charge }]) { ShieldEquipped = true, RealTime = now };
+
+        for (int frame = 0; frame < 4; frame++)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(Charge(50f, 1f + frame));
+        }
+
+        said.ShouldBeEmpty();
+
+        for (int frame = 0; frame < 4; frame++)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(Charge(100f, 9f + frame), reset: seeks && frame == 0);
+        }
+
+        said.Count.ShouldBe(sounds);
+    }
+
     /// <summary>`USER_MESSAGE( MVMVictory )` and `mvm_mission_update` (tf_hud_mann_vs_machine_status.cpp:91, :1684) reach Mann vs. Machine's status, B1235.</summary>
     [Test]
     public void Frame_AMissionsMessageAndEvent_ReachItsStatus()

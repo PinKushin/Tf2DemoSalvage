@@ -193,6 +193,18 @@ public readonly record struct HudState(
     /// </summary>
     public Func<System.Numerics.Vector3, bool>? InSight { get; init; }
 
+    /// <summary>Whether a trace of `MASK_SOLID_BRUSHONLY` gets from a place to another, a living recorder's eye (tf_hud_account.cpp:624); null for anyone else (B1309).</summary>
+    public Func<System.Numerics.Vector3, System.Numerics.Vector3, bool>? NoBrushBetween { get; init; }
+
+    /// <summary>The local player's `GetNumActivePipebombs()` (tf_player_shared.cpp:13065; B1309).</summary>
+    public int Pipebombs { get; init; }
+
+    /// <summary>The local player's `m_Shared.IsShieldEquipped()` (B1309).</summary>
+    public bool ShieldEquipped { get; init; }
+
+    /// <summary>`ClientEntityList().GetBaseEntity( index )`'s place; null for no such entity (B1309).</summary>
+    public Func<int, HudEntityPlace?>? PlaceOf { get; init; }
+
     /// <summary>The local player's `GetCurrency()`: his credits (B1235).</summary>
     public int Currency { get; init; }
 
@@ -406,6 +418,12 @@ public static class HudVisibility
 
     /// <summary>`HIDEHUD_CROSSHAIR`.</summary>
     public const int HideCrosshair = 1 << 8;
+
+    /// <summary>`HIDEHUD_PIPES_AND_CHARGE` (shareddefs.h:222).</summary>
+    public const int HidePipesAndCharge = 1 << 14;
+
+    /// <summary>`HIDEHUD_METAL` (shareddefs.h:223).</summary>
+    public const int HideMetal = 1 << 15;
 
     /// <summary>`HIDEHUD_TARGET_ID` (shareddefs.h:224).</summary>
     public const int HideTargetId = 1 << 16;

@@ -261,7 +261,8 @@ public sealed partial class FramePresenter
     /// <param name="tick">The transport's tick.</param>
     /// <param name="scriptName">The script the HUD element asked for.</param>
     /// <param name="hudReplaying">Whether the HUD is handling a seek's replayed events.</param>
-    public void HudSound(int tick, string scriptName, bool hudReplaying)
+    /// <param name="own">The volume and pitch given in place of the script's, which is drawn from all the same; null for the script's.</param>
+    public void HudSound(int tick, string scriptName, bool hudReplaying, (float Volume, int Pitch)? own = null)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (hudReplaying || _sound.Scripts is not { } scripts)
@@ -273,7 +274,7 @@ public sealed partial class FramePresenter
         // the HUD painted on a frame drawn between its batches is no frame of the playthrough.
         if (_rebuild is { } rebuilding)
         {
-            if (_preRollHud && HudSounds.Emit(rebuilding.Next, scriptName, scripts.Entries) is { } dealt)
+            if (_preRollHud && Made(rebuilding.Next) is { } dealt)
             {
                 _sound.DealSilently(dealt);
             }
@@ -281,9 +282,16 @@ public sealed partial class FramePresenter
             return;
         }
 
-        if (HudSounds.Emit(tick, scriptName, scripts.Entries) is { } sound)
+        if (Made(tick) is { } sound)
         {
             _sound.Emit(sound);
+        }
+
+        SceneSound? Made(int at)
+        {
+            SceneSound? made = HudSounds.Emit(at, scriptName, scripts.Entries);
+
+            return made is { } drawn && own is { } given ? drawn with { Volume = given.Volume, Pitch = given.Pitch } : made;
         }
     }
 
