@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
 
@@ -160,6 +161,41 @@ public sealed class CompositorRenderTests
         {
             Flags = flags | 1u,
         };
+    }
+
+    /// <summary>A composite's own mips end at 32 (B1256): it is made with 0x100012, neither <c>ALL_MIPS</c> nor <c>NOMIP</c> (finding 111 §3.8).</summary>
+    [TestCase(256, 4)]
+    [TestCase(32, 1)]
+    public void Composite_OfASize_HasTheEnginesMips(int size, int expected)
+    {
+        using OffscreenTarget target = SdkReference.Skip.Unless(OffscreenTarget.TryCreate(8, 8), "no Direct3D");
+        CompositorPlan plan = TextureCompositor.Create(Recipe(Multiply(Lookup("a"))), size, size, 2, 0ul).ShouldNotBeNull().Plan().ShouldNotBeNull();
+
+        target.Composite(plan, _ => AsMap(Grey(128)), out int levels).ShouldNotBeNull();
+
+        levels.ShouldBe(expected);
+    }
+
+    /// <summary>So do the mips of what it is composed from (B1256).</summary>
+    /// <remarks>
+    /// 64 by 64 read into 2 by 2 asks for level 5. The blocks' own first two levels are black and the rest white. The widened texture has
+    /// bars four texels wide, read at the middle of a light one: still there at 32 by 32, one gray below it. How gray is the driver's.
+    /// </remarks>
+    [TestCase(false, 0u, 0, 0)]
+    [TestCase(false, VtfTexture.AllMips, 255, 255)]
+    [TestCase(true, 0u, 250, 255)]
+    [TestCase(true, VtfTexture.AllMips, 100, 230)]
+    public void Composite_ASourceReadFarSmaller_EndsAtItsLevelOf32UnlessItHasAllMips(bool widened, uint flags, int least, int most)
+    {
+        const int Edge = 64;
+        using OffscreenTarget target = SdkReference.Skip.Unless(OffscreenTarget.TryCreate(8, 8), "no Direct3D");
+        byte[] bars = [.. Enumerable.Range(0, Edge * Edge * 4).Select(static at => at % 4 == 3 || ((at / 4) + 2) % 8 < 4 ? (byte)255 : (byte)0)];
+        MapTexture source = widened
+            ? new MapTexture(Edge, Edge, Edge, Edge, TextureImage.Rgba(bars), IsTransparent: false) { Flags = flags }
+            : TextureSamplersRenderTests.BlackThenWhite(Edge, black: 2, flags);
+        CompositorPlan plan = TextureCompositor.Create(Recipe(Multiply(Lookup("a"))), 2, 2, 2, 0ul).ShouldNotBeNull().Plan().ShouldNotBeNull();
+
+        ((int)target.Composite(plan, _ => source).ShouldNotBeNull()[0]).ShouldBeInRange(least, most);
     }
 
     [Test]

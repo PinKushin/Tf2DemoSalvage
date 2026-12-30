@@ -2628,7 +2628,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // with. A decal drawn against a flattened alpha paints its whole quad as solid colour,
         // which is what made the patch under a health pack look like a placeholder marker.
         ComPtr<ID3D11ShaderResourceView> view = CreateTexture(
-            device, context, present.Width, present.Height, present.Image, srgb, present.Flags);
+            device, context, present.Width, present.Height, present.Image, present.Flags, srgb);
 
         TextureSamplers.Tag(view, present.Flags);
 
@@ -2766,8 +2766,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 try
                 {
                     views[index] = CreateBlockTexture(
-                        device, texture.Width, texture.Height, texture.Image.Loaded(Into), srgb,
-                        VtfTexture.LevelsOnDevice(texture.Width, texture.Height, texture.Flags));
+                        device, texture.Width, texture.Height, texture.Image.Loaded(Into), srgb, texture.Flags);
                 }
                 catch (Exception failure) when (failure is System.IO.IOException or System.IO.InvalidDataException)
                 {
@@ -4402,7 +4401,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // 128 — this drew squares of eight, opaque, until 2026-11-10.
         if (full)
         {
-            _white = CreateTexture(device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image());
+            _white = CreateTexture(device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image(), VtfTexture.NoMip);
         }
 
         // **An actually white texture, because `_white` is not one** (B62). The field above is
@@ -4457,22 +4456,22 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         if (full)
         {
             _flatWhite = CreateTexture(
-                device, context, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }));
+                device, context, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }), VtfTexture.NoMip);
             _flatBlack = CreateTexture(
-                device, context, 1, 1, TextureImage.Rgba(new byte[] { 0, 0, 0, 255 }));
+                device, context, 1, 1, TextureImage.Rgba(new byte[] { 0, 0, 0, 255 }), VtfTexture.NoMip);
             // Raw, one level: the engine's is BGRA8888 with NOMIP (`0x40100`, `materialsystem.dll` 0x1800550e0), and a bump
             // sampler reads no sRGB.
             _errorTexture = CreatePixelTexture(
-                device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Rgba(), srgb: false, mips: false);
+                device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Rgba(), srgb: false, VtfTexture.NoMip);
 
             if (assets.DevGrid is { } grid)
             {
-                _devGrid = CreateTexture(device, context, grid.Width, grid.Height, grid.Image);
+                _devGrid = CreateTexture(device, context, grid.Width, grid.Height, grid.Image, grid.Flags);
             }
 
             if (assets.LuxelGrid is { } luxels)
             {
-                _luxelGrid = CreateTexture(device, context, luxels.Width, luxels.Height, luxels.Image);
+                _luxelGrid = CreateTexture(device, context, luxels.Width, luxels.Height, luxels.Image, luxels.Flags);
             }
         }
 
@@ -4572,7 +4571,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             _thumbnails.Add(
                 texture is { Thumbnail: { } thumbnail } whole
                     ? Shared(whole.Image.Levels, UploadedAs.Thumbnail, () => CreateTexture(
-                        device, context, thumbnail.Width, thumbnail.Height, thumbnail.Image))
+                        device, context, thumbnail.Width, thumbnail.Height, thumbnail.Image, VtfTexture.AllMips))
                     : default);
 
             if (texture is { IsNoCull: true })
@@ -5363,10 +5362,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             assets.Lightmaps.Height,
             assets.Lightmaps.Pixels,
             srgb: false,
-            Silk.NET.DXGI.Format.FormatR11G11B10Float,
 
-            // One, as TF2's page has (`materialsystem.dll` `0x180023ee0`): smaller ones would blend a face with its neighbours past its border (B1084).
-            mips: false);
+            // One level, as TF2's page has (`materialsystem.dll` `0x180023ee0`): smaller ones would blend a face with its neighbours past its border (B1084).
+            VtfTexture.NoMip,
+            Silk.NET.DXGI.Format.FormatR11G11B10Float);
 
         // Counted, because "we now skip additive materials" is a capability and this is the output.
         _render.LogInformation(
@@ -10917,7 +10916,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     }
 
-    /// <summary>Creates a texture with a full mip chain and a view onto it.</summary>
+    /// <summary>Creates a texture with the mips its flags give it (<see cref="VtfTexture.LevelsOnDevice"/>, B1256) and a view onto it.</summary>
     /// <remarks>
     /// **The mip chain is the whole point, and its absence was visible.** Uploaded with a single
     /// level, a 512-pixel texture is sampled at one texel per pixel however small the triangle is —
@@ -10961,8 +10960,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         int width,
         int height,
         TextureImage image,
-        bool srgb = true,
-        uint? flags = null)
+        uint flags,
+        bool srgb = true)
     {
         // Read from its file here, one at a time, if it is still there (B968).
         try
@@ -10977,19 +10976,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             (width, height, image) = (ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image());
         }
 
-        // A file's texture has the levels the engine would use of it (B1256); one made here has them all.
-        int most = flags is { } stated ? VtfTexture.LevelsOnDevice(width, height, stated) : int.MaxValue;
-
         return image.IsNative
-            ? CreateBlockTexture(device, width, height, image, srgb, most)
-            : CreatePixelTexture(device, context, width, height, image.Top.Span, srgb, mips: most > 1, most: most);
+            ? CreateBlockTexture(device, width, height, image, srgb, flags)
+            : CreatePixelTexture(device, context, width, height, image.Top.Span, srgb, flags);
     }
 
-    /// <summary>Uploads DXT blocks untouched, with the file's own mip chain as far as <paramref name="most"/> levels.</summary>
+    /// <summary>Uploads DXT blocks untouched, with as many of the file's own levels as its flags give it (<see cref="VtfTexture.LevelsOnDevice"/>).</summary>
     private static ComPtr<ID3D11ShaderResourceView> CreateBlockTexture(
-        ComPtr<ID3D11Device> device, int width, int height, TextureImage image, bool srgb, int most)
+        ComPtr<ID3D11Device> device, int width, int height, TextureImage image, bool srgb, uint flags)
     {
-        int levels = Math.Min(image.Levels.Count, most);
+        int levels = Math.Min(image.Levels.Count, VtfTexture.LevelsOnDevice(width, height, flags));
         Texture2DDesc description = new()
         {
             Width = (uint)width,
@@ -11205,7 +11201,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         return Math.Max(1, (levelWidth + 3) / 4) * blockBytes;
     }
 
-    /// <summary>Uploads RGBA and lets the driver build the mips, unless <paramref name="mips"/> is false (a <c>TEXTUREFLAGS_NOMIP</c> texture).</summary>
+    /// <summary>Uploads RGBA and lets the driver build as many levels as the flags give it (<see cref="VtfTexture.LevelsOnDevice"/>).</summary>
     private static ComPtr<ID3D11ShaderResourceView> CreatePixelTexture(
         ComPtr<ID3D11Device> device,
         ComPtr<ID3D11DeviceContext> context,
@@ -11213,18 +11209,18 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         int height,
         ReadOnlySpan<byte> pixels,
         bool srgb,
-        Silk.NET.DXGI.Format? format = null,
-        bool mips = true,
-        int most = int.MaxValue)
+        uint flags,
+        Silk.NET.DXGI.Format? format = null)
     {
-        int whole = System.Numerics.BitOperations.Log2((uint)Math.Max(width, height)) + 1;
+        int levels = VtfTexture.LevelsOnDevice(width, height, flags);
+        bool mips = levels > 1;
         Texture2DDesc description = new()
         {
             Width = (uint)width,
             Height = (uint)height,
 
             // The driver fills in all but the first.
-            MipLevels = mips ? (uint)Math.Min(whole, most) : 1u,
+            MipLevels = (uint)levels,
             ArraySize = 1,
             Format = format ?? (srgb
                 ? Silk.NET.DXGI.Format.FormatR8G8B8A8UnormSrgb

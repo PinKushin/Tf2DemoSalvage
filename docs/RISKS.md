@@ -48561,11 +48561,11 @@ Tests: `Pose_AParentNoViewIsHanded_CarriesItsChildUnlessDormant`, `Pose_AChildOn
 ## B1256 — the wire of a far wooden fence is not drawn (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1256-smallest-mip`)
 
 **Why**: TF2 never has the small mips that ours went on to. A texture's chain ends with the first level whose smaller side is 32 or less, unless the texture has `TEXTUREFLAGS_ALL_MIPS` (0x400). *Read* in `materialsystem.dll` (`0x1800381d0`), which every texture goes through; the launch option `-forceallmips` turns it off. How it was found: finding 135.
-*Measured*: 21,861 of the 34,971 textures of TF2's own files are over 32 and have no such flag, so what is far keeps a sharper level everywhere. **Fixed** in `VtfTexture.LevelsOnDevice`, for every texture and cube that comes of a VTF. *Not carried*: `-forceallmips`; the paint kits' composed textures, whose flags in TF2 were not read.
-*Seen* beside TF2 on Direct3D 9: the grate of `cp_dustbowl` is the same wire for wire, the fence of `pl_upward` has its dots, and B1258's stripes are black. *Not measured*: what sharper far levels cost a frame. *Not looked at*: how they shimmer in motion, beside TF2's.
-Tests: `LevelsOnDevice_ByTheSmallerSideAndTheFlags_IsTheEnginesCount`, `DrawModelPose_ATextureFarAway_EndsAtItsLevelOf32UnlessItHasAllMips`.
+*Measured*: 21,861 of the 34,971 textures of TF2's own files are over 32 and have no such flag, so what is far keeps a sharper level everywhere. **Fixed** in `VtfTexture.LevelsOnDevice`, which whatever makes a texture with mips asks by its flags: files, cubes, the paint kits' sources and what they compose. An uncompressed cube has one level, as before. *Not carried*: `-forceallmips`.
+*Seen* beside TF2 on Direct3D 9: the grate of `cp_dustbowl` is the same wire for wire, the fence of `pl_upward` has its dots, and B1258's stripes are black. *Measured*: no cost on `cp_badlands` (`docs/measurements/2026-12-29-smallest-mip.md`). *Not looked at*: how far textures shimmer in motion, beside TF2's.
+Tests: `LevelsOnDevice_ByTheSmallerSideAndTheFlags_IsTheEnginesCount`, `DrawModelPose_ATextureFarAway_EndsAtItsLevelOf32UnlessItHasAllMips`, `DrawVgui_ABlockTextureFarSmaller_EndsAtItsLevelOf32UnlessItHasAllMips`, `Composite_OfASize_HasTheEnginesMips`, `Composite_ASourceReadFarSmaller_EndsAtItsLevelOf32UnlessItHasAllMips`.
 
-*Seen* beside TF2 on `pl_upward` (camera -64 -2784 512, 6 43, right of the middle): the frames are there and the wire in them is gone, where TF2 (Direct3D 9) has it as dots. The wire of the grates of B1254 is the same: at the end of `cp_dustbowl`'s yard TF2 has it dense and ours is a few lines. The same fence near by is equal. It is no level of detail: both draw the first. *Not known*: the model, and what its texture's alpha comes to at that distance on either side.
+*Seen* beside TF2 on `pl_upward` (camera -64 -2784 512, 6 43, right of the middle): the frames are there and the wire in them is gone, where TF2 (Direct3D 9) has it as dots. The wire of the grates of B1254 is the same: at the end of `cp_dustbowl`'s yard TF2 has it dense and ours is a few lines. The same fence near by is equal. It is no level of detail: both draw the first.
 
 ## B1257 — a tower TF2 hides behind closed areaportals is drawn (2026-12-29) — CLOSED 2026-12-29, no fault: the picture was a free camera's
 
@@ -48579,7 +48579,7 @@ A spot set beside TF2 for what stands behind a doorway has to be taken through t
 
 *Seen* with B1256's fix at both spots: the stripes are as black as TF2's. Another mip level it was, and not for marks alone: a stripe's texture is small and its black goes first.
 
-*Seen* beside TF2 on Direct3D 9: the black of the yellow stripes round `cp_gullywash_final1`'s middle point (camera 157 -448 982, 30 16) and `cp_process_f12`'s (-560 -513 1024, 12 42) is paler in ours. They are marks; the floor beside them is equal. *Not known*: whether another mip level is taken, and why for marks alone.
+*Seen* beside TF2 on Direct3D 9: the black of the yellow stripes round `cp_gullywash_final1`'s middle point (camera 157 -448 982, 30 16) and `cp_process_f12`'s (-560 -513 1024, 12 42) is paler in ours. They are marks; the floor beside them is equal.
 
 ## B1290 — a mark drawn with `Modulate` darkens where its picture is see-through (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
 

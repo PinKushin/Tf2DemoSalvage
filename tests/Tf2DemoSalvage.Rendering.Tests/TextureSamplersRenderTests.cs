@@ -167,13 +167,13 @@ public sealed class TextureSamplersRenderTests
     /// **A far surface is read from the smallest level the engine has of its texture** (B1256; `materialsystem.dll` `0x1800381d0`): one of
     /// 64 by 64 ends at 32 by 32 without `ALL_MIPS`. Thirty-two repeats over sixty-four pixels ask for level 5. In the blocks' own chain
     /// the first two levels are black and the rest white; the widened texture has bars four texels wide, still there at level 1 and one
-    /// gray (188) below it, and is read at the middle of a light one.
+    /// gray below it, and is read at the middle of a light one. How gray is the driver's, which makes those levels.
     /// </remarks>
-    [TestCase(false, 0u, 0)]
-    [TestCase(false, 0x400u, 255)]
-    [TestCase(true, 0u, 255)]
-    [TestCase(true, 0x400u, 188)]
-    public void DrawModelPose_ATextureFarAway_EndsAtItsLevelOf32UnlessItHasAllMips(bool widened, uint flags, int expected)
+    [TestCase(false, 0u, 0, 6)]
+    [TestCase(false, VtfTexture.AllMips, 249, 255)]
+    [TestCase(true, 0u, 249, 255)]
+    [TestCase(true, VtfTexture.AllMips, 100, 230)]
+    public void DrawModelPose_ATextureFarAway_EndsAtItsLevelOf32UnlessItHasAllMips(bool widened, uint flags, int least, int most)
     {
         const int Edge = 64;
         using OffscreenTarget target = Target();
@@ -185,7 +185,23 @@ public sealed class TextureSamplersRenderTests
 
         DrawModel(target, MapAssets.ForMaterials([texture], ["UnlitGeneric"]), repeats: 32f, along: 2f / Edge);
 
-        target.PixelAt(Size / 2, Size / 2).Red.ShouldBeInRange(expected - 6, expected + 6);
+        target.PixelAt(Size / 2, Size / 2).Red.ShouldBeInRange(least, most);
+    }
+
+    /// <summary>
+    /// The same of blocks uploaded one at a time, the way of the HUD, the sky, sprites and decals; a model's go up many at once (B1256).
+    /// </summary>
+    [TestCase(0u, 0)]
+    [TestCase(VtfTexture.AllMips, 255)]
+    public void DrawVgui_ABlockTextureFarSmaller_EndsAtItsLevelOf32UnlessItHasAllMips(uint flags, int expected)
+    {
+        using OffscreenTarget target = Target();
+        MapTexture texture = BlackThenWhite(64, black: 2, flags);
+
+        target.Clear(0.4f, 0.4f, 0.4f);
+        target.DrawVgui(ARectangle("far", 2), _ => texture);
+
+        target.PixelAt(0, 0).Red.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -229,7 +245,7 @@ public sealed class TextureSamplersRenderTests
     }
 
     /// <summary>A block texture whose first levels are black and the rest white.</summary>
-    private static MapTexture BlackThenWhite(int edge, int black, uint flags)
+    internal static MapTexture BlackThenWhite(int edge, int black, uint flags)
     {
         ReadOnlyMemory<byte>[] chain =
         [
@@ -252,17 +268,25 @@ public sealed class TextureSamplersRenderTests
     public void DrawVgui_ATexture_IsReadByItsOwnFlags(uint flags, bool nearest)
     {
         using OffscreenTarget target = Target();
+
+        target.DrawVgui(ARectangle("halves", Size), _ => Halves(flags, down: false));
+
+        HasOnlyItsTwoColours(target).ShouldBe(nearest);
+    }
+
+    /// <summary>One white square of a texture in the corner of the screen.</summary>
+    private static VguiDrawList ARectangle(string texture, int edge)
+    {
         VguiPanel panel = new(null, "Panel") { Wide = Size, Tall = Size };
         VguiLayout.InternalSolveTraverse(panel);
         VguiDrawList list = new(static _ => (0, 0));
 
         list.PushMakeCurrent(panel, useInset: false);
         list.DrawSetColor((255, 255, 255, 255));
-        list.DrawSetTexture("halves");
-        list.DrawTexturedRect(0, 0, Size, Size);
-        target.DrawVgui(list, _ => Halves(flags, down: false));
+        list.DrawSetTexture(texture);
+        list.DrawTexturedRect(0, 0, edge, edge);
 
-        HasOnlyItsTwoColours(target).ShouldBe(nearest);
+        return list;
     }
 
     /// <summary>A sky face too: 161 of the shipped ones say `POINTSAMPLE` (*exploratory count*), whose shader blends its own taps.</summary>

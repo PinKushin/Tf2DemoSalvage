@@ -217,7 +217,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
     }
 
     /// <summary>
-    /// Draws every pass of <paramref name="plan"/> and answers the composite as an sRGB view with a full mip chain, or a
+    /// Draws every pass of <paramref name="plan"/> and answers the composite as an sRGB view with the engine's mips, or a
     /// default handle where a required texture does not load (the engine's `ECRS_Error`, which keeps the original).
     /// </summary>
     /// <param name="device">The device.</param>
@@ -318,7 +318,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
             context.PSSetSamplers((uint)i, 1, ref own);
         }
 
-        Views target = Target(device, plan.Width, plan.Height, mips: 1, generate: false);
+        Views target = Target(device, plan.Width, plan.Height, VtfTexture.NoMip);
         targets.Add(target);
 
         ComPtr<ID3D11RenderTargetView> output = default;
@@ -388,10 +388,14 @@ public sealed unsafe class CompositorRenderer : IDisposable
         context.Unmap(_constants, 0);
     }
 
-    /// <summary>The last target copied into a texture with a full chain, its mips generated through the sRGB view.</summary>
+    /// <summary>What the engine creates a composite's texture with: <c>TRILINEAR</c>, <c>ANISOTROPIC</c> and 0x100000 (finding 111 §3.8).</summary>
+    /// <remarks>Neither <c>ALL_MIPS</c> nor <c>NOMIP</c>, so its mips end at 32 as a file's do (B1256).</remarks>
+    private const uint ResultFlags = 0x100012;
+
+    /// <summary>The last target copied into a texture with the mips the engine's has, generated through the sRGB view.</summary>
     private static ComPtr<ID3D11ShaderResourceView> Finish(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, CompositorPlan plan, Views last)
     {
-        Views result = Target(device, plan.Width, plan.Height, mips: 0, generate: true);
+        Views result = Target(device, plan.Width, plan.Height, ResultFlags);
 
         try
         {
@@ -410,20 +414,20 @@ public sealed unsafe class CompositorRenderer : IDisposable
         return view;
     }
 
-    /// <summary>An RGBA8 typeless target: one level for a pass, a full chain for the result.</summary>
-    private static Views Target(ComPtr<ID3D11Device> device, int width, int height, int mips, bool generate)
+    /// <summary>An RGBA8 typeless target with as many levels as its flags give it (<see cref="VtfTexture.LevelsOnDevice"/>).</summary>
+    private static Views Target(ComPtr<ID3D11Device> device, int width, int height, uint flags)
     {
         Texture2DDesc description = new()
         {
             Width = (uint)width,
             Height = (uint)height,
-            MipLevels = (uint)mips,
+            MipLevels = (uint)VtfTexture.LevelsOnDevice(width, height, flags),
             ArraySize = 1,
             Format = Silk.NET.DXGI.Format.FormatR8G8B8A8Typeless,
             SampleDesc = new Silk.NET.DXGI.SampleDesc(1, 0),
             Usage = Usage.Default,
             BindFlags = (uint)(BindFlag.ShaderResource | BindFlag.RenderTarget),
-            MiscFlags = generate ? (uint)ResourceMiscFlag.GenerateMips : 0u,
+            MiscFlags = (uint)ResourceMiscFlag.GenerateMips,
         };
 
         ComPtr<ID3D11Texture2D> texture = default;
@@ -498,8 +502,8 @@ public sealed unsafe class CompositorRenderer : IDisposable
             return null;
         }
 
-        // Widened texels, one level: the chain generated through the sRGB view.
-        Views target = Target(device, texture.Width, texture.Height, mips: 0, generate: true);
+        // Widened texels, one level: the others generated through the sRGB view.
+        Views target = Target(device, texture.Width, texture.Height, texture.Flags);
 
         try
         {
@@ -521,7 +525,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
     private static ComPtr<ID3D11Texture2D> Blocks(ComPtr<ID3D11Device> device, MapTexture texture, Silk.NET.DXGI.Format format)
     {
         TextureImage image = texture.Image;
-        int levels = image.Levels.Count;
+        int levels = Math.Min(image.Levels.Count, VtfTexture.LevelsOnDevice(texture.Width, texture.Height, texture.Flags));
         Texture2DDesc description = new()
         {
             Width = (uint)texture.Width,
@@ -572,16 +576,22 @@ public sealed unsafe class CompositorRenderer : IDisposable
     /// <param name="context">The context.</param>
     /// <param name="plan">The plan.</param>
     /// <param name="source">The source textures.</param>
+    /// <param name="levels">How many mips the composite has.</param>
     /// <returns>The texels, or null where the composite failed.</returns>
     internal byte[]? CompositeToRgba(
-        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, CompositorPlan plan, Func<string, MapTexture?> source)
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, CompositorPlan plan, Func<string, MapTexture?> source, out int levels)
     {
         using ComPtr<ID3D11ShaderResourceView> view = Composite(device, context, plan, source);
+        levels = 0;
 
         if (view.Handle is null)
         {
             return null;
         }
+
+        ShaderResourceViewDesc made = default;
+        view.GetDesc(ref made);
+        levels = (int)made.Texture2D.MipLevels;
 
         ComPtr<ID3D11Resource> resource = default;
         view.GetResource(ref resource);

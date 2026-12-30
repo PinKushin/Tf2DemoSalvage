@@ -17,7 +17,11 @@ right one is in the word *alike*: what fits is every level with some of 32 by 32
 
 - the size is cut first, by the file's own `LOD` resource, then the material's limit, then `mat_picmip`, then the card's;
 - then the levels are counted: one, and one more for each halving **while the smaller side is over 32**. 1024 by 64 has two, 512 by 32 one;
-- `TEXTUREFLAGS_ALL_MIPS` (0x400) gives the whole chain, `NOMIP` (0x100) one level, and the launch option `-forceallmips` the whole chain to every texture.
+- `TEXTUREFLAGS_ALL_MIPS` (0x400) gives the whole chain, `NOMIP` (0x100) one level, and the launch option `-forceallmips` the whole chain to every texture;
+- a cube (`ENVMAP`, 0x4000) has one level on a card that cannot mip a cube, which no card of today is;
+- a texture that streams its large levels in (`TEXTUREFLAGS_STREAMABLE_COARSE`, `vtf.h:80`, and not its fine half) starts up to three levels down, while both sides are 5 or more. What it comes to at rest was *not read*, so the viewer has none of it.
+
+A war paint's finished texture is made with 0x100012 (finding 111 §3.8), neither `ALL_MIPS` nor `NOMIP`, so it ends at 32 as well; that it is counted by the same code is *interpolated* from every texture being so.
 
 The flag is in the SDK's `vtf.h:45` with nothing said of it. 94 of the 34,971 textures of TF2's own files have it; 21,861 are over 32 and do not.
 

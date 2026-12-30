@@ -1378,10 +1378,14 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="plan">The plan.</param>
     /// <param name="source">The source textures by name.</param>
     /// <returns>The composite's RGBA8 texels, sRGB-encoded, or null where it failed.</returns>
-    internal byte[]? Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan plan, Func<string, MapTexture?> source)
+    internal byte[]? Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan plan, Func<string, MapTexture?> source) =>
+        Composite(plan, source, out _);
+
+    /// <summary><see cref="Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan, Func{string, MapTexture?})"/>, and how many mips it has.</summary>
+    internal byte[]? Composite(Tf2DemoSalvage.Content.Assets.CompositorPlan plan, Func<string, MapTexture?> source, out int levels)
     {
         using CompositorRenderer compositor = CompositorRenderer.Create(_device);
-        return compositor.CompositeToRgba(_device, _context, plan, source);
+        return compositor.CompositeToRgba(_device, _context, plan, source, out levels);
     }
 
     private ExposureHistogram? _exposure;

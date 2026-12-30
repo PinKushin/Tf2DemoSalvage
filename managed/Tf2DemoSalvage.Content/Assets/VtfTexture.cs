@@ -313,10 +313,10 @@ public sealed class VtfTexture
     public uint Flags { get; }
 
     /// <summary>`TEXTUREFLAGS_NOMIP` (`vtf.h`).</summary>
-    private const uint NoMipFlag = 0x100;
+    public const uint NoMip = 0x100;
 
     /// <summary>`TEXTUREFLAGS_ALL_MIPS` (`vtf.h:45`).</summary>
-    private const uint AllMipsFlag = 0x400;
+    public const uint AllMips = 0x400;
 
     /// <summary>How many mip levels the engine puts on the device for a texture of a size (B1256).</summary>
     /// <param name="width">The width of the largest level used.</param>
@@ -331,12 +331,12 @@ public sealed class VtfTexture
     /// </remarks>
     public static int LevelsOnDevice(int width, int height, uint flags)
     {
-        if ((flags & NoMipFlag) != 0)
+        if ((flags & NoMip) != 0)
         {
             return 1;
         }
 
-        if ((flags & AllMipsFlag) != 0)
+        if ((flags & AllMips) != 0)
         {
             return System.Numerics.BitOperations.Log2((uint)Math.Max(1, Math.Max(width, height))) + 1;
         }
