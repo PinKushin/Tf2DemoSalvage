@@ -409,8 +409,18 @@ public readonly record struct ScenePlayer(
     /// </summary>
     /// <param name="index">The other player's entity index.</param>
     /// <returns>Whether he dominates this player.</returns>
-    public readonly bool IsDominatedBy(int index) =>
-        index is >= 0 and < 128 && DominatingMe is { } bits && ((bits >> index) & UInt128.One) != UInt128.Zero;
+    public readonly bool IsDominatedBy(int index) => HasBit(DominatingMe, index);
+
+    /// <summary>`m_Shared.m_bPlayerDominated[ i ]` (:522) as bits, likewise the recorder's alone (B1319).</summary>
+    public UInt128? Dominated { get => D.Dominated; init => _detail = ScenePlayerDetail.Normal(D with { Dominated = value }); }
+
+    /// <summary>The recorder's own `IsPlayerDominated( index )` (tf_player_shared.cpp:7748): whether he dominates that player.</summary>
+    /// <param name="index">The other player's entity index.</param>
+    /// <returns>Whether this player dominates him.</returns>
+    public readonly bool Dominates(int index) => HasBit(Dominated, index);
+
+    private static bool HasBit(UInt128? of, int index) =>
+        index is >= 0 and < 128 && of is { } bits && ((bits >> index) & UInt128.One) != UInt128.Zero;
 
     /// <summary>`m_Shared.m_flHypeMeter` (:570): `GetScoutHypeMeter()`, 0..100.</summary>
     public float? HypeMeter { get => D.HypeMeter; init => _detail = ScenePlayerDetail.Normal(D with { HypeMeter = value }); }

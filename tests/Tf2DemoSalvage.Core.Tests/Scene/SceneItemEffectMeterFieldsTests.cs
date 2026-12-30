@@ -33,6 +33,9 @@ public sealed class SceneItemEffectMeterFieldsTests
         player.DominatingMe.ShouldBe((System.UInt128.One << 3) | (System.UInt128.One << 64));
         player.IsDominatedBy(3).ShouldBeTrue();
         player.IsDominatedBy(4).ShouldBeFalse("the control: a slot whose flag is clear");
+
+        // And whom he dominates, `m_bPlayerDominated` (:522), for the scoreboard (B1319).
+        (player.Dominates(7), player.Dominates(3)).ShouldBe((true, false));
     }
 
     [Test]

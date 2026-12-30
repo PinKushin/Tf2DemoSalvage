@@ -29,6 +29,7 @@ public sealed class SceneScoreboardPlayerTests
             Ping = 67,
             PlayerClass = 3,
             ActiveDominations = 2,
+            KillStreak = 12,
         });
     }
 

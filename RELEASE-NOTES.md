@@ -62,6 +62,7 @@
 - **A Spy's watch shows his cloak (B1318).** In first person its face was empty; now the bars on it, or the pie of the Dead Ringer and the other pocket watches, tell how much is left. The bars were compared with TF2, the pocket watches follow its source.
 - **Fire licks in from the edges of the screen while the recorder burns (B1312).** Compared with TF2 at two moments of one demo: the same fire in the same places.
 - **What hangs from a player turns as TF2 turns it (B1265).** The far end of a heal beam and the pluses of an overheal had the axes of his body. It follows TF2's source, was not compared with TF2 on screen, and is hard to see.
+- **The scoreboard shows classes, pings, dominations and kill streaks (B1319).** Those cells were blank. As in TF2 an enemy's class is hidden in a demo a player recorded and shown in a SourceTV one, and who dominates the recorder has the nemesis mark. `tf_scoreboard_ping_as_text 1` gives the ping as a number.
 - **The scoreboard counts each team's players (B1311).** It said 0 on both sides. The time until a dead player is back was wrong by it too, on servers with long respawns.
 - **The dust a taunt's kart throws up stays behind it (B1206).** It lay over the kart's own rim. Compared with TF2's film of the same landing: the rim is clean in both. The cause is general: TF2 draws some hats and weapons with see-through or glowing parts twice over, so they stand cleaner before smoke, and those parts are denser and brighter than they were. None of those was looked at beside TF2. What hangs on an item, such as a festive weapon's lights, is now drawn together with the item, as TF2 does.
 
@@ -1573,7 +1574,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   effects TF2's client makes by itself that are still missing: the Wrangler's laser and shield, the light on a mini-sentry, the glow, charge and fuse of several weapons in hand, the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
 - **The HUD (beta.77), open:**
-  what is still missing, most of it seen in few demos: a medic's list of callers, the lists on a Spy's disguise kit and an Engineer's build tool, a duel, arena mode, training, the class pictures on the scoreboard (B1309, B1310, B1318).
+  what is still missing, most of it seen in few demos: a medic's list of callers, the lists on a Spy's disguise kit and an Engineer's build tool, a duel, arena mode, training (B1309, B1310, B1318).
 - **Effects, hats and corpses (beta.72), open:**
   a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);

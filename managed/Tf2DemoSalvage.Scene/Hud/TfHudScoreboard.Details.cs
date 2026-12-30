@@ -63,7 +63,7 @@ public sealed partial class TfClientScoreBoardDialog
         }
 
         UpdateTeamInfo(state);
-        UpdatePlayerList(state.ScoreboardPlayers, state.Names, state.LocalIndex);
+        UpdatePlayerList(state);
         UpdateSpectatorList(state);
         UpdateServer(state);
         UpdatePlayerDetails(state);

@@ -48495,6 +48495,21 @@ made the commonest). Each is *read* as to where it is made and not further:
 
 *Not in the list*: what the server sends by name, which any demo carries, and Pyrovision's other names for all of them (not built).
 
+## B1319 — the scoreboard's rows have no pictures (2026-12-30) — FIXED (branch `fix/b1319-scoreboard-pictures`)
+
+*Read* (`UpdatePlayerList`, `tf_clientscoreboard.cpp:1335-1519`): a row has its player's class, his ping as one of four pictures or a bot's own, how many he
+dominates, his kill streak, and of an enemy whether he dominates the recorder or is dominated by him. Here each of those cells was blank, no list of pictures
+given (`m_pImageList`, `:325-356`).
+
+**What was done**: the list, in `TfClientScoreBoardDialog.Pictures`, and each cell's number in it. A player's streak comes with the resource (`m_iStreaks`, the
+first of his four), whom the recorder dominates with his own data (`m_bPlayerDominated`, beside `m_bPlayerDominatingMe`). An enemy's class is not told, but to a
+spectator, as SourceTV's client is one. A feigning spy is dead by his class and color, as in TF2. `tf_scoreboard_ping_as_text` and
+`tf_scoreboard_alt_class_icons` are the watcher's. *Interpolated*: of a player the frame does not have, as a dormant one, TF2 asks the entity it still holds, for
+his weapon before a streak and at all before a nemesis; here the resource's word is taken. *Seen* here on a SourceTV demo of `koth_product_final`; *not beside
+TF2*, where the one HUD at hand has a scoreboard of its own. In a window 551 pixels high the header "Score" is cut to "Sc…", by the header's rule as read
+(`SectionedListPanel.cpp:142-203`): whether TF2's is too is not known. *Not here*: the avatars, which are Steam's, and a matchmaking rank's medal, which a demo
+does not carry.
+
 ## B1320 — a SourceTV demo that lacks the starting state of some weapons shows them on nobody (2026-12-30) — OPEN
 
 **The owner's friend Beater sent one that TF2 does not play**: `puke-lego-map1-snakewater-broken.dem`, Copenhagen Games, with its second map, which is whole. It

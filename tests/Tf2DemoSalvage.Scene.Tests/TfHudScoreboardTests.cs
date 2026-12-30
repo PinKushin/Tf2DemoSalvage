@@ -6,6 +6,14 @@ using Tf2DemoSalvage.Scene.Hud;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
+/// <summary>The frame a test has of the board's rows alone.</summary>
+internal static class ScoreboardRows
+{
+    public static void UpdatePlayerList(
+        this TfClientScoreBoardDialog dialog, SceneScoreboardPlayer[] players, IReadOnlyDictionary<int, string>? names, int localPlayerIndex) =>
+        dialog.UpdatePlayerList(new HudState(true, true, 0, 100, true, ScoreboardPlayers: players, Names: names, LocalIndex: localPlayerIndex));
+}
+
 /// <summary>`CTFClientScoreBoardDialog` (`tf_clientscoreboard.cpp`): its two player lists.</summary>
 public sealed class TfHudScoreboardTests
 {
@@ -338,7 +346,7 @@ public sealed class TfHudScoreboardTests
         ],
     };
 
-    private static TfClientScoreBoardDialog Localized()
+    internal static TfClientScoreBoardDialog Localized()
     {
         Dictionary<string, string> strings = new(System.StringComparer.OrdinalIgnoreCase)
         {

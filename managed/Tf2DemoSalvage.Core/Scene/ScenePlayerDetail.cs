@@ -62,6 +62,7 @@ internal sealed record ScenePlayerDetail
     public bool RageDraining { get; init; }
     public IReadOnlyList<float>? ItemChargeMeter { get; init; }
     public System.UInt128? DominatingMe { get; init; }
+    public System.UInt128? Dominated { get; init; }
     public float? HypeMeter { get; init; }
     public float? ChargeMeter { get; init; }
     public int? NextMeleeCrit { get; init; }

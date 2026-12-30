@@ -323,6 +323,7 @@ internal static partial class ClientReads
                 Ping = resource.Integer(ResourceKey.Ping[slot]) ?? 0,
                 PlayerClass = resource.Integer(ResourceKey.Class[slot]),
                 ActiveDominations = resource.Integer(ResourceKey.ActiveDominations[slot]) ?? 0,
+                KillStreak = resource.Integer(ResourceKey.Streaks[slot * ResourceKey.StreakKinds]) ?? 0,
                 Health = resource.Integer(ResourceKey.Health[slot]) ?? 0,
                 MaxHealth = resource.Integer(ResourceKey.MaxHealth[slot]) ?? 0,
                 NextRespawnTime = resource.Number(ResourceKey.NextRespawnTime[slot]),

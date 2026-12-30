@@ -53,6 +53,9 @@ public readonly record struct SceneScoreboardPlayer(int EntityIndex)
     /// <summary>`GetActiveDominations` — `m_iActiveDominations` (`:30`), raw (see remarks).</summary>
     public int ActiveDominations { get; init; }
 
+    /// <summary>`GetStreak( kTFStreak_Kills )` — `m_iStreaks`, the first of his four (`c_tf_playerresource.cpp:133`).</summary>
+    public int KillStreak { get; init; }
+
     /// <summary>`C_PlayerResource::GetHealth` — the resource's `m_iHealth`, which the tournament player panel reads.</summary>
     public int Health { get; init; }
 
