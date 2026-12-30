@@ -97,6 +97,12 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// <summary>`m_bStopWatch` (:120).</summary>
     public bool StopWatch { get; init; }
 
+    /// <summary>`HaveStopWatchWinner()`: `m_bStopWatchWinner` (tf_gamerules.cpp:1544, B1309).</summary>
+    public bool StopWatchWinner { get; init; }
+
+    /// <summary>`ObjectiveResource()->GetStopWatchTimer()`: `m_iStopWatchTimer` (team_objectiveresource.cpp:26), 0 for none (B1309).</summary>
+    public int StopWatchTimer { get; init; }
+
     /// <summary>`m_nGameType` (tf_gamerules.cpp:1486); `IsInArenaMode()` is <see cref="GameTypeArena"/>.</summary>
     public int GameType { get; init; }
 

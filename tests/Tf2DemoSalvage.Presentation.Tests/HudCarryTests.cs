@@ -258,6 +258,76 @@ public sealed class HudCarryTests
         targets.ShouldBe(whole.Players!.Select(static player => (player.EntityIndex, player.ObserverTarget ?? 0)));
     }
 
+    /// <summary>
+    /// What opened the panel at a round's end is carried past the HUD's reach till the next round (B1309): a seek to 1500 has the one of 300, one to 1840 has
+    /// none, and the HUD that lands there has it up, its score counted up already and without the sound.
+    /// </summary>
+    [Test]
+    public void WinPanel_AHostLandedByASeek_IsTheOnePlayingThereHasUp()
+    {
+        GameEventListMessage events = new(
+        [
+            new GameEventDefinition(
+                1, TfWinPanel.Opens, [new("winning_team", GameEventValueType.Byte), new("round_complete", GameEventValueType.Byte), new("red_score", GameEventValueType.Short)]),
+            new GameEventDefinition(2, "teamplay_round_start", [new("full_reset", GameEventValueType.Bool)]),
+        ]);
+        byte[] demo = PovDemo(
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 300,
+                events,
+                new GameEventMessage(1, TfWinPanel.Opens, new Dictionary<string, object?> { ["winning_team"] = (byte)2, ["round_complete"] = (byte)1, ["red_score"] = (short)3 })),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1600, events, new GameEventMessage(2, "teamplay_round_start", new Dictionary<string, object?> { ["full_reset"] = true })),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900));
+        using DemoPlayback played = Playback(demo);
+        using DemoPlayback sought = Playback(demo);
+
+        for (int tick = 1; tick <= 1500; tick++)
+        {
+            played.AdvanceTo(tick, jumped: false).ShouldBeTrue();
+        }
+
+        sought.AdvanceTo(1840, jumped: true).ShouldBeTrue();
+        Carry(sought).WinPanel.ShouldBeNull();
+        sought.AdvanceTo(1500, jumped: true).ShouldBeTrue();
+
+        SceneGameEvent opened = Carry(played).WinPanel.ShouldNotBeNull();
+        (opened.Tick, opened.GetInt("winning_team")).ShouldBe((300, 2));
+        Carry(sought).WinPanel.ShouldNotBeNull().Tick.ShouldBe(300);
+
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
+        List<string> said = [];
+        hud.Viewport.SoundEmitter = said.Add;
+        HudState state = new(true, true, 0, 100, true, 100, 150, sought.Host.CurTime, 2, LocalIndex: 1, Players: [new ScenePlayer(1, 0f, 0f, 0f, 2, 100, 3, LifeState: 0)])
+        {
+            ScoreboardPlayers = [], Rules = SceneGameRules.Unsent with { Koth = true },
+        };
+
+        for (int frame = 0; frame < 3; frame++)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(state, reset: frame == 0);
+        }
+
+        // Of "mid" with it: the points, at 60 of priority, go for its 70, and the timers of a king of the hill, at 80, stay.
+        (hud.ObjectiveStatus.Visible, hud.KothTimeStatus.Visible).ShouldBe((false, true));
+        (hud.WinPanel.Visible, ((VguiEditablePanel)hud.WinPanel.FindChildByName("TeamScoresPanel")!).DialogVariable("redteamscore")).ShouldBe((true, "3"));
+        said.ShouldBeEmpty();
+        VguiHud.ListensFor.IsSupersetOf(TfWinPanel.ListensFor).ShouldBeTrue();
+
+        host.BeginFrame(640, 480);
+        hud.Frame(state, HudEventFeed.ResolveFrame([opened with { Name = "teamplay_round_start" }], string.Empty));
+        hud.WinPanel.ShouldDraw(state).ShouldBeFalse();
+
+        for (int frame = 0; frame < 2; frame++)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(state);
+        }
+
+        hud.ObjectiveStatus.Visible.ShouldBeTrue("the next round has its points again");
+    }
+
     private static HudCarry Carry(DemoPlayback playback) => playback.Host.Hud.ShouldBeOfType<HudCarry>();
 
     /// <summary>

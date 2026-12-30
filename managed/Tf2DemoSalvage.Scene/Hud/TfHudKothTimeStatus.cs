@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Hud;
@@ -8,7 +10,6 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// each panel at its team's timer and marks the team whose timer runs — `UpdateActiveTeam` (:1008): under the match HUD
 /// the running panel's `ActiveTimerHighlight` and the other's `ActiveTimerDim`, otherwise `ActiveTimerBG` moved to
 /// `blue_active_xpos` or `red_active_xpos` and pulsed, or hidden with neither running.
-/// **Not modelled:** the render groups, which nothing here locks.
 /// </remarks>
 public sealed class TfHudKothTimeStatus : VguiEditablePanel, IHudElement
 {
@@ -44,6 +45,14 @@ public sealed class TfHudKothTimeStatus : VguiEditablePanel, IHudElement
 
     /// <inheritdoc/>
     public int HiddenBits => 0;
+
+    /// <inheritdoc/>
+    /// <remarks>`RegisterForRenderGroup` (:914-915).</remarks>
+    public IReadOnlyList<string> RenderGroups { get; } = ["global", "mid", "commentary"];
+
+    /// <inheritdoc/>
+    /// <remarks>Higher than the panel after a round, which leaves the timers up (tf_time_panel.h:160).</remarks>
+    public int RenderGroupPriority => 80;
 
     /// <summary>`CTFHudKothTimeStatus::ShouldDraw` (:928).</summary>
     /// <param name="state">The game state.</param>

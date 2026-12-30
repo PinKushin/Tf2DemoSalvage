@@ -1,4 +1,5 @@
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -29,6 +30,31 @@ public sealed class SceneTeamTests
 
         teams.ShouldContain(new SceneTeam(2) { Score = 0, Name = "Red", Players = [4, 7] });
         teams.ShouldContain(new SceneTeam(3) { Score = 0, Name = "Blue", Players = [2] });
+    }
+
+    /// <summary>What the panel at a round's end asks of a stopwatch (B1309): who attacks (tf_team.cpp:46), whose timer and whether it is won.</summary>
+    [Test]
+    public void ReadFrame_AStopwatchsRound_HasItsRolesAndItsTimer()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        Put(table, 5, 1, "CTFTeam", ("DT_Team", "m_iTeamNum", 3), ("DT_TFTeam", "m_iRole", 2));
+        Put(table, 6, 2, "CTFGameRulesProxy", ("DT_TFGameRules", "m_bStopWatchWinner", 1));
+        Put(table, 7, 3, "CTFObjectiveResource", ("DT_BaseTeamObjectiveResource", "m_iStopWatchTimer", 70));
+
+        HostFrame frame = ClientReads.ReadFrame(1, table, null, null, static _ => false, static _ => null, new NameTable(), 0f, new MannVsMachineTally(), 0);
+        frame.Teams.ShouldNotBeNull().ShouldHaveSingleItem().Role.ShouldBe(2);
+        (frame.Rules.StopWatchWinner, frame.Rules.StopWatchTimer).ShouldBe((true, 70));
+        new SceneTeam(3) { Role = 2 }.ShouldNotBe(new SceneTeam(3));
+
+        static void Put(EntityStateTable table, int index, int classId, string className, params (string Table, string Name, int Value)[] values)
+        {
+            table.SetClassName(classId, className);
+            table.Apply(new DecodedEntity(index, classId, 1, EntityUpdateType.Enter,
+            [
+                .. System.Linq.Enumerable.Select(values, static value => new DecodedProperty(
+                    0, new FlatProperty(new SendProperty(SendPropType.Int, value.Name, 0, string.Empty, 0f, 0f, 32, 0), value.Table, null), PropertyValue.FromInt(value.Value))),
+            ]));
+        }
     }
 
     [Test]

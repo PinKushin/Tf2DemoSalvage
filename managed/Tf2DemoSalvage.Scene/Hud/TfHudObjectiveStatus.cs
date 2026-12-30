@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Tf2DemoSalvage.Scene.Hud;
 
 /// <summary>`CTFHudObjectiveStatus` (game/client/tf/tf_hud_objectivestatus.cpp:53): the objective panels' host, whose child the control-point icons become.</summary>
@@ -37,6 +39,14 @@ public sealed class TfHudObjectiveStatus : VguiEditablePanel, IHudElement
         Passtime = new TfHudPasstime(this);
         Training = new TfHudTraining(this);
     }
+
+    /// <inheritdoc/>
+    /// <remarks>`RegisterForRenderGroup` (:78-79): the panel after a round takes it down, icons and all (B1309).</remarks>
+    public IReadOnlyList<string> RenderGroups { get; } = ["global", "mid", "commentary"];
+
+    /// <inheritdoc/>
+    /// <remarks>"Higher than build menus" (tf_hud_objectivestatus.h:39).</remarks>
+    public int RenderGroupPriority => 60;
 
     /// <summary>`m_pRobotDestructionPanel`: made at each scheme pass, so null before the first; shown by `IsPlayingRobotDestructionMode()` (:199-203).</summary>
     public TfHudRobotDestruction? RobotDestruction { get; private set; }
