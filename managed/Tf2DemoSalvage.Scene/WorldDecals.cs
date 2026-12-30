@@ -631,8 +631,11 @@ public sealed class WorldDecals
         }
     }
 
-    /// <summary>`CDispInfo` holds this many decals, and the next evicts its oldest — `0x1800c6c50`'s `0x1f`.</summary>
-    private const int DecalsPerDisplacement = 31;
+    /// <summary>
+    /// `CDispInfo` holds this many decals, and the next evicts its oldest, a permanent one too: it does where more than `0x1f` are there before the new one is linked
+    /// (its method 8, `0x1800c9590` of 2026-12-23; `0x1800c6c50` before). It was 31 here until B1263.
+    /// </summary>
+    private const int DecalsPerDisplacement = 32;
 
     /// <summary>A clipped displacement fragment keeps at most this many corners — `0x1800c2490`.</summary>
     private const int FragmentCorners = 6;
@@ -672,7 +675,7 @@ public sealed class WorldDecals
 
     /// <summary>
     /// `R_DecalCreate` with its displacement flag, `0x1801168b0`: no polygon clip; the decal links to the displacement
-    /// (`0x1800c6c50`), which holds 31 and drops its oldest, and the fragments are its triangles cut to the square.
+    /// (`0x1800c6c50`), which holds 32 and drops its oldest, and the fragments are its triangles cut to the square.
     /// </summary>
     /// <remarks>A decal whose fragments come to nothing still holds its slot: only the brush path removes an empty one.</remarks>
     private void CreateOnDisplacement(DecalFace face, DecalDisplacement displacement, Shot shot, Vector3 s, Vector3 t)

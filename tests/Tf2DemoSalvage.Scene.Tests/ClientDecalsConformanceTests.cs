@@ -501,7 +501,7 @@ public sealed class ClientDecalsConformanceTests
 
     /// <remarks>
     /// On a brush model the message's place is in the model's own frame and the model is the one it names, whatever the entity has; the temp entity
-    /// of a named `infodecal`, `CTEBSPDecal`, is in the world and on the entity's own (`c_te_bspdecal.cpp:112-115`). Both are at 80 in the door's frame.
+    /// of a named `infodecal`, `CTEBSPDecal`, is in the world and on the entity's own (`c_te_bspdecal.cpp:87-102`). Both are at 80 in the door's frame.
     /// </remarks>
     [TestCase(true, 80f)]
     [TestCase(false, 100f)]
@@ -528,6 +528,40 @@ public sealed class ClientDecalsConformanceTests
         DecalsOf(host).World.ShouldNotBeNull().Placed(placed);
         PlacedDecal mark = placed.ShouldHaveSingleItem();
         (mark.Entity, MathF.Round(mark.Polygon.Average(static one => one.Position.Y))).ShouldBe((door, 80f));
+    }
+
+    /// <remarks>
+    /// Shot as it is read (`0x1801fce90`), so after what fired before it and before what fires after it. Seen where the map comes up only after all three, which
+    /// are then shot at once, in the slots they take.
+    /// </remarks>
+    [Test]
+    public void Frame_AMarkReadBetweenTwoImpacts_IsShotBetweenThem()
+    {
+        ShotWorld shots = new(Level(), Tracing, [new BspTexinfo(SurfaceProperties.None, 0)])
+        {
+            Bodies = new HostBodies(_ => Model()),
+            Collide = static _ => null,
+        };
+        ClientDecalWorld at = World() with { Shots = shots };
+        DemoHost? played = null;
+        byte[] demo = SyntheticEffects.SayingAt(
+            SyntheticEffects.Demo(
+                [Standing(Shooter, 100f, Red), Standing(Victim, 0f, Blue), Scouts], [string.Empty, "Impact"], [], [Update(400)],
+                WallImpact(100, 100f), WallImpact(300, 400f)),
+            200,
+            new BspDecalMessage(false, 0, 0, Y: 250f, Z: 100f, TextureIndex: 1));
+        StubAppearance appearance = new();
+
+        using DemoHost host = SyntheticEffects.Played(
+            demo,
+            frame => played = frame,
+            () => new ClientEntityList(_ => false)
+            {
+                TempEntities = new ClientShots(() => shots, () => appearance),
+                ClientDecals = new ClientDecals(() => played?.PlaybackTick >= 350 ? at : null),
+            });
+
+        WallHeld(DecalsOf(host)).ShouldBe([100f, 250f, 400f]);
     }
 
     /// <remarks>A mark of low priority is one like a bullet's: a later one on it takes its place, where a permanent one stays (`0x180119b60`).</remarks>

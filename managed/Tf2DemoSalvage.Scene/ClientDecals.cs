@@ -368,7 +368,10 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
                 return;
             }
 
-            if (eventAt <= impactAt && eventAt <= dispatchAt)
+            // A placed mark has the place of the temp entity fired last before it was read, which goes first (B1263).
+            int others = Math.Min(impactAt, dispatchAt);
+
+            if (eventAt < others || (eventAt == others && events[_event].Kind != SceneDecalKind.Placed))
             {
                 ShootEvent(frame, World, events[_event++]);
             }
@@ -484,7 +487,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
             }
             else if (decal.Model is null)
             {
-                // `CTEBSPDecal`'s is in the world, and its model is whatever the entity has (`c_te_bspdecal.cpp:112-115`).
+                // `CTEBSPDecal`'s is in the world, and its model is whatever the entity has (`c_te_bspdecal.cpp:87-102`).
                 if (frame.Doors.Of(decal.Entity) is { } brush)
                 {
                     pool.Shoot(material, brush.ToModel(end), brush.HeadNode, brush.Entity, decal.IsPermanent);

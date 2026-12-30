@@ -344,6 +344,21 @@ internal static class SyntheticEffects
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
     }
 
+    /// <summary>A demo whose server says more in a packet of its own in the middle of it.</summary>
+    /// <param name="demo">The demo's bytes.</param>
+    /// <param name="tick">The packet's tick, which no other has.</param>
+    /// <param name="said">What it says.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] SayingAt(byte[] demo, int tick, params INetMessage[] said)
+    {
+        ArgumentNullException.ThrowIfNull(demo);
+
+        List<DemoCommand> read = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        int after = read.FindIndex(command => command.Type == DemoCommandType.Packet && command.Tick > tick);
+        read.Insert(after < 0 ? read.Count : after, SyntheticDemo.PacketAfter(ServerInfo(Schema().ServerClasses.Count, sourceTv: false), tick, said));
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
+    }
+
     /// <summary>A demo with an empty packet at every tick its own packets leave out, up to its last.</summary>
     /// <param name="demo">The demo's bytes.</param>
     /// <returns>The padded demo's bytes.</returns>

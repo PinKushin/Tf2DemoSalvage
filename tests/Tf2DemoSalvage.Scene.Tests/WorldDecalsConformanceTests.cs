@@ -323,20 +323,37 @@ public sealed class WorldDecalsConformanceTests
     }
 
     /// <remarks>
-    /// `0x1800c6c50`: a displacement holds 31 decals; the 32nd evicts its oldest. The shots are 20 units apart, too far for
-    /// the overlap pass to replace one with another.
+    /// `CDispInfo`'s method 8 (`0x1800c9590` of 2026-12-23): where more than `0x1f` are there already the oldest goes, whatever its flags, so a displacement holds 32
+    /// (31 here until B1263). The shots are 20 units apart, too far for the overlap pass to replace one with another.
     /// </remarks>
-    [Test]
-    public void Shoot_ThirtyTwoOntoOneDisplacement_KeepsThirtyOne()
+    [TestCase(32, 0)]
+    [TestCase(33, 1)]
+    public void Shoot_OntoOneDisplacementPastThirtyTwo_DropsItsOldestEvenAPermanentOne(int shots, int oldest)
     {
         WorldDecals decals = new(Ground());
 
-        for (int shot = 0; shot < 32; shot++)
+        for (int shot = 0; shot < shots; shot++)
         {
-            decals.Shoot(Hole, new Vector3(20f + (20f * (shot % 16)), 20f + (40f * (shot / 16)), 1f));
+            decals.Shoot(Hole, new Vector3(20f + (20f * (shot % 16)), 20f + (40f * (shot / 16)), 1f), 0, -1, permanent: true);
         }
 
-        Placed(decals).Select(static fragment => fragment.Slot).Distinct().Count().ShouldBe(31);
+        int[] held = [.. Placed(decals).Select(static fragment => fragment.Slot).Distinct().Order()];
+        (held.Length, held[0]).ShouldBe((32, oldest));
+    }
+
+    /// <remarks>A pool of permanent decals alone has none for the ring to take, and the engine then takes slot 0 (`0x1801198b0`: "no free slot", once, and on).</remarks>
+    [Test]
+    public void Shoot_IntoAPoolOfPermanentOnesAlone_TakesTheFirstSlot()
+    {
+        WorldDecals decals = new(Wall(), maximum: 64);
+
+        for (int index = 0; index < 65; index++)
+        {
+            decals.Shoot(Hole, new Vector3(0f, 20f + ((index % 16) * 20f), 20f + ((index / 16) * 20f)), 0, -1, permanent: index < 64);
+        }
+
+        decals.Count.ShouldBe(64);
+        Placed(decals).Single(static one => one.Slot == 0).Polygon.Min(static at => at.Position.Z).ShouldBeGreaterThan(90f, "the last one's, in the fifth row");
     }
 
     private static List<PlacedDecal> Placed(WorldDecals decals)
