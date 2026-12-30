@@ -47,6 +47,19 @@ public sealed class HudConVarsConformanceTests
         new HudConVars(_ => "99", Client: name => name == "tf_hud_target_id_alpha" ? "40" : null)
             .GetInt("tf_hud_target_id_alpha").ShouldBe(40, "a client var is the watcher's; the demo does not set it");
 
+    /// <summary>A set outside the declared bounds holds the bound, `"%f"` of it (convar.cpp:791-797); one within them is as written (tf_hud_account.cpp:82-100).</summary>
+    [TestCase("hud_combattext_batching_window", "5", "2.000000")]
+    [TestCase("hud_combattext_batching_window", "0", "0.100000")]
+    [TestCase("hud_combattext_batching_window", "0.50", "0.50")]
+    [TestCase("tf_dingaling_volume", "3", "1.000000")]
+    [TestCase("tf_dingaling_lasthit_pitchmaxdmg", "0", "1.000000")]
+    [TestCase("tf_dingaling_pitchmindmg", "999", "255.000000")]
+    [TestCase("tf_dingalingaling_repeat_delay", "-1", "0.000000")]
+    [TestCase("tf_dingalingaling_repeat_delay", "900", "900")]
+    [TestCase("tf_dingalingaling_effect", "40", "8.000000")]
+    public void GetString_ClientVarSetOutsideItsBounds_IsTheBound(string name, string set, string held) =>
+        new HudConVars(null, Client: _ => set).GetString(name).ShouldBe(held);
+
     [Test]
     public void GetInt_ClientVarTheConfigNeverSet_IsTheSdkDefault() =>
         new HudConVars(_ => "99", Client: _ => null).GetInt("tf_hud_target_id_alpha").ShouldBe(100);

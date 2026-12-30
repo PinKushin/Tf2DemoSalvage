@@ -57,6 +57,16 @@ public sealed class TfHudDamageIndicatorConformanceTests
         marks.ShouldDraw(state).ShouldBe(alpha is not null);
     }
 
+    /// <summary>The marks are drawn where the screen says (:184-230), so a HUD that puts the panel lower does not move them.</summary>
+    [Test]
+    public void ApplySchemeSettings_WhereverItsFilePutsIt_IsTheWholeScreen()
+    {
+        HudViewport viewport = Viewport();
+        TfHudDamageIndicator marks = new(viewport) { X = 30, Y = 100 };
+        VguiLayout.SolveTraverse(viewport, viewport.Context!, forceApplySchemeSettings: true);
+        (marks.X, marks.Y, marks.Wide, marks.Tall).ShouldBe((0, 0, 640, 480));
+    }
+
     /// <summary>One that names no place makes no mark; it is hidden with his health (:96, :286).</summary>
     [Test]
     public void HandleUserMessage_WithNoPlace_MakesNone()

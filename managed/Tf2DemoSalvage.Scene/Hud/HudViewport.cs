@@ -193,8 +193,8 @@ public readonly record struct HudState(
     /// </summary>
     public Func<System.Numerics.Vector3, bool>? InSight { get; init; }
 
-    /// <summary>Whether a trace of `MASK_SOLID_BRUSHONLY` from a place gets to `MainViewOrigin()`, a living recorder's (tf_hud_account.cpp:624); null for anyone else (B1309).</summary>
-    public Func<System.Numerics.Vector3, bool>? NoBrushBefore { get; init; }
+    /// <summary>Whether a trace of `MASK_SOLID_BRUSHONLY` gets from a place to another, a living recorder's eye (tf_hud_account.cpp:624); null for anyone else (B1309).</summary>
+    public Func<System.Numerics.Vector3, System.Numerics.Vector3, bool>? NoBrushBetween { get; init; }
 
     /// <summary>The local player's `GetNumActivePipebombs()` (tf_player_shared.cpp:13065; B1309).</summary>
     public int Pipebombs { get; init; }

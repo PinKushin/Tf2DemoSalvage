@@ -50,10 +50,10 @@ public sealed class TfHudDemomanPipes : VguiEditablePanel, IHudElement, IVguiTic
     {
         LoadControlSettings("resource/UI/HudDemomanPipes.res", context);
         base.ApplySchemeSettings(context);
-
-        // The `.res` has all four shown; the count said again puts them right.
-        _lastPipes = -1;
     }
+
+    /// <summary>A seek: he has his shield there or not at once, and a charge full there was so before.</summary>
+    public void SeekReset() => (_chargeMode, _oldProgress, _lastPipes) = (true, 1f, -1);
 
     /// <summary>`OnTick` (:127), every tenth of a second.</summary>
     public void OnTick()

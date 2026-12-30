@@ -468,6 +468,7 @@ public sealed class VguiHud
             // The window's events are heard again below, each with its own time.
             HealthAccount.SeekReset();
             DamageAccount.SeekReset();
+            DemomanPipes.SeekReset();
 
             Crosshair.LevelShutdown();
             VoiceStatus.LevelShutdown();

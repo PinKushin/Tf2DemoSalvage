@@ -50,6 +50,25 @@ public sealed record EngineConVar(
         ? throw new InvalidOperationException($"{Name}'s default \"{Default}\" is not a number.")
         : _number;
 
+    /// <summary>`ConVar::ClampValue`: the minimum, then the maximum, each only where declared; null when neither moves it.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The bound it is outside of.</returns>
+    public float? ClampValue(float value)
+    {
+        if (Min is { } min && value < min)
+        {
+            return min;
+        }
+
+        return Max is { } max && value > max ? max : null;
+    }
+
+    /// <summary>What a set leaves it with: the text as written, or <c>"%f"</c> of the bound it is outside of (`convar.cpp:791-797`).</summary>
+    /// <param name="value">The text it is set to.</param>
+    /// <returns>Its text.</returns>
+    public string SetTo(string value) =>
+        (Min ?? Max) is not null && ClampValue(ConVarNumber.GetFloat(value)) is { } bound ? bound.ToString("F6", System.Globalization.CultureInfo.InvariantCulture) : value;
+
     private readonly float _number = ConVarNumber.ReadsANumber(Default) ? ConVarNumber.GetFloat(Default) : float.NaN;
 }
 
@@ -497,23 +516,23 @@ public static class EngineConVars
         new("hud_combattext", "1", Replicated: false, Cheat: false),
         new("hud_combattext_healing", "1", Replicated: false, Cheat: false),
         new("hud_combattext_batching", "0", Replicated: false, Cheat: false),
-        new("hud_combattext_batching_window", "0.2", Replicated: false, Cheat: false),
+        new("hud_combattext_batching_window", "0.2", Replicated: false, Cheat: false, Min: 0.1f, Max: 2f),
         new("hud_combattext_red", "255", Replicated: false, Cheat: false),
         new("hud_combattext_green", "0", Replicated: false, Cheat: false),
         new("hud_combattext_blue", "0", Replicated: false, Cheat: false),
         new("tf_dingalingaling", "0", Replicated: false, Cheat: false),
-        new("tf_dingaling_volume", "0.75", Replicated: false, Cheat: false),
-        new("tf_dingaling_pitchmindmg", "100", Replicated: false, Cheat: false),
-        new("tf_dingaling_pitchmaxdmg", "100", Replicated: false, Cheat: false),
+        new("tf_dingaling_volume", "0.75", Replicated: false, Cheat: false, Min: 0f, Max: 1f),
+        new("tf_dingaling_pitchmindmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
+        new("tf_dingaling_pitchmaxdmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
         new("tf_dingaling_pitch_override", "-1", Replicated: false, Cheat: false),
         new("tf_dingalingaling_lasthit", "0", Replicated: false, Cheat: false),
-        new("tf_dingaling_lasthit_volume", "0.75", Replicated: false, Cheat: false),
-        new("tf_dingaling_lasthit_pitchmindmg", "100", Replicated: false, Cheat: false),
-        new("tf_dingaling_lasthit_pitchmaxdmg", "100", Replicated: false, Cheat: false),
+        new("tf_dingaling_lasthit_volume", "0.75", Replicated: false, Cheat: false, Min: 0f, Max: 1f),
+        new("tf_dingaling_lasthit_pitchmindmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
+        new("tf_dingaling_lasthit_pitchmaxdmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
         new("tf_dingaling_lasthit_pitch_override", "-1", Replicated: false, Cheat: false),
-        new("tf_dingalingaling_repeat_delay", "0", Replicated: false, Cheat: false),
-        new("tf_dingalingaling_effect", "0", Replicated: false, Cheat: false),
-        new("tf_dingalingaling_last_effect", "0", Replicated: false, Cheat: false),
+        new("tf_dingalingaling_repeat_delay", "0", Replicated: false, Cheat: false, Min: 0f),
+        new("tf_dingalingaling_effect", "0", Replicated: false, Cheat: false, Min: 0f, Max: 8f),
+        new("tf_dingalingaling_last_effect", "0", Replicated: false, Cheat: false, Min: 0f, Max: 8f),
     ];
 
     private static readonly Dictionary<string, EngineConVar> ByEngineName =

@@ -8,7 +8,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Scene.Hud;
 
 /// <summary>`CHudDamageIndicator` (tf_hud_damageindicator.cpp): a red mark around the middle of the screen toward whoever hurts the recorder, B1309.</summary>
-/// <remarks>**The server tells only the hurt player** (`Damage`, player.cpp), so a SourceTV demo has none.</remarks>
+/// <remarks>**The server tells only the hurt player** (`Damage`, server/tf/tf_player.cpp:9524), so a SourceTV demo has none.</remarks>
 public sealed class TfHudDamageIndicator : VguiPanel, IHudElement
 {
     private const string Texture = "VGUI/damageindicator";
@@ -50,14 +50,17 @@ public sealed class TfHudDamageIndicator : VguiPanel, IHudElement
     public void Reset() => _damages.Clear();
 
     /// <inheritdoc/>
-    /// <remarks>`ApplySchemeSettings` (:319): the whole screen from its own height down, and no background.</remarks>
+    /// <remarks>
+    /// `ApplySchemeSettings` (:319): no background, and the screen from its own height down. **It draws where the screen says, whatever its place** (a mesh
+    /// of its own, :184), so here it is the whole screen, though a custom HUD puts it lower.
+    /// </remarks>
     public override void ApplySchemeSettings(VguiContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
         base.ApplySchemeSettings(context);
         PaintBackgroundEnabled = false;
-        (X, Wide, Tall) = (0, context.ScreenWide, context.ScreenTall - Y);
+        (X, Y, Wide, Tall) = (0, 0, context.ScreenWide, context.ScreenTall);
     }
 
     /// <summary>`MsgFunc_Damage` (:281).</summary>

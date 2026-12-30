@@ -48392,7 +48392,7 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 - `TfHudDamageIndicator` (`tf_hud_damageindicator.cpp`): the red marks toward whoever hurts the recorder, from the `Damage` message, which the server sends the hurt player alone.
 - `TfHudDemomanPipes` (`tf_hud_demomanpipes.cpp`): how many stickybombs are out, or with a shield the charge.
 
-*Interpolated*: the noise of a mark's direction is the client's own random stream, here one by the tick. After a jump, what the window hears again is placed by the view of the moment landed on. *Not here*: `hud_damagemeter`, a cheat's.
+*Interpolated*: the noise of a mark's direction is the client's own random stream, here one by the tick. A player a number rises over, and the eye that has to see him, stand where the event's packet has them, so playing and a jump have the same; TF2 takes `GetAbsOrigin()` (:630) and `MainViewOrigin()` (:624), which are a few ticks behind that. A door in the way stands as at the moment landed on. The marks of a hit are turned by the view of the frame, as TF2's. *Not here*: `hud_damagemeter`, a cheat's.
 
 **Next**, in this order: the Engineer's buildings and the Spy's (`tf_hud_building_status.cpp`), the panel after a round (`tf_hud_winpanel.cpp`).
 

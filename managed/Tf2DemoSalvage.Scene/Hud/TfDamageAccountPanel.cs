@@ -26,7 +26,7 @@ public sealed class TfHealthAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
         if (fired.Event.GetInt("entindex") == fired.LocalPlayerIndex)
         {
             int amount = fired.Event.GetInt("amount");
-            Add(amount, GetColor(amount < 0 ? "NegativeColor" : "PositiveColor"), fired);
+            Add(amount, HealingColor(amount), fired);
         }
     }
 }
@@ -101,7 +101,7 @@ public sealed class TfDamageAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
                 Hurt(fired, state, told.PlayerForUserId(told.GetInt("attacker_player")), told.GetInt("entindex"), told.GetInt("crit") != 0);
                 break;
             case "player_healed" when Heals(state) && told.PlayerForUserId(told.GetInt("healer")) == fired.LocalPlayerIndex:
-                Over(fired, state, told.PlayerForUserId(told.GetInt("patient")), told.GetInt("amount"), "PositiveColor");
+                Over(fired, state, told.PlayerForUserId(told.GetInt("patient")), told.GetInt("amount"));
                 break;
             case "player_bonuspoints" when state.ConVars.GetBool(CombatText) && told.GetInt("player_entindex") == fired.LocalPlayerIndex:
                 Points(fired, state, told.GetInt("source_entindex"), told.GetInt("points") / 10);
@@ -145,7 +145,8 @@ public sealed class TfDamageAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
 
         bool feigns = false;
 
-        if (fired.Player(victim) is { } hurt)
+        // One the client has dormant is as it last had him, as `C_TFPlayer` stays.
+        if ((fired.Player(victim) is { } seen ? HudHeldPlayer.Of(seen) : place.Player) is { } hurt)
         {
             if (victim == attacker)
             {
@@ -153,11 +154,12 @@ public sealed class TfDamageAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
             }
 
             // "Don't show damage on stealthed and/or disguised enemy spies", but on one about to feign his death, who is to seem killed.
+            // `HasFeignDeath()` of his watch (:552) goes without saying: the server sets the flag for a Dead Ringer alone (tf_weapon_invis.cpp:230, :300).
             if (hurt.PlayerClass == Disguise.SpyClass && hurt.Team != local.Team)
             {
                 feigns = place.FeignDeathReady;
 
-                if (!feigns && (hurt.DisguiseTeam == local.Team || hurt.Conditions.IsStealthed))
+                if (!feigns && (hurt.DisguiseTeam == local.Team || hurt.Stealthed))
                 {
                     return;
                 }
@@ -166,11 +168,16 @@ public sealed class TfDamageAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
 
         if (mine)
         {
+            // "DamagedPlayer" (:571), empty in TF2's own scripts, is where a custom HUD hangs its hit marker.
+            HudViewport.Of(this)?.Animations.StartAnimationSequence("DamagedPlayer");
             Ding(state, damage, killed: fired.Event.GetInt("health") <= 0 || feigns, fired.CurTime);
         }
 
-        // "Ignore damage events on targets that we can't see, so it's not a cheat".
-        if (!state.ConVars.GetBool(CombatText) || state.NoBrushBefore?.Invoke(place.Center) == false)
+        // "Ignore damage events on targets that we can't see, so it's not a cheat", from his eye as the event found him, so a seek hears it alike (D270).
+        // **Interpolated:** `MainViewOrigin()` is the last frame's, which a kick or a smoothed step moves off it.
+        Vector3 eye = new(local.X, local.Y, local.Z + (local.ViewOffsetZ ?? PlayerEye.Standing(local.PlayerClass ?? 0)));
+
+        if (!state.ConVars.GetBool(CombatText) || state.NoBrushBetween?.Invoke(place.Center, eye) == false)
         {
             return;
         }
@@ -188,9 +195,9 @@ public sealed class TfDamageAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
     }
 
     /// <summary>`player_healed` (:710-746): over the patient.</summary>
-    private void Over(HudGameEvent fired, HudState state, int patient, int amount, string color)
+    private void Over(HudGameEvent fired, HudState state, int patient, int amount)
     {
-        if (Local(fired) is { } local && patient != 0 && PlaceOf(fired, state, patient) is { } place && Add(amount, GetColor(color), fired) is { } number)
+        if (Local(fired) is { } local && patient != 0 && PlaceOf(fired, state, patient) is { } place && Add(amount, HealingColor(amount), fired) is { } number)
         {
             number.PutInWorld(place.Origin, HullTop * place.Scale, near: true, new Vector3(local.X, local.Y, local.Z), Rise);
         }
@@ -199,7 +206,7 @@ public sealed class TfDamageAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
     /// <summary>`building_healed` (:785-819): 64 over the building's foot.</summary>
     private void Repaired(HudGameEvent fired, HudState state, int building, int amount)
     {
-        if (Local(fired) is { } local && PlaceOf(fired, state, building) is { } place && Add(amount, GetColor("PositiveColor"), fired) is { } number)
+        if (Local(fired) is { } local && PlaceOf(fired, state, building) is { } place && Add(amount, HealingColor(amount), fired) is { } number)
         {
             number.PutInWorld(place.Origin, 64f, near: true, new Vector3(local.X, local.Y, local.Z), Rise);
         }
@@ -210,7 +217,7 @@ public sealed class TfDamageAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
     {
         if (points != 0 && Local(fired) is { } local && PlaceOf(fired, state, source) is { } place && Add(points, GetColor("EventColor"), fired) is { } number)
         {
-            bool player = fired.Player(source) is not null;
+            bool player = place.Player is not null || fired.Player(source) is not null;
             number.PutInWorld(place.Origin, player ? HullTop * place.Scale : 0f, near: player, new Vector3(local.X, local.Y, local.Z), PointsRise);
         }
     }
@@ -276,4 +283,21 @@ public sealed class TfDamageAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
 /// <param name="Center">`WorldSpaceCenter()`.</param>
 /// <param name="Scale">`GetModelScale()`.</param>
 /// <param name="FeignDeathReady">`m_Shared.IsFeignDeathReady()`; false for no player.</param>
-public readonly record struct HudEntityPlace(Vector3 Origin, Vector3 Center, float Scale, bool FeignDeathReady);
+public readonly record struct HudEntityPlace(Vector3 Origin, Vector3 Center, float Scale, bool FeignDeathReady)
+{
+    /// <summary>Him, where it is a player.</summary>
+    public HudHeldPlayer? Player { get; init; }
+}
+
+/// <summary>What a hit's number asks of a `C_TFPlayer`, dormant or not.</summary>
+/// <param name="PlayerClass">`GetPlayerClass()`.</param>
+/// <param name="Team">`GetTeamNumber()`.</param>
+/// <param name="DisguiseTeam">`m_Shared.GetDisguiseTeam()`.</param>
+/// <param name="Stealthed">`m_Shared.IsStealthed()`.</param>
+public readonly record struct HudHeldPlayer(int PlayerClass, int Team, int DisguiseTeam, bool Stealthed)
+{
+    /// <summary>Of a player of the frame.</summary>
+    /// <param name="player">The player.</param>
+    /// <returns>It.</returns>
+    public static HudHeldPlayer Of(ScenePlayer player) => new(player.PlayerClass ?? 0, player.Team ?? 0, player.DisguiseTeam ?? 0, player.Conditions.IsStealthed);
+}

@@ -127,7 +127,10 @@ public static class HudStates
         (float pitch, float yaw, float roll) = entity.AbsAngles;
         ScenePose pose = new() { X = x, Y = y, Z = z, Pitch = pitch, Yaw = yaw, Roll = roll };
 
-        return new HudEntityPlace(new(x, y, z), WorldSpaceCenter.Of(pose, entity.Collision), entity.ModelScale, entity.FeignDeathReady);
+        return new HudEntityPlace(new(x, y, z), WorldSpaceCenter.Of(pose, entity.Collision), entity.ModelScale, entity.FeignDeathReady)
+        {
+            Player = entity.IsPlayer ? new HudHeldPlayer(entity.PlayerClass, entity.Team, entity.DisguiseTeam ?? 0, entity.Conditions.IsStealthed) : null,
+        };
     }
 
     /// <summary>

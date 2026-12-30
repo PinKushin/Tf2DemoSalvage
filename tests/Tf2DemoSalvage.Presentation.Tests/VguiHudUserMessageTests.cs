@@ -66,6 +66,56 @@ public sealed class VguiHudUserMessageTests
         host.BeginFrame(640, 480);
         hud.Frame(state, reset: true);
         (hud.DamageAccount.ShouldDraw(state), hud.HealthAccount.ShouldDraw(state), hud.DamageIndicator.ShouldDraw(state)).ShouldBe((false, false, false));
+
+        // Its other four events (:500-503).
+        foreach (HudGameEvent other in (HudGameEvent[])
+        [
+            Told("npc_hurt", new() { ["entindex"] = 90, ["attacker_player"] = 11, ["damageamount"] = 40, ["health"] = 60 }),
+            Told("player_healed", new() { ["patient"] = 12, ["healer"] = 11, ["amount"] = 40 }),
+            Told("player_bonuspoints", new() { ["points"] = 20, ["player_entindex"] = 1, ["source_entindex"] = 2 }),
+            Told("building_healed", new() { ["building"] = 90, ["healer"] = 1, ["amount"] = 40 }),
+        ])
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(state, [other], reset: true);
+            hud.DamageAccount.Items.Count.ShouldBe(1, other.Event.Name);
+        }
+
+        // What the host's events are sifted by on their way here (`HudEventFeed.ResolveFrame`).
+        VguiHud.ListensFor.IsSupersetOf(["player_hurt", "npc_hurt", "player_healed", "player_bonuspoints", "building_healed", "player_healonhit"]).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// A seek to where a shield's charge is full does not sound as if it filled just now, and has the charge at once (D270), B1309; while it plays it sounds
+    /// (tf_hud_demomanpipes.cpp:192).
+    /// </summary>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void Frame_AShieldsChargeFullWhereItLands_IsSilent(bool seeks, int sounds)
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        List<string> said = [];
+        hud.Viewport.SoundEmitter = said.Add;
+
+        HudState Charge(float charge, float now) => new(true, true, 0, 175, true, 175, 260, now, 2, LocalIndex: 1, PlayerClass: 4,
+            Players: [new ScenePlayer(1, 0f, 0f, 0f, 2, 175, 4, LifeState: 0) { ChargeMeter = charge }]) { ShieldEquipped = true, RealTime = now };
+
+        for (int frame = 0; frame < 4; frame++)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(Charge(50f, 1f + frame));
+        }
+
+        said.ShouldBeEmpty();
+
+        for (int frame = 0; frame < 4; frame++)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(Charge(100f, 9f + frame), reset: seeks && frame == 0);
+        }
+
+        said.Count.ShouldBe(sounds);
     }
 
     /// <summary>`USER_MESSAGE( MVMVictory )` and `mvm_mission_update` (tf_hud_mann_vs_machine_status.cpp:91, :1684) reach Mann vs. Machine's status, B1235.</summary>

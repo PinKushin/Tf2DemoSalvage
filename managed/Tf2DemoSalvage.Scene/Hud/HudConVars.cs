@@ -55,7 +55,9 @@ public readonly record struct HudConVars(
             return Find?.Invoke(name) ?? Client?.Invoke(name) ?? EmptyConVarValue;
         }
 
-        return (declared.Replicated ? Find?.Invoke(name) : Client?.Invoke(name)) ?? declared.Default;
+        string? set = declared.Replicated ? Find?.Invoke(name) : Client?.Invoke(name);
+
+        return set is null ? declared.Default : declared.SetTo(set);
     }
 
     /// <summary>`GetFloat()`: `m_fValue = ( float )atof( value )` (convar.cpp:792).</summary>

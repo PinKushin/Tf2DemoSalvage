@@ -61,6 +61,13 @@ public sealed class SceneUserMessageTests
         (damage.Amount, damage.From).ShouldBe((45, x is { } from ? new System.Numerics.Vector3(from, 0f, 0f) : null));
     }
 
+    /// <summary>Through protocol 14 the message has no bit that says a place follows, and always has one, so its 49 bits with no axis are 0 0 0 (B1309).</summary>
+    [TestCase(14, true)]
+    [TestCase(15, false)]
+    public void Of_AShortDamage_HasAPlaceOnlyInAnOldDemo(int protocol, bool placed) =>
+        SceneDamage.Of([new("damage", 45)], bits: 49, protocol, curTime: 2f)
+            .ShouldBe(new SceneDamage(45, placed ? default(System.Numerics.Vector3) : null, 2f));
+
     [Test]
     public void UserMessages_PlayerPickupWeapon_IsKeptByItsRegisteredName()
     {

@@ -751,9 +751,11 @@ public sealed class FramePresenterHudTests
     /// available. Nothing is played. The control: with no HUD sound the deck is another.
     /// </summary>
     /// <param name="asks">Whether the HUD asks for the sound.</param>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void ShowMoment_AHudSoundInTheWindow_IsDealtSilentlyAsThePlayedFramesDealtIt(bool asks)
+    /// <param name="hit">Whether it is a hit's, with a volume and pitch of its own (B1309).</param>
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void ShowMoment_AHudSoundInTheWindow_IsDealtSilentlyAsThePlayedFramesDealtIt(bool asks, bool hit)
     {
         const string Waves = "\t\"rndwave\"\n\t{\n\t\t\"wave\" \"a.wav\"\n\t\t\"wave\" \"b.wav\"\n\t\t\"wave\" \"c.wav\"\n\t}\n";
         Window window = new(hintWaves: Waves);
@@ -764,7 +766,11 @@ public sealed class FramePresenterHudTests
         {
             window.InAsk = tick =>
             {
-                if (tick % 50 == 0)
+                if (tick % 50 == 0 && hit)
+                {
+                    window.Frames.Hud.ShouldNotBeNull().DamageAccount.HitSound.ShouldNotBeNull()(new TfHitSound("Hud.Hint", 0.5f, 120));
+                }
+                else if (tick % 50 == 0)
                 {
                     window.Frames.HudSound(tick, "Hud.Hint", hudReplaying: false);
                 }

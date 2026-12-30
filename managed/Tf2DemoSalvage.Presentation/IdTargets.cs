@@ -230,7 +230,7 @@ public sealed class IdTargets
             WeaponPickupTraceHit = traces.Solid(from, from + (forward * 150f), state.LocalIndex).Entity,
             EyePosition = (eye.Origin.X, eye.Origin.Y, eye.Origin.Z),
             InSight = to => (sight ??= level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskVisible))(from, to) >= 1f,
-            NoBrushBefore = place => (brushes ??= level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskSolidBrushOnly))(place, from) >= 1f,
+            NoBrushBetween = (place, to) => (brushes ??= level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskSolidBrushOnly))(place, to) >= 1f,
         };
     }
 }

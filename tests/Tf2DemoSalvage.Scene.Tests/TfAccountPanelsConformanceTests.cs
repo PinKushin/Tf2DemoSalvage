@@ -68,16 +68,137 @@ public sealed class TfAccountPanelsConformanceTests
         (panel.Items.Count, sounds.Single().Script).ShouldBe((1, "Player.KillSoundDefaultDing"), "he is to seem dead");
     }
 
-    /// <summary>No number over whom a brush hides (:622-625); the sound is heard all the same.</summary>
+    /// <summary>One the server sends no more is still a player as the client last had him (:542-566), and a spy gives nothing away.</summary>
+    [TestCase(Spy, 3, true, 0)]
+    [TestCase(Spy, 2, false, 0)]
+    [TestCase(Spy, 3, false, 1)]
+    [TestCase(Scout, 2, true, 1)]
+    public void Hurt_ADormantPlayer_IsWhoHeWas(int playerClass, int disguiseTeam, bool stealthed, int numbers)
+    {
+        (TfDamageAccountPanel panel, HudState state) = Damage();
+        HudEntityPlace held = Place() with { Player = new HudHeldPlayer(playerClass, SceneTeams.Blu, disguiseTeam, stealthed) };
+        panel.HandleGameEvent(Hurt() with { Players = [Recorder()] }, state with { PlaceOf = _ => held });
+        panel.Items.Count.ShouldBe(numbers);
+    }
+
+    /// <summary>Healing below 0 is in the other color, over a patient and over a building (:1047-1050).</summary>
+    [Test]
+    public void HandleGameEvent_HealingBelowZero_IsNegative()
+    {
+        (TfDamageAccountPanel panel, HudState state) = Damage();
+        panel.HandleGameEvent(Told("player_healed", ("patient", 102), ("healer", 101), ("amount", -5)), state);
+        panel.HandleGameEvent(Told("building_healed", ("building", 90), ("healer", 1), ("amount", -6)), state);
+        panel.Items.Select(static item => $"{item.Amount} {item.Color}").ShouldBe(["-5 (255, 0, 0, 255)", "-6 (255, 0, 0, 255)"]);
+    }
+
+    /// <summary>
+    /// No number over whom a brush hides from his eye (:622-625), which is where the event found him and not the frame's camera, so a seek has the same (D270);
+    /// the sound is heard all the same.
+    /// </summary>
     [Test]
     public void Hurt_BehindAWall_IsOnlyHeard()
     {
         (TfDamageAccountPanel panel, HudState state) = Damage(("tf_dingalingaling", "1"));
         List<TfHitSound> sounds = [];
+        List<(Vector3 Place, Vector3 Eye)> traced = [];
         panel.HitSound = sounds.Add;
-        panel.HandleGameEvent(Hurt(), state with { NoBrushBefore = static place => place.Z < 10f });
+        panel.HandleGameEvent(
+            Hurt(local: Recorder() with { X = 7f, ViewOffsetZ = 45f }),
+            state with
+            {
+                NoBrushBetween = (place, eye) =>
+                {
+                    traced.Add((place, eye));
+                    return false;
+                },
+            });
 
         (panel.Items.Count, sounds.Count).ShouldBe((0, 1));
+        traced.ShouldBe([(new Vector3(100f, 0f, 40f), new Vector3(7f, 0f, 45f))]);
+    }
+
+    /// <summary>His own hit runs "DamagedPlayer" (:571), on which a custom HUD hangs its hit marker, numbers or none; his patient's does not.</summary>
+    [TestCase(1, 1)]
+    [TestCase(3, 0)]
+    public void Hurt_ByHim_RunsTheHitMarkersAnimation(int attacker, int running)
+    {
+        (TfDamageAccountPanel panel, HudState state) = Damage(("hud_combattext", "0"));
+        VguiAnimationController animations = HudViewport.Of(panel)!.Animations;
+        animations.SetScriptFile(HudViewport.Of(panel)!, "scripts/hits.txt", wipeAll: true, HudViewport.Of(panel)!.Context!).ShouldBeTrue();
+        panel.HandleGameEvent(Hurt(attacker: attacker, local: Recorder() with { PlayerClass = Medic, ActiveMedigun = (3, 0f) }), state);
+        animations.ActiveAnimationCount.ShouldBe(running);
+    }
+
+    /// <summary>"Reduce lifetime when count grows too high" (:1077): with eleven the oldest go early, until there are ten.</summary>
+    [TestCase(10.7f, 11)]
+    [TestCase(10.9f, 10)]
+    public void Paint_MoreThanTen_GoSooner(float at, int left)
+    {
+        (TfDamageAccountPanel panel, HudState state) = Damage();
+
+        for (int hit = 0; hit < 11; hit++)
+        {
+            panel.HandleGameEvent(Hurt(), state);
+        }
+
+        Painted(panel, state with { CurTime = at });
+        panel.Items.Count.ShouldBe(left);
+    }
+
+    /// <summary>A number goes across too where the file gives it an end (:990), and one below 0 the other way where it says so (:1110).</summary>
+    [TestCase(15, "+@63,25")]
+    [TestCase(-15, "-@-37,75")]
+    public void Paint_WhereTheFileSaysSo_GoesAcrossAndFlips(int amount, string first)
+    {
+        HudViewport viewport = Viewport("\"delta_item_end_x\" \"113\" \"negative_flip_dir\" \"1\"");
+        TfHealthAccountPanel panel = new(viewport);
+        Laid(viewport);
+        panel.HandleGameEvent(Told("player_healonhit", ("entindex", 1), ("amount", amount)));
+        Painted(panel, State() with { CurTime = 10.75f }).Glyphs[0].ShouldBe(first);
+    }
+
+    /// <summary>The match's summary hides the healing's (:406) and not the damage's, whose `ShouldDraw` does not ask (:825-839).</summary>
+    [Test]
+    public void ShouldDraw_InTheMatchsSummary_IsTheDamagesAlone()
+    {
+        (TfDamageAccountPanel damage, HudState state) = Damage();
+        TfHealthAccountPanel health = new(HudViewport.Of(damage)!);
+        Laid(HudViewport.Of(damage)!);
+        damage.HandleGameEvent(Hurt(), state);
+        health.HandleGameEvent(Told("player_healonhit", ("entindex", 1), ("amount", 15)));
+        (damage.ShouldDraw(state), health.ShouldDraw(state)).ShouldBe((true, true), "the control");
+
+        HudState summary = state with { Rules = default(SceneGameRules) with { ShowMatchSummary = true } };
+        (damage.ShouldDraw(summary), health.ShouldDraw(summary)).ShouldBe((true, false));
+    }
+
+    /// <summary>Its pitch where one is asked for, and a kill's between its own two; none of its own takes the hit's (:128-140).</summary>
+    [TestCase(100, "tf_dingaling_pitch_override", "Player.HitSoundDefaultDing 180")]
+    [TestCase(0, "tf_dingaling_pitch_override", "Player.KillSoundDefaultDing 180")]
+    [TestCase(0, "tf_dingaling_lasthit_pitch_override", "Player.KillSoundDefaultDing 180")]
+    [TestCase(100, "tf_dingaling_lasthit_pitch_override", "Player.HitSoundDefaultDing 100")]
+    [TestCase(0, "", "Player.KillSoundDefaultDing 30")]
+    public void Hurt_AtThePitchAskedFor_IsHeard(int health, string asked, string heard)
+    {
+        (TfDamageAccountPanel panel, HudState state) = Damage(
+            ("tf_dingalingaling", "1"), ("tf_dingalingaling_lasthit", "1"), ("tf_dingaling_lasthit_pitchmindmg", "20"), ("tf_dingaling_lasthit_pitchmaxdmg", "40"), (asked, "180"));
+        List<TfHitSound> sounds = [];
+        panel.HitSound = sounds.Add;
+        panel.HandleGameEvent(Hurt(damage: 80, more: ("health", health)), state);
+        $"{sounds.Single().Script} {sounds.Single().Pitch}".ShouldBe(heard);
+    }
+
+    /// <summary>A seek back forgets when the last sound was, or the first hit there would be silent (D270).</summary>
+    [Test]
+    public void SeekReset_BeforeTheLastSound_ForgetsIt()
+    {
+        (TfDamageAccountPanel panel, HudState state) = Damage(("tf_dingalingaling", "1"), ("tf_dingalingaling_repeat_delay", "0.5"));
+        List<TfHitSound> sounds = [];
+        panel.HitSound = sounds.Add;
+        panel.HandleGameEvent(Hurt(), state);
+        panel.SeekReset();
+        panel.HandleGameEvent(Hurt() with { CurTime = 3f }, state);
+        (sounds.Count, panel.Items.Count).ShouldBe((2, 1));
     }
 
     /// <summary>Large letters for a crit, or by the kind of its bonus and then not by the crit (:688-694).</summary>
@@ -271,7 +392,7 @@ public sealed class TfAccountPanelsConformanceTests
         {
             ConVars = TestConVars.Of(conVars),
             PlaceOf = static _ => Place(),
-            NoBrushBefore = static _ => true,
+            NoBrushBetween = static (_, _) => true,
             WorldToScreen = [0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 1f],
         };
 
@@ -296,14 +417,15 @@ public sealed class TfAccountPanelsConformanceTests
 
     private static void Laid(HudViewport viewport) => VguiLayout.SolveTraverse(viewport, viewport.Context!, forceApplySchemeSettings: true);
 
-    private static HudViewport Viewport()
+    private static HudViewport Viewport(string health = "")
     {
         const string Common = "\"PositiveColor\" \"0 255 0 255\" \"NegativeColor\" \"255 0 0 255\" \"delta_lifetime\" \"1.5\"";
         Dictionary<string, byte[]> files = new()
         {
             ["resource/UI/HudDamageAccount.res"] = Encoding.UTF8.GetBytes("R { \"CDamageAccountPanel\" { \"fieldName\" \"CDamageAccountPanel\" \"delta_item_end_y\" \"0\" " + Common + " } }"),
             ["resource/UI/HudHealthAccount.res"] = Encoding.UTF8.GetBytes(
-                "R { \"CHealthAccountPanel\" { \"fieldName\" \"CHealthAccountPanel\" \"delta_item_x\" \"13\" \"delta_item_start_y\" \"50\" \"delta_item_end_y\" \"0\" " + Common + " } }"),
+                "R { \"CHealthAccountPanel\" { \"fieldName\" \"CHealthAccountPanel\" \"delta_item_x\" \"13\" \"delta_item_start_y\" \"50\" \"delta_item_end_y\" \"0\" " + health + Common + " } }"),
+            ["scripts/hits.txt"] = Encoding.UTF8.GetBytes("event DamagedPlayer { Animate CDamageAccountPanel Alpha \"0\" Linear 0.0 0.5 }"),
         };
         KeyValuesTree scheme = KeyValuesTree.Load(Encoding.UTF8.GetBytes("Scheme { Colors { } Borders { } Fonts { } }"), "scheme.res", _ => null);
         VguiScheme colors = VguiScheme.Load(scheme);

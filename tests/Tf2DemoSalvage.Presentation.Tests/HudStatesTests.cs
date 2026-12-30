@@ -285,7 +285,14 @@ public sealed class HudStatesTests
         HudEntityPlace place = state.PlaceOf.ShouldNotBeNull()(55).ShouldNotBeNull();
 
         (place.Origin, place.Scale, place.FeignDeathReady).ShouldBe((new System.Numerics.Vector3(128.5f, -64.25f, 32.75f), 1f, false));
+        place.Player.ShouldBeNull("a building");
         state.PlaceOf(1999).ShouldBeNull();
+
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoOfASticky(1, playerClass: 4, shield: false), 100);
+        ClientEntity spy = host.Entities.ShouldNotBeNull().Get(1).ShouldNotBeNull();
+        (spy.PlayerClass, spy.Team, spy.DisguiseTeam) = (8, 3, 2);
+        spy.Conditions = new PlayerConditions(1 << PlayerConditions.Stealthed, 0, 0, 0, 0);
+        HudStates.For(host).PlaceOf.ShouldNotBeNull()(1).ShouldNotBeNull().Player.ShouldBe(new HudHeldPlayer(8, 3, 2, true));
     }
 
     /// <summary>One the frame does not hold, as where its model would not load, stands where the client has it: the engine asks no draw for `GetAbsOrigin()`.</summary>

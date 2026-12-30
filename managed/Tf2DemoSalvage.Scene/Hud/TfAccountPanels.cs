@@ -123,6 +123,9 @@ public abstract class TfAccountPanel : VguiEditablePanel, IHudElement
         return added;
     }
 
+    /// <summary>`GetColor` of `ACCOUNT_DELTA_HEALING` (:1047-1050).</summary>
+    protected (byte Red, byte Green, byte Blue, byte Alpha) HealingColor(int amount) => GetColor(amount < 0 ? "NegativeColor" : "PositiveColor");
+
     /// <summary>`C_TFPlayer::GetLocalTFPlayer()` as the event's listeners have him, alive; null for none.</summary>
     internal static ScenePlayer? Local(HudGameEvent fired) =>
         fired.LocalPlayerIndex > 0 && fired.Player(fired.LocalPlayerIndex) is { IsAlive: true } local ? local : null;
