@@ -118,7 +118,7 @@ public sealed class PhysicsWorldCopyTests
             [.. new[] { ("default", 1250f), ("water", 2000f) }.Select(static of =>
                 new VphysicsSurface(of.Item1, new SurfacePhysicsParams(0.8f, 0.25f, of.Item2, 0f, 0f), hasSecondFriction: false))]));
         IvpRagdollWorld world = map.Environment(Step);
-        world.AddMap([BodySplashConformanceTests.Water(Surface)], new Dictionary<int, Vector3>());
+        world.AddMap([LoosePropFixture.Water(Surface)], new Dictionary<int, Vector3>());
         (IvpRagdollWorld World, IvpRagdoll[] Bodies) original =
             (world, [IvpRagdoll.CreateLoose(world, map.Model(LoosePropFixture.Can)!.Body!, new Vector3(0f, 0f, Surface + 20f), Quaternion.Identity)]);
         for (int tick = 0; tick < copiedAt; tick++)

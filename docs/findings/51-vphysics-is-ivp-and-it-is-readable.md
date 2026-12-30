@@ -8732,3 +8732,14 @@ last digit turns into a whole push. The scout's own ragdoll (`models/player/scou
 surface in the DLL and 6.1 in the port; limb by limb they are from a third of an inch to eight inches apart.
 
 **And IVP puts what floats to sleep.** A core that stays near one place for long enough is frozen (`TestRest`), wherever in its bob it is: the DLL's piece stops for good at step 750.
+
+## The motion controller, built (B1303, 2026-12-30)
+
+*Read from the decompiler.* `FUN_180019cc0`, found above and named for what it is, has its first user here: the dead a plasma weapon killed.
+
+- `CreateMotionController` (`FUN_1800198f0`) makes one with priority **500** (`+0x40`, which slot 5 at `18001a2e0` answers), so it runs after gravity (1000), whose
+  pass has by then taken what was staged into the speed, and before the joints (405).
+- `AttachObject` (`FUN_180019500`) refuses a static object, and with its second argument a core it has already, and files the controller on the core. It wakes
+  nothing: one that hangs still is put to sleep as anything is, after some 45 steps in the test that holds one up by exactly its weight.
+- At each step it asks the game once for each core whose object can move, first to last, handing it the speed **with what is staged** (`GetVelocity`, `18001c1f0`), adds the
+  answer times the step to the speed itself, and ends with the limit every push ends with.

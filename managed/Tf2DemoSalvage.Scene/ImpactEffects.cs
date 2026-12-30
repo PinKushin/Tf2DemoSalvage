@@ -50,7 +50,7 @@ public static partial class ImpactEffects
 
     /// <summary>Every material these effects draw with, and a map's own dust and snow (B990), for loading with the map.</summary>
     public static readonly string[] Materials =
-        [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ, ClientFuncDust.Material, Snowfall.Material, .. BlastEffects.Materials];
+        [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ, ClientFuncDust.Material, Snowfall.Material, DissolveEffects.Glow, .. BlastEffects.Materials];
 
     /// <summary>
     /// What a map's smoke stacks, smoke volumes and steam jets draw with (`CSmokeStack::KeyValue`, `smokestack.cpp:188-224`; `CFuncSmokeVolume::Activate`,

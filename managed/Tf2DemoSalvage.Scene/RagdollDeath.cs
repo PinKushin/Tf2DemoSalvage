@@ -56,6 +56,9 @@ public static class RagdollDeath
     /// <remarks>`tf_player_shared.cpp:13451`.</remarks>
     public const string BackstabSequence = "primary_death_backstab";
 
+    /// <summary>The animation one that dissolves whole plays (`c_tf_player.cpp:820`, B1303).</summary>
+    public const string DissolveSequence = "dieviolent";
+
     /// <summary>Which death animation this corpse plays, if any.</summary>
     /// <param name="corpse">The corpse.</param>
     /// <returns>A sequence label to look up on the model, or null for none.</returns>
@@ -68,6 +71,10 @@ public static class RagdollDeath
             Backstab => BackstabSequence,
             _ => null,
         };
+
+        // `if ( m_bDissolving && !m_bGib ) { bPlayDeathInAir = true; iDeathSeq = LookupSequence( "dieviolent" ); }` (`:817-821`, B1303).
+        bool dissolves = corpse is { Dissolves: true, Gib: false };
+        wanted = dissolves ? DissolveSequence : wanted;
 
         // `if ( pPlayer && !m_bGoldRagdoll )` (`c_tf_player.cpp:813`): one turned to gold is never asked.
         if (wanted is null || corpse.Gold)
@@ -84,9 +91,8 @@ public static class RagdollDeath
             return null;
         }
 
-        // Gate 3 — the ground. `bPlayDeathInAir` is the dissolve case, which is its own branch and
-        // is not implemented here, so the veto is unconditional for an airborne corpse.
-        return corpse.OnGround ? wanted : null;
+        // Gate 3 — the ground, which one that dissolves needs none of (`bPlayDeathInAir`).
+        return corpse.OnGround || dissolves ? wanted : null;
     }
 
     /// <summary>

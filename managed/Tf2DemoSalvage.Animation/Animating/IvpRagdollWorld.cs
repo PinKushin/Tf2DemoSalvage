@@ -1196,6 +1196,37 @@ public sealed class IvpRagdoll
         }
     }
 
+    /// <summary>What <see cref="Move"/> attached; null for nothing.</summary>
+    private IvpMotionController? _motion;
+
+    /// <summary>`CreateMotionController`, and `AttachObject` for each body in turn (<see cref="IvpMotionController"/>, B1303); null destroys it.</summary>
+    /// <param name="handler">What it asks at every step.</param>
+    /// <remarks>Neither wakes a body: attaching only files the controller on the core (<c>FUN_180019500</c>).</remarks>
+    public void Move(IPhysicsMotionEvent? handler)
+    {
+        foreach (IvpRigidBody body in _bodies)
+        {
+            if (_motion is { } old && body.Controllers.Remove(old))
+            {
+                body.Unit?.RebuildEntries();
+            }
+        }
+
+        _motion = null;
+
+        if (handler is null)
+        {
+            return;
+        }
+
+        _motion = new IvpMotionController(handler, _world.Simulation.Environment);
+
+        foreach (IvpRigidBody body in _bodies)
+        {
+            IvpSimulationUnit.Register(body, _motion);
+        }
+    }
+
     /// <summary>Scales every body's rotational damping — <c>GetDamping</c>, the rotational half multiplied, <c>SetDamping</c>.</summary>
     /// <param name="scale">The factor: 6 for a decapitated head, "so it doesn't roll so much" (<c>c_tf_player.cpp:7492-7499</c>).</param>
     /// <remarks>

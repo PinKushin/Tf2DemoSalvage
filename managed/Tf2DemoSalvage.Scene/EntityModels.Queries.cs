@@ -797,6 +797,21 @@ public sealed partial class EntityModelSet
     /// </remarks>
     public (IReadOnlyList<ModelHitbox> Boxes, System.Numerics.Vector3 PosedAt)? PosedHitboxes(int entity)
     {
+        // One baked in its one pose has its boxes too, where it stands: a piece of the dead (B1303).
+        if (BakedOf(entity) is { } still)
+        {
+            IReadOnlyList<StudioHitbox> own = still.Frames.Hitboxes![0];
+            ModelHitbox[] boxes = new ModelHitbox[own.Count];
+
+            for (int index = 0; index < boxes.Length; index++)
+            {
+                boxes[index] = ModelHitbox.On(
+                    own[index].Min, own[index].Max, MatrixConvention.Concatenate(still.Placement, still.Frames.BakedBones![own[index].Bone]));
+            }
+
+            return (boxes, Origin(still.Placement));
+        }
+
         // Stryker disable all : a mutant that empties the guard body leaves the out variables unassigned
         // below (CS0165), and Safe Mode then drops every mutation in this method — B410.
         if (InScene(entity) is not { } seen ||

@@ -53,7 +53,7 @@ public sealed class BodySplashConformanceTests
             Environment = (step, gravity) =>
             {
                 IvpRagdollWorld made = dry.Environment(step, gravity);
-                made.AddMap([Water(Surface, "default")], new Dictionary<int, Vector3>());
+                made.AddMap([LoosePropFixture.Water(Surface, "default")], new Dictionary<int, Vector3>());
                 return made;
             },
         };
@@ -201,7 +201,7 @@ public sealed class BodySplashConformanceTests
                 new VphysicsSurface(of.Item1, new SurfacePhysicsParams(0.8f, 0.25f, of.Item2, 0f, 0f), hasSecondFriction: false))]);
         IvpRagdollWorld world = LoosePropFixture.World(surfaces).Environment(SyntheticInterval);
         world.HasWater.ShouldBeFalse("the control");
-        world.AddMap([Water(Surface)], new Dictionary<int, Vector3>());
+        world.AddMap([LoosePropFixture.Water(Surface)], new Dictionary<int, Vector3>());
         world.HasWater.ShouldBeTrue();
         (RagdollBody shape, (Vector3, Quaternion)[] start) = LoosePropFixture.JointedAt(new Vector3(0f, 0f, Surface + 60f));
         IvpRagdoll fallen = IvpRagdoll.Create(world, shape, start);
@@ -318,17 +318,4 @@ public sealed class BodySplashConformanceTests
     }
 
     private static PhysicsFluidTouch Touch(CorpseBody corpse, float speed) => new(corpse.Ragdoll!, 0, new Vector3(0f, 0f, -speed), Vector3.UnitZ, -180f);
-
-    /// <summary>The world model of a map with a solid far off and a pool eight metres across, two and a half deep.</summary>
-    internal static MapPhysicsModel Water(float surface, string stuff = "water") => new(
-        0, 2, [], string.Create(
-            System.Globalization.CultureInfo.InvariantCulture,
-            $"fluid {{ \"index\" \"1\" \"surfaceprop\" \"{stuff}\" \"damping\" \"0.01\" \"surfaceplane\" \"0 0 1 {surface}\" }}"), [])
-    {
-        Surfaces =
-        [
-            Animation.Tests.IvpTestSurface.Boxes((new Vector3(0f, 500f, 0f), new Vector3(0.5f))),
-            Animation.Tests.IvpTestSurface.Boxes((new Vector3(0f, -1.25f, 0f), new Vector3(4f, 1.25f, 4f))),
-        ],
-    };
 }

@@ -48413,6 +48413,36 @@ demo's tick and 200. It has the constant now, and the highest it has reached wit
 - *Why no test had it*: the lip-sync test's clock never slammed. It has a recording's now, and the hand-over to the device is asked on a demo begun at
   the server's tick 1,000.
 
+## B1303 — one a plasma weapon kills lies there like any other, and none burns to ash (2026-12-30) — FIXED (branch `fix/b1303-dissolve`)
+
+*Read* in `C_TFRagdoll::ClientThink` (`c_tf_player.cpp:1402-1507`) and `C_EntityDissolve` (`c_entitydissolve.cpp`); none of it was here. A Cow Mangler's, a
+Bison's or a Pomson's victim glows, goes black in a second, floats up shedding sparks and is gone in two; the Mangler's charged shot blows him to pieces
+that do the same from three tenths of a second on; a Phlogistinator's victim is ash in half a second.
+
+**What was built**, each as the engine holds and steps it, once a frame in the client (`ClientDissolves`, copied with the host):
+- `m_bDissolving` and what a plasma kill makes of `m_bGib`, whatever was sent (`SceneRagdoll.Dissolves`, `Gibbed`); a giant robot does not, nor one to be ash;
+- his `dieviolent`, one time in four and in the air too (`RagdollDeath`);
+- the color, the alpha, `EF_NODRAW` at the end, on him and all he wears, or on each piece;
+- the motion controller, `vphysics.dll` `FUN_180019cc0` (`IvpMotionController`, finding 51), which lifts each of his bodies by 1.02 of what pulls it and holds it to 50 inches a second;
+- `DrawModel`: sparks and glows in each hitbox (`DissolveEffects`), from the boxes the host kept of its last 1.1 seconds, so a seek lands on the same;
+- `TFPlayer.Dissolve`, and `drg_fiery_death`, which alone outlives the one it is on.
+
+*Seen* beside TF2's film of the same demo (`F:/tmp-tour/b1303.dem`, frag-max in both): a RED medic at 0.4, 1.2 and 1.95 seconds, first
+sparks and light, then black against his own light as he rises, then light alone; the swirl of ash of a soldier and a pyro; a scout's pieces, torn, then
+black in a cloud of red. The first pictures had no red, for a model of one bone had no hitboxes to a caller (`PosedHitboxes`).
+
+**Found on the way** (the reviews): the pieces of the dead had the numbers of arrows from the 81st corpse of a demo on, and of what a corpse wears from the
+113th on, so what is kept by number, a skeleton or a light, was handed from one to the other. Each has a range of its own now
+(`GibEntityIndex_OfTheLastCorpseThereIsRoomFor_IsNobodyElses`).
+
+*Interpolated*: the sparks and glows come once a tick, where TF2 makes them in every frame it draws, so at 300 pictures a second TF2 has some four
+times as many; at the 66 of a film they are alike. The sound stays where he died. *Not here*: `HasBombinomiconEffectOnDeath`, whose dead blow up in
+the middle of it, and a zombie, whom nothing blows to pieces (`:1226-1229`): both B1305. *Not checked*: whether the two damage numbers, 46 and 47, were
+others in the builds of 2011 that first had such weapons.
+
+**Tests**: `ClientDissolvesConformanceTests`, `PhysicsMotionConformanceTests`, `StepOver_ACorpseThatIsHidden_KeepsItsAshAloneOrStopsItsFlames`,
+`StepOver_ACorpseThatDissolves_ThrowsOffWhatItsHostDrew`, `Frame_ACorpseThatDissolves_IsHeardOnce`. That a giant robot is told from his own entity has none.
+
 ## B1302 — nothing floats in water or is slowed by it (2026-12-30) — FIXED
 
 *Read*, while B1074 was built: vphysics gives each water volume a fluid controller, which lifts and slows whatever of the client's own bodies is in it: corpses, gibs, thrown props. Here none had one, so in water each fell as in air.
@@ -48421,11 +48451,14 @@ demo's tick and 200. It has the constant now, and the highest it has reached wit
 run beside `vphysics.dll`: `docs/findings/51`, "Water". *Left out, each by what is read*: a ball in water, which TF2's client never makes; the current, which `vbsp` always writes as zero; virtual terrain as a
 phantom. *Seen* beside TF2 with the splash of B1074: a medic's corpse goes under in 2fort's moat, comes up and floats in both.
 
-## B1306 — the five sounds of one splash are one sound five times (2026-12-30) — OPEN, low
+## B1306 — the five sounds of one splash are one sound five times (2026-12-30) — FIXED (branch `fix/b1303-dissolve`)
 
 *Read*, in the reviews of B1074: a hard splash calls `EmitSound( "Physics.WaterSplash" )` five times (`fx_water.cpp:237-248`), each with its own draw of
 wave, pitch and volume. Here the five share a pitch and a volume, for `EntitySounds.Emit` draws them from the tick, the entity and the script, which are
-the same for all five. So it is five times one splash, louder than TF2's five. The slope of the same fault: any script one entity emits twice in a tick.
+the same for all five. So it is five times one splash, louder than TF2's five.
+
+**Fixed**: the splashes of a frame draw one after another from one stream (`Frame_ACorpseThatFallsIntoWater_SplashesFiveTimesEachItsOwn`). *Not looked at*: any
+other script that one entity emits twice in a tick. *Not listened to.*
 
 ## B1305 — Halloween's dead: a zombie blown to pieces, and the Bombinomicon's blast (2026-12-30) — OPEN
 
@@ -52630,7 +52663,7 @@ the networked velocity, which `IvpRagdollWorld` says of itself. So every corpse 
 4. And it is made with `burningplayer_corpse`, one frozen with `xms_icicle_impact_dryice`, one shocked with `electrocuted_red` or `_blue` (`:735-740`, `:928-940`), all on the ragdoll's origin, which nothing here created. `BurstEffects.AddCorpseEffects`, beside the decapitation's blood.
 
 **Beside TF2's film** (*measured*, `-vulkan`, tick 21414 on, a RED Soldier alight and then dead): the body has the same bright overlay, fading in again on the corpse, and the flames he leaves hang in the same place. The corpse's own flames are small (radius 1.5) and were seen on ours close up; on
-TF2's they could not be told from his. *Not seen beside TF2*: jarate, ice, electrocution; no demo here has them. *Not carried*: `drg_fiery_death` and the dissolve (`m_bBecomeAsh`), the two sounds; `cl_burninggibs`; a player's jarate on the extra models an item of his carries.
+TF2's they could not be told from his. *Not seen beside TF2*: jarate, ice, electrocution; no demo here has them. *Not carried*: the medic's charged death's sound; `cl_burninggibs`; a player's jarate on the extra models an item of his carries. The dissolve and the ash are B1303.
 **Tests**: `BurnSceneWiringTests`, `BurnClockTests`, `Fill_ACorpse_HasBurnedSinceItsDeathIfItDiedAlight`, `StepOver_ACorpseThatDiedAlightAndShocked_BurnsWhereItsBodyIs`, `MadeWith_ByItsFlagsAndTeam_IsTheEnginesList`.
 
 ## B1091 — a Caber that has gone off, a broken bottle and a bitten Sandvich were whole in the player's own hands (2026-12-27) — FIXED (branch `fix/b1091-caber-in-hand`)

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
@@ -816,6 +817,35 @@ public sealed class ImpactParticlesTests
 
         impacts.RunningSplashes.ShouldBe(1, "heard as one, whatever it makes");
         Quads(impacts.WithOver([], Frame(played, tick), map.Data())).Count.ShouldBe(quads * 6);
+    }
+
+    /// <summary>
+    /// A corpse that dissolves throws off its sparks and glows in each frame it is drawn (`C_EntityDissolve::DrawModel`, B1303), here half a second in: the
+    /// glows of the last tenth of a second and the sparks of the last half to one, as its host kept them.
+    /// </summary>
+    [Test]
+    public void StepOver_ACorpseThatDissolves_ThrowsOffWhatItsHostDrew()
+    {
+        byte[] demo = Scene.Tests.LoosePropFixture.DemoOfADeath(60f, 0f, gib: false, [("m_iDamageCustom", SceneRagdoll.PlasmaDamage)]);
+        ClientPhysicsLevel level = Scene.Tests.LoosePropFixture.World(Scene.Tests.LoosePropFixture.Silent()) with { Corpses = Scene.Tests.LoosePropFixture.JointedBodies() };
+        DemoMoments played = Hosted.On(demo, new DemoPlayback(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level) }, 0.25));
+        const int Halfway = Scene.Tests.LoosePropFixture.Death + 34;
+
+        for (int tick = Scene.Tests.LoosePropFixture.Death - 2; tick <= Halfway; tick++)
+        {
+            played.Run(tick, playing: true);
+            played.Playback.Render(ViewGates.Drawn);
+        }
+
+        (ImpactParticles impacts, _) = Presenter();
+        Map map = new();
+        ImpactFrame frame = Frame(played, Halfway) with { Host = played.Host, Effects = played.Host!.Effects };
+        impacts.StepOver(frame, map.Data());
+
+        impacts.RunningDissolves.ShouldBe(35);
+        Quads(impacts.WithOver([], frame, map.Data())).Count.ShouldBeGreaterThan(35 * 6, "three boxes, two tries each, two in three");
     }
 
     [TestCase(660, 1, TestName = "StepOver_ASparkTenSecondsOld_IsStillOffered")]

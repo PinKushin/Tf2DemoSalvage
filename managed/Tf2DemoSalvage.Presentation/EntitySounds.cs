@@ -22,6 +22,7 @@ public static class EntitySounds
     /// a physics impact, a sound patch — which only reads the deck (B503).
     /// </param>
     /// <param name="phase">Where on the client's frame it is made (B505).</param>
+    /// <param name="stream">What draws it, for one of several an entity makes in a tick (B1306); null for its own (<see cref="Stream"/>).</param>
     /// <returns>
     /// The sound, or null when no script declares the name — `GetParametersForSound` fails and nothing plays. An emitted
     /// raw name plays as itself (<see cref="PlaysDirectly"/>, B569).
@@ -33,7 +34,8 @@ public static class EntitySounds
         (float X, float Y, float Z) at,
         IReadOnlyDictionary<string, SoundScriptEntry> scripts,
         bool emitted,
-        ClientSoundPhase phase)
+        ClientSoundPhase phase,
+        UniformRandomStream? stream = null)
     {
         ArgumentNullException.ThrowIfNull(name);
 
@@ -47,7 +49,7 @@ public static class EntitySounds
             return null;
         }
 
-        return ExplosionSounds.FromWorldAt(entry, Stream(tick, entity), tick, at, emitted) with
+        return ExplosionSounds.FromWorldAt(entry, stream ?? Stream(tick, entity), tick, at, emitted) with
         {
             EntityIndex = entity,
             Order = new ClientSoundOrder(phase, 0, 0),
