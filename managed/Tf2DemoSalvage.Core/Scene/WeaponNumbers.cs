@@ -21,7 +21,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// a pipe (GRENADE_DEMOMAN)     49           53               52                  53
 /// </code>
 /// **The schema says which came yet**: `BAT_WOOD`, `GRENADE_STUNBALL`, `GRENADE_JAR` and `GRENADE_JAR_MILK` with a class of their own each. One more stood before the
-/// knife in July 2009 and was gone in January 2010; no weapon used it, and it is taken to have gone as the sword came (*interpolated*: no demo between is at hand).
+/// knife in July 2009 and was gone in January 2010; no weapon used it, and it is taken to have come with the wooden bat and gone as the sword came (*interpolated*, both: no demo between is at hand,
+/// nor one with the bat and no jar, February to May 2009). "July 2010" is where the milk came, and the demos on either side are of May and November.
 /// The protocol is 15 on both sides of three of these.
 /// </remarks>
 public sealed class WeaponNumbers
@@ -67,7 +68,8 @@ public sealed class WeaponNumbers
     {
         ArgumentNullException.ThrowIfNull(schema);
 
-        if (protocol > LastOldProtocol)
+        // One converted for today's TF2 (B1297) keeps its protocol and classes, and has the numbers of now with the objects' mode.
+        if (protocol > LastOldProtocol || ObjectNumbers.HaveMode(schema) is true)
         {
             return Todays;
         }
@@ -81,7 +83,7 @@ public sealed class WeaponNumbers
             now.Insert(now.IndexOf(Crowbar), Crowbar);
         }
 
-        return now.Count == Behind && now[^1] == Behind - 1 && now[Crowbar + 1] != Crowbar ? Todays : new WeaponNumbers([.. now]);
+        return now.SequenceEqual(Enumerable.Range(0, Behind)) ? Todays : new WeaponNumbers([.. now]);
     }
 
     /// <summary>A number of the demo's as TF2 has it now.</summary>

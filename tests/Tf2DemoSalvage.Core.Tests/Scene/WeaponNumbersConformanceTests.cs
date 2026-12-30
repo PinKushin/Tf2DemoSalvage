@@ -5,6 +5,7 @@ using System.Linq;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
+using Tf2DemoSalvage.TestSupport;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -50,6 +51,15 @@ public sealed class WeaponNumbersConformanceTests
         Of(classes, protocol).ShouldBeSameAs(WeaponNumbers.Todays);
     }
 
+    /// <summary>A demo of 2008 converted for today's TF2 (B1297) has the classes of then and the numbers of now, and tells by the mode its objects were given.</summary>
+    [Test]
+    public void Of_AConvertedDemo_IsTodays()
+    {
+        SendTable objects = new("DT_BaseObject", NeedsDecoder: true, [new SendProperty(SendPropType.Int, "m_iObjectMode", 0, string.Empty, 0f, 0f, 2, 0)]);
+
+        WeaponNumbers.Of(new DemoSchema([objects], [new ServerClass(0, Early, "DT_TFScattergun")]), 14).ShouldBeSameAs(WeaponNumbers.Todays);
+    }
+
     /// <summary>What names a weapon by its number is told anew, an explosion or a volley and an event, and nothing else of them.</summary>
     [Test]
     public void Now_AnEffectAndAnEventOf2008_NameTheRocketLauncher()
@@ -64,6 +74,59 @@ public sealed class WeaponNumbersConformanceTests
 
         IReadOnlyDictionary<string, object?> death = numbers.Now(new Dictionary<string, object?> { ["weaponid"] = (short)21, ["userid"] = (short)21 });
         (death["weaponid"], death["userid"]).ShouldBe(((short)22, (short)21));
+    }
+
+    /// <summary>A played demo hands on both, a rocket's blast and what an event says of it: 21 of 2008 is 22, and 21 with today's classes is left alone.</summary>
+    [TestCase("", 22)]
+    [TestCase(War + " CTFProjectile_JarMilk", 21)]
+    public void Play_ABlastAndADeathOfTheRocketLauncher_AreNumberedAsNow(string classes, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(classes);
+
+        const ushort Protocol = 15;
+        DemoSchema schema = new(
+            [SyntheticEffects.ExplosionTable],
+            [
+                new ServerClass(0, ExplosionFeed.EventClassName, SyntheticEffects.ExplosionTable.Name),
+                .. (Early + classes).Split(' ').Select(static (name, id) => new ServerClass(id + 1, name, SyntheticEffects.ExplosionTable.Name)),
+            ]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+        ServerInfoMessage server = new(
+            Protocol, ServerCount: 1, IsSourceTv: true, IsDedicated: true, MapCrc: 0, MaxClasses: (ushort)schema.ServerClasses.Count, MapHash: new byte[16],
+            PlayerSlot: 0, MaxPlayers: 24, IntervalPerTick: 0.015f, Platform: 'w', GameDirectory: "tf", Map: "cp_granary", Skybox: "sky", ServerName: "2008",
+            IsReplay: false);
+        byte[] blast = decoder.EncodeTempEntities(
+            [new DecodedTempEntity(0, 0f, SyntheticEffects.Properties(decoder, 0, new Dictionary<string, PropertyValue> { ["m_iWeaponID"] = PropertyValue.FromInt(21) }))],
+            reliable: false,
+            lengthBits: 0);
+        byte[] nobody = decoder.EncodeEntities([], [], isDelta: false, 0, out int bits);
+
+        using DemoHost host = new(
+            [
+                SyntheticDemo.Packet(Protocol, 0, server),
+                SyntheticDemo.DataTables(schema, Protocol),
+                SyntheticDemo.PacketAfter(
+                    server, 10,
+                    new PacketEntitiesMessage(
+                        MaxEntries: 64, IsDelta: false, DeltaFromTick: null, BaselineIndex: false, UpdatedEntries: 0, LengthBits: bits, UpdateBaseline: false, Body: nobody)),
+                SyntheticDemo.PacketAfter(
+                    server, 20,
+                    new TempEntitiesMessage(Count: 1, BodyBits: blast.Length * 8, Body: blast),
+                    new GameEventListMessage([new GameEventDefinition(1, "player_death", [new GameEventField("weaponid", GameEventValueType.Short)])]),
+                    new GameEventMessage(1, "player_death", new Dictionary<string, object?> { ["weaponid"] = (short)21 })),
+                SyntheticDemo.PacketAfter(server, 60),
+            ],
+            Protocol,
+            new ClientInterp(),
+            static _ => new ClientEntityList(static _ => false));
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.Effects.Explosions.All.ShouldHaveSingleItem().WeaponId.ShouldBe(expected);
+        host.HudHeard.Events.Single(static heard => heard.Name == "player_death").GetInt("weaponid").ShouldBe(expected);
     }
 
     private static WeaponNumbers Of(string classes, int protocol = 15) =>

@@ -22,9 +22,12 @@ public static class ObjectNumbers
     {
         ArgumentNullException.ThrowIfNull(schema);
 
-        return schema.FindTable("DT_BaseObject") is { } objects
-            && !objects.Properties.Any(static property => property.Name == "m_iObjectMode");
+        return HaveMode(schema) is false;
     }
+
+    /// <summary>Whether a demo's objects have a mode, as those of July 2010 on and of every converted demo (B1297) have; null for a schema without objects.</summary>
+    internal static bool? HaveMode(DemoSchema schema) =>
+        schema.FindTable("DT_BaseObject")?.Properties.Any(static property => property.Name == "m_iObjectMode");
 
     /// <summary>An old number as TF2 has it now.</summary>
     /// <param name="old">The number.</param>
