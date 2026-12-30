@@ -162,7 +162,7 @@ public sealed class ClientEntityPackets(
             preserved = PreserveBelow(preserved, index);
             if (decoded.UpdateType == EntityUpdateType.Delete)
             {
-                list.Remove(index);
+                list.Remove(index, clock.CurTime);
                 continue;
             }
 
@@ -230,6 +230,7 @@ public sealed class ClientEntityPackets(
 
                 entity.Building = SceneBuilding.IsBuilding(state.ClassName) ? new ClientBuilding() : null;
                 entity.Dispenser = ClientDispenser.Is(state.ClassName) ? new ClientDispenser() : null;
+                entity.Sentry = state.ClassName == SceneBuilding.SentrygunClass ? new ClientSentry() : null;
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -329,8 +330,13 @@ public sealed class ClientEntityPackets(
             if (held == entity.IsDormant)
             {
                 ClientEntityList.NotifyShouldTransmit(entity, transmit: held);
-                if (!held)
+                if (held)
                 {
+                    entity.Sentry?.Awake(list, entity);
+                }
+                else
+                {
+                    list.SentryShields.Unlink(entity);
                     entity.Minigun?.Dormant(list, entity);
                     entity.Flamethrower?.Dormant(list, entity);
                 }
@@ -539,6 +545,7 @@ public sealed class ClientEntityPackets(
         }
 
         entity.Dispenser?.Receive(state, table, sent.HealingTargets);
+        entity.Sentry?.Receive(state);
 
         if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {

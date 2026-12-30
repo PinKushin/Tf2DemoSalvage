@@ -1388,6 +1388,37 @@ public sealed class BurstEffectsStepTests
     }
 
     /// <summary>
+    /// B1310: a wrangled sentry's beam ends each frame where its think put the end, its team's color at point 2 (`c_obj_sentrygun.cpp:285`, `:445`); without
+    /// the sentry it keeps what it had.
+    /// </summary>
+    [Test]
+    public void StepOver_AWrangledSentrysBeam_EndsWhereItsThinkPutIt()
+    {
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        entities.Create(1);
+        entities.Create(Scout).Builder = 1;
+        ClientEntity gun = entities.Get(Scout)!;
+        gun.Sentry = new ClientSentry { Sent = new SentrySent(Controlled: true, ShieldLevel: 0, UpgradeLevel: 1, Enemy: 1, AutoAim: null) };
+        gun.Model = new ModelFacts([], StaticProp: false, SequenceLoops: null) { LookupAttachment = static _ => 2, AttachmentCount = 2 };
+        gun.Sentry.DataChanged(entities, gun, 1f);
+        feeds.Dispatches.Create(Scout, "rocketjump_smoke", 4, 2, 100, whoeverWatches: true, laser: (255f, 0f, 0f));
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Numbered[(Scout, 2)] = ParticleControlPoint.Unoriented(new Vector3(0f, 0f, 30f));
+
+        Ends(0.02f, 100).ShouldBe([(1, new Vector3(50f, 0f, 0f)), (2, new Vector3(255f, 0f, 0f))]);
+        Ends(0.02f, 101).ShouldBe([(1, new Vector3(75f, 0f, 0f)), (2, new Vector3(255f, 0f, 0f))]);
+
+        IEnumerable<(int, Vector3)> Ends(float frameTime, int tick)
+        {
+            gun.Sentry.Think(entities, gun, frameTime, static handle => handle, static (_, _, _) => new Vector3(100f, 0f, 0f));
+            bursts.StepOver(Frame(Timeline(), tick) with { Effects = feeds, Entities = entities }, World());
+
+            return bursts.Bursts.ShouldHaveSingleItem().Points.ShouldNotBeNull().Select(static one => (one.Point, one.At.At));
+        }
+    }
+
+    /// <summary>
     /// B1102: a robot's eye has its color at control point 1 (`c_tf_player.cpp:10636`), and one put out is gone with its particles
     /// (`StopParticlesNamed( …, bForceRemoveInstantly )`, `particle_property.cpp:373-383`), where one that is stopped lives them out.
     /// </summary>

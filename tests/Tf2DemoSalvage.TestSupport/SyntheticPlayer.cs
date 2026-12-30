@@ -3107,7 +3107,12 @@ internal static class SyntheticPlayer
     /// <returns>A demo's bytes.</returns>
     /// <param name="old">Whether objects have no mode and a sentry is 3, as before July 2010 (B1299); where it is said at all one is also said to be destroyed, as 3.</param>
     /// <param name="own">The entities whose handles are in the builder's own `player_object_array`, who is then an Engineer; null sends neither.</param>
-    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null, bool? old = null, IReadOnlyList<int>? own = null)
+    /// <param name="wrangled">
+    /// The ticks a Wrangler has the sentry from and till, its shield 20 ticks longer, its enemy the builder himself; the sentry is then finished and at
+    /// level 1, the demo ends 100 ticks on; null for a demo that has no such fields.
+    /// </param>
+    public static byte[] DemoWithBuilding(
+        (int Tick, float X)? rebuilt = null, bool? old = null, IReadOnlyList<int>? own = null, (int From, int Till)? wrangled = null)
     {
         string mode = old == true ? "m_iNoMode" : "m_iObjectMode";
         const int BuilderClassId = PlayerClassId;
@@ -3152,6 +3157,9 @@ internal static class SyntheticPlayer
                 NeedsDecoder: true,
                 [
                     Int("m_iAmmoShells", bits: 16), Int("m_iAmmoRockets", bits: 16), Table("baseclass", "DT_BaseObject"),
+                    .. wrangled is null
+                        ? (SendProperty[])[]
+                        : [UnsignedInt("m_bPlayerControlled", bits: 1), UnsignedInt("m_nShieldLevel", bits: 4), UnsignedInt("m_hEnemy", bits: 21)],
                 ]),
         ];
 
@@ -3191,8 +3199,8 @@ internal static class SyntheticPlayer
                 ["m_bDisabled"] = PropertyValue.FromInt(1),
 
                 // A handle is the slot in the low 11 bits and a serial above; entity 1's serial is 0.
-                ["m_hBuilder"] = PropertyValue.FromInt(1),
-                ["m_iUpgradeLevel"] = PropertyValue.FromInt(3),
+                ["m_hBuilder"] = wrangled is null ? PropertyValue.FromInt(1) : LoadoutHandle(1),
+                ["m_iUpgradeLevel"] = PropertyValue.FromInt(wrangled is null ? 3 : 1),
                 ["m_iUpgradeMetal"] = PropertyValue.FromInt(197),
                 ["m_iUpgradeMetalRequired"] = PropertyValue.FromInt(200),
                 [mode] = PropertyValue.FromInt(1),
@@ -3239,6 +3247,27 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol, again.Tick, Snapshot([Sentry(again.X) with { SerialNumber = 56 }], 100)));
             commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, again.Tick + 10, Snapshot([], again.Tick)));
+        }
+
+        if (wrangled is { } held)
+        {
+            // Entity 1's serial is its index, as every entity's of `Entity`.
+            int before = 100;
+            foreach ((int tick, int controlled, int shield) in
+                ((int, int, int)[])[(held.From, 1, 1), (held.Till, 0, 1), (held.Till + 20, 0, 0), (held.Till + 100, 0, 0)])
+            {
+                commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, Snapshot(
+                    [
+                        Entity(decoder, SentrygunClassId, 55, new Dictionary<string, PropertyValue>
+                        {
+                            ["m_bPlayerControlled"] = PropertyValue.FromInt(controlled),
+                            ["m_nShieldLevel"] = PropertyValue.FromInt(shield),
+                            ["m_hEnemy"] = LoadoutHandle(1),
+                        }) with { UpdateType = EntityUpdateType.Delta },
+                    ],
+                    before)));
+                before = tick;
+            }
         }
 
         if (old is not null)

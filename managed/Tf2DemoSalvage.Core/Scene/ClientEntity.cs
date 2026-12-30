@@ -1389,6 +1389,9 @@ public sealed class ClientEntity
     /// <summary>A dispenser's beams; null for anything else (B1308).</summary>
     public ClientDispenser? Dispenser { get; internal set; }
 
+    /// <summary>A sentry gun's laser and shield; null for anything else (B1310).</summary>
+    public ClientSentry? Sentry { get; internal set; }
+
     /// <summary>
     /// A sentry gun's, dispenser's or teleporter's `m_hBuilder`, resolved: a sentry's `GetOwner()`, and whose attack2 may pick it
     /// up (B947).

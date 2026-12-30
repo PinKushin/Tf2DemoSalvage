@@ -984,7 +984,7 @@ public sealed partial class DemoHost : IDisposable
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
         Entities?.PerformThinkFunctions(
-            frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames);
+            frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames, this);
         foreach (NearMiss miss in Entities?.NearMisses ?? [])
         {
             Entities!.TempEntities?.NearMiss(this, miss);

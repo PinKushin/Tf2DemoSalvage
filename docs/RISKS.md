@@ -48481,12 +48481,17 @@ the same for all five. So it is five times one splash, louder than TF2's five.
 **Fixed**: the splashes of a frame draw one after another from one stream (`Frame_ACorpseThatFallsIntoWater_SplashesFiveTimesEachItsOwn`). *Not looked at*: any
 other script that one entity emits twice in a tick. *Not listened to.*
 
-## B1310 — effects TF2's client makes by itself: the ones still missing (2026-12-30) — OPEN
+## B1310 — effects TF2's client makes by itself: the ones still missing (2026-12-30) — OPEN, gated parts merge (D278): the Wrangler built (branch `fix/b1310-wrangler`)
+
+**Built, the Wrangler** (`ClientSentry`, `SentryShields`, `SentryLaser`): the laser from the sentry to what stops its line, whose end goes 25 times the
+frame's length of the way there each frame and starts from the world's origin the first time (`c_obj_sentrygun.cpp:408-446`); the shield, a model that
+fades in a second, and its glow (`:328-369`). **The laser's dot is not drawn on purpose**: `CLaserDot::ShouldDraw` answers false
+(`tf_weapon_laser_pointer.h:39`), so TF2 keeps it out of the leaf system (`c_baseentity.cpp:1422-1430`) and its own `DrawModel` never runs.
+*Interpolated*: a shield whose sentry leaves the PVS or is destroyed stays where it last stood, as its place is not worked out again once it is unlinked.
 
 From a list of every quoted name in the client's and shared sources of `source-sdk-2013` that a shipped `.pcf` defines, less those our sources name (B1308
 made the commonest). Each is *read* as to where it is made and not further:
-- the Wrangler's laser, whose end is a trace a frame, and its shield, a model that fades and a glow (`c_obj_sentrygun.cpp:247-360`, `:405-455`); the light
-  that turns on a mini-sentry (`cart_flashinglight`, `:372-392`);
+- the light that turns on a mini-sentry (`cart_flashinglight`, `c_obj_sentrygun.cpp:371-403`);
 - a medic's panel of callers and his automatic ones (`tf_hud_mediccallers.cpp`, `tf_weapon_medigun.cpp:2497-2560`);
 - the bubble over one who waits for a taunt partner (`speech_taunt_*`, `c_tf_player.cpp:8230-8262`), over a fallen player to be revived in Mann vs. Machine
   (`speech_revivecall`, `tf_revive.cpp`), a duel's and a birthday's marks (`:5455-5503`);
