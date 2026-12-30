@@ -201,7 +201,9 @@ public sealed class CommandLineTests
 
     /// <summary>`--mend` writes a demo, so it wants a path, and it is no compile (D309).</summary>
     [TestCase("-o", new[] { "a.dem", "-m" })]
-    [TestCase("two different", new[] { "a.dem", "-m", "-c", "-o", "b.dem" })]
+    [TestCase("no other form", new[] { "a.dem", "-m", "-c", "-o", "b.dem" })]
+    [TestCase("no other form", new[] { "a.dem", "-m", "-t", "-o", "b.dem" })]
+    [TestCase("no other form", new[] { "a.dem", "-m", "-e", "-o", "b.dem" })]
     public void Parse_MendWithoutAPathOrWithCompile_IsRefused(string refused, string[] arguments) =>
         CommandLine.Parse(arguments).Error.ShouldNotBeNull().ShouldContain(refused);
 

@@ -24,14 +24,15 @@ public static class TwoWriterDemo
     /// <returns>Its bytes.</returns>
     /// <remarks>The two servers' names are of one length, or their tables' sizes would differ by it as well.</remarks>
     public static byte[] Bytes(int longer) =>
-        [.. Recording("former server",Math.Max(0, -longer), "Alice")[..Seam], .. Recording(Second, Math.Max(0, longer), "Bob")[Seam..]];
+        [.. Recording("former server", Math.Max(0, -longer), "Alice")[..Seam], .. Recording(Second, Math.Max(0, longer), "Bob")[Seam..]];
 
     /// <summary>One server's recording: its scene list crosses the seam, and one name before it is so many bytes longer.</summary>
     /// <param name="server">The server's name.</param>
     /// <param name="longer">How many bytes longer.</param>
     /// <param name="player">Whom its player list has.</param>
+    /// <param name="scenes">How many names its scene list has, some 27 bytes each.</param>
     /// <returns>Its bytes.</returns>
-    public static byte[] Recording(string server, int longer, string player)
+    public static byte[] Recording(string server, int longer, string player, int scenes = 4000)
     {
         ArgumentNullException.ThrowIfNull(player);
 
@@ -47,7 +48,7 @@ public static class TwoWriterDemo
                 0,
                 ("downloadables", [("a" + new string('x', 500 + longer), null)]),
                 (RosterBuilder.TableName, [("0", person), ("1", television)]),
-                ("Scenes", [.. Enumerable.Range(0, 4000).Select(static scene => (SceneName(scene), (byte[]?)null))]),
+                ("Scenes", [.. Enumerable.Range(0, scenes).Select(static scene => (SceneName(scene), (byte[]?)null))]),
                 ("ServerMapCycle", [(server, null)])),
             Print(server, 0) with { Type = DemoCommandType.Signon },
             new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty),

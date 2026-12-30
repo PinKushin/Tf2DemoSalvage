@@ -209,9 +209,14 @@ public sealed record CommandLine
             return Invalid("--compile needs -o: a demo cannot go to standard output");
         }
 
-        if (mend && (outputPath is null || compile))
+        if (mend && (compile || entities || format != OutputFormat.Dump))
         {
-            return Invalid(compile ? "--mend and --compile are two different things to do" : "--mend needs -o: a demo cannot go to standard output");
+            return Invalid("--mend writes a demo and goes with no other form of output");
+        }
+
+        if (mend && outputPath is null)
+        {
+            return Invalid("--mend needs -o: a demo cannot go to standard output");
         }
 
         return new CommandLine

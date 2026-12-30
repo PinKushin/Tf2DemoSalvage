@@ -56,37 +56,67 @@ public static class DemoStringTables
         return tables;
     }
 
-    /// <summary>Writes a block at the layout <see cref="Read"/> reads, with no client-side entries.</summary>
-    /// <param name="tables">The tables, in order.</param>
-    /// <returns>The command's payload.</returns>
-    public static byte[] Write(IReadOnlyList<DemoStringTable> tables)
+    /// <summary>A block without the user data of some of its entries, every other bit as it was (B1294).</summary>
+    /// <param name="payload">The command's payload.</param>
+    /// <param name="drop">Whether an entry's data goes: its table, its place in it and its data.</param>
+    /// <returns>The new payload; null where the tables do not end where the payload does.</returns>
+    /// <exception cref="System.IO.EndOfStreamException">The block ends inside a table.</exception>
+    /// <exception cref="System.IO.InvalidDataException">A length in it is longer than the block.</exception>
+    /// <remarks>Copied and not written from what was read, since a name's bytes need be no text at all.</remarks>
+    internal static byte[]? WithoutData(ReadOnlySpan<byte> payload, Func<string, int, byte[], bool> drop)
     {
-        ArgumentNullException.ThrowIfNull(tables);
+        ArgumentNullException.ThrowIfNull(drop);
 
+        BitReader reader = new(payload);
         BitWriter writer = new();
-        writer.Write((uint)tables.Count, 8);
+        int copied = 0;
+        int tableCount = reader.ReadByte();
 
-        foreach (DemoStringTable table in tables)
+        for (int table = 0; table < tableCount; table++)
         {
-            writer.WriteString(table.Name);
-            writer.Write((uint)table.Entries.Count, 16);
+            string name = NetBitReading.ReadString(ref reader);
+            Entries(ref reader, writer, payload, ref copied, (index, data) => drop(name, index, data));
 
-            foreach (StringTableEntry entry in table.Entries)
+            if (reader.ReadBit())
             {
-                writer.WriteString(entry.Text ?? string.Empty);
-                writer.WriteBit(entry.UserData.Count > 0);
-
-                if (entry.UserData.Count > 0)
-                {
-                    writer.Write((uint)entry.UserData.Count, 16);
-                    writer.WriteBytes([.. entry.UserData]);
-                }
+                // The client's own.
+                Entries(ref reader, writer, payload, ref copied, static (_, _) => false);
             }
-
-            writer.WriteBit(false);
         }
 
+        if ((reader.BitsRead + 7) / 8 != payload.Length)
+        {
+            return null;
+        }
+
+        Append(writer, payload, copied, reader.BitsRead);
         return writer.Build();
+    }
+
+    private static void Entries(
+        ref BitReader reader, BitWriter writer, ReadOnlySpan<byte> payload, ref int copied, Func<int, byte[], bool> drop)
+    {
+        int count = (int)reader.ReadUInt32(16);
+
+        for (int index = 0; index < count; index++)
+        {
+            _ = NetBitReading.ReadStringBytes(ref reader);
+            int flag = reader.BitsRead;
+
+            if (reader.ReadBit() && drop(index, NetBitReading.CopyBits(ref reader, (int)reader.ReadUInt32(16) * 8)))
+            {
+                Append(writer, payload, copied, flag);
+                writer.WriteBit(false);
+                copied = reader.BitsRead;
+            }
+        }
+    }
+
+    private static void Append(BitWriter writer, ReadOnlySpan<byte> from, int start, int end)
+    {
+        BitReader reader = new(from[(start / 8)..]);
+        _ = NetBitReading.CopyBits(ref reader, start % 8);
+        writer.AppendBits(NetBitReading.CopyBits(ref reader, end - start), end - start);
     }
 
     /// <summary>Every table in the block, as the create that would have built it.</summary>

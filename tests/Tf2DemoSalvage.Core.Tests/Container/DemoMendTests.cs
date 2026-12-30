@@ -16,7 +16,6 @@ namespace Tf2DemoSalvage.Core.Tests.Container;
 /// </summary>
 public sealed class DemoMendTests
 {
-
     private static (DemoMend? Mend, byte[] Read) Open(byte[] file)
     {
         string path = Path.GetTempFileName();
@@ -71,13 +70,70 @@ public sealed class DemoMendTests
         off.ShouldBeLessThanOrEqualTo(longer > 0 ? (longer / 26) + 2 : 1);
     }
 
-    /// <summary>The header's count of its load data is what the mended file has, as `ReadDemoHeader`'s readers take it.</summary>
+    /// <summary>
+    /// A block goes by between the seam and the break, and a byte put in at its end would fall in a table's count: the seam is the block before it.
+    /// </summary>
     [Test]
-    public void OpenRead_AMendedDemo_StatesItsLoadDatasLength()
+    public void OpenRead_WithTheSeamABlockEarlier_FindsIt()
     {
-        byte[] damaged = Bytes(-1);
-        int signon = Commands(Recording(Second, 0, "Bob")).FindIndex(static command => command.Type == DemoCommandType.SyncTick);
-        BitConverter.TryWriteBytes(damaged.AsSpan(1068), Length(Recording(Second, 0, "Bob"), signon));
+        const int Scenes = 4750;
+        int end = TablesEnd(Recording(Second, 0, "Bob", Scenes));
+
+        // `ServerMapCycle`'s last 16 bytes are the server's name, its bits and a byte of the count before it.
+        int longer = (2 * Seam) + 16 - end;
+        longer.ShouldBeGreaterThan(0, "the control: the tables can be made to end just behind the second block");
+        byte[] second = Recording(Second, longer, "Bob", Scenes);
+        TablesEnd(second).ShouldBe((2 * Seam) + 16);
+        byte[] damaged = [.. Recording("former server", longer + 1, "Alice", Scenes)[..Seam], .. second[Seam..]];
+
+        (DemoMend? mend, byte[] read) = Open(damaged);
+
+        mend.ShouldNotBeNull().Missing.ShouldBe(1);
+        IReadOnlyList<DemoStringTable> tables =
+            DemoStringTables.Read(Commands(read).Single(static command => command.Type == DemoCommandType.StringTables).Payload.Span);
+        tables[3].Entries.ShouldHaveSingleItem().Text.ShouldBe(Second);
+        tables[2].Entries.Select(static (entry, scene) => entry.Text == SceneName(scene)).Count(static right => !right).ShouldBeLessThanOrEqualTo(1);
+
+        static int TablesEnd(byte[] file) => DemoHeader.SizeBytes + Commands(file)
+            .TakeWhile(static command => command.Type is DemoCommandType.Signon or DemoCommandType.StringTables)
+            .Take(2)
+            .Sum(static command => 5 + command.Prologue.Length + 4 + command.Payload.Length);
+    }
+
+    /// <summary>A demo player reopens its file to resume, and each time has the mended commands.</summary>
+    [Test]
+    public void ReadFile_OfADamagedDemo_GivesTheMendedCommandsEachTime()
+    {
+        string path = Path.GetTempFileName();
+
+        try
+        {
+            File.WriteAllBytes(path, Bytes(2));
+            int whole = Commands(Recording(Second, 0, "Bob")).Count;
+            IEnumerable<DemoCommand> commands = DemoCommandReader.ReadFile(path);
+
+#pragma warning disable CA1851 // Reopening is what is tested.
+            commands.Count().ShouldBe(whole);
+            commands.Count().ShouldBe(whole);
+#pragma warning restore CA1851
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// The header's count of its load data is what the mended file has, as `ReadDemoHeader`'s readers take it, whichever of the two servers wrote the header.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OpenRead_AMendedDemo_StatesItsLoadDatasLength(bool second)
+    {
+        byte[] damaged = Bytes(400);
+        byte[] writer = second ? Recording(Second, 400, "Bob") : Recording("former server", 0, "Alice");
+        int signon = Commands(writer).FindIndex(static command => command.Type == DemoCommandType.SyncTick);
+        BitConverter.TryWriteBytes(damaged.AsSpan(1068), Length(writer, signon));
 
         (_, byte[] read) = Open(damaged);
 
@@ -137,6 +193,11 @@ public sealed class DemoMendTests
         byte[] end = new byte[10];
         mended.ReadExactly(end);
         end.ShouldBe(whole[^10..]);
+        mended.ReadByte().ShouldBe(-1);
+
+        Should.Throw<IOException>(() => mended.Seek(-1, SeekOrigin.Begin));
+        mended.Seek(1, SeekOrigin.Begin);
+        mended.ReadByte().ShouldBe(whole[1]);
     }
 
     /// <summary>A mended copy is a new file; one that is there is not written over, and a whole demo gives none.</summary>
@@ -156,11 +217,14 @@ public sealed class DemoMendTests
 
             DemoFile.WriteMended(damaged, target).ShouldNotBeNull();
             File.ReadAllBytes(target).ShouldBe(DemoFile.ReadAllBytes(damaged, out _));
-            File.ReadAllBytes(damaged).ShouldBe(Bytes(-1),"the damaged file is left as it is");
+            File.ReadAllBytes(damaged).ShouldBe(Bytes(-1), "the damaged file is left as it is");
             DemoFile.ReadAllBytes(target, out DemoMend? again).ShouldBe(File.ReadAllBytes(target));
             again.ShouldBeNull("a mended copy needs no mending");
 
+            File.WriteAllText(target, "another file");
             Should.Throw<IOException>(() => DemoFile.WriteMended(damaged, target));
+            File.ReadAllText(target).ShouldBe("another file");
+            Directory.GetFiles(folder).Length.ShouldBe(3, "no part of a copy is left");
         }
         finally
         {
@@ -168,12 +232,20 @@ public sealed class DemoMendTests
         }
     }
 
-    /// <summary>What <see cref="DemoStringTables.Read"/> reads is written back to the same bytes.</summary>
+    /// <summary>With nothing dropped a block is its own bytes, a name in no UTF-8 too; with one entry's data dropped it is the block without that data.</summary>
     [Test]
-    public void Write_ABlockThatWasRead_IsTheSameBytes()
+    public void WithoutData_ABlock_IsTheSameBytesButForWhatIsDropped()
     {
-        byte[] block = SyntheticDemo.StringTablesBlock(("instancebaseline", [("12", [1, 2, 3]), ("13", null)]), ("Scenes", [("a.vcd", null)]), ("empty", []));
+        byte[] block = SyntheticDemo.StringTablesBlock(("instancebaseline", [("12", [1, 2, 3]), ("13", [4])]), ("Scenes", [("a.vcd", null)]), ("empty", []));
+        byte[] without = SyntheticDemo.StringTablesBlock(("instancebaseline", [("12", [1, 2, 3]), ("13", null)]), ("Scenes", [("a.vcd", null)]), ("empty", []));
+        block[5] = without[5] = 0xE9;
 
-        DemoStringTables.Write(DemoStringTables.Read(block)).ShouldBe(block);
+        DemoStringTables.WithoutData(block, static (_, _, _) => false).ShouldBe(block);
+        DemoStringTables.WithoutData(block, static (_, index, data) => index == 1 && data is [4]).ShouldBe(without);
     }
+
+    /// <summary>Tables that end before their payload does were not read as they were written.</summary>
+    [Test]
+    public void WithoutData_TablesEndingEarly_IsNull() =>
+        DemoStringTables.WithoutData([.. SyntheticDemo.StringTablesBlock(("Scenes", [("a.vcd", null)])), 0], static (_, _, _) => false).ShouldBeNull();
 }

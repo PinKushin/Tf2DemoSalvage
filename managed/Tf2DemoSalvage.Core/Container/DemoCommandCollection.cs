@@ -17,9 +17,6 @@ namespace Tf2DemoSalvage.Core.Container;
 /// </remarks>
 public sealed class DemoCommandCollection : IReadOnlyCollection<DemoCommand>
 {
-    /// <summary>Read-ahead for the file stream; the reader asks for a few bytes at a time.</summary>
-    private const int BufferBytes = 1 << 16;
-
     private readonly Func<Stream> _open;
 
     private DemoCommandCollection(Func<Stream> open, DemoHeader header)
@@ -73,11 +70,11 @@ public sealed class DemoCommandCollection : IReadOnlyCollection<DemoCommand>
     public static DemoCommandCollection Open(string path, bool mended = false)
     {
         DemoMend? mend = null;
-        using Stream stream = mended ? DemoFile.OpenRead(path, out mend) : OpenRead(path);
+        using Stream stream = mended ? DemoFile.OpenRead(path, out mend) : DemoFile.OpenRead(path, mend: null);
         byte[] header = new byte[DemoHeader.SizeBytes];
         int read = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
 
-        DemoCommandCollection file = new(() => mended ? DemoFile.OpenRead(path) : OpenRead(path), DemoHeader.Parse(header.AsSpan(0, read))) { Mend = mend };
+        DemoCommandCollection file = new(() => DemoFile.OpenRead(path, mend), DemoHeader.Parse(header.AsSpan(0, read))) { Mend = mend };
 
         foreach (DemoCommand _ in DemoCommandReader.Read(
             stream, (start, reason) => (file._tailStart, file.Truncated) = (DemoHeader.SizeBytes + start, reason)))
@@ -102,7 +99,4 @@ public sealed class DemoCommandCollection : IReadOnlyCollection<DemoCommand>
 
     /// <inheritdoc/>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-
-    private static FileStream OpenRead(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferBytes, FileOptions.SequentialScan);
 }

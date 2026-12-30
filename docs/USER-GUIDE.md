@@ -454,7 +454,7 @@ viewer plays up to that place and ends there, as TF2 does. Another copy of the f
 and the log says why.
 
 **The status bar says *mended*.** The file is damaged in a way the viewer can put right: two servers recorded into it at once, so that a few bytes near its
-start are lost or doubled. It plays whole. A lost byte is stood in for by a `?` in one of the game's own names, and the list of players near the start of the file is left
+start are lost or doubled. It plays whole. A lost byte is stood in for, so that one or two of the game's own names have a wrong letter, and the list of players near the start of the file is left
 out, since it is the other server's: whoever joined after the recording began has his name, and one who was there before has none. File > Save mended copy writes
 the mended demo to a new file, which other programs can read. The damaged file is never changed.
 

@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Core.Container;
 public static class DemoCommandReader
 {
     /// <summary>Command header size at demo protocol 3: one type byte plus an int32 tick.</summary>
-    private const int CommandHeaderBytes = 5;
+    internal const int CommandHeaderBytes = 5;
 
     /// <summary>
     /// <c>democmdinfo_t</c> at demo protocol 3: one <c>Split_t</c> of an int32 flags field plus
@@ -103,12 +103,14 @@ public static class DemoCommandReader
     public static IEnumerable<DemoCommand> ReadFile(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return ReadFileCore(path);
+
+        // Looked for once and not at each reopening: a repair reads and writes the string tables.
+        return ReadFileCore(path, new Lazy<DemoMend?>(() => DemoFile.MendOf(path)));
     }
 
-    private static IEnumerable<DemoCommand> ReadFileCore(string path)
+    private static IEnumerable<DemoCommand> ReadFileCore(string path, Lazy<DemoMend?> mend)
     {
-        using Stream stream = DemoFile.OpenRead(path);
+        using Stream stream = DemoFile.OpenRead(path, mend.Value);
         stream.Seek(DemoHeader.SizeBytes, SeekOrigin.Begin);
         foreach (DemoCommand command in ReadStream(stream, null))
         {
@@ -273,7 +275,7 @@ public static class DemoCommandReader
     }
 
     /// <summary>The bytes between a command's header and its length or payload.</summary>
-    private static int PrologueBytes(DemoCommandType type) => type switch
+    internal static int PrologueBytes(DemoCommandType type) => type switch
     {
         DemoCommandType.Signon or DemoCommandType.Packet => CommandInfoBytes + SequenceNumberBytes,
 

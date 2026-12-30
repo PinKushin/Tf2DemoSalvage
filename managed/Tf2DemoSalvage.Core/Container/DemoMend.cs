@@ -15,8 +15,8 @@ namespace Tf2DemoSalvage.Core.Container;
 /// *Measured* on the i46 LAN's archive: four files, 1 byte short, 1 short, 2 too many and 462 too many, each at 458,752.
 ///
 /// **Told from the file alone.** The commands after the tables are looked for near where they should be, by whether they run on
-/// to `dem_synctick` and a packet; how far off they are is how many bytes are missing or too many, and the last multiple of the
-/// block before the break is where. The repair stands only if the tables then read through.
+/// to `dem_synctick` and a packet; how far off they are is how many bytes are missing or too many. The seam is the last multiple of
+/// the block before the break from which the tables then read through and end where those commands begin.
 ///
 /// **The player list goes** (D309), all but SourceTV: it was the first writer's, and the packets are the second's. Those who join
 /// later are named by the updates in the packets; nobody is given another match's name.
@@ -32,18 +32,21 @@ public sealed class DemoMend
     private const int Reach = 4096;
 
     /// <summary>What of the load data after the tables is read to follow its commands.</summary>
-    private const int Following = 1 << 18;
+    private const int ReadAhead = 1 << 18;
 
-    /// <summary>A signon's bytes before its payload: the type, the tick, `democmdinfo_t`, two sequence numbers and the length.</summary>
-    private const int SignonHead = 1 + 4 + 76 + 8 + 4;
+    /// <summary>More commands than any load data has: a file made of empty ones is not walked to its end.</summary>
+    private const int MostCommands = 4096;
 
-    /// <summary>`dem_stringtables`' bytes before its payload: the type, the tick and the length.</summary>
-    private const int TablesHead = 1 + 4 + 4;
+    /// <summary>More than any tables take, which are some 320 KB in the files at hand: a longer one is a stranger's number.</summary>
+    private const int MostTables = 1 << 23;
+
+    /// <summary>A payload's length, before it.</summary>
+    private const int LengthBytes = 4;
 
     /// <summary>The header's last field.</summary>
-    private const int SignonLengthOffset = DemoHeader.SizeBytes - 4;
+    private const int SignonLengthOffset = DemoHeader.SizeBytes - LengthBytes;
 
-    /// <summary>What stands for a byte that is lost: it can end no string and begin none.</summary>
+    /// <summary>What stands for a byte that is lost. The tables are a bit stream, so it can fall across two characters of a name.</summary>
     private const byte Lost = (byte)'?';
 
     private readonly byte[] _start;
@@ -80,28 +83,30 @@ public sealed class DemoMend
         ArgumentNullException.ThrowIfNull(file);
 
         long at = DemoHeader.SizeBytes;
-        long tablesAt = 0, payloadAt = 0;
+        long payloadAt = 0;
         DemoCommandType last = default;
 
-        while (Step(file, at) is { } step)
+        for (int commands = 0; commands < MostCommands && LoadData(file, at) is { } step; commands++)
         {
-            if (step.Type is not (DemoCommandType.Signon or DemoCommandType.DataTables or DemoCommandType.StringTables))
-            {
-                // The load data runs through to what follows it.
-                return null;
-            }
-
-            (tablesAt, payloadAt, last) = (at, step.PayloadAt, step.Type);
+            (payloadAt, last) = (step.PayloadAt, step.Type);
             at = step.Next;
         }
 
-        if (last != DemoCommandType.StringTables)
+        // Behind whole tables stand more signons, so load data that runs through does not end with them.
+        if (last != DemoCommandType.StringTables || at - payloadAt > MostTables || FollowingAt(file, at) is not { } following)
         {
             return null;
         }
 
-        long seam = at / WriteBlock * WriteBlock;
-        return seam > payloadAt && Off(file, at) is { } off ? Splice(file, tablesAt, payloadAt, seam, at + off, -off) : null;
+        for (long seam = at / WriteBlock * WriteBlock; seam > payloadAt; seam -= WriteBlock)
+        {
+            if (Splice(file, payloadAt, seam, following.At, (int)(at - following.At), following.SyncTickAt) is { } mend)
+            {
+                return mend;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The repaired demo, read through the file.</summary>
@@ -109,83 +114,82 @@ public sealed class DemoMend
     /// <returns>A read-only stream that can be sought.</returns>
     public Stream Over(Stream file) => new Joined(_start, file, _resume);
 
-    /// <summary>One command's kind and extent; null where none stands whole.</summary>
-    private static (DemoCommandType Type, long PayloadAt, long Next)? Step(Stream file, long at)
+    /// <summary>The bytes before a command's payload.</summary>
+    private static int HeadBytes(DemoCommandType type) =>
+        DemoCommandReader.CommandHeaderBytes + DemoCommandReader.PrologueBytes(type) + LengthBytes;
+
+    /// <summary>A command of the load data: its kind and extent. Null where another kind stands, or none whole.</summary>
+    private static (DemoCommandType Type, long PayloadAt, long Next)? LoadData(Stream file, long at)
     {
-        byte[] head = BytesAt(file, at, SignonHead);
+        byte[] head = BytesAt(file, at, HeadBytes(DemoCommandType.Signon));
+        DemoCommandType type = head.Length > 0 ? (DemoCommandType)head[0] : default;
 
-        if (head.Length < TablesHead)
+        if (type is not (DemoCommandType.Signon or DemoCommandType.DataTables or DemoCommandType.StringTables) || head.Length < HeadBytes(type))
         {
             return null;
         }
 
-        DemoCommandType type = (DemoCommandType)head[0];
+        int length = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(HeadBytes(type) - LengthBytes));
+        long payload = at + HeadBytes(type);
 
-        if (type is not (DemoCommandType.Signon or DemoCommandType.DataTables or DemoCommandType.StringTables))
-        {
-            return Enum.IsDefined(type) ? (type, at, at) : null;
-        }
-
-        int before = type == DemoCommandType.Signon ? SignonHead : TablesHead;
-
-        if (head.Length < before)
-        {
-            return null;
-        }
-
-        int length = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(before - 4));
-        long next = at + before + length;
-
-        return length < 0 || next > file.Length ? null : (type, at + before, next);
+        return length < 0 || payload + length > file.Length ? null : (type, payload, payload + length);
     }
 
-    /// <summary>How far from <paramref name="stated"/> the commands after the tables stand; null where none do.</summary>
-    private static int? Off(Stream file, long stated)
+    /// <summary>
+    /// Where the commands after the tables stand, near <paramref name="stated"/>, and where their `dem_synctick`; null where none do.
+    /// </summary>
+    private static (long At, long SyncTickAt)? FollowingAt(Stream file, long stated)
     {
         long from = Math.Max(DemoHeader.SizeBytes, stated - Reach);
-        byte[] around = BytesAt(file, from, Reach + Following);
+        byte[] around = BytesAt(file, from, Reach + ReadAhead);
         int middle = (int)(stated - from);
 
         for (int distance = 1; distance <= Reach; distance++)
         {
-            if (RunsOn(around, middle - distance))
+            foreach (int at in (ReadOnlySpan<int>)[middle - distance, middle + distance])
             {
-                return -distance;
-            }
-
-            if (RunsOn(around, middle + distance))
-            {
-                return distance;
+                if (SyncTickAfter(around, at) is { } sync)
+                {
+                    return (from + at, from + sync);
+                }
             }
         }
 
         return null;
     }
 
-    /// <summary>Whether signon commands stand here, one behind the other, up to `dem_synctick` and a packet.</summary>
-    private static bool RunsOn(byte[] bytes, int at)
+    /// <summary>
+    /// The `dem_synctick` that signon commands from here run on to, one behind the other, with a packet after it; null where they do not.
+    /// </summary>
+    private static int? SyncTickAfter(byte[] bytes, int from)
     {
-        int signons = 0;
+        int head = HeadBytes(DemoCommandType.Signon);
+        int at = from;
 
-        while (at >= 0 && at + SignonHead <= bytes.Length && bytes[at] == (byte)DemoCommandType.Signon)
+        while (at >= 0 && at + head <= bytes.Length && bytes[at] == (byte)DemoCommandType.Signon)
         {
-            int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(at + SignonHead - 4));
+            int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(at + head - LengthBytes));
 
-            if (length < 0 || length > bytes.Length - at - SignonHead)
+            if (length < 0 || length > bytes.Length - at - head)
             {
-                return false;
+                return null;
             }
 
-            at += SignonHead + length;
-            signons++;
+            at += head + length;
         }
 
-        return signons > 0 && at + 5 < bytes.Length &&
-            bytes[at] == (byte)DemoCommandType.SyncTick && bytes[at + 5] == (byte)DemoCommandType.Packet;
+        int packet = at + DemoCommandReader.CommandHeaderBytes;
+
+        return at > from && packet < bytes.Length &&
+            bytes[at] == (byte)DemoCommandType.SyncTick && bytes[packet] == (byte)DemoCommandType.Packet
+                ? at
+                : null;
     }
 
-    /// <summary>The start of the file with its tables read across the seam and written again; null where they do not read.</summary>
-    private static DemoMend? Splice(Stream file, long tablesAt, long payloadAt, long seam, long resume, int missing)
+    /// <summary>
+    /// The start of the file with its tables read across the seam; null where they do not read, or end elsewhere than at <paramref name="resume"/>.
+    /// </summary>
+    private static DemoMend? Splice(Stream file, long payloadAt, long seam, long resume, int missing, long syncTickAt)
     {
         long second = seam + Math.Max(0, -missing);
 
@@ -201,11 +205,11 @@ public sealed class DemoMend
             .. BytesAt(file, second, (int)(resume - second)),
         ];
 
-        byte[] tables;
+        byte[]? tables;
 
         try
         {
-            tables = DemoStringTables.Write([.. DemoStringTables.Read(across).Select(WithoutPlayers)]);
+            tables = DemoStringTables.WithoutData(across, IsPlayer);
         }
         catch (Exception unread) when (unread is EndOfStreamException or InvalidDataException)
         {
@@ -213,29 +217,24 @@ public sealed class DemoMend
             return null;
         }
 
-        byte[] start = [.. BytesAt(file, 0, (int)payloadAt), .. tables];
-        BinaryPrimitives.WriteInt32LittleEndian(start.AsSpan((int)tablesAt + TablesHead - 4), tables.Length);
+        if (tables is null)
+        {
+            return null;
+        }
 
-        // The header's own count of the load data, which the last writer closed the file with.
-        int signon = BinaryPrimitives.ReadInt32LittleEndian(start.AsSpan(SignonLengthOffset));
-        BinaryPrimitives.WriteInt32LittleEndian(start.AsSpan(SignonLengthOffset), (int)(signon + (start.Length - resume)));
+        byte[] start = [.. BytesAt(file, 0, (int)payloadAt), .. tables];
+        BinaryPrimitives.WriteInt32LittleEndian(start.AsSpan((int)payloadAt - LengthBytes), tables.Length);
+
+        // The header's own count of the load data, up to `dem_synctick`. Told anew: which of the two servers wrote the header last is not known.
+        BinaryPrimitives.WriteInt32LittleEndian(
+            start.AsSpan(SignonLengthOffset), (int)(start.Length + (syncTickAt - resume) - DemoHeader.SizeBytes));
 
         return new DemoMend(start, resume, missing);
     }
 
-    /// <summary>The player list with nobody in it but SourceTV, which is the recorder itself; any other table as it is.</summary>
-    private static DemoStringTable WithoutPlayers(DemoStringTable table) => table.Name != RosterBuilder.TableName
-        ? table
-        : table with
-        {
-            Entries =
-            [
-                .. table.Entries.Select(static entry =>
-                    entry.UserData.Count >= PlayerInfo.RecordBytes && PlayerInfo.Parse([.. entry.UserData], entry.Index + 1).IsSourceTv
-                        ? entry
-                        : entry with { UserData = [] }),
-            ],
-        };
+    /// <summary>Whether an entry's data is a player's: all of the player list but SourceTV, which is the recorder itself.</summary>
+    private static bool IsPlayer(string table, int index, byte[] data) =>
+        table == RosterBuilder.TableName && !(data.Length >= PlayerInfo.RecordBytes && PlayerInfo.Parse(data, index + 1).IsSourceTv);
 
     private static byte[] BytesAt(Stream file, long at, int count)
     {
@@ -284,12 +283,30 @@ public sealed class DemoMend
             return read;
         }
 
-        public override long Seek(long offset, SeekOrigin origin) => Position = origin switch
+        /// <summary>One byte without the array the base class makes for each, which is once a command.</summary>
+        public override int ReadByte()
         {
-            SeekOrigin.Begin => offset,
-            SeekOrigin.Current => Position + offset,
-            _ => Length + offset,
-        };
+            Span<byte> one = stackalloc byte[1];
+            return Read(one) == 0 ? -1 : one[0];
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            long to = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => Position + offset,
+                _ => Length + offset,
+            };
+
+            if (to < 0)
+            {
+                throw new IOException("A place before the start of the demo was sought.");
+            }
+
+            Position = to;
+            return to;
+        }
 
         public override void Flush()
         {
