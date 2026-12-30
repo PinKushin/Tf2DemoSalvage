@@ -552,6 +552,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`), and `C_BaseObject`'s (`c_baseobject.cpp:153-165`).
         entity.Scene?.PreDataUpdate();
         entity.Building?.PreDataUpdate();
+        entity.Sentry?.PreDataUpdate();
     }
 
     /// <summary>
@@ -1715,6 +1716,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         // `C_ObjectSentrygun::OnNewModel` (`c_obj_sentrygun.cpp:609-613`).
         entity.Building?.NewModel(this, entity);
+        entity.Sentry?.NewModel();
     }
 
     private void AnimatingOnNewModel(ClientEntity entity, float curtime)

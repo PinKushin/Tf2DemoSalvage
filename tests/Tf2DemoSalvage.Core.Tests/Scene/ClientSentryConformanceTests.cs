@@ -24,7 +24,7 @@ public sealed class ClientSentryConformanceTests
     {
         ClientEntityList list = new(static _ => true, _ => new ModelFacts([], StaticProp: false, SequenceLoops: null)
         {
-            LookupAttachment = name => origin && name == "laser_origin" ? 3 : 0,
+            LookupAttachment = name => (origin, name) switch { (true, "laser_origin") => 3, (true, "siren") => 2, _ => 0 },
             AttachmentCount = 3,
         })
         {
@@ -158,7 +158,10 @@ public sealed class ClientSentryConformanceTests
     {
         ClientEntityList list = Received(new EntityStateTable(EntityBaselines.None), out _, (name, value));
 
-        list.Get(Thing)!.Sentry!.Sent.ShouldBe(new SentrySent(Controlled: true, level, UpgradeLevel: 3, Enemy: 70, AutoAim: 71));
+        list.Get(Thing)!.Sentry!.Sent.ShouldBe(new SentrySent(Controlled: true, level, UpgradeLevel: 3, Enemy: 70, AutoAim: 71)
+        {
+            Mini = true, Carried = true, Unfinished = true, Disabled = true,
+        });
         Shields(list, 100).Count.ShouldBe(level > 0 ? 1 : 0);
     }
 
@@ -184,7 +187,8 @@ public sealed class ClientSentryConformanceTests
         (string Table, string Name, int Value)[] fields =
         [
             ("DT_ObjectSentrygun", shield.Name, shield.Value), ("DT_ObjectSentrygun", "m_bPlayerControlled", 1), ("DT_ObjectSentrygun", "m_hEnemy", 70),
-            ("DT_ObjectSentrygun", "m_hAutoAimTarget", 71), ("DT_BaseObject", "m_iUpgradeLevel", 3),
+            ("DT_ObjectSentrygun", "m_hAutoAimTarget", 71), ("DT_BaseObject", "m_iUpgradeLevel", 3), ("DT_BaseObject", "m_bMiniBuilding", 1),
+            ("DT_BaseObject", "m_bCarried", 1), ("DT_BaseObject", "m_bPlacing", 1), ("DT_BaseObject", "m_bDisabled", 1),
         ];
         DecodedProperty[] sent =
         [
@@ -203,6 +207,67 @@ public sealed class ClientSentryConformanceTests
         };
         send(100, EntityUpdateType.Enter);
         return list;
+    }
+
+    private static readonly SentrySent Mini = Free with { Mini = true };
+
+    /// <summary>A mini-sentry built has its team's light at its siren, once however often it is updated; any other sentry has none (:216-219, :374-391).</summary>
+    [TestCase(Red, true, "cart_flashinglight_red")]
+    [TestCase(Blu, true, "cart_flashinglight")]
+    [TestCase(Red, false, null)]
+    public void DataChanged_AMiniSentryBuilt_HasItsLight(int team, bool mini, string? system)
+    {
+        ClientEntityList list = List();
+        Send(list, 90, (mini ? Mini : Free) with { Unfinished = true }, team);
+        Running(list).ShouldBeEmpty();
+
+        Send(list, 100, mini ? Mini : Free, team);
+        Send(list, 110, mini ? Mini : Free, team);
+
+        list.Particles.Created.Select(static made => (made.System, made.Attachment, made.DamageType, made.Tick, made.WhoeverWatches)).ShouldBe(
+            system is null ? [] : [(system, 2, 4, 100, true)]);
+    }
+
+    /// <summary>One first seen as it stands is lit at once; carried off, sapped or set down again unbuilt it is dark, and lit again after.</summary>
+    [Test]
+    public void DataChanged_AMiniSentryPutOutOfUse_IsDarkTillItIsBack()
+    {
+        ClientEntityList list = List();
+        Send(list, 100, Mini);
+        Lights().ShouldBe([(100, null)]);
+
+        Send(list, 110, Mini with { Disabled = true });
+        Send(list, 120, Mini);
+        Send(list, 130, Mini with { Carried = true, Unfinished = true });
+        Send(list, 140, Mini with { Unfinished = true });
+        Send(list, 150, Mini);
+        Lights().ShouldBe([(100, 110), (120, 130), (150, null)]);
+        Send(list, 160, Mini with { Unfinished = true });
+        Lights().Last().ShouldBe((150, 160));
+
+        IEnumerable<(int, int?)> Lights() => list.Particles.Created.Zip(list.Particles.CreatedStops, static (made, stop) => (made.Tick, stop));
+    }
+
+    /// <summary>A sapper taken off one that is still building lights it all the same (`OnEndDisabled`, :255-260), and picking it up puts it out (:207-214).</summary>
+    [Test]
+    public void DataChanged_AnUnfinishedMiniSentryEnabled_IsLitTillItIsCarried()
+    {
+        ClientEntityList list = List();
+        Send(list, 100, Mini with { Unfinished = true, Disabled = true });
+        Send(list, 110, Mini with { Unfinished = true });
+        Running(list).ShouldBe(["cart_flashinglight_red"]);
+
+        Send(list, 120, Mini with { Unfinished = true, Carried = true });
+        Running(list).ShouldBeEmpty();
+    }
+
+    /// <summary>A model without the attachments has neither beam nor light.</summary>
+    [Test]
+    public void DataChanged_AMiniSentryWithNoSiren_HasNoLight()
+    {
+        ClientEntityList list = List(origin: false);
+        Send(list, 100, Mini);
+        Running(list).ShouldBeEmpty();
     }
 
     /// <summary>A model without the attachment has no beam to draw, and its sentry thinks of where one would end all the same (:273-279).</summary>

@@ -10,9 +10,25 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="UpgradeLevel">`m_iUpgradeLevel`.</param>
 /// <param name="Enemy">`m_hEnemy`, the handle: under a Wrangler the dot of its laser.</param>
 /// <param name="AutoAim">`m_hAutoAimTarget`, the handle.</param>
-public readonly record struct SentrySent(bool Controlled, int ShieldLevel, int UpgradeLevel, int? Enemy, int? AutoAim);
+public readonly record struct SentrySent(bool Controlled, int ShieldLevel, int UpgradeLevel, int? Enemy, int? AutoAim)
+{
+    /// <summary>`m_bMiniBuilding`.</summary>
+    public bool Mini { get; init; }
 
-/// <summary>`C_ObjectSentrygun`'s laser and shield while a Wrangler has it (`c_obj_sentrygun.cpp:145-369`, `:408-456`, B1310).</summary>
+    /// <summary>`m_bCarried`.</summary>
+    public bool Carried { get; init; }
+
+    /// <summary>`m_bPlacing` or `m_bBuilding`.</summary>
+    public bool Unfinished { get; init; }
+
+    /// <summary>`m_bDisabled`.</summary>
+    public bool Disabled { get; init; }
+
+    /// <summary>`ShouldBeActive()` (baseobject_shared.cpp:344-354).</summary>
+    internal bool Active => !Disabled && !Carried && !Unfinished;
+}
+
+/// <summary>`C_ObjectSentrygun`'s laser and shield while a Wrangler has it, and a mini-sentry's light (`c_obj_sentrygun.cpp:145-456`, B1310).</summary>
 /// <remarks>
 /// <code>
 /// OnDataChanged   the base's, another level → CreateLaserBeam (:126)
@@ -23,7 +39,11 @@ public readonly record struct SentrySent(bool Controlled, int ShieldLevel, int U
 /// ClientThink     an enemy and a builder there → a line from the muzzle to the enemy's middle, or to three quarters of the auto-aimed one's eyes,
 ///                 past the builder's team;  point 1 goes 25 · frametime of the way from where it was to where that ends
 /// SetDormant      woken with a shield → both made again
+/// siren           a mini's, not carried, that has none: cart_flashinglight, for RED cart_flashinglight_red, at siren (:374-391)
+///                 made as it goes active or is enabled again, and by any update while it is active;  stopped as it goes inactive, is disabled or carried
 /// </code>
+/// *Interpolated*: another model stops the siren (`InitModelEffects`), and the next update makes it again, where TF2's waits until the old one's
+/// particles are gone; a mini-sentry changes its model only as it is built.
 /// **Point 1 starts from the world's origin** the first time a sentry is wrangled, as `m_vecLaserBeamPos` is never set before, and a beam with no enemy
 /// yet ends there. *Not here*: the near miss, whose call is commented out (:452).
 /// </remarks>
@@ -38,10 +58,10 @@ public sealed class ClientSentry
     /// <summary>`gpGlobals->frametime * 25.f`.</summary>
     private const float BeamRate = 25f;
 
-    private const string Laser = "laser_sight_beam", Glow = "turret_shield";
+    private const string Laser = "laser_sight_beam", Glow = "turret_shield", Siren = "cart_flashinglight", RedSiren = "cart_flashinglight_red";
 
-    /// <summary>Both, which a map loads whether or not the demo's table lists them.</summary>
-    public static IReadOnlyList<string> Systems { get; } = [Laser, Glow];
+    /// <summary>All of them, which a map loads whether or not the demo's table lists them.</summary>
+    public static IReadOnlyList<string> Systems { get; } = [Laser, Glow, Siren, RedSiren];
 
     /// <summary>What its last packet sent.</summary>
     public SentrySent Sent { get; internal set; }
@@ -58,6 +78,12 @@ public sealed class ClientSentry
     /// <summary>`m_hLaserBeamEffect` and `m_hShieldEffect`, by their places in the feed.</summary>
     private int? _laser, _glow;
 
+    /// <summary>`m_hSirenEffect`.</summary>
+    private int? _siren;
+
+    /// <summary>What `PreDataUpdate` keeps: `m_bWasActive`, `m_bOldDisabled`.</summary>
+    private SentrySent _was;
+
     private bool _oldControlled, _recreate;
     private int _oldShield, _oldLevel;
 
@@ -68,7 +94,19 @@ public sealed class ClientSentry
         state.Integer("DT_ObjectSentrygun.m_nShieldLevel") ?? (state.Integer("DT_ObjectSentrygun.m_bShielded") is > 0 ? 1 : 0),
         state.Integer("DT_BaseObject.m_iUpgradeLevel") ?? 0,
         state.Integer("DT_ObjectSentrygun.m_hEnemy"),
-        state.Integer("DT_ObjectSentrygun.m_hAutoAimTarget"));
+        state.Integer("DT_ObjectSentrygun.m_hAutoAimTarget"))
+    {
+        Mini = state.Integer("DT_BaseObject.m_bMiniBuilding") is > 0,
+        Carried = state.Integer("DT_BaseObject.m_bCarried") is > 0,
+        Unfinished = state.Integer("DT_BaseObject.m_bPlacing") is > 0 || state.Integer("DT_BaseObject.m_bBuilding") is > 0,
+        Disabled = state.Integer("DT_BaseObject.m_bDisabled") is > 0,
+    };
+
+    /// <summary>`C_BaseObject::PreDataUpdate` (c_baseobject.cpp:156-168).</summary>
+    internal void PreDataUpdate() => _was = Sent;
+
+    /// <summary>`C_BaseAnimating::OnNewModel`'s stop of every effect on it (`InitModelEffects`), of which only the siren is made again by any update.</summary>
+    internal void NewModel() => _siren = null;
 
     /// <summary>`SetDormant( false )` (:310).</summary>
     /// <param name="list">The client's entities.</param>
@@ -81,6 +119,17 @@ public sealed class ClientSentry
     /// <param name="curtime">`gpGlobals->curtime`.</param>
     internal void DataChanged(ClientEntityList list, ClientEntity sentry, float curtime)
     {
+        // The base's (c_baseobject.cpp:203-224): `OnGoActive`, `OnGoInactive`, `OnStartDisabled`, `OnEndDisabled`.
+        if (Sent.Active != _was.Active)
+        {
+            SetSiren(list, sentry, Sent.Active);
+        }
+
+        if (Sent.Disabled != _was.Disabled)
+        {
+            SetSiren(list, sentry, !Sent.Disabled);
+        }
+
         if (Sent.UpgradeLevel != _oldLevel)
         {
             _oldLevel = Sent.UpgradeLevel;
@@ -116,6 +165,38 @@ public sealed class ClientSentry
         }
 
         _recreate = false;
+
+        // `IsCarried() != m_bOldCarried` (:207-214): one enabled again before it is built has a siren that no `OnGoInactive` stops.
+        if (Sent.Carried && !_was.Carried)
+        {
+            SetSiren(list, sentry, lit: false);
+        }
+
+        if (Sent.Active)
+        {
+            SetSiren(list, sentry, lit: true);
+        }
+    }
+
+    /// <summary>`CreateSiren` or `DestroySiren`.</summary>
+    private void SetSiren(ClientEntityList list, ClientEntity sentry, bool lit)
+    {
+        if (!lit)
+        {
+            if (_siren is { } running)
+            {
+                list.Particles.StopCreated(sentry.Index, running, list.FrameTick);
+                _siren = null;
+            }
+
+            return;
+        }
+
+        if (Sent.Mini && !Sent.Carried && _siren is null && sentry.Model?.LookupAttachment?.Invoke("siren") is > 0 and int at)
+        {
+            _siren = list.Particles.Create(
+                sentry.Index, sentry.Team == SceneTeams.Red ? RedSiren : Siren, PointFollow, at, list.FrameTick, whoeverWatches: true);
+        }
     }
 
     /// <summary>`ClientThink`.</summary>
