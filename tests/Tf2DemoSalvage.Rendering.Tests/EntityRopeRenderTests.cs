@@ -102,7 +102,10 @@ public sealed class EntityRopeRenderTests
             (int flatTotal, double flat) = Column(target, matrix, assets, lit with { Material = lit.Material with { CableBump = null } });
 
             bumpedTotal.ShouldBeLessThan(flatTotal * 9 / 10, "b² is at most one, and below it over the map");
-            flat.ShouldBe(1.0, 0.05, "the base alone is as light at its edges");
+            TestContext.Out.WriteLine($"edges to middle: bumped {bumped:0.###}, flat {flat:0.###}");
+
+            // It was as light at its edges as in its middle while its mips went on to one texel; they end at 32 (B1256), which has the picture's own strands.
+            flat.ShouldBe(0.89, 0.05, "the base alone is near as light at its edges");
             bumped.ShouldBeLessThan(0.85, "the map's normals lean away at the edges");
         }
     }
