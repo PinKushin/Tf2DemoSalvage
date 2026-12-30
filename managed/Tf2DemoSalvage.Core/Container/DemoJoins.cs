@@ -222,7 +222,10 @@ internal static class DemoJoins
     }
 
     /// <summary>`dem_stringtables` with one block.</summary>
-    private static byte[] Tables(byte[] block, int tick)
+    /// <param name="block">Its payload.</param>
+    /// <param name="tick">Its tick.</param>
+    /// <returns>The command.</returns>
+    internal static byte[] Tables(byte[] block, int tick)
     {
         byte[] command = new byte[DemoCommandReader.CommandHeaderBytes + DemoMend.LengthBytes + block.Length];
         command[0] = (byte)DemoCommandType.StringTables;

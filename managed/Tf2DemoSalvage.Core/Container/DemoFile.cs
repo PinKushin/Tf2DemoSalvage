@@ -24,15 +24,24 @@ public static class DemoFile
     {
         using FileStream file = Raw(path);
         string full = Path.GetFullPath(path);
-        DateTime written = File.GetLastWriteTimeUtc(full);
 
-        if (s_last is { } last && last.Path == full && last.Length == file.Length && last.Written == written)
+        // The log's as well, which a user may put there after a first look; a file that is not there has a time of its own.
+        Looked look = new(full, file.Length, File.GetLastWriteTimeUtc(full), File.GetLastWriteTimeUtc(DemoRosters.LogOf(full)), null);
+
+        if (s_last is { } last && last with { Mend = null } == look)
         {
             return last.Mend;
         }
 
         DemoMend? mend = DemoMend.Find(file);
-        s_last = new Looked(full, file.Length, written, mend);
+
+        if (mend is not null)
+        {
+            using Stream mended = OpenRead(path, mend);
+            mend = mend.Named(mended, DemoRosters.LoggedBeside(full));
+        }
+
+        s_last = look with { Mend = mend };
         return mend;
     }
 
@@ -105,7 +114,7 @@ public static class DemoFile
     }
 
     /// <summary>What a file was when it was looked at, and what was found.</summary>
-    private sealed record Looked(string Path, long Length, DateTime Written, DemoMend? Mend);
+    private sealed record Looked(string Path, long Length, DateTime Written, DateTime Log, DemoMend? Mend);
 
     private static FileStream Raw(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferBytes, FileOptions.SequentialScan);

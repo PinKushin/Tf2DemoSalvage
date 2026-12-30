@@ -62,7 +62,8 @@ public static class TwoWriterDemo
     /// <param name="packets">How many.</param>
     /// <param name="first">The first one's tick; four lie between two.</param>
     /// <returns>Its bytes: some 230 to a packet.</returns>
-    public static byte[] Match(string server, string? player, int packets, int first)
+    /// <param name="also">What a packet says besides, from its number; null for nothing.</param>
+    public static byte[] Match(string server, string? player, int packets, int first, Func<int, INetMessage[]>? also = null)
     {
         byte[] person = [.. System.Text.Encoding.ASCII.GetBytes((player ?? string.Empty).PadRight(PlayerInfo.RecordBytes, '\0'))];
         byte[] television = [.. System.Text.Encoding.ASCII.GetBytes("SourceTV".PadRight(PlayerInfo.RecordBytes, '\0'))];
@@ -77,13 +78,36 @@ public static class TwoWriterDemo
                     : SyntheticDemo.StringTables(0, ("downloadables", [("a", null)]), (RosterBuilder.TableName, [("0", television), ("1", person)])),
                 Print(server, 0) with { Type = DemoCommandType.Signon },
                 new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty),
-                .. Enumerable.Range(0, packets).Select(packet => Print(Said(server, packet), first + (packet * 4))),
+                .. Enumerable.Range(0, packets).Select(packet => SyntheticDemo.Packet(
+                    SyntheticDemo.DefaultProtocol, first + (packet * 4), [new PrintMessage(Said(server, packet)), .. also?.Invoke(packet) ?? []])),
             ]);
 
         // `dem_stop` has the tick the recording ended at, in three bytes.
         BitConverter.GetBytes(first + (packets * 4)).AsSpan(0, 3).CopyTo(recording.AsSpan(recording.Length - 3));
         return recording;
     }
+
+    /// <summary>What the server says once of its events: a death and one who connects, with what a player is told by in each (modevents.res).</summary>
+    public static GameEventListMessage Events { get; } = new(
+    [
+        new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short), new GameEventField("victim_entindex", GameEventValueType.Long)]),
+        new GameEventDefinition(2, "player_connect", [new GameEventField("name", GameEventValueType.String), new GameEventField("index", GameEventValueType.Byte), new GameEventField("userid", GameEventValueType.Short)]),
+    ]);
+
+    /// <summary>A death.</summary>
+    /// <param name="user">The dead man's user ID.</param>
+    /// <param name="entity">His entity.</param>
+    /// <returns>The message.</returns>
+    public static INetMessage Death(int user, int entity) =>
+        new GameEventMessage(1, "player_death", new System.Collections.Generic.Dictionary<string, object?> { ["userid"] = (short)user, ["victim_entindex"] = entity });
+
+    /// <summary>One who connects.</summary>
+    /// <param name="name">His name.</param>
+    /// <param name="slot">His slot.</param>
+    /// <param name="user">His user ID.</param>
+    /// <returns>The message.</returns>
+    public static INetMessage Connect(string name, int slot, int user) =>
+        new GameEventMessage(2, "player_connect", new System.Collections.Generic.Dictionary<string, object?> { ["name"] = name, ["index"] = (byte)slot, ["userid"] = (short)user });
 
     /// <summary>What a packet of <see cref="Match"/> says.</summary>
     /// <param name="server">The server's name.</param>

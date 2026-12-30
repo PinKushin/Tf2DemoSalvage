@@ -47,6 +47,35 @@ internal sealed class DemoPieces(DemoPiece[] pieces, long[] tickAt, int[] ticks)
     /// <returns>A read-only stream that can be sought.</returns>
     public Stream Over(Stream file) => new Joined(pieces, tickAt, ticks, file);
 
+    /// <summary>The same demo with other bytes in the stretches that are not the file's.</summary>
+    /// <param name="renew">What stands in place of each, from its number, the start of the demo being 0, and its bytes.</param>
+    /// <returns>It, the ticks where they now stand.</returns>
+    public DemoPieces With(Func<int, byte[], byte[]> renew)
+    {
+        DemoPiece[] made = [.. pieces];
+        long[] at = [.. tickAt];
+        long end = 0, moved = 0;
+        int own = 0, tick = 0;
+
+        for (int index = 0; index < pieces.Length; index++)
+        {
+            if (pieces[index].Bytes is { } bytes)
+            {
+                made[index] = new DemoPiece(renew(own++, bytes));
+            }
+
+            // Those in it are in the file's bytes, which stay as long as they are.
+            for (end += pieces[index].Length; tick < at.Length && tickAt[tick] < end; tick++)
+            {
+                at[tick] += moved;
+            }
+
+            moved += made[index].Length - pieces[index].Length;
+        }
+
+        return new DemoPieces(made, at, ticks);
+    }
+
     private sealed class Joined(DemoPiece[] pieces, long[] tickAt, int[] ticks, Stream file) : Stream
     {
         private long? _length;

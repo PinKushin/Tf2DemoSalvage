@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -60,9 +61,13 @@ public sealed class DemoMend
 
     private readonly DemoPieces _pieces;
 
-    private DemoMend(DemoPieces pieces, int missing, int joins)
+    /// <summary>The player list with SourceTV alone, as a block of its own; one of no tables where there is none to be had.</summary>
+    private readonly byte[] _roster;
+
+    private DemoMend(DemoPieces pieces, int missing, int joins, byte[] roster)
     {
         _pieces = pieces;
+        _roster = roster.Length > 0 ? roster : [0];
         Missing = missing;
         Joins = joins;
     }
@@ -95,8 +100,69 @@ public sealed class DemoMend
                 said.Add(Joins == 1 ? "two recordings run into one another in it and are played one behind the other" : $"two recordings run into one another in it {Joins} times and are played one behind the other");
             }
 
-            return $"mended: {string.Join("; ", said)}; who was there before has no name";
+            if (FromLog > 0)
+            {
+                said.Add($"{Players(FromLog)} named by the server log");
+            }
+
+            if (Unknown > 0)
+            {
+                said.Add($"{Players(Unknown)} there before it began {(FromLog > 0 ? "in no log" : "not named: a server log beside it, of the demo's name, names them")}");
+            }
+
+            return $"mended: {string.Join("; ", said)}";
+
+            static string Players(int count) => count == 1 ? "1 player" : $"{count.ToString(CultureInfo.InvariantCulture)} players";
         }
+    }
+
+    /// <summary>How many players were there before a recording began and are named by nobody.</summary>
+    public int Unknown { get; private init; }
+
+    /// <summary>How many of those a server's log names.</summary>
+    public int FromLog { get; private init; }
+
+    /// <summary>The same repair with those in its player lists who were there before (B1298).</summary>
+    /// <param name="mended">The demo as this reads it.</param>
+    /// <param name="logged">The players a server's log names.</param>
+    /// <returns>It.</returns>
+    internal DemoMend Named(Stream mended, IReadOnlyDictionary<int, DemoRosters.Logged> logged)
+    {
+        byte[] head = new byte[DemoHeader.SizeBytes];
+        mended.ReadExactly(head);
+        IReadOnlyList<IReadOnlyDictionary<int, int>> there =
+            DemoRosters.There(DemoCommandReader.Read(mended), (ushort)DemoHeader.Parse(head).NetworkProtocol);
+
+        // The first recording's own list stands where only what is behind it was mended. Behind a mended start a block of its own follows the tables.
+        bool started = Missing != 0 && there[0].Count > 0;
+        int[] users = [.. there.Skip(Missing != 0 ? 0 : 1).SelectMany(static players => players.Values)];
+
+        if (users.Length == 0)
+        {
+            return this;
+        }
+
+        DemoPieces pieces = _pieces.With((own, bytes) =>
+        {
+            if (own > 0)
+            {
+                int at = DemoCommandReader.CommandHeaderBytes + LengthBytes;
+                return DemoJoins.Tables(DemoRosters.With(bytes[at..], there[own], logged), BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(1)));
+            }
+
+            if (!started)
+            {
+                return bytes;
+            }
+
+            byte[] start = [.. bytes, .. DemoJoins.Tables(DemoRosters.With(_roster, there[0], logged), 0)];
+            Span<byte> length = start.AsSpan(SignonLengthOffset, LengthBytes);
+            BinaryPrimitives.WriteInt32LittleEndian(length, BinaryPrimitives.ReadInt32LittleEndian(length) + start.Length - bytes.Length);
+            return start;
+        });
+
+        int known = users.Count(logged.ContainsKey);
+        return new DemoMend(pieces, Missing, Joins, _roster) { FromLog = known, Unknown = users.Length - known };
     }
 
     /// <summary>Looks for the damage and its repair.</summary>
@@ -144,12 +210,12 @@ public sealed class DemoMend
 
         if (DemoJoins.After(file, start?.Bytes ?? BytesAt(file, 0, DemoHeader.SizeBytes), start?.Resume ?? DemoHeader.SizeBytes, at, roster) is { } joined)
         {
-            return new DemoMend(joined.Pieces, start?.Missing ?? 0, joined.Joins);
+            return new DemoMend(joined.Pieces, start?.Missing ?? 0, joined.Joins, roster);
         }
 
         return start is null
             ? null
-            : new DemoMend(new DemoPieces([new DemoPiece(start.Bytes), new DemoPiece(start.Resume, file.Length)], [], []), start.Missing, joins: 0);
+            : new DemoMend(new DemoPieces([new DemoPiece(start.Bytes), new DemoPiece(start.Resume, file.Length)], [], []), start.Missing, joins: 0, roster);
     }
 
     /// <summary>The repaired demo, read through the file.</summary>
