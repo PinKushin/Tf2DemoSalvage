@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Container;
@@ -104,8 +105,8 @@ public static class DemoCommandReader
     {
         ArgumentNullException.ThrowIfNull(path);
 
-        // Looked for once and not at each reopening: a repair reads and writes the string tables.
-        return ReadFileCore(path, new Lazy<DemoMend?>(() => DemoFile.MendOf(path)));
+        // Looked for once and not at each reopening: a repair reads and writes the string tables. A look that failed is not kept.
+        return ReadFileCore(path, new Lazy<DemoMend?>(() => DemoFile.MendOf(path), LazyThreadSafetyMode.PublicationOnly));
     }
 
     private static IEnumerable<DemoCommand> ReadFileCore(string path, Lazy<DemoMend?> mend)

@@ -48391,10 +48391,10 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 ## B1294 — a damaged demo ends at the damage, though the recording goes on after it (2026-12-29) — OPEN, gated parts merge (D278): damage in the load data is mended (branch `fix/b1294-mend`); damage behind it is left
 
-**Mended** (D309): `DemoMend` finds the splice and rewrites the string tables across it. What plays a demo or prints it opens it through `DemoFile`; the assembly text has the file's own bytes, and most probes read the raw file. `--mend` and File > Save mended copy write what is read. The player list in the tables is emptied, as it is the other server's.
+**Mended** (D309): `DemoMend` finds the splice and rewrites the string tables across it. What plays a demo or prints it reads its commands through `DemoFile`; the assembly text has the file's own bytes, and most probes read the raw file. `--mend` and File > Save mended copy write what is read. The player list in the tables is emptied, as it is the other server's.
 *Seen*: `163984_auto-20120825-1303-cp_badlands`, tick 147200, through a player's eyes, all twelve names right. Tests: `DemoMendTests`, `SaveMended_OfADemoTwoServersWrote_WritesACopyThatIsWhole`.
 *Left*: `auto-20120824-2104-cp_granary`, whose lost 26 bytes held a count; the seven files that break off behind their load data and go on at another tick; a name from a server log for a player who was there before the recording began. A player's own recording damaged this way would lose the recorder's name too; there is none at hand, and all five are SourceTV's.
-The text summary still counts the other server's people, whom the signon's own `userinfo` names before the tables. As it was filed and measured:
+The text summary of `1303` lists the same twelve and SourceTV, and nobody of the other server. As it was filed and measured:
 
 *Asked by the owner* of B1293's files: *"can we fix it somehow?"*. *Measured* over the 113 files of the i46 archive, by looking after each damaged place for twelve commands in a row that are whole and in order: 12 are damaged, and 98.67 to 100 percent of each is readable commands.
 Five are damaged only in the load data at the start, some 11 KB from within `dem_stringtables` to the signon's end, and the packets after it run on; in `163984_auto-20120825-1303-cp_badlands` they are all 56,661 the header states, ticks 1 to 226,663. In the other seven the packets break off and go on at another tick, forwards or back.

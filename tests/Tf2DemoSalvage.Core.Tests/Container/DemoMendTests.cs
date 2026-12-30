@@ -5,6 +5,7 @@ using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Primitives;
 
 using static Tf2DemoSalvage.Core.Tests.TwoWriterDemo;
 
@@ -242,6 +243,29 @@ public sealed class DemoMendTests
 
         DemoStringTables.WithoutData(block, static (_, _, _) => false).ShouldBe(block);
         DemoStringTables.WithoutData(block, static (_, index, data) => index == 1 && data is [4]).ShouldBe(without);
+    }
+
+    /// <summary>Several entries' data go from one block, and a client's own entries behind their bit stay as they are.</summary>
+    [Test]
+    public void WithoutData_WithClientEntriesAndSeveralDropped_KeepsTheClients()
+    {
+        DemoStringTables.WithoutData(Block([1, 2], [3]), static (_, _, _) => true).ShouldBe(Block(null, null));
+
+        static byte[] Block(byte[]? first, byte[]? second)
+        {
+            BitWriter writer = new();
+            writer.Write(2, 8);
+
+            foreach (string name in (string[])["one", "two"])
+            {
+                writer.WriteString(name);
+                SyntheticDemo.StringTablesEntries(writer, [("a", first), ("b", second), ("c", null)]);
+                writer.WriteBit(true);
+                SyntheticDemo.StringTablesEntries(writer, [("client", [7, 8, 9])]);
+            }
+
+            return writer.Build();
+        }
     }
 
     /// <summary>Tables that end before their payload does were not read as they were written.</summary>

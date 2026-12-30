@@ -5,7 +5,7 @@ namespace Tf2DemoSalvage.Core.Container;
 
 /// <summary>A demo file as the viewer and the command line read it: as it is, or mended where it is damaged and can be (B1294, D309).</summary>
 /// <remarks>
-/// **One place opens a demo to play or to print it**, so the viewer, the command line and a mended copy written to disk all have the same bytes. Not through
+/// **One place opens a demo's commands to play or to print them**, so the viewer, the command line and a mended copy written to disk all have the same bytes. Not through
 /// here: the assembly text, which compiles back to the file's own bytes, and the probes. Looking for damage in a whole demo costs a few reads: each command of the
 /// load data is stepped over by its length.
 /// </remarks>

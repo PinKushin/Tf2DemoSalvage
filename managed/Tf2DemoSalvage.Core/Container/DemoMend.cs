@@ -37,7 +37,7 @@ public sealed class DemoMend
     /// <summary>More commands than any load data has: a file made of empty ones is not walked to its end.</summary>
     private const int MostCommands = 4096;
 
-    /// <summary>More than any tables take, which are some 320 KB in the files at hand: a longer one is a stranger's number.</summary>
+    /// <summary>More than any tables take, which are some 320 KB in the files at hand, or than comes before them: a longer one is a stranger's number.</summary>
     private const int MostTables = 1 << 23;
 
     /// <summary>A payload's length, before it.</summary>
@@ -93,7 +93,7 @@ public sealed class DemoMend
         }
 
         // Behind whole tables stand more signons, so load data that runs through does not end with them.
-        if (last != DemoCommandType.StringTables || at - payloadAt > MostTables || FollowingAt(file, at) is not { } following)
+        if (last != DemoCommandType.StringTables || Math.Max(payloadAt, at - payloadAt) > MostTables || FollowingAt(file, at) is not { } following)
         {
             return null;
         }

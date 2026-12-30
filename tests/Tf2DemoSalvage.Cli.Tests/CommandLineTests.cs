@@ -204,7 +204,7 @@ public sealed class CommandLineTests
     [TestCase("no other form", new[] { "a.dem", "-m", "-c", "-o", "b.dem" })]
     [TestCase("no other form", new[] { "a.dem", "-m", "-t", "-o", "b.dem" })]
     [TestCase("no other form", new[] { "a.dem", "-m", "-e", "-o", "b.dem" })]
-    public void Parse_MendWithoutAPathOrWithCompile_IsRefused(string refused, string[] arguments) =>
+    public void Parse_MendWithoutAPathOrWithAnotherForm_IsRefused(string refused, string[] arguments) =>
         CommandLine.Parse(arguments).Error.ShouldNotBeNull().ShouldContain(refused);
 
     [Test]
