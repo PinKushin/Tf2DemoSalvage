@@ -48382,6 +48382,17 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1302 — nothing floats in water or is slowed by it (2026-12-30) — OPEN
+
+*Read*, while B1074 was built: vphysics gives each water volume a fluid controller, which lifts and slows whatever of the client's own bodies is in it: corpses, gibs, thrown props. Here none has one, so in water each falls as in air. *Not
+looked at*: how far it shows beside TF2. The loose body's splash as it falls in is the rest of B1074.
+
+## B1266 — the "?" over koth_bagel_event's cauldron turns out of step with TF2's and changes in brightness (2026-12-30) — OPEN, low
+
+*Seen* in two films of the same demo (`bagel.dem`, recorded for B1074, frag-max in both): the pickup sign over the cauldron spins about half a
+second out of phase with TF2's, and is dimmer and varies in brightness where TF2's is bright all along. Not looked into: neither the cause of the
+phase (when the client starts the turning) nor that of the brightness (its material, or the light it takes) has been read.
+
 ## B1264 — at `mat_picmip 4` TF2's reflections of a map's cubes turn white (2026-12-30) — OPEN, low
 
 *Seen* beside TF2 on `cp_dustbowl` (camera 1544 2184 114, 2 74, `mat_hdr_level 2`): the CONTROL POINT signs (`sign_gameplay01`, `$envmap env_cubemap`, `$envmaptint [.41 .45 .62]`) are violet over their own picture and a metal disc is white, as a cube of plain white would make them. At 0 and -10 they are as here, and everything else in the picture is equal at 4 too. 1 to 3 were *not looked at*.
