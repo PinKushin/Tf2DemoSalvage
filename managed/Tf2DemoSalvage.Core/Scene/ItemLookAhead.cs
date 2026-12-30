@@ -27,6 +27,9 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
     /// <summary>The names of its server's classes (<c>dem_datatables</c>): which TF2 wrote it, where one protocol spans years (B380).</summary>
     public HashSet<string> ServerClasses { get; } = [];
 
+    /// <summary>The class baselines the recording lacks and that were made (<see cref="EntityDecoder.MadeBaselines"/>, B1320), which a mended copy is given.</summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<DecodedProperty>> MadeBaselines { get; internal set; } = new Dictionary<int, IReadOnlyList<DecodedProperty>>();
+
     /// <summary>Every model an item entity's <c>m_iWorldModelIndex</c> or <c>m_nModelIndex</c> named, through the precache tables.</summary>
     public HashSet<string> WireModels { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -232,6 +235,7 @@ public static class ItemLookAhead
                 decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
                 table = EntityStateTable.Of(decoder, schema, protocol);
                 feed = new PropFeed(schema);
+                pairs.MadeBaselines = decoder.MadeBaselines;
                 foreach (ServerClass serverClass in schema.ServerClasses)
                 {
                     table.SetClassName(serverClass.Id, serverClass.ClassName);

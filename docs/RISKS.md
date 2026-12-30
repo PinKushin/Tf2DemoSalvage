@@ -48512,7 +48512,7 @@ TF2*, where the one HUD at hand has a scoreboard of its own. In a window 551 pix
 (`SectionedListPanel.cpp:142-203`): whether TF2's is too is not known. *Not here*: the avatars, which are Steam's, and a matchmaking rank's medal, which a demo
 does not carry.
 
-## B1320 — a SourceTV demo that lacks the starting state of some weapons shows them on nobody (2026-12-30) — OPEN
+## B1320 — a SourceTV demo that lacks the starting state of some weapons shows them on nobody (2026-12-30) — FIXED
 
 **The owner's friend Beater sent one that TF2 does not play**: `puke-lego-map1-snakewater-broken.dem`, Copenhagen Games, with its second map, which is whole. It
 is sound from its first byte to its stop. *Measured*: its first full packet has five entities of classes that have no entry in the `instancebaseline` table, then
@@ -48526,9 +48526,23 @@ Engineer's builder, which draws nothing. So a Spy has no weapon in his hand, and
 *Why nothing of them stands in the file*: a class's baseline is the state of the first entity of it the server packs, so that one is sent as `props 0`, equal to
 it, and every later one as what differs from it.
 
-**What would mend it**, by the owner's ruling that a mend takes no second demo: a baseline made of the demo's own, a sibling class's (`DT_TFWeaponBase`'s
-properties are the same in every weapon of the file), with what is the class's own put in: the stock item's index, its models by the `modelprecache`, its owner by
-the player's `m_hMyWeapons`. Then `--mend` can write it into the copy's string table, and whether today's TF2 plays the copy is to be tried.
+**What mends it** (branch `fix/b1320-lost-baselines`), by the owner's ruling that a mend takes no second demo: `LostBaseline` makes the class's baseline as the first
+such entity comes in, of a sibling weapon's in the same demo, for what every entity and weapon has, with what is the entity's own put in:
+its owner by the player's `m_hMyWeapons`, his team, in hand or not, and the stock item's number, which names its models. A baseline the recording writes later
+replaces it. *Interpolated*: a Spy who wore another revolver than the stock one shows the stock one until the demo states it, which it never does; its clip and
+ammunition's kind are not known until they change; and one whose owner did not enter in the same packet has none, and is not drawn. A demo with no `dem_stringtables`
+block, as the oldest have none, plays so but has no place for them in a copy. Where an entity says its state, the baseline has the other one.
+The status bar says the demo is mended, and `--mend` and File > Save mended copy put the made ones into the copy's `dem_stringtables` block (`DemoBaselines`), of two
+recordings in one file the first's. *Found in review*: the copy's own walk of the demo knew nothing of a file with two recordings, so one that mended before would not have;
+it is now the walk that opens a demo (`ItemLookAhead`). The watch was in the wrong hand, and the menu refused a demo with no other damage.
+
+*Measured* on the demo: one made for each of the five classes, none refused any more, and a copy written with five entries more. **Exactly five are lost**: the
+recording's table, in the signon and in its `dem_stringtables` block, ends at entry 52, and the first one the server adds later is number 58, so what stood at 53 to 57 came between the start of the recording and its
+first packet. The copy's five stand there, and nothing later lands on them.
+
+**Whether TF2 plays the copy is not known.** Tried on 2026-12-30: today's TF2 refuses it, the damaged original and the whole second map alike, long before any
+entity: `RecvProp type doesn't match server type for DT_ObjectDispenser/"healing_array"`, Valve's change of July 2023, which every older demo meets. No client of
+the demo's own time is at hand.
 
 ## B1318 — a spy's watch and his disguise kit have no panel in his own eyes (2026-12-30) — OPEN, gated parts merge (D278): the watch FIXED
 

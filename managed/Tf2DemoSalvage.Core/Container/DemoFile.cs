@@ -86,7 +86,20 @@ public static class DemoFile
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(target);
 
-        if (MendOf(path) is not { } mend)
+        DemoMend? mend = MendOf(path);
+        DemoBaselines? baselines;
+
+        using (Stream read = OpenRead(path, mend))
+        {
+            baselines = DemoBaselines.Of(read);
+        }
+
+        if (baselines is not null)
+        {
+            mend = DemoMend.WithBaselines(mend, baselines.Count);
+        }
+
+        if (mend is null)
         {
             return null;
         }
@@ -96,10 +109,17 @@ public static class DemoFile
 
         try
         {
-            using (Stream stream = OpenRead(path, mend))
+            using (Stream stream = OpenRead(path, MendOf(path)))
             using (FileStream copy = new(part, FileMode.CreateNew, FileAccess.Write))
             {
-                stream.CopyTo(copy);
+                if (baselines is null)
+                {
+                    stream.CopyTo(copy);
+                }
+                else
+                {
+                    baselines.Write(stream, copy);
+                }
             }
 
             File.Move(part, target, overwrite: false);
