@@ -247,6 +247,11 @@ public static class ItemLookAhead
                 continue;
             }
 
+            if (command.Type == DemoCommandType.StringTables)
+            {
+                decoder?.TablesReplaced();
+            }
+
             foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
             {
                 // The two model tables, so an index resolves to the name it had then.
@@ -310,7 +315,7 @@ public static class ItemLookAhead
                     continue;
                 }
 
-                IReadOnlyList<DecodedEntity> wire = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+                IReadOnlyList<DecodedEntity> wire = decoder.DecodePlayed(snapshot);
                 foreach (DecodedEntity applied in table.ApplySnapshot(wire, decoder.RemovedEntities, snapshot.IsDelta))
                 {
                     if (!table.TryGet(applied.EntityIndex, out EntityState? entity))

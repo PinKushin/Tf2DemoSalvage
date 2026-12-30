@@ -56,6 +56,38 @@ public static class TwoWriterDemo
             Print(server, 2));
     }
 
+    /// <summary>A recording of so many packets, all of one size, each saying whose it is and which.</summary>
+    /// <param name="server">The server's name.</param>
+    /// <param name="player">Whom its player list has.</param>
+    /// <param name="packets">How many.</param>
+    /// <param name="first">The first one's tick; four lie between two.</param>
+    /// <returns>Its bytes: some 230 to a packet.</returns>
+    public static byte[] Match(string server, string player, int packets, int first)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+
+        byte[] person = [.. System.Text.Encoding.ASCII.GetBytes(player.PadRight(PlayerInfo.RecordBytes, '\0'))];
+        byte[] television = [.. System.Text.Encoding.ASCII.GetBytes("SourceTV".PadRight(PlayerInfo.RecordBytes, '\0'))];
+        television[109] = 1;
+
+        return SyntheticDemo.AsRecorded(
+            SyntheticDemo.DefaultProtocol,
+            [
+                SyntheticDemo.SignonFull() with { Type = DemoCommandType.Signon },
+                SyntheticDemo.StringTables(0, ("downloadables", [("a", null)]), (RosterBuilder.TableName, [("0", television), ("1", person)])),
+                Print(server, 0) with { Type = DemoCommandType.Signon },
+                new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty),
+                .. Enumerable.Range(0, packets).Select(packet => Print(Said(server, packet), first + (packet * 4))),
+            ]);
+    }
+
+    /// <summary>What a packet of <see cref="Match"/> says.</summary>
+    /// <param name="server">The server's name.</param>
+    /// <param name="packet">Which.</param>
+    /// <returns>It.</returns>
+    public static string Said(string server, int packet) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{server} {packet:00000}").PadRight(130, '.');
+
     /// <summary>A name of the scene list.</summary>
     /// <param name="scene">Which.</param>
     /// <returns>It.</returns>

@@ -1669,6 +1669,11 @@ public sealed partial class DemoHost : IDisposable
             _commandAck = acknowledged;
         }
 
+        if (command.Type == DemoCommandType.StringTables)
+        {
+            _decoder?.TablesReplaced();
+        }
+
         foreach (INetMessage message in DemoStringTables.MessagesOf(command, _state) ?? [])
         {
             Process(message, command);
@@ -1926,7 +1931,7 @@ public sealed partial class DemoHost : IDisposable
             return;
         }
 
-        IReadOnlyList<DecodedEntity> wire = _decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+        IReadOnlyList<DecodedEntity> wire = _decoder.DecodePlayed(snapshot);
 
         // A full packet destroys every client object first, and with each its provision (`CEconEntity::UpdateOnRemove`,
         // `econ_entity.cpp:274-280`).
