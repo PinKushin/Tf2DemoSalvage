@@ -198,9 +198,9 @@ public sealed class FaceFlexDemoRenderTests
     }
 
     /// <remarks>
-    /// **A device's first draw is its later ones** (B1268), to the bit, which every test that compares two pictures takes for granted. A graphics driver
-    /// may draw at first with shaders it built in haste and put better ones in their place from a thread of its own; those rounded five pixels at the
-    /// eyes otherwise by up to two steps, on the first draw or some later one.
+    /// **A device's first draw is its later ones** (B1268), to the bit, which every test that compares two pictures of an <see cref="OffscreenTarget"/>
+    /// takes for granted. On a graphics card five pixels at the eyes were rounded otherwise by up to two steps, on the first draw or some later one; the
+    /// driver is taken to put better shaders in the place of its first ones from a thread of its own. WARP never did, so without a card this always passes.
     /// </remarks>
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
