@@ -292,8 +292,11 @@ public sealed class BurstEffects
     /// <summary>Every player's position this tick by entity, as the frame drew him.</summary>
     private readonly Dictionary<int, Vector3> _playersNow = [];
 
-    /// <summary>Every player's yaw this tick by entity, filled with <see cref="_playersNow"/>.</summary>
+    /// <summary>The yaw every player is drawn at this tick by entity, which what is merged onto him goes by; filled with <see cref="_playersNow"/>.</summary>
     private readonly Dictionary<int, float> _yawsNow = [];
+
+    /// <summary>Every player's `GetAbsAngles()` this tick by entity, which what follows his origin goes by (<see cref="OnPlayer"/>).</summary>
+    private readonly Dictionary<int, (float Pitch, float Yaw, float Roll)> _anglesNow = [];
 
     /// <summary>Where each played frame drew every player, a seek's window included (<see cref="KeepDrawn"/>).</summary>
     private readonly DrawnPlayerHistory _drawn = new();
@@ -984,13 +987,23 @@ public sealed class BurstEffects
     {
         _playersNow.Clear();
         _yawsNow.Clear();
+        _anglesNow.Clear();
 
         foreach (ScenePlayer player in players)
         {
             _playersNow[player.EntityIndex] = new Vector3(player.X, player.Y, player.Z);
             _yawsNow[player.EntityIndex] = player.Yaw;
+            _anglesNow[player.EntityIndex] = player.AbsAngles;
         }
     }
+
+    /// <summary>
+    /// A point that follows a player's origin, `PATTACH_ABSORIGIN_FOLLOW`: on the axes of `pPoint->hEntity->GetVectors`
+    /// (`particle_property.cpp:633-640`), his `GetAbsAngles()` (`c_baseentity.cpp:1348-1370`), so the map's axes for anyone but the
+    /// local player, however he is turned (B1265).
+    /// </summary>
+    private static ParticleControlPoint OnPlayer(Vector3 at, (float Pitch, float Yaw, float Roll) angles) =>
+        Turned(default(SceneEffectDispatch) with { Origin = (at.X, at.Y, at.Z), Angles = angles });
 
     /// <summary>A tracer's near-miss whiz, when it passes the listener and none has played in the last 0.1 s.</summary>
     private void Whiz(int tick, (float X, float Y, float Z) from, (float X, float Y, float Z) to, Vector3 eye, ClientSoundOrder order)
@@ -1541,10 +1554,9 @@ public sealed class BurstEffects
                 _healBeamFrom[index] = from;
             }
 
-            // The patient's own axes — `pPoint->hEntity->GetVectors` (particle_property.cpp:638) — which the trail's
-            // `bias in local system` lays its sphere in (B529). A player's abs angles are his yaw alone.
-            ParticleControlPoint patient = ParticleControlPoint.Facing(
-                target + new Vector3(0f, 0f, 50f), _yawsNow.GetValueOrDefault(beam.Target));
+            // The patient's own axes, which the trail's `bias in local system` lays its sphere in (B529): his entity's, not those
+            // he is drawn at (B1265).
+            ParticleControlPoint patient = OnPlayer(target + new Vector3(0f, 0f, 50f), _anglesNow.GetValueOrDefault(beam.Target));
 
             // **A beam met by a seek is caught up along the path its two ends were DRAWN on while playing** (B527,
             // B538), not between where they stand now: asked only for the ticks a catch-up steps and for a paused frame.
@@ -1631,7 +1643,7 @@ public sealed class BurstEffects
         // `PATTACH_ABSORIGIN_FOLLOW` with an offset: the patient's end has no lever arm to turn, only his movement.
         if (played.TryGetValue(beam.Target, out ScenePlayer target))
         {
-            end = ParticleControlPoint.Facing(new Vector3(target.X, target.Y, target.Z + 50f), target.Yaw);
+            end = OnPlayer(new Vector3(target.X, target.Y, target.Z + 50f), target.AbsAngles);
         }
 
         return (at, end);
@@ -1706,10 +1718,10 @@ public sealed class BurstEffects
                 : DormantFrom(dormantAt, entity, AwakeFrom(dormantAt, entity, run.Made, tick));
 
             int from = _overhealFrom.Of(key, run.Made, dormant, placed: !undrawn);
-            ParticleControlPoint now = ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
+            ParticleControlPoint now = OnPlayer(drawn, _anglesNow.GetValueOrDefault(entity));
             Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = then =>
                 (playedAt(then).TryGetValue(entity, out ScenePlayer was)
-                    ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
+                    ? OnPlayer(new Vector3(was.X, was.Y, was.Z), was.AbsAngles)
                     : now,
                  null);
 
@@ -2300,7 +2312,8 @@ public sealed class BurstEffects
                     him = new Vector3(sampled.X, sampled.Y, sampled.Z);
                 }
 
-                float yaw = asDrawn || wearer is null ? _yawsNow.GetValueOrDefault(entity) : wearer.Value.Yaw;
+                (float Pitch, float Yaw, float Roll) angles =
+                    asDrawn || wearer is null ? _anglesNow.GetValueOrDefault(entity) : wearer.Value.AbsAngles;
                 Vector2? toHim = recorder is { } own && own != entity && LocalEye(own, played, asDrawn, camera) is { } eyes
                     ? new Vector2(him.X - eyes.X, him.Y - eyes.Y)
                     : null;
@@ -2309,7 +2322,7 @@ public sealed class BurstEffects
                     : OverheadIcons.EyeHeight(wearer?.PlayerClass, wearer?.ModelScale ?? 1f);
                 Vector3 offset = OverheadIcons.Offset(run.Index, run.Count, eyeHeight, toHim);
 
-                return ParticleControlPoint.Facing(him + offset, yaw);
+                return OnPlayer(him + offset, angles);
             }
 
             _burstsNow.Add(
@@ -3173,7 +3186,7 @@ public sealed class BurstEffects
 
         return dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
             ? then => (_drawn.PlayersAt(then).TryGetValue(dispatch.Entity, out ScenePlayer was)
-                ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z + dispatch.Raised), was.Yaw)
+                ? OnPlayer(new Vector3(was.X, was.Y, was.Z + dispatch.Raised), was.AbsAngles)
                 : now, null)
             : null;
     }

@@ -48466,7 +48466,14 @@ model's offset. The recorder's own angles are his view's (`c_baseplayer.cpp:706-
 
 **What was done**: a player's prop has his abs origin and angles beside those he is drawn at (`SceneProp.Stands`), and `ParentChain` composes onto them.
 One at an attachment goes by his bones, as before. *Left, by reading*: a bone-merged item with no fast-cull flag of which no bone matches falls back on
-the parent's abs angles too (`c_baseentity.cpp:3156-3163`); here it has those he is drawn at.
+the parent's abs angles too (`c_baseentity.cpp:3156-3163`); here it has those he is drawn at. One with that flag is put at his middle from where he is
+drawn, and so a custom model's offset too high; a trail or a sprite hung on a player likewise.
+
+**And an effect that follows a player's origin** (`PATTACH_ABSORIGIN_FOLLOW`) has the axes of his entity too, so the map's (`GetVectors`,
+`c_baseentity.cpp:1348-1370`). Ours turned it with him: what his conditions put on him (`EntityModelSet.AbsOrigin`), and by a second road the heal beam's
+far end, the overheal's pluses and the icons over a head (`BurstEffects`), whose comment said a player's abs angles are his yaw. All of them go by
+`BurstEffects.OnPlayer` now. What is merged onto him, a weapon's crit glow, still goes by what he is drawn at (`GetAimEntOrigin`). The beam's far end is
+where it shows: its trail lays a lopsided sphere by those axes (B529). *Not seen beside TF2.*
 
 *Looked for* in nine demos (`move-parent`, 40 or 60 moments of each), among them Mann vs. Machine, robot destruction, Pass Time, capture the flag and public
 play. Only flags and the robots' bomb hang from players, each at an attachment. So nothing seen changes. *Not looked for*: a map that hangs its own model
@@ -54922,7 +54929,7 @@ so this goes with group G moving the viewmodels onto the host (D283).
 
 **Closed on reading**: `RecorderPrediction` works out no end of its own any more. The host's player is stamped as the data changes, from the frame's
 `curtime` (`ClientEntityList.StunDataChanged`, held by `ProcessOnDataChangedEvents_AMovedStunParity_StampsTheActiveStun`), as TF2 does
-(`tf_player_shared.cpp:1440-1449`), and prediction takes that. That `curtime` is on the server's clock since B1267, as the tick base is. The first of
+(`tf_player_shared.cpp:1440-1449`), and prediction takes that. That `curtime` is on the server's clock, as the tick base is. The first of
 the two smaller problems below went with the check it sat in. The second stands: `Restore` still takes the demo's tick for a recorder sent no `m_nTickBase`.
 *By reasoning* no recording has one, since it is sent to the player himself (`c_baseplayer.cpp:236`) and moves every tick. *Not seen*: a stunned recorder
 beside TF2. What follows is as filed.

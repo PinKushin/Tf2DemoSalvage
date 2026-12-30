@@ -261,7 +261,8 @@ public sealed partial class EntityModelSet
             return aimed;
         }
 
-        ScenePose pose = Absolute(prop, AnimatingEntity.MaximumFollowDepth);
+        // `GetAbsOrigin()` and `GetVectors()` (`c_baseentity.cpp:1348-1370`): an effect on a player faces along the map's axes, whichever way he does.
+        ScenePose pose = ParentChain.EntityToWorld(prop, Absolute(prop, AnimatingEntity.MaximumFollowDepth));
         (float fx, float fy, float fz) = AngleVectors.Forward(pose.Pitch, pose.Yaw);
         (float rx, float ry, float rz) = AngleVectors.Right(pose.Pitch, pose.Yaw, pose.Roll);
         (float ux, float uy, float uz) = AngleVectors.Up(pose.Pitch, pose.Yaw, pose.Roll);

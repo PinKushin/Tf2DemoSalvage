@@ -44,12 +44,14 @@ public sealed class BurstEffectsTests
     };
 
     private static readonly ScenePlayer MedicDrawn = new(Medic, 10f, 20f, 0f, Blue, 150, 5);
-    private static readonly ScenePlayer PatientDrawn = new(Patient, 200f, 0f, 0f, Blue, 300, 6, Yaw: 90f);
+
+    /// <summary>The patient, his `GetAbsAngles()` other than the yaw he is drawn at, so a test can tell which one it was given (B1265).</summary>
+    private static readonly ScenePlayer PatientDrawn = new(Patient, 200f, 0f, 0f, Blue, 300, 6, Yaw: 90f) { AbsAngles = (0f, 20f, 0f) };
 
     private static readonly Dictionary<int, ScenePlayer> Played = new()
     {
         [Medic] = MedicDrawn with { X = 15f },
-        [Patient] = PatientDrawn with { X = 190f, Yaw = 45f },
+        [Patient] = PatientDrawn with { X = 190f, Yaw = 45f, AbsAngles = (0f, 10f, 0f) },
     };
 
     private static readonly Func<int, Dictionary<int, ScenePlayer>> NobodyPlayed = static _ => [];
@@ -85,7 +87,7 @@ public sealed class BurstEffectsTests
         beam.Key.ShouldBe(HealBeamKeys);
         beam.Definition.ShouldBeSameAs(Beam);
         beam.At.ShouldBe(Muzzle);
-        beam.End.ShouldBe(ParticleControlPoint.Facing(new Vector3(200f, 0f, 50f), 90f), "PATTACH_ABSORIGIN_FOLLOW, offset ( 0, 0, 50 ), on his own axes");
+        beam.End.ShouldBe(ParticleControlPoint.Facing(new Vector3(200f, 0f, 50f), 20f), "PATTACH_ABSORIGIN_FOLLOW, offset ( 0, 0, 50 ), on his entity's axes");
         beam.Tick.ShouldBe(100);
         beam.StopTick.ShouldBeNull();
     }
@@ -100,7 +102,7 @@ public sealed class BurstEffectsTests
         ParticleBurst beam = bursts.Bursts.ShouldHaveSingleItem();
 
         beam.At.At.ShouldBe(new Vector3(15f, 20f, 60f), "the muzzle, carried the five units its medic was drawn away");
-        beam.End.ShouldBe(ParticleControlPoint.Facing(new Vector3(190f, 0f, 50f), 45f));
+        beam.End.ShouldBe(ParticleControlPoint.Facing(new Vector3(190f, 0f, 50f), 10f));
     }
 
     [Test]
@@ -130,7 +132,7 @@ public sealed class BurstEffectsTests
 
         asked.ShouldBe([140]);
         at.At.ShouldBe(new Vector3(15f, 20f, 60f));
-        end.ShouldBe(ParticleControlPoint.Facing(new Vector3(190f, 0f, 50f), 45f));
+        end.ShouldBe(ParticleControlPoint.Facing(new Vector3(190f, 0f, 50f), 10f));
     }
 
     [Test]
@@ -335,7 +337,7 @@ public sealed class BurstEffectsTests
             BurstEffects.HealBeamThen(Played, Healing(), Muzzle, null, 0f, ParticleControlPoint.Unoriented(Vector3.Zero));
 
         at.ShouldBe(Muzzle, "no lever arm to carry it by");
-        end.ShouldBe(ParticleControlPoint.Facing(new Vector3(190f, 0f, 50f), 45f));
+        end.ShouldBe(ParticleControlPoint.Facing(new Vector3(190f, 0f, 50f), 10f));
     }
 
     [Test]
@@ -378,7 +380,7 @@ public sealed class BurstEffectsTests
 
         pluses.Key.ShouldBe(OverhealKeys + (990L << 7) + Patient);
         pluses.Definition.ShouldBeSameAs(Pluses);
-        pluses.At.ShouldBe(ParticleControlPoint.Facing(new Vector3(200f, 0f, 0f), 90f), "PATTACH_ABSORIGIN_FOLLOW");
+        pluses.At.ShouldBe(ParticleControlPoint.Facing(new Vector3(200f, 0f, 0f), 20f), "PATTACH_ABSORIGIN_FOLLOW");
         pluses.Tick.ShouldBe(990);
         pluses.End.ShouldBeNull();
         pluses.StopTick.ShouldBeNull();
@@ -464,7 +466,7 @@ public sealed class BurstEffectsTests
 
         bursts.AddOverheals(Overhealed, _ => Played, paused: true, inEyes: null, 1000, Systems);
 
-        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ParticleControlPoint.Facing(new Vector3(190f, 0f, 0f), 45f));
+        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ParticleControlPoint.Facing(new Vector3(190f, 0f, 0f), 10f));
     }
 
     private const long CritBoostKeys = 12L << 32;
@@ -943,7 +945,7 @@ public sealed class BurstEffectsTests
 
         bursts.AddOverheals(Overhealed, NobodyPlayed, paused: false, inEyes: null, 1000, Systems);
 
-        bursts.Bursts[0].History.ShouldNotBeNull()(995).ShouldBe((ParticleControlPoint.Facing(new Vector3(200f, 0f, 0f), 90f), null));
+        bursts.Bursts[0].History.ShouldNotBeNull()(995).ShouldBe((ParticleControlPoint.Facing(new Vector3(200f, 0f, 0f), 20f), null));
     }
 
     /// <summary>The patient, a heavy, carrying a mark and a nemesis icon from tick 990.</summary>
@@ -1000,7 +1002,7 @@ public sealed class BurstEffectsTests
             icon.Definition.Name.ShouldBe(index == 0 ? "mark_for_death" : "particle_nemesis_blue");
             icon.Tick.ShouldBe(990);
             icon.At.ShouldBe(ParticleControlPoint.Facing(
-                new Vector3(200f, 0f, 0f) + OverheadIcons.Offset(index, 2, 75f, toHim), 90f));
+                new Vector3(200f, 0f, 0f) + OverheadIcons.Offset(index, 2, 75f, toHim), 20f));
         }
 
         bursts.Bursts[0].At.At.ShouldNotBe(bursts.Bursts[1].At.At, "the control: side by side, not stacked");
@@ -1119,7 +1121,7 @@ public sealed class BurstEffectsTests
         bursts.AddOverheadIcons(Marked, NobodyDormant, Medic, _ => Played, paused: false, inEyes: null, Vector3.Zero, 1000, nemesisOnly);
 
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ParticleControlPoint.Facing(
-            new Vector3(200f, 0f, 0f) + OverheadIcons.Offset(0, 1, 75f, new Vector2(190f, -20f)), 90f));
+            new Vector3(200f, 0f, 0f) + OverheadIcons.Offset(0, 1, 75f, new Vector2(190f, -20f)), 20f));
     }
 
     /// <remarks>

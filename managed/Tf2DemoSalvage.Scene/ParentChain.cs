@@ -88,19 +88,7 @@ public static class ParentChain
             return AimEntOrigin(prop, parent, above);
         }
 
-        // `EntityToWorldTransform()` is the entity's own place, which a player is not drawn at (B1265).
-        if (parent.Stands is { } stands)
-        {
-            above = above with
-            {
-                X = stands.Origin.X,
-                Y = stands.Origin.Y,
-                Z = stands.Origin.Z,
-                Pitch = stands.Angles.Pitch,
-                Yaw = stands.Angles.Yaw,
-                Roll = stands.Angles.Roll,
-            };
-        }
+        above = EntityToWorld(parent, above);
 
         PropTransform parentToWorld =
             prop.AttachmentPoint is { } point && point > 0 && attachmentOf?.Invoke(wearer, point) is { } attachment
@@ -163,6 +151,22 @@ public static class ParentChain
         // never by a giant wearer's (B972).
         return above with { X = above.X + offset.X, Y = above.Y + offset.Y, Z = above.Z + offset.Z, Scale = prop.Pose.Scale };
     }
+
+    /// <summary>`EntityToWorldTransform()`: an entity's own place, which a player is not drawn at (<see cref="SceneProp.Stands"/>, B1265).</summary>
+    /// <param name="prop">The entity.</param>
+    /// <param name="drawn">Its absolute pose as it is drawn, which is its place for all but a player.</param>
+    /// <returns>The pose with the entity's own origin and angles.</returns>
+    internal static ScenePose EntityToWorld(SceneProp prop, ScenePose drawn) => prop.Stands is not { } stands
+        ? drawn
+        : drawn with
+        {
+            X = stands.Origin.X,
+            Y = stands.Origin.Y,
+            Z = stands.Origin.Z,
+            Pitch = stands.Angles.Pitch,
+            Yaw = stands.Angles.Yaw,
+            Roll = stands.Angles.Roll,
+        };
 
     /// <summary>How far a bone-merged entity's origin sits from its parent's: <see cref="AimEntOrigin"/>'s, in world space.</summary>
     /// <param name="prop">The bone-merged entity.</param>
