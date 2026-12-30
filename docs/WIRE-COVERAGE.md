@@ -14,7 +14,7 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**525 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**528 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
@@ -185,4 +185,4 @@ Not declared in this SDK.
 | `DT_VGuiScreen` | 5 | 7 |
 | `DT_WeaponGravityGun` | 5 | 5 |
 | `DT_Barnacle` | 4 | 4 |
-| `DT_ColorCorrection` | 4 | 6 |
+| `DT_EnvScreenOverlay` | 4 | 5 |

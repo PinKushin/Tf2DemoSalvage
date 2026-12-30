@@ -7,8 +7,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
-using Microsoft.Extensions.Logging;
-
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Scene;
@@ -629,12 +627,13 @@ public sealed class MapProviderTests
 
     /// <remarks>
     /// **A signon cut short or filled with nonsense costs the demo its map's version and nothing more** (B894 review 1): the
-    /// header still names the map. The nonsense is said in the log; a cut is an ordinary end of file.
+    /// header still names the map. A byte that is no command ends the demo, as in the engine (B1293), and is reported when the demo is opened.
     /// </remarks>
-    /// <param name="nonsense">Whether the signon is damaged rather than cut.</param>
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task Installed_ADemoWhoseSignonCannotBeRead_IsFoundByName(bool nonsense)
+    /// <param name="nonsenseAt">Where in the signon four bytes are nonsense: its messages begin at 93; null for a signon that is cut.</param>
+    [TestCase(0)]
+    [TestCase(93)]
+    [TestCase(null)]
+    public async Task Installed_ADemoWhoseSignonCannotBeRead_IsFoundByName(int? nonsenseAt)
     {
         string folder = TempFolder();
         string path = Path.Combine(InstallTf2(folder), RecordedMap + ".bsp");
@@ -643,30 +642,15 @@ public sealed class MapProviderTests
         byte[] bytes = await File.ReadAllBytesAsync(demo).ConfigureAwait(false);
         int signon = Tf2DemoSalvage.Core.Container.DemoHeader.SizeBytes;
 
-        if (nonsense)
+        if (nonsenseAt is { } at)
         {
-            bytes.AsSpan(signon, 4).Fill(0xEE);
+            bytes.AsSpan(signon + at, 4).Fill(0xEE);
         }
 
-        await File.WriteAllBytesAsync(demo, nonsense ? bytes : bytes[..(signon + 90)]).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(demo, nonsenseAt is null ? bytes[..(signon + 90)] : bytes).ConfigureAwait(false);
         using MapProvider maps = MirrorProvider(folder, new UrlHandler());
-        CountingLog log = new();
 
-        maps.Installed(demo, log).ShouldBe(new MapFetch(path, string.Empty));
-        log.Lines.ShouldBe(nonsense ? 1 : 0);
-    }
-
-    private sealed class CountingLog : ILogger
-    {
-        public int Lines { get; private set; }
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Lines++;
+        maps.Installed(demo).ShouldBe(new MapFetch(path, string.Empty));
     }
 
     [Test]
