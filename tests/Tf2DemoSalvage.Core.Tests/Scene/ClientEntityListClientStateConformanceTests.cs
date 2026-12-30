@@ -52,6 +52,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_teleportList",
         "_clientSideAnimationList",
         "<Gestures>k__BackingField",
+        "<Hits>k__BackingField", // the words over who is hit, particles of a level, which goes with it (B1308)
         "_pausedHold", // the viewer's pause drawn on these entities, given back before any frame runs (B944)
         "_landings", // the landing sounds this frame's prediction played, read the frame they were made
         "_landingsFrame",

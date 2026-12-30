@@ -14,7 +14,7 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**528 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**564 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
@@ -80,22 +80,22 @@ m_hUseEntity, m_hVehicle, m_hViewModel, m_hZoomOwner, m_iBonusChallenge, m_iBonu
 
 ### DT_TFPlayer
 
-**30 of 44** mentioned.
+**32 of 44** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_AttributeManager, m_PlayerClass, m_Shared, m_bArenaSpectator, m_bIsABot, m_bRegenerating, m_bSaveMeParity, m_bUsingActionSlot, m_flHelpmeButtonPressTime, m_flInspectTime, m_hHighFivePartner, m_hRagdoll, m_hSecondaryLastWeapon, m_iCampaignMedals
+m_AttributeManager, m_PlayerClass, m_Shared, m_bIsABot, m_bRegenerating, m_bUsingActionSlot, m_flHelpmeButtonPressTime, m_flInspectTime, m_hHighFivePartner, m_hRagdoll, m_hSecondaryLastWeapon, m_iCampaignMedals
 ```
 
 ### DT_TFPlayerShared
 
-**45 of 66** mentioned.
+**46 of 66** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_ConditionList, m_bArenaFirstBloodBoost, m_bLoadoutUnavailable, m_bParachuteEquipped, m_bShieldEquipped, m_flFirstPrimaryAttack, m_flNextNoiseMakerTime, m_flSpyTranqBuffDuration, m_hCarriedObject, m_hPasstimePassTarget, m_hStunner, m_iDisguiseBody, m_iItemFindBonus, m_iKillCountSinceLastDeploy, m_iSpawnRoomTouchCount, m_iTauntConcept, m_iWeaponKnockbackID, m_nArenaNumChanges, m_nHalloweenBombHeadStage, m_unTauntSourceItemID_High, m_unTauntSourceItemID_Low
+m_ConditionList, m_bArenaFirstBloodBoost, m_bLoadoutUnavailable, m_bParachuteEquipped, m_flFirstPrimaryAttack, m_flNextNoiseMakerTime, m_flSpyTranqBuffDuration, m_hCarriedObject, m_hPasstimePassTarget, m_hStunner, m_iDisguiseBody, m_iItemFindBonus, m_iKillCountSinceLastDeploy, m_iSpawnRoomTouchCount, m_iTauntConcept, m_iWeaponKnockbackID, m_nArenaNumChanges, m_nHalloweenBombHeadStage, m_unTauntSourceItemID_High, m_unTauntSourceItemID_Low
 ```
 
 ### DT_TFLocalPlayerExclusive
@@ -147,7 +147,6 @@ Not declared in this SDK.
 | table | unread | declared |
 |---|---|---|
 | `DT_HL2Local` | 19 | 19 |
-| `DT_TFPlayerScoringDataExclusive` | 18 | 20 |
 | `DT_BaseHumanoid` | 16 | 16 |
 | `DT_Local` | 16 | 37 |
 | `DT_ScriptIntro` | 15 | 17 |
@@ -155,7 +154,6 @@ Not declared in this SDK.
 | `DT_MaterialModifyControl` | 13 | 13 |
 | `DT_PropVehicleChoreoGeneric` | 13 | 14 |
 | `DT_PropVehicleDriveable` | 13 | 14 |
-| `DT_TFPlayerResource` | 13 | 26 |
 | `DT_PoseController` | 11 | 11 |
 | `DT_AI_BaseNPC` | 10 | 11 |
 | `DT_LocalPlayerExclusive` | 10 | 19 |
@@ -163,26 +161,28 @@ Not declared in this SDK.
 | `DT_SmokeTrail` | 10 | 15 |
 | `DT_PropCoreBall` | 9 | 9 |
 | `DT_PropScalable` | 9 | 9 |
-| `DT_TFPlayerSharedLocal` | 9 | 14 |
 | `DT_BreakableSurface` | 8 | 9 |
 | `DT_DustTrail` | 8 | 13 |
 | `DT_EntityDissolve` | 8 | 10 |
 | `DT_World` | 8 | 10 |
 | `DT_DynamicLight` | 7 | 7 |
 | `DT_SlideshowDisplay` | 7 | 8 |
-| `DT_BaseBeam` | 6 | 15 |
-| `DT_BaseObject` | 6 | 26 |
+| `DT_TFPlayerSharedLocal` | 7 | 14 |
 | `DT_PointCommentaryNode` | 6 | 8 |
 | `DT_SporeExplosion` | 6 | 7 |
 | `DT_SporeTrail` | 6 | 7 |
+| `DT_TFPlayerScoringDataExclusive` | 6 | 20 |
 | `DT_VoteController` | 6 | 6 |
+| `DT_BaseBeam` | 5 | 15 |
 | `DT_BaseFlex` | 5 | 6 |
+| `DT_BaseObject` | 5 | 26 |
 | `DT_LadderMove` | 5 | 6 |
 | `DT_ObjectSentrygun` | 5 | 8 |
-| `DT_Plasma` | 5 | 7 |
 | `DT_Ragdoll` | 5 | 5 |
 | `DT_TEHL2MPFireBullets` | 5 | 10 |
-| `DT_VGuiScreen` | 5 | 7 |
 | `DT_WeaponGravityGun` | 5 | 5 |
 | `DT_Barnacle` | 4 | 4 |
 | `DT_EnvScreenOverlay` | 4 | 5 |
+| `DT_Flare` | 4 | 5 |
+| `DT_HL2MP_Player` | 4 | 4 |
+| `DT_NPC_Manhack` | 4 | 4 |

@@ -1346,7 +1346,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // *Interpolated*: no fog, as over every other overlay here.
         float4 PsScreenProduct(VsOut input) : SV_TARGET
         {
-            float3 product = albedoMap.Sample(baseSampler, input.uv).rgb * blendMap.Sample(baseSampler, input.uv2).rgb;
+            float3 product = albedoMap.Sample(baseSampler, input.uv).rgb * blendMap.Sample(blendSampler, input.uv2).rgb;
 
             return float4(product * input.a, 1.0f);
         }

@@ -204,6 +204,7 @@ public sealed class PlayerCompletenessTests
 
         // The freeze panel's nemesis input (B748): player 5 dominates this one.
         DominatingMe = System.UInt128.One << 5,
+        Dominated = System.UInt128.One << 6,
         HypeMeter = 33f,
         RevengeCrits = 2,
         RuneCharge = 12f,
