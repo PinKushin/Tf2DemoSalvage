@@ -99,6 +99,10 @@ internal static class SyntheticEffects
         [
             Vector("m_vecOrigin"), Vector("m_vecStart"), Int("m_nEntity"), Int("m_nHitbox"), Int("m_nIndex"),
         ])),
+        (DecalFeed.BrushClassName, new SendTable("DT_TEBSPDecal", NeedsDecoder: true,
+        [
+            Vector("m_vecOrigin"), Int("m_nEntity"), Int("m_nIndex"),
+        ])),
         (DecalFeed.PlayerClassName, new SendTable("DT_TEPlayerDecal", NeedsDecoder: true,
             [Vector("m_vecOrigin"), Int("m_nEntity"), Int("m_nPlayer")])),
     ];
@@ -337,6 +341,21 @@ internal static class SyntheticEffects
 
         List<DemoCommand> read = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
         read.Insert(1, SyntheticDemo.PacketAfter(ServerInfo(Schema().ServerClasses.Count, sourceTv: false), 0, signon));
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
+    }
+
+    /// <summary>A demo whose server says more in a packet of its own in the middle of it.</summary>
+    /// <param name="demo">The demo's bytes.</param>
+    /// <param name="tick">The packet's tick, which no other has.</param>
+    /// <param name="said">What it says.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] SayingAt(byte[] demo, int tick, params INetMessage[] said)
+    {
+        ArgumentNullException.ThrowIfNull(demo);
+
+        List<DemoCommand> read = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        int after = read.FindIndex(command => command.Type == DemoCommandType.Packet && command.Tick > tick);
+        read.Insert(after < 0 ? read.Count : after, SyntheticDemo.PacketAfter(ServerInfo(Schema().ServerClasses.Count, sourceTv: false), tick, said));
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
     }
 

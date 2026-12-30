@@ -48557,6 +48557,20 @@ Tests: `Pose_AParentNoViewIsHanded_CarriesItsChildUnlessDormant`, `Pose_AChildOn
 
 **Fixed** in `MapAssets` (`MapEnvmapShading.MaskAlone`) and the model shader. *Seen* beside TF2 at that camera: the same green, 127 124 98 in TF2 and 129 126 100 in ours; why ours is that much lighter was not looked into. The other four maps were not compared. Tests: `Resolve_SelfIllumEnvMapMaskAlphaWithNoEnvmap_LightsFromTheMaskAlone`, `DrawModelPose_SelfIllumFromTheMaskWithoutACube_IsTheAlbedo`.
 
+## B1263 — the marks a map's maker put on its walls are not drawn, nor those there when a player began to record (2026-12-29) — FIXED (branch `fix/b1263-static-decals`)
+
+*Seen* beside TF2 on `ctf_2fort` (camera 523 -439 318, -50 126 and 20 126): three orange patches of paint on the tower over the bridge are in TF2's picture and not in ours.
+
+**Why**: an `infodecal` is no temp entity but a message of its own, `svc_BSPDecal`, which the server puts into the signon (`CDecal::StaticDecal`, `world.cpp:142-217`). It was decoded, and nothing took it. *Measured* in the entity lumps of the 244 maps installed: 30 have such marks, 711 in all, 358 of them petals and confetti on `koth_los_muertos`.
+**And a player's recording begins with every mark on the walls at that moment**, in the same message (*read*, `DemoFileWriteBSPDecals`, engine.dll of 2026-12-23, `0x180076720`): blood, scorches and holes from before the demo. *Measured*: `tf2-2011-build4743-pov-cp_badlands` (local) opens with 129 of them, five others with 1 to 7 and one with none; the recorder writes low priority as 0 for every mark (*read*, a constant), so they stay for good, in TF2 too.
+
+*Seen* with the fix, 2026-12-29: the three patches of `ctf_2fort` stand where TF2 has them, and the spawn floors of that badlands demo have their blood. That demo was *not set beside TF2*.
+
+*Read* there: `ProcessBSPDecal` (`0x1801fce90`) shoots it, unless `r_decals` is 0, into the model whose index it gives, at a place in that model's own frame, with `FDECAL_PERMANENT` unless it was sent as of low priority. A permanent decal takes a slot of the pool and is not among those `r_decals` counts; no overlap and no full pool takes it away (`0x1801198b0`, `0x180119b60`). **A displacement's own list does**: it drops its oldest whatever its flags, where more than 31 are there before the new one (`CDispInfo`'s method 8, `0x1800c9590`), so it holds 32, and held 31 here. All of it: finding 136.
+A named `infodecal` comes as the temp entity `CTEBSPDecal` when something triggers it, in the world and permanent too (`c_te_bspdecal.cpp:87-102`); *not looked for* in any demo. **Fixed** in `DecalFeed.Record` and `WorldDecals`; the signon is read once, so the marks go with the host's checkpoints (D270).
+*Not carried*: `r_cleardecals`, which nothing here implements for any decal.
+Tests: `Frame_AMapsOwnDecal_IsOnTheWallFromTheStart`, `Frame_AMapsOwnDecalOnADoor_IsInItsOwnFrame`, `Frame_AMarkOverAMapsOwnDecal_TakesItsPlaceOnlyAtLowPriority`, `Shoot_PermanentAndPastTheCap_NeverGoesAndIsNotCounted`, `Shoot_IntoAPoolOfPermanentOnesAlone_TakesTheFirstSlot`, `Shoot_OntoOneDisplacementPastThirtyTwo_DropsItsOldestEvenAPermanentOne`, `Frame_AMarkReadBetweenTwoImpacts_IsShotBetweenThem`.
+
 ## B1261 — off the skin shader a `$phong` material's glowing envmap mask does not glow (2026-12-29) — OPEN, low
 
 *Found* in the review of B1255. A `$phong` material with `$basemapalphaphongmask 1` leaves the skin shader under `mat_phong 0`, and the generic shader then lights it by `$selfillum_envmapmask_alpha` (`vertexlitgeneric_dx9_helper.cpp:466-472`, `:812`). What ours keeps for that setting, `MapGenericReflection`, carries no such glow.

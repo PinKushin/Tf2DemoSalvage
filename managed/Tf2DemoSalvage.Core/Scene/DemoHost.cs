@@ -1828,6 +1828,11 @@ public sealed partial class DemoHost : IDisposable
                 QueueEvents(effects);
                 break;
 
+            // `ProcessBSPDecal` shoots it as it is read, not as an event (B1263).
+            case BspDecalMessage placed:
+                Effects.Decals.Record(placed, _precache.Path(placed.ModelIndex), PlaybackTick, Effects.Offered);
+                break;
+
             // The model each `m_nModelIndex` names, in both tables (`ModelPrecache.Path`).
             case CreateStringTableMessage { Name: ModelPrecache.TableName } models:
                 _precache.Replace(models.Entries);
