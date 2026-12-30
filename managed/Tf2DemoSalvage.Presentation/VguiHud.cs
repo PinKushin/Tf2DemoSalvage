@@ -82,6 +82,9 @@ public sealed class VguiHud
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
 
+        // `DECLARE_HUDELEMENT_DEPTH( CTFWinPanel, 1 )` (tf_hud_winpanel.cpp:34).
+        WinPanel = new TfWinPanel(Viewport);
+
         // `CTFClientScoreBoardDialog` is a viewport panel added by `CBaseViewport::CreatePanelByName`, not a
         // `CHudElement` — `ShowPanel( PANEL_SCOREBOARD, ... )` drives its visibility directly rather than
         // `CHud::Think`'s per-element `ShouldDraw`, which is why it is not parented alongside the elements above and
@@ -117,6 +120,9 @@ public sealed class VguiHud
 
     /// <summary>`CHudBuildingStatusContainer_Spy` (B1309).</summary>
     public TfHudSpyBuildings SpyBuildings { get; }
+
+    /// <summary>`CTFWinPanel` (B1309).</summary>
+    public TfWinPanel WinPanel { get; }
 
     /// <summary>`g_ItemEffectMeterManager`.</summary>
     public TfItemEffectMeterManager ItemEffectMeters { get; }
@@ -154,6 +160,7 @@ public sealed class VguiHud
             .. TfHudDeathNotice.ListensFor, .. TfHudTimeStatus.ListensFor, .. TfHudChat.ListensFor, .. TfHudMatchStatus.ListensFor,
             .. TfHudPlayerClass.ListensFor, .. TfItemEffectMeterManager.ListensFor, .. TfHudPasstimeBallStatus.ListensFor,
             .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
+            .. TfWinPanel.ListensFor,
         ],
         StringComparer.Ordinal);
 
@@ -373,6 +380,7 @@ public sealed class VguiHud
         ObjectiveStatus.Training.Reset();
         FreezePanel.Reset();
         DamageIndicator.Reset();
+        WinPanel.Reset();
     }
 
     /// <summary>Whether a reload's `ResetHUD` is still to run: a level's load reloads with no state to reset by, and the next frame does it.</summary>
@@ -512,6 +520,9 @@ public sealed class VguiHud
             MannVsMachineStatus.SeekReset(carry?.MannVsMachine ?? default);
             CurrencyStatus.SeekReset();
 
+            // It stands longer than the HUD's reach, so what opened it is carried.
+            WinPanel.Restore(carry?.WinPanel is { } opened ? HudEventFeed.ResolveFrame([opened], string.Empty)[0] : null, state);
+
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
             {
                 icon.Countdown.SeekLanded = true;
@@ -624,6 +635,12 @@ public sealed class VguiHud
             if (TfDamageAccountPanel.ListensFor.Contains(fired.Event.Name))
             {
                 DamageAccount.HandleGameEvent(fired, heard);
+            }
+
+            // What the carry stands on has heard a landing's events already: again, the score's sound would come late.
+            if (TfWinPanel.ListensFor.Contains(fired.Event.Name) && !(reset && CarryBefore is not null))
+            {
+                WinPanel.HandleGameEvent(fired, heard);
             }
 
             HeardNow(state);

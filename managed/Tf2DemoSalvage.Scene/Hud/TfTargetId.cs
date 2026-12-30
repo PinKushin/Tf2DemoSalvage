@@ -63,8 +63,8 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
     /// <summary>`GR_STATE_BETWEEN_RNDS` (:78).</summary>
     private const int RoundStateBetweenRounds = 10;
 
-    // `g_aPlayerClassNames` (tf_shareddefs.cpp:38).
-    private static readonly string[] ClassNames =
+    /// <summary>`g_aPlayerClassNames` (tf_shareddefs.cpp:38).</summary>
+    internal static readonly string[] ClassNames =
     [
         "#TF_Class_Name_Undefined", "#TF_Class_Name_Scout", "#TF_Class_Name_Sniper", "#TF_Class_Name_Soldier", "#TF_Class_Name_Demoman",
         "#TF_Class_Name_Medic", "#TF_Class_Name_HWGuy", "#TF_Class_Name_Pyro", "#TF_Class_Name_Spy", "#TF_Class_Name_Engineer",

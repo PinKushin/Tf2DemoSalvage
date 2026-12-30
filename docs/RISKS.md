@@ -48394,7 +48394,9 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Interpolated*: the noise of a mark's direction is the client's own random stream, here one by the tick. A player a number rises over, and the eye that has to see him, stand where the event's packet has them, so playing and a jump have the same; TF2 takes `GetAbsOrigin()` (:630) and `MainViewOrigin()` (:624), which are a few ticks behind that. A door in the way stands as at the moment landed on. The marks of a hit are turned by the view of the frame, as TF2's. *Not here*: `hud_damagemeter`, a cheat's.
 
-**Next**: the panel after a round (`tf_hud_winpanel.cpp`).
+- `TfWinPanel` (`tf_hud_winpanel.cpp`): who won the round and how, the score that counts up after two seconds, the round's three best and its longest kill streak. While it is up the points and the flag's panel are gone and a king of the hill's timers stay, by the render groups they now have. The host carries what opened it, since it stands longer than the HUD's reach. *Seen* beside TF2 on `cp_granary` at 0 to 0 and at 0 to 1, TF2 with another HUD file: the same words, scores and colors, and no points above. *Seen* here alone: the rows of the best, on a match of 2026. The chat, of priority 35, and the names over players hide under it too, as in TF2. *Interpolated*: a premade party's leaders are shown empty; and after a jump the ConVars, the teams' names and roles and the rules it is worded by are those of the landing, where playing has the event's. *Not here*, for no recording has them: the players' pictures and rank badges, Steam's and the item server's. *Not built*: arena mode and Mann vs. Machine send `arena_win_panel` and `pve_win_panel` instead (tf_gamerules.cpp:13418, :13579), and have no panel here. *Differs*: the round counter's dots change at the event, where TF2's wait for the score's sound, two seconds later (`winpanel_show_scores`, tf_hud_match_status.cpp:231).
+
+**Next**: whatever of the list below most demos show.
 
 **Neither built nor filed**, by what their `ShouldDraw` and their listeners need (*read*, none tried):
 
