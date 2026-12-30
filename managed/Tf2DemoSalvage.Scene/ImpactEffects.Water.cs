@@ -26,6 +26,11 @@ public static partial class ImpactEffects
     /// <summary>All of them.</summary>
     public static IReadOnlyList<string> SlimeSplashes { get; } = ["slime_splash_01", "slime_splash_02", "slime_splash_03"];
 
+    /// <summary>`cl_show_splashes`: without it neither `FX_GunshotSplash` nor its slime twin does anything, and rings are made all the same.</summary>
+    /// <param name="entities">The client's, which hold the watcher's cvars.</param>
+    /// <returns>Whether it is set.</returns>
+    public static bool ShowSplashes(ClientEntityList? entities) => MapClientProps.Number("cl_show_splashes", entities?.ClientConVars) != 0f;
+
     /// <summary>Whether an effect the server sends is `SplashCallback` or `GunshotSplashCallback` (`fx_water.cpp:415-450`), which are one.</summary>
     /// <param name="effect">Its name.</param>
     /// <returns>Whether it is.</returns>

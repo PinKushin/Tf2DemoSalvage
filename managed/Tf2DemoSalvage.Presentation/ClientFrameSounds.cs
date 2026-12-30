@@ -225,7 +225,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         {
             BodySplash splash = physics.Splashes.All[index];
 
-            for (int one = 0; splash.Hard && one < BodySplash.HardSplashes; one++)
+            for (int one = 0; splash.Hard && ImpactEffects.ShowSplashes(host.Entities) && one < BodySplash.HardSplashes; one++)
             {
                 if (EntitySounds.Emit(
                     host.PlaybackTick, ExplosionSounds.FromWorld, ImpactSounds.WaterSplash, (splash.Center.X, splash.Center.Y, splash.Center.Z),
@@ -480,7 +480,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             SceneEffectDispatch missed = dispatches.All[index];
 
             // `SplashCallback`: what the server saw fall into water, a weapon say (B1074).
-            if (ImpactEffects.IsSplash(dispatches.Names.Name(missed.Name)) &&
+            if (ImpactEffects.IsSplash(dispatches.Names.Name(missed.Name)) && ImpactEffects.ShowSplashes(host.Entities) &&
                 EntitySounds.Emit(
                     missed.Tick, ExplosionSounds.FromWorld, ImpactSounds.WaterSplash, missed.Origin, at.Scripts, emitted: false, ClientSoundPhase.TempEntities) is { } splash)
             {

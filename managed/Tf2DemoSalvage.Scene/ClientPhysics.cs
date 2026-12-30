@@ -178,6 +178,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         _impacts.Clear();
         _frictions.Clear();
         _splats.Clear();
+        Splashes.Begin();
 
         if (level() is not { } now)
         {
@@ -191,6 +192,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
             World = world = now.Environment(host.IntervalPerTick, float.IsFinite(gravity) ? gravity : PhysicsEnvironment.DefaultGravity);
             Props.RecreateAll(host, now, world);
             Corpses.Clear();
+            Splashes.Forget();
         }
 
         PhysicsFrame frame = PhysicsFrame.Of(host);
@@ -211,7 +213,10 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
 
     private void Splash(DemoHost host, PhysicsFrame frame, IvpRagdollWorld world)
     {
-        Splashes.Begin(frame.CurTime);
+        if (!world.HasWater)
+        {
+            return;
+        }
 
         foreach (PhysicsFluidTouch touch in world.TakeFluidTouches())
         {
@@ -220,6 +225,9 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
                 Splashes.Touch(body, touch, frame.Tick, frame.CurTime, host.Entities is { } entities ? entities.PointContents?.Invoke(entities) : null);
             }
         }
+
+        Splashes.End(frame.CurTime);
+        Corpses.Moved();
     }
 
     /// <summary>The pieces and loose props whose own model lists effects, by index, each with what follows it (B1026).</summary>
@@ -351,7 +359,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         }
 
         long from = Stopwatch.GetTimestamp();
-        Corpses.BeforeStep(world.HasWater);
+        Corpses.BeforeStep();
         world.Simulate(frame.FrameTime);
         Corpses.AfterStep(frame);
         Props.AfterStep();

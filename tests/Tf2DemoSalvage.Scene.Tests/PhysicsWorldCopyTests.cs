@@ -127,6 +127,7 @@ public sealed class PhysicsWorldCopyTests
         }
 
         (IvpRagdollWorld World, IvpRagdoll[] Bodies) copy = StateCopy.Of(new[] { original }, new HashSet<object>())[0];
+        int heard = 0;
         for (int tick = 0; tick < 600; tick++)
         {
             if (tick == 100)
@@ -138,8 +139,12 @@ public sealed class PhysicsWorldCopyTests
             original.World.Simulate(Step);
             copy.World.Simulate(Step);
             Places(copy.Bodies).ShouldBe(Places(original.Bodies), $"{tick} ticks on");
-            copy.World.TakeFluidTouches().Count.ShouldBe(original.World.TakeFluidTouches().Count, "each hears of its own");
+            int own = original.World.TakeFluidTouches().Count;
+            copy.World.TakeFluidTouches().Count.ShouldBe(own, "each hears of its own");
+            heard += own;
         }
+
+        heard.ShouldBeGreaterThan(0, "the control: thrown out, it falls in again");
 
         // The can is 7.87 inches high and 1250/2000 of it is under, bobbing; on the floor its middle is at 4.
         original.Bodies[0].State()[0].Position.Z.ShouldBe(Surface - 1f, 6f, "the control: it floats");

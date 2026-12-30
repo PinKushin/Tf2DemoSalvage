@@ -213,6 +213,9 @@ public sealed class ImpactParticles
     /// <summary>How many impact effects and how many spark effects are running, for an instrument.</summary>
     internal (int Impacts, int Sparks) Running => (_impactEffects.Count, _sparkEffects.Count);
 
+    /// <summary>How many splashes are running, or were and made nothing.</summary>
+    internal int RunningSplashes => _splashEffects.Count;
+
     /// <summary>Forgets what belonged to the map that is going: its surface colours, its effects and its tracer lines.</summary>
     public void ClearMap()
     {
@@ -919,7 +922,31 @@ public sealed class ImpactParticles
     private const int WaterMask = 0x4030;
 
     /// <summary>Every splash the server sent in the window, reused.</summary>
-    private readonly List<(int Index, SceneEffectDispatch Sent)> _sentNow = [];
+    private readonly List<(int Index, int Tick)> _sentSplashes = [];
+    private IReadOnlyList<SceneEffectDispatch>? _sentOf;
+    private int _sentListed;
+
+    /// <summary>Lists the splashes among what the server sent as the list grows, so a frame asks the names of its own alone; another list is listed anew.</summary>
+    private void ListSplashes(EffectDispatchFeed? sent)
+    {
+        IReadOnlyList<SceneEffectDispatch> all = sent?.All ?? [];
+
+        if (!ReferenceEquals(all, _sentOf) || all.Count < _sentListed)
+        {
+            (_sentOf, _sentListed) = (all, 0);
+            _sentSplashes.Clear();
+        }
+
+        for (; _sentListed < all.Count; _sentListed++)
+        {
+            string? name = sent!.Names.Name(all[_sentListed].Name);
+
+            if (ImpactEffects.IsSplash(name) || ImpactEffects.IsRipple(name))
+            {
+                _sentSplashes.Add((_sentListed, all[_sentListed].Tick));
+            }
+        }
+    }
 
     private void StepSplashes(int tick)
     {
@@ -940,30 +967,46 @@ public sealed class ImpactParticles
             _sparkEvents.Add((2 * index, splash.Tick, SeededDraw.Of(index, 0, salt: 6)));
         }
 
-        if (sent is not null)
+        ListSplashes(sent);
+
+        for (int each = _sentSplashes.Count - 1; each >= 0 && _sentSplashes[each].Tick > tick - ImpactWindowTicks; each--)
         {
-            TickWindow.Between(sent.All, static splash => splash.Tick, tick - ImpactWindowTicks, tick, _sentNow);
+            (int index, int at) = _sentSplashes[each];
 
-            foreach ((int index, SceneEffectDispatch splash) in _sentNow)
+            if (at <= tick)
             {
-                string? name = sent.Names.Name(splash.Name);
-
-                if (ImpactEffects.IsSplash(name) || ImpactEffects.IsRipple(name))
-                {
-                    _sparkEvents.Add(((2 * index) + 1, splash.Tick, SeededDraw.Of(index, 1, salt: 6)));
-                }
+                _sparkEvents.Add(((2 * index) + 1, at, SeededDraw.Of(index, 1, salt: 6)));
             }
         }
 
         _splashEffects.Advance(_sparkEvents, tick, demo.IntervalPerTick, Made, WorldTrace(level), _drawEffectsAt);
 
-        ImpactEffect? Made(int number, Func<float, float, float> random) => number % 2 == 0
-            ? ImpactEffects.BodySplash(bodies[number / 2], LightAt, WaterUnder, random)
-            : ImpactEffects.SentSplash(sent!.All[number / 2], ImpactEffects.IsRipple(sent.Names.Name(sent.All[number / 2].Name)), LightAt, WaterUnder, random);
+        ImpactEffect? Made(int number, Func<float, float, float> random)
+        {
+            bool shown = ImpactEffects.ShowSplashes(_frame.Host?.Entities);
+
+            if (number % 2 == 0)
+            {
+                BodySplash body = bodies[number / 2];
+                return shown || !body.Hard ? ImpactEffects.BodySplash(body, LightAt, WaterUnder, random) : null;
+            }
+
+            SceneEffectDispatch splash = sent!.All[number / 2];
+            bool ripple = ImpactEffects.IsRipple(sent.Names.Name(splash.Name));
+            return shown || ripple ? ImpactEffects.SentSplash(splash, ripple, LightAt, WaterUnder, random) : null;
+        }
 
         Vector3 LightAt(Vector3 at) => EffectEntities.LightAt(lighting, at);
 
-        BspTrace WaterUnder(Vector3 from, Vector3 to) => level.TraceBrushOnly((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f, WaterMask);
+        // `UTIL_TraceLine` meets the brush entities too, whose water is found by asking places, as a bullet's is (`BulletWater`).
+        BspTrace WaterUnder(Vector3 from, Vector3 to)
+        {
+            BspTrace world = level.TraceBrushOnly((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f, WaterMask);
+
+            return world.Fraction < 1f || _frame.Host?.Entities is not { } entities || BrushWater.Now(level, entities) is not { } contents
+                ? world
+                : BulletWater.Surface(from, to, contents);
+        }
     }
 
     /// <summary>The world trace the legacy particles collide with — `MASK_SOLID_BRUSHONLY`, terrain included.</summary>

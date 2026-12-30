@@ -185,6 +185,9 @@ public static class EngineConVars
         new("props_break_max_pieces_perframe", "-1", Replicated: true, Cheat: false),
         new("cl_phys_timescale", "1.0", Replicated: false, Cheat: true),
 
+        // Whether what falls into water throws any up (`fx_water.cpp:34`).
+        new("cl_show_splashes", "1", Replicated: false, Cheat: false),
+
         // When a sticky arms, which its pulse shows (`tf_weapon_grenade_pipebomb.cpp:51`).
         new("tf_grenadelauncher_livetime", "0.8", Replicated: true, Cheat: true),
 

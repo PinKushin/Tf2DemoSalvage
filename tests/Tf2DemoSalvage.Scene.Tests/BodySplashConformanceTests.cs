@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -27,15 +28,86 @@ public sealed class BodySplashConformanceTests
         CorpseBody corpse = Corpse();
         List<int> made = [];
 
-        foreach (float at in new[] { 10f, 10f, 10.4f, 10.6f, 10.7f, 12.1f, 12.2f })
+        // 12 is two seconds after and not more, so the first is remembered yet; 12.25 is asked before it is forgotten, so what comes next is a first again.
+        foreach (float at in new[] { 10f, 10f, 10.25f, 10.5f, 10.75f, 12f, 12.25f, 12.5f, 12.75f })
         {
-            splashes.Begin(at);
+            splashes.Begin();
             splashes.Touch(corpse, Touch(corpse, 200f), 0, at, null);
+            splashes.End(at);
             made.Add(splashes.Now);
         }
 
-        made.ShouldBe([1, 0, 0, 1, 1, 1, 0]);
-        splashes.All.Count.ShouldBe(4);
+        made.ShouldBe([1, 0, 0, 1, 1, 1, 1, 1, 0]);
+        splashes.All.Count.ShouldBe(6);
+    }
+
+    /// <summary>A man killed over a map's water, played through a host: his corpse falls in, splashes on that tick where it is, and a resumed host does the same.</summary>
+    [Test]
+    public void Frame_ACorpseOverWater_SplashesWhereItFallsIn()
+    {
+        const float Surface = 2.5f / 0.0254f;
+        ClientPhysicsLevel dry = LoosePropFixture.World(LoosePropFixture.Silent());
+        ClientPhysicsLevel level = dry with
+        {
+            Corpses = LoosePropFixture.Bodies(),
+            Environment = (step, gravity) =>
+            {
+                IvpRagdollWorld made = dry.Environment(step, gravity);
+                made.AddMap([Water(Surface, "default")], new Dictionary<int, Vector3>());
+                return made;
+            },
+        };
+        List<(int Tick, float Height)> fell = [];
+        DemoHost? kept = null;
+        using DemoHost played = SyntheticEffects.Played(
+            LoosePropFixture.DemoOfADeath(Surface + 100f, 0f),
+            now =>
+            {
+                ClientPhysics physics = ClientPhysics.Of(now)!;
+                kept ??= physics.Corpses.Count > 0 ? now.Checkpoint() : null;
+
+                if (physics.Splashes.Now > 0)
+                {
+                    fell.Add((now.PlaybackTick, physics.Corpses.Bodies.Values.Single().Ragdoll!.State()[0].Position.Z));
+                }
+            },
+            () => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level) });
+
+        BodySplash splash = ClientPhysics.Of(played)!.Splashes.All[0];
+        splash.Tick.ShouldBe(fell[0].Tick);
+        fell[0].Height.ShouldBe(Surface, 12f, "it had just reached the water");
+        splash.Center.Z.ShouldBe(Surface, 1e-2f);
+        splash.Hard.ShouldBeTrue();
+
+        using DemoHost again = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
+
+        while (!again.Stopped)
+        {
+            again.RunFrame(again.IntervalPerTick);
+        }
+
+        ClientPhysics.Of(again)!.Splashes.All.ShouldBe(ClientPhysics.Of(played)!.Splashes.All);
+    }
+
+    /// <summary>`cl_show_splashes` is the watcher's, and on.</summary>
+    [TestCase(null, true)]
+    [TestCase("0", false)]
+    [TestCase("1", true)]
+    public void ShowSplashes_ByTheWatchersSetting_IsOnUnlessHeSaysNot(string? set, bool shown) =>
+        ImpactEffects.ShowSplashes(new ClientEntityList(static _ => false) { ClientConVars = _ => set }).ShouldBe(shown);
+
+    /// <summary>The surface of water in a brush entity, found by asking places: from the air down, to a hundredth of an inch.</summary>
+    [Test]
+    public void Surface_OfWaterUnderALine_IsWhereItBegins()
+    {
+        static int Pool(float x, float y, float z) => z is <= 10.3f and >= 4f ? 0x20 : 0;
+
+        BspTrace hit = BulletWater.Surface(new Vector3(0f, 0f, 18f), new Vector3(0f, 0f, -54f), Pool);
+        (18f - (72f * hit.Fraction)).ShouldBe(10.3f, 0.02f);
+        hit.Normal.ShouldBe((0f, 0f, 1f));
+
+        BulletWater.Surface(new Vector3(0f, 0f, 9f), new Vector3(0f, 0f, -54f), Pool).Fraction.ShouldBe(1f, "from within it");
+        BulletWater.Surface(new Vector3(0f, 0f, 3f), new Vector3(0f, 0f, -54f), Pool).Fraction.ShouldBe(1f, "from under it");
     }
 
     /// <summary>Slower than 25 it does not splash, a piece of the dead never, and another corpse has a time of its own.</summary>
@@ -48,7 +120,6 @@ public sealed class BodySplashConformanceTests
         piece.Gib = true;
         CorpseBody other = Corpse();
 
-        splashes.Begin(1f);
         splashes.Touch(slow, Touch(slow, 24.9f), 0, 1f, null);
         splashes.Touch(piece, Touch(piece, 500f), 0, 1f, null);
         splashes.All.ShouldBeEmpty();
@@ -85,6 +156,39 @@ public sealed class BodySplashConformanceTests
         Near(splash.Across, new Vector3(0f, Side, 0f));
         Near(splash.Corner(2), new Vector3(100f + Side, -50f + Side, -180f));
         asked.ShouldHaveSingleItem().Z.ShouldBe(-182f, 1e-3f);
+    }
+
+    /// <summary>Before its first step a corpse stands as the player did (`c_tf_player.cpp:772`): a hull to one side of its bone is turned about it by his yaw.</summary>
+    [Test]
+    public void Touch_ACorpseMadeThisFrame_HasItsHullTurnedAsThePlayerStood()
+    {
+        byte[] surface = Animation.Tests.IvpTestSurface.Bytes((new Vector3(0.15f, 0f, 0.05f), new Vector3(0.1f, 0.05f, 0.05f)));
+        byte[] file =
+        [
+            .. BitConverter.GetBytes(16), .. BitConverter.GetBytes(0), .. BitConverter.GetBytes(1), .. BitConverter.GetBytes(0),
+            .. BitConverter.GetBytes(surface.Length), .. surface,
+            .. System.Text.Encoding.ASCII.GetBytes("solid { \"index\" \"0\" \"name\" \"a\" \"mass\" \"10\" \"surfaceprop\" \"default\" }\0"),
+        ];
+        RagdollBody shape = RagdollBody.BuildProp(PhysicsModel.Read(file)).ShouldNotBeNull();
+        IReadOnlyList<Vector3> hull = shape.Elements[0].Hull;
+        (float x0, float x1) = (hull.Min(static point => point.X), hull.Max(static point => point.X));
+        (float y0, float y1) = (hull.Min(static point => point.Y), hull.Max(static point => point.Y));
+        (x0 + x1).ShouldBeGreaterThan(5f, "the control: it is to one side");
+
+        IvpRagdollWorld world = new(SyntheticInterval, Vector3.Zero, LoosePropFixture.Silent());
+        CorpseBody corpse = new()
+        {
+            Entity = 1, Died = 0, Corpse = 1, FadeTime = 0f, Ragdoll = IvpRagdoll.CreateProp(world, shape, [(Vector3.Zero, Quaternion.Identity)]),
+            Stood = new Vector3(100f, -50f, 30f), StoodYaw = 90f,
+        };
+        BodySplashes splashes = new();
+        splashes.Touch(corpse, Touch(corpse, 200f), 0, 1f, null);
+
+        // A quarter turn to the left: what was ahead, x, is to the left, y, and what was to the left is behind.
+        BodySplash splash = splashes.All.ShouldHaveSingleItem();
+        Near(splash.Center, new Vector3(100f - ((y0 + y1) * 0.5f), -50f + ((x0 + x1) * 0.5f), -180f));
+        Near(splash.Along, new Vector3(0f, (x1 - x0) * 0.5f, 0f));
+        Near(splash.Across, new Vector3((y1 - y0) * -0.5f, 0f, 0f));
     }
 
     /// <summary>A ragdoll let fall into a map's water tells of each of its bodies as it comes in, at the speed it has there.</summary>
@@ -216,10 +320,10 @@ public sealed class BodySplashConformanceTests
     private static PhysicsFluidTouch Touch(CorpseBody corpse, float speed) => new(corpse.Ragdoll!, 0, new Vector3(0f, 0f, -speed), Vector3.UnitZ, -180f);
 
     /// <summary>The world model of a map with a solid far off and a pool eight metres across, two and a half deep.</summary>
-    internal static MapPhysicsModel Water(float surface) => new(
+    internal static MapPhysicsModel Water(float surface, string stuff = "water") => new(
         0, 2, [], string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"fluid {{ \"index\" \"1\" \"surfaceprop\" \"water\" \"damping\" \"0.01\" \"surfaceplane\" \"0 0 1 {surface}\" }}"), [])
+            $"fluid {{ \"index\" \"1\" \"surfaceprop\" \"{stuff}\" \"damping\" \"0.01\" \"surfaceplane\" \"0 0 1 {surface}\" }}"), [])
     {
         Surfaces =
         [

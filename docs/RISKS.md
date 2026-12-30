@@ -52165,7 +52165,8 @@ corners. A gib is no ragdoll and makes none. *What the server saw*, a dropped we
 (`fx_water.cpp:83-249`), on the emitters of a blast in water, and each splash sounds.
 *Seen* beside TF2 the same day, `frag-max.cfg` in both, on a demo made for it (a medic killed over 2fort's moat): the gun, the box and the corpse each throw up the same column of foam with its drops, then rings of the same size; the corpse goes under, comes up and splashes
 again in both. TF2's lies flat on the water some 280 ticks after the death, ours hangs in it by the head until later: *measured*, `vphysics.dll` handed this same corpse (`vphysics-drop corpse b1074splash.dem 100 720`) has it as ours does,
-its root within four inches all the way and every limb within six at the end, so it is the tumble that parted them and not the water. *Not seen*: slime, which has splashes of its own (`slime_splash_01` to `_03`). *Not listened to*: the sounds. *Not carried*: `cl_show_splashes 0`. Tests: `BodySplashConformanceTests`,
+its root within four inches all the way and every limb within six at the end, so it is the tumble that parted them and not the water. *Not seen*: slime, which has splashes of its own (`slime_splash_01` to `_03`). *Not listened to*: the sounds; the five of one
+splash have one pitch and one volume here, where TF2 draws each its own. *Interpolated*: a ring on the water of a brush entity (`BulletWater.Surface`) is laid level where its contents begin, the engine's trace meeting the brush itself. Tests: `BodySplashConformanceTests`,
 `StepOver_ASplashTheServerSent_ThrowsUpItsDropsAndGouts`, `Frame_ASplashTheServerSent_SoundsOnceFromTheWorld`.
 
 ## B1073 — the Dr. Grordbort weapons do not spark in their owner's hands (2026-12-27) — FIXED

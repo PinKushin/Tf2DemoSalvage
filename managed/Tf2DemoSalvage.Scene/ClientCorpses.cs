@@ -151,8 +151,14 @@ public sealed class CorpseBody
 
     internal bool WasAwake { get; set; }
 
-    /// <summary>Its entity's `GetAbsOrigin()` during a step: where the last one left its root (`RagdollMoved`). Kept only where there is water to fall into.</summary>
+    /// <summary>
+    /// Its entity's `GetAbsOrigin()` during a step: where the last one left its root (`RagdollMoved`), and before its first where the player was drawn
+    /// (`c_tf_player.cpp:772`). Kept only where there is water to fall into.
+    /// </summary>
     internal Vector3 Stood { get; set; }
+
+    /// <summary>And its `GetAbsAngles()`' yaw: the player's before its first step, none after.</summary>
+    internal float StoodYaw { get; set; }
 }
 
 /// <summary>
@@ -406,6 +412,7 @@ public sealed class ClientCorpses
         }
 
         body.Prop = waiting;
+        (body.Stood, body.StoodYaw) = (new Vector3(waiting.Pose.X, waiting.Pose.Y, waiting.Pose.Z), waiting.Pose.Yaw);
         body.Made = frame.Tick;
         body.Shape = seed.Shape;
         body.Gib = seed.Gib;
@@ -553,16 +560,22 @@ public sealed class ClientCorpses
     }
 
     /// <summary>Before `Simulate( frametime )`: who is on the active list.</summary>
-    /// <param name="wet">Whether the map has water, so that where each stood is asked for.</param>
-    internal void BeforeStep(bool wet)
+    internal void BeforeStep()
     {
         foreach (CorpseBody body in _bodies.Values)
         {
             body.WasAwake = body.Ragdoll is { AnyAwake: true };
+        }
+    }
 
-            if (wet && body is { WasAwake: true, Gib: false, Ragdoll: { } ragdoll })
+    /// <summary>`RagdollMoved` (`c_baseanimating.cpp:4606-4609`), once what the step's touches ask of where each stood is answered.</summary>
+    internal void Moved()
+    {
+        foreach (CorpseBody body in _bodies.Values)
+        {
+            if (body is { Gib: false, Ragdoll: { } ragdoll } && (body.WasAwake || ragdoll.AnyAwake))
             {
-                body.Stood = ragdoll.State()[0].Position;
+                (body.Stood, body.StoodYaw) = (ragdoll.State()[0].Position, 0f);
             }
         }
     }

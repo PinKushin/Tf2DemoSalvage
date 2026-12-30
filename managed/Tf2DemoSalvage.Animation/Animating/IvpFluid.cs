@@ -110,6 +110,8 @@ public sealed class IvpFluid : IIvpPhantomListener
         {
             if (core.Objects.Exists(static one => one.MovementState == Asleep))
             {
+                // One taken out of the world as it slept has no unit any more.
+                _slept.RemoveWhere(static gone => gone.Unit is null);
                 _slept.Add(core);
             }
 

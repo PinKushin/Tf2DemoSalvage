@@ -814,6 +814,7 @@ public sealed class ImpactParticlesTests
 
         impacts.StepOver(Frame(played, tick), map.Data());
 
+        impacts.RunningSplashes.ShouldBe(1, "heard as one, whatever it makes");
         Quads(impacts.WithOver([], Frame(played, tick), map.Data())).Count.ShouldBe(quads * 6);
     }
 
