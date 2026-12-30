@@ -48382,6 +48382,16 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1264 — at `mat_picmip 4` TF2's reflections of a map's cubes turn white (2026-12-30) — OPEN, low
+
+*Seen* beside TF2 on `cp_dustbowl` (camera 1544 2184 114, 2 74, `mat_hdr_level 2`): the CONTROL POINT signs (`sign_gameplay01`, `$envmap env_cubemap`, `$envmaptint [.41 .45 .62]`) are violet over their own picture and a metal disc is white, as a cube of plain white would make them. At 0 and -10 they are as here, and everything else in the picture is equal at 4 too. 1 to 3 were *not looked at*.
+Here a map's HDR cube is on the device in its one largest level at every `mat_picmip` (B1262), and reflects as before. *Measured*: the smaller levels in the file are as bright on average as the largest (six cubes of that map), so a smaller level alone does not make it white. *Not known* why TF2's is.
+
+## B1265 — a model hung from a player at no attachment turns with his body, not with his entity (2026-12-30) — OPEN, low
+
+*Read*, not seen: a move child is composed onto `GetAbsAngles()` of its parent (`c_baseentity.cpp:4396-4401`), which for a player other than the local one stay zero, since his send table leaves `m_angRotation` out (`tf_player.cpp:773`). Here the player's prop has the angles he is drawn at (`m_angRender`), and its children take those, whether he is drawn or not.
+One at an attachment, as the flag on a carrier's back, goes by his bones and is right. *Not known*: whether anything hangs from a player at none.
+
 ## B1298 — in a mended demo a player who was there before the recording began has no name (2026-12-30) — OPEN
 
 The player list of such a file is the other server's and is left out (B1294, D309), so only `player_connect` names anyone. *Measured* on `163984_auto-20120825-2018-cp_snakewater`: five of its players connect in it and are named, and the rest is named nowhere: its chat is the console's alone, 21 lines, and there is no `player_changename`. Its 364 `player_death` have each victim's user ID beside his entity, so a name by user ID is enough.
