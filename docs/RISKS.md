@@ -48512,8 +48512,11 @@ it, and every later one as what differs from it.
 **What mends it** (branch `fix/b1320-lost-baselines`), by the owner's ruling that a mend takes no second demo: `LostBaseline` makes the class's baseline as the first
 such entity comes in, of a sibling weapon's in the same demo (`DT_TFWeaponBase`'s properties are the same in every weapon), with what is the entity's own put in:
 its owner by the player's `m_hMyWeapons`, his team, in hand or not, and the stock item's number, which names its models. A baseline the recording writes later
-replaces it. *An interpolation*: a Spy who wore another revolver than the stock one shows the stock one until the demo states it, which it never does.
-`--mend` and File > Save mended copy put the made ones into the copy's `dem_stringtables` block (`DemoBaselines`).
+replaces it. *Interpolated*: a Spy who wore another revolver than the stock one shows the stock one until the demo states it, which it never does; its clip and
+ammunition's kind are not known until they change; and one whose owner did not enter in the same packet has none. Where an entity says its state, the baseline has the other one.
+The status bar says the demo is mended, and `--mend` and File > Save mended copy put the made ones into the copy's `dem_stringtables` block (`DemoBaselines`), of two
+recordings in one file the first's. *Found in review*: the copy's own walk of the demo knew nothing of a file with two recordings, so one that mended before would not have;
+it is now the walk that opens a demo (`ItemLookAhead`). The watch was in the wrong hand, and the menu refused a demo with no other damage.
 
 *Measured* on the demo: one made for each of the five classes, none refused any more, and a copy written with five entries more.
 

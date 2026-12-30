@@ -5,7 +5,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Diagnostics;
 using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Container;
@@ -26,11 +28,12 @@ internal sealed record DemoBaselines(byte[] Start, long Resume, int Count)
     {
         ArgumentNullException.ThrowIfNull(demo);
 
-        IReadOnlyList<KeyValuePair<int, IReadOnlyList<DecodedProperty>>> made = MadeFor(demo);
+        List<KeyValuePair<int, IReadOnlyList<DecodedProperty>>> made = MadeFor(demo);
         long at = DemoHeader.SizeBytes;
         (long PayloadAt, long End)? tables = null;
 
-        while (made.Count > 0 && DemoMend.Command(demo, at) is { } step && DemoMend.IsLoadData(step.Type))
+        // The first block: a mended demo's second has the players alone.
+        while (made.Count > 0 && tables is null && DemoMend.Command(demo, at) is { } step && DemoMend.IsLoadData(step.Type))
         {
             tables = step.Type == DemoCommandType.StringTables ? (step.PayloadAt, step.Next) : tables;
             at = step.Next;
@@ -71,40 +74,22 @@ internal sealed record DemoBaselines(byte[] Start, long Resume, int Count)
         demo.CopyTo(target);
     }
 
-    /// <summary>What the decoder had to make, playing the demo through as a host does.</summary>
-    private static IReadOnlyList<KeyValuePair<int, IReadOnlyList<DecodedProperty>>> MadeFor(Stream demo)
+    /// <summary>What the decoder had to make, over the walk that opens a demo in the viewer.</summary>
+    /// <returns>It, in the classes' order; nothing for a demo that does not decode, which is then mended in what else it needs.</returns>
+    private static List<KeyValuePair<int, IReadOnlyList<DecodedProperty>>> MadeFor(Stream demo)
     {
         demo.Seek(0, SeekOrigin.Begin);
         byte[] head = new byte[DemoHeader.SizeBytes];
         demo.ReadExactly(head);
-        ushort protocol = (ushort)DemoHeader.Parse(head).NetworkProtocol;
-        NetDecodeState state = new() { NetworkProtocol = protocol };
-        EntityDecoder? decoder = null;
-        List<INetMessage> early = [];
 
-        foreach (DemoCommand command in DemoCommandReader.Read(demo))
+        try
         {
-            if (command.Type == DemoCommandType.DataTables)
-            {
-                DemoSchema schema = SendTableParser.Parse(command.Payload.Span, protocol);
-                decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
-                early.ForEach(message => BaselineBuilder.Route(message, state, decoder));
-                continue;
-            }
-
-            foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
-            {
-                if (decoder is null)
-                {
-                    early.Add(message);
-                }
-                else if (!BaselineBuilder.Route(message, state, decoder) && message is PacketEntitiesMessage { LengthBits: > 0 } snapshot)
-                {
-                    decoder.DecodePlayed(snapshot);
-                }
-            }
+            return [.. ItemLookAhead.Collect(DemoCommandReader.Read(demo), (ushort)DemoHeader.Parse(head).NetworkProtocol).MadeBaselines.OrderBy(static one => one.Key)];
         }
-
-        return decoder?.MadeBaselines ?? [];
+        catch (Exception failure) when (failure is InvalidDataException or EndOfStreamException)
+        {
+            DecodeLog.Lost("entities", $"no baseline is looked for in a demo that does not decode: {failure.Message}");
+            return [];
+        }
     }
 }

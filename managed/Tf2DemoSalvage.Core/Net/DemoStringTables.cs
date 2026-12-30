@@ -97,7 +97,7 @@ public static class DemoStringTables
     /// <param name="payload">The command's payload.</param>
     /// <param name="into">The table.</param>
     /// <param name="entries">Each entry's name and its data.</param>
-    /// <returns>The new payload; null where the block has no such table, the table no room, or the tables do not end where the payload does.</returns>
+    /// <returns>The new payload; null where the block has no such table, a count or a length no room, or the tables do not end where the payload does.</returns>
     /// <exception cref="System.IO.EndOfStreamException">The block ends inside a table.</exception>
     internal static byte[]? WithEntries(ReadOnlySpan<byte> payload, string into, IReadOnlyList<(string Name, byte[] Data)> entries)
     {
@@ -113,7 +113,7 @@ public static class DemoStringTables
             int counted = reader.BitsRead;
             int count = SkipEntries(ref reader);
 
-            if (!put && name == into && count + entries.Count <= ushort.MaxValue)
+            if (!put && name == into && count + entries.Count <= ushort.MaxValue && entries.All(static entry => entry.Data.Length <= ushort.MaxValue))
             {
                 Append(writer, payload, copied, counted);
                 writer.Write((uint)(count + entries.Count), 16);

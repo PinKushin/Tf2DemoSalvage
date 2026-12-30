@@ -13,19 +13,20 @@ namespace Tf2DemoSalvage.Core.Schema;
 /// <item>the baseline of the weapon class that shares most of its properties, for what every weapon has;</item>
 /// <item>whose it was: the player of the same packet whose `m_hMyWeapons` names it, his team, and whether it was in his hand;</item>
 /// <item>the stock item of its class. *A guess*: he may have had another, and then this one and every later one like it are the stock one here;</item>
-/// <item>nothing of the sibling's own: its models, clip, attributes and maker.</item>
+/// <item>nothing of the sibling's own: its models, clip, attributes, maker and how far it is in its shots. Its clip and ammunition's kind stay unknown until said.</item>
 /// </list>
 /// </remarks>
 internal static class LostBaseline
 {
-    private const string Owner = "DT_BaseCombatWeapon.m_hOwner", Item = "DT_ScriptCreatedItem.m_iItemDefinitionIndex";
+    private const string Owner = "DT_BaseCombatWeapon.m_hOwner", Item = "DT_ScriptCreatedItem.m_iItemDefinitionIndex", State = "DT_BaseCombatWeapon.m_iState";
 
-    /// <summary>`WEAPON_IS_CARRIED_BY_PLAYER` and `WEAPON_IS_ACTIVE` (shareddefs.h:296-298), and `EF_BONEMERGE | EF_PARENT_ANIMATES` with `EF_NODRAW` beside.</summary>
+    /// <summary>`WEAPON_IS_CARRIED_BY_PLAYER` and `WEAPON_IS_ACTIVE` (shareddefs.h:296-298), and `EF_BONEMERGE | EF_BONEMERGE_FASTCULL` with `EF_NODRAW` beside.</summary>
     private const int Carried = 1, InHand = 2, Merged = 129, NotDrawn = 32;
 
-    private const int EdictBits = 11, Nobody = (1 << 21) - 1, Spy = 8, SpysSapper = 735;
+    /// <summary>With `OBJ_ATTACHMENT_SAPPER` (tf_shareddefs.h), which a Spy's builder builds.</summary>
+    private const int EdictBits = 11, Nobody = (1 << 21) - 1, Spy = 8, SpysSapper = 735, Sapper = 3;
 
-    /// <summary>The stock item of each weapon class (items_game.txt, `baseitem`).</summary>
+    /// <summary>The stock item of each weapon class (items_game.txt, `baseitem`), and the one item `CTFShotgun_Revenge` is.</summary>
     private static readonly Dictionary<string, int> Stock = new(StringComparer.Ordinal)
     {
         ["CTFBat"] = 0, ["CTFBottle"] = 1, ["CTFFireAxe"] = 2, ["CTFClub"] = 3, ["CTFKnife"] = 4, ["CTFFists"] = 5, ["CTFShovel"] = 6, ["CTFWrench"] = 7,
@@ -39,9 +40,15 @@ internal static class LostBaseline
     /// <summary>What of a sibling is its own and no other's.</summary>
     private static readonly HashSet<string> ItsOwn = new(StringComparer.Ordinal)
     {
-        "DT_BaseEntity.m_nModelIndex", "DT_BaseCombatWeapon.m_iViewModelIndex", "DT_BaseCombatWeapon.m_iWorldModelIndex", "DT_LocalWeaponData.m_iClip1",
-        "DT_LocalWeaponData.m_iClip2", "DT_LocalWeaponData.m_iPrimaryAmmoType", "DT_ScriptCreatedItem.m_iItemIDHigh", "DT_ScriptCreatedItem.m_iItemIDLow",
-        "DT_ScriptCreatedItem.m_iAccountID", "DT_ScriptCreatedItem.m_iEntityQuality", "DT_ScriptCreatedItem.m_iEntityLevel",
+        "DT_BaseEntity.m_nModelIndex", "DT_BaseCombatWeapon.m_iViewModelIndex", "DT_BaseCombatWeapon.m_iWorldModelIndex",
+        "DT_BaseAnimating.m_nSkin", "DT_BaseAnimating.m_nBody", "DT_BaseAnimating.m_nSequence", Item, "DT_ScriptCreatedItem.m_iItemIDHigh",
+        "DT_ScriptCreatedItem.m_iItemIDLow", "DT_ScriptCreatedItem.m_iAccountID", "DT_ScriptCreatedItem.m_iEntityQuality", "DT_ScriptCreatedItem.m_iEntityLevel",
+    };
+
+    /// <summary>The tables that are its own whole: clips, ammunition, view models, times and shots (basecombatweapon_shared.cpp:2813, :2835; tf_weaponbase.cpp:169, :191).</summary>
+    private static readonly HashSet<string> TablesOfItsOwn = new(StringComparer.Ordinal)
+    {
+        "DT_LocalActiveWeaponData", "DT_LocalWeaponData", "DT_LocalTFWeaponData", "DT_TFWeaponBase", "DT_BuilderLocalData",
     };
 
     /// <summary>The baseline of an entering weapon's class.</summary>
@@ -67,7 +74,7 @@ internal static class LostBaseline
             string key = PropertyKeys.Of(property.Definition);
 
             // An element's is of its attributes or its like, a list each item has of its own.
-            if (!property.Definition.ElementScoped && !ItsOwn.Contains(key))
+            if (!property.Definition.ElementScoped && !ItsOwn.Contains(key) && !TablesOfItsOwn.Contains(property.Definition.OwnerTable))
             {
                 values[key] = property.Value;
             }
@@ -111,7 +118,7 @@ internal static class LostBaseline
                 shared += wanted.Contains(key) ? 1 : 0;
             }
 
-            if (shared > best.Shared || (shared == best.Shared && candidate < best.Class))
+            if (shared > best.Shared)
             {
                 best = (candidate, shared);
             }
@@ -136,20 +143,24 @@ internal static class LostBaseline
             }
         }
 
-        bool inHand = Whole(wearer, "DT_BaseCombatCharacter.m_hActiveWeapon") == self;
+        // What an entity says of itself differs from the baseline, or it would not say it.
+        bool inHand = Whole(entity.Properties, State) is { } said ? said != InHand : Whole(wearer, "DT_BaseCombatCharacter.m_hActiveWeapon") == self;
         string name = decoder.ClassName(entity.ClassId);
-
-        values.Remove(Item);
+        bool sapper = name == "CTFWeaponBuilder" && Whole(wearer, "DT_TFPlayerClassShared.m_iClass") == Spy;
 
         if (Stock.TryGetValue(name, out int item))
         {
-            bool sapper = name == "CTFWeaponBuilder" && Whole(wearer, "DT_TFPlayerClassShared.m_iClass") == Spy;
             values[Item] = PropertyValue.FromInt(sapper ? SpysSapper : item);
         }
 
+        // `CTFWeaponInvis` is held in the other hand (tf_weapon_invis.cpp:53).
+        values["DT_LocalWeaponData.m_nViewModelIndex"] = PropertyValue.FromInt(name == "CTFWeaponInvis" ? 1 : 0);
+        values["DT_BuilderLocalData.m_iObjectType"] = PropertyValue.FromInt(sapper ? Sapper : 0);
+        values["DT_TFWeaponBase.m_hExtraWearable"] = values["DT_TFWeaponBase.m_hExtraWearableViewModel"] = values["DT_BaseEntity.m_hEffectEntity"] =
+            PropertyValue.FromInt(Nobody);
         values[Owner] = values["DT_BaseEntity.m_hOwnerEntity"] = values["DT_BaseEntity.moveparent"] = PropertyValue.FromInt(owner);
         values["DT_AttributeContainer.m_hOuter"] = PropertyValue.FromInt(self);
-        values["DT_BaseCombatWeapon.m_iState"] = PropertyValue.FromInt(inHand ? InHand : Carried);
+        values[State] = PropertyValue.FromInt(inHand ? InHand : Carried);
         values["DT_BaseEntity.m_fEffects"] = PropertyValue.FromInt(inHand ? Merged : Merged | NotDrawn);
 
         if (Whole(wearer, "DT_BaseEntity.m_iTeamNum") is { } team)
@@ -175,4 +186,17 @@ internal static class LostBaseline
 
     private static long? Whole(Dictionary<string, PropertyValue>? state, string key) =>
         state is not null && state.TryGetValue(key, out PropertyValue value) && value.Kind == PropertyValueKind.Int ? value.AsInt : null;
+
+    private static long? Whole(IReadOnlyList<DecodedProperty> stated, string key)
+    {
+        foreach (DecodedProperty property in stated)
+        {
+            if (property.Value.Kind == PropertyValueKind.Int && PropertyKeys.Of(property.Definition) == key)
+            {
+                return property.Value.AsInt;
+            }
+        }
+
+        return null;
+    }
 }

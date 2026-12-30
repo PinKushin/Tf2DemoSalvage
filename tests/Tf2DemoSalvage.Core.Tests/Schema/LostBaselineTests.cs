@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -16,7 +17,7 @@ namespace Tf2DemoSalvage.Core.Tests.Schema;
 /// <remarks>The player, 2, is a spy with a knife, 40, in his hand and a builder, 41; a wrench's class alone has a baseline.</remarks>
 public sealed class LostBaselineTests
 {
-    private const int PlayerClass = 0, WrenchClass = 1, KnifeClass = 2, BuilderClass = 3, FogClass = 4;
+    private const int PlayerClass = 0, WrenchClass = 1, KnifeClass = 2, BuilderClass = 3, FogClass = 4, WatchClass = 5, AxeClass = 6;
     private const int Player = 2, Knife = 40, Builder = 41, Serial = 6;
 
     [Test]
@@ -34,9 +35,48 @@ public sealed class LostBaselineTests
         (knife["m_iState"], knife["m_fEffects"], builder["m_iState"], builder["m_fEffects"]).ShouldBe((2, 129, 1, 161));
         (knife["m_iItemDefinitionIndex"], builder["m_iItemDefinitionIndex"]).ShouldBe((4, 735), "a spy's builder is his sapper");
 
-        // What every weapon has is the wrench's; what is a weapon's own is not.
+        // What every weapon has is the wrench's, which shares more with it than the axe; what is a weapon's own is not.
         knife["m_nRenderMode"].ShouldBe(5);
-        knife.ContainsKey("m_nModelIndex").ShouldBeFalse();
+        (knife.ContainsKey("m_nModelIndex"), knife.ContainsKey("m_iClip1"), knife["m_hExtraWearable"]).ShouldBe((false, false, (1 << 21) - 1));
+        (knife["m_nViewModelIndex"], builder["m_iObjectType"]).ShouldBe((0, 3));
+    }
+
+    /// <summary>A spy's watch is in his other hand (tf_weapon_invis.cpp:53).</summary>
+    [Test]
+    public void Decode_AWatchEqualToALostBaseline_IsInTheOtherHand()
+    {
+        EntityDecoder decoder = Decoder();
+
+        Dictionary<string, long> watch = State(decoder, Decode(decoder, isDelta: false, Enter(decoder, Knife, WatchClass))[0]);
+        (watch["m_nViewModelIndex"], watch["m_iItemDefinitionIndex"]).ShouldBe((1, 30));
+    }
+
+    /// <summary>One that says it is in his hand differs by that from the baseline, which was therefore of one that was not, and the other way round.</summary>
+    [TestCase(2, 1, 161)]
+    [TestCase(1, 2, 129)]
+    public void Decode_AWeaponThatSaysItsState_IsOfABaselineInTheOther(int says, int state, int effects)
+    {
+        EntityDecoder decoder = Decoder();
+        Decode(decoder, isDelta: false, Spy(decoder), Enter(decoder, Knife, KnifeClass, ("m_iState", says)));
+
+        Dictionary<string, long> later = State(decoder, Decode(decoder, isDelta: true, Enter(decoder, 50, KnifeClass))[0]);
+        (later["m_iState"], later["m_fEffects"]).ShouldBe((state, effects));
+    }
+
+    /// <summary>Where two recordings stand in one file, a copy's one table is the first's, and so are the baselines put in it.</summary>
+    [Test]
+    public void MadeBaselines_OfTwoRecordings_AreTheFirsts()
+    {
+        EntityDecoder decoder = Decoder();
+        Decode(decoder, isDelta: false, Spy(decoder), Enter(decoder, Knife, KnifeClass));
+        decoder.TablesReplaced();
+        decoder.ClearBaselines();
+        Give(decoder, PlayerClass, ("m_iTeamNum", 2));
+        Give(decoder, WrenchClass, ("m_nRenderMode", 1));
+        Decode(decoder, isDelta: false, Spy(decoder), Enter(decoder, Knife, KnifeClass), Enter(decoder, Builder, BuilderClass));
+
+        decoder.MadeBaselines.Keys.ShouldBe([KnifeClass]);
+        decoder.MadeBaselines[KnifeClass].ShouldContain(static property => property.Definition.Property.Name == "m_nRenderMode" && property.Value.AsInt == 5);
     }
 
     /// <summary>A later one is what it says, over the made one.</summary>
@@ -99,6 +139,8 @@ public sealed class LostBaselineTests
             File.ReadAllBytes(lacking).ShouldBe(Recording());
 
             byte[] written = File.ReadAllBytes(target);
+            BinaryPrimitives.ReadInt32LittleEndian(written.AsSpan(DemoHeader.SizeBytes - 4))
+                .ShouldBe(BinaryPrimitives.ReadInt32LittleEndian(Recording().AsSpan(DemoHeader.SizeBytes - 4)) + written.Length - Recording().Length);
             DemoCommand tables = DemoCommandReader.Read(written.AsMemory(DemoHeader.SizeBytes)).Single(static command => command.Type == DemoCommandType.StringTables);
             IReadOnlyList<DemoStringTable> read = DemoStringTables.Read(tables.Payload.Span);
             read.Select(static table => table.Name).ShouldBe(["before", "instancebaseline", "behind"]);
@@ -182,7 +224,9 @@ public sealed class LostBaselineTests
         // A recording that has the table, with a player's baseline and an engineer's wrench's.
         decoder.ClearBaselines();
         Give(decoder, PlayerClass, ("m_iTeamNum", 2));
-        Give(decoder, WrenchClass, ("m_hOwner", Handle(9)), ("m_iTeamNum", 2), ("m_nRenderMode", 5), ("m_nModelIndex", 77), ("m_iItemDefinitionIndex", 7), ("m_iState", 1));
+        Give(decoder, WrenchClass, ("m_hOwner", Handle(9)), ("m_iTeamNum", 2), ("m_nRenderMode", 5), ("m_nModelIndex", 77), ("m_iItemDefinitionIndex", 7), ("m_iState", 1),
+            ("m_iClip1", 6), ("m_hExtraWearable", Handle(9)));
+        Give(decoder, AxeClass, ("m_hOwner", Handle(9)), ("m_nRenderMode", 4));
 
         return decoder;
     }
@@ -193,7 +237,8 @@ public sealed class LostBaselineTests
         static SendProperty Table(string name) => new(SendPropType.DataTable, name, 0, name, 0f, 0f, 0, 0);
         static SendTable Of(string name, params SendProperty[] properties) => new(name, NeedsDecoder: true, properties);
 
-        SendProperty[] weapon = [Table("DT_BaseEntity"), Table("DT_BaseCombatWeapon"), Table("DT_AttributeContainer"), Table("DT_ScriptCreatedItem")];
+        SendProperty[] axe = [Table("DT_BaseEntity"), Table("DT_BaseCombatWeapon")];
+        SendProperty[] weapon = [.. axe, Table("DT_AttributeContainer"), Table("DT_ScriptCreatedItem"), Table("DT_LocalWeaponData"), Table("DT_TFWeaponBase")];
 
         return new(
             [
@@ -205,13 +250,16 @@ public sealed class LostBaselineTests
                 Of("DT_TFPlayerClassShared", Int("m_iClass")),
                 Of("m_hMyWeapons", Int("000"), Int("001")),
                 Of("DT_TFPlayer", Table("DT_BaseEntity"), Table("DT_BaseCombatCharacter"), Table("DT_TFPlayerClassShared"), Table("m_hMyWeapons")),
-                Of("DT_TFWeaponWrench", weapon), Of("DT_TFWeaponKnife", weapon), Of("DT_TFWeaponBuilder", weapon),
+                Of("DT_TFWeaponWrench", weapon), Of("DT_TFWeaponKnife", weapon), Of("DT_TFWeaponInvis", weapon),
+                Of("DT_LocalWeaponData", Int("m_iClip1"), Int("m_nViewModelIndex")), Of("DT_TFWeaponBase", Int("m_hExtraWearable")), Of("DT_TFFireAxe", axe),
+                Of("DT_BuilderLocalData", Int("m_iObjectType")), Of("DT_TFWeaponBuilder", [.. weapon, Table("DT_BuilderLocalData")]),
                 Of("DT_FogController", Table("DT_BaseEntity")),
             ],
             [
                 new ServerClass(PlayerClass, "CTFPlayer", "DT_TFPlayer"), new ServerClass(WrenchClass, "CTFWrench", "DT_TFWeaponWrench"),
                 new ServerClass(KnifeClass, "CTFKnife", "DT_TFWeaponKnife"), new ServerClass(BuilderClass, "CTFWeaponBuilder", "DT_TFWeaponBuilder"),
-                new ServerClass(FogClass, "CFogController", "DT_FogController"),
+                new ServerClass(FogClass, "CFogController", "DT_FogController"), new ServerClass(WatchClass, "CTFWeaponInvis", "DT_TFWeaponInvis"),
+                new ServerClass(AxeClass, "CTFFireAxe", "DT_TFFireAxe"),
             ]);
     }
 }
