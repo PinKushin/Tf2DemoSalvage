@@ -169,10 +169,12 @@ public sealed class ModelFadeRenderTests
 
     /// <remarks>
     /// studiorender writes `$color` and `$alpha` on every draw (`R_StudioSetupSkinAndLighting`, 0x1800041c0), so what the
-    /// material says of either is never seen on a model, and `$color2` is what tints one (B974).
+    /// material says of either is never seen on a model, and `$color2` is what tints one (B974). With the materials threaded its proxies ran before
+    /// that (`InvokeBindProxies`, 0x180057be0), so what they write of the two is lost as well; `mat_queue_mode 0` runs them after (B1266).
     /// </remarks>
-    [Test]
-    public void DrawModelPose_AMaterialsOwnColorAndAlpha_AreWrittenOver()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void DrawModelPose_AMaterialsOwnColorAndAlpha_AreWrittenOver(bool singleThreaded)
     {
         using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
 
@@ -182,6 +184,7 @@ public sealed class ModelFadeRenderTests
             return;
         }
 
+        target.SingleThreaded = singleThreaded;
         target.Clear(0f, 0f, 0f);
         Draw(target, White(255, Mask.None), y: 0f, alpha: 1f, clearDepth: true, cube: 0.2f);
         int lit = target.PixelAt(32, 32).Red;
@@ -212,14 +215,45 @@ public sealed class ModelFadeRenderTests
 
         Of(null).ShouldBe((lit, lit, 0), "white and whole, and in front");
         Of((1f, 0f, 1f)).ShouldBe((lit, 0, 0));
-        Of((1f, 0f, 1f), sine: "$color[1]").ShouldBe((lit, lit, 0), "a proxy runs after the write, and here writes one component");
-        Of((1f, 0f, 1f), sine: "$color2[2]").ShouldBe((lit, 0, lit), "and here one of the other color's");
-        Of(null, sine: "$alpha", at: "0.5").Blue.ShouldBeGreaterThan(0, "a proxy's alpha below one blends");
+        Of((1f, 0f, 1f), sine: "$color[1]").ShouldBe((lit, singleThreaded ? lit : 0, 0), "one component, by a proxy");
+        Of((1f, 0f, 1f), sine: "$color2[2]").ShouldBe((lit, 0, lit), "one of the other color's, which no draw writes");
+        (Of(null, sine: "$alpha", at: "0.5").Blue > 0).ShouldBe(singleThreaded, "a proxy's alpha below one blends");
 
-        // A brush entity's are its own until its blend or color is not one (engine.dll 0x18012e5b0).
+        // A brush entity's are its own until its blend or color is not one (engine.dll 0x18012e5b0), and its proxies run in its bind.
         (int _, int _, int blue) = Of(null, "*1");
         blue.ShouldBeGreaterThan(0, "half of what is behind it");
         Of((1f, 0f, 1f), "*1").ShouldBe((lit, 0, 0));
+        Of((1f, 0f, 1f), "*1", sine: "$color[1]").ShouldBe((lit, lit, 0));
+    }
+
+    /// <remarks>
+    /// Which half of a two-pass model a mesh is of goes by its material as it is drawn: one whose `$alpha` a proxy writes is solid where the draw writes
+    /// it over, so of the solid half (`STUDIORENDER_DRAW_OPAQUE_ONLY`), and of the other in `mat_queue_mode 0` (B1266).
+    /// </remarks>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void DrawModelPose_TheSolidHalfOfAMeshWhoseAlphaAProxyWrites_IsDrawnWhereTheDrawWritesLast(bool singleThreaded, bool drawn)
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        IReadOnlyList<MaterialProxy> proxies = VmtMaterial.Parse(System.Text.Encoding.ASCII.GetBytes(
+            """
+            "VertexLitGeneric" { "Proxies" { "Sine" { "resultVar" "$alpha" "sineMin" "0.5" "sineMax" "0.5" } } }
+            """)).Proxies;
+
+        target.SingleThreaded = singleThreaded;
+        target.Clear(0f, 0f, 0f);
+        Draw(
+            target, MapAssets.ForMaterials([White(255, Mask.None).Textures[0]!.Value], ["VertexLitGeneric"], proxies: [proxies]),
+            y: 0f, alpha: 1f, clearDepth: true, pass: ModelPass.OpaqueOnly);
+
+        (target.PixelAt(32, 32).Red > 0).ShouldBe(drawn);
     }
 
     private static MapAssets White(byte alpha, Mask mask, byte red = 255, bool additive = false, bool teeth = false)
@@ -248,7 +282,7 @@ public sealed class ModelFadeRenderTests
 
     private static void Draw(
         OffscreenTarget target, MapAssets assets, float y, float alpha, bool clearDepth,
-        (float Red, float Green, float Blue)? modulate = null, float? cube = null, string path = "models/a.mdl")
+        (float Red, float Green, float Blue)? modulate = null, float? cube = null, string path = "models/a.mdl", ModelPass pass = ModelPass.EntireModel)
     {
         WorldVertex Corner(float x, float z, float u, float v) =>
             new(x, y, z, u, v, 0f, 0f, 0f) { NormalX = 0f, NormalY = -1f, NormalZ = 0f };
@@ -276,6 +310,7 @@ public sealed class ModelFadeRenderTests
             clearDepth: clearDepth,
             alpha: alpha,
             modulate: modulate,
-            modelPath: path);
+            modelPath: path,
+            pass: pass);
     }
 }
