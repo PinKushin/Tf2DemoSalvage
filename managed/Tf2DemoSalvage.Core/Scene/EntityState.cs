@@ -539,6 +539,9 @@ public sealed partial class EntityState
     /// <summary>Distinguishes this occupant of the slot from the previous one.</summary>
     public int SerialNumber { get; }
 
+    /// <summary>Whether its demo has <see cref="ObjectNumbers"/>' old numbers.</summary>
+    internal bool HasOldObjectNumbers { get; init; }
+
     /// <summary>The class's name, or <c>null</c> when no schema resolved it.</summary>
     public string? ClassName
     {
@@ -1873,7 +1876,21 @@ public sealed partial class EntityState
     /// In `DT_BuilderLocalData`, which `SendProxy_SendLocalWeaponDataTable` sends to the owner alone
     /// (`tf_weapon_builder.cpp:32-40`): every other builder stays at its constructor's `BUILDER_INVALID_OBJECT`.
     /// </remarks>
-    public int? ObjectType() => Integer("DT_BuilderLocalData.m_iObjectType");
+    public int? ObjectType()
+    {
+        int? sent = Integer("DT_BuilderLocalData.m_iObjectType");
+
+        return sent is { } old && HasOldObjectNumbers ? ObjectNumbers.Now(old).Type : sent;
+    }
+
+    /// <summary>What a building is, `m_iObjectType` and `m_iObjectMode`, as TF2 numbers them now.</summary>
+    /// <returns>Both; 0 for one that is unsent.</returns>
+    internal (int Type, int Mode) BuildingType()
+    {
+        int sent = Integer("DT_BaseObject.m_iObjectType") ?? 0;
+
+        return HasOldObjectNumbers ? ObjectNumbers.Now(sent) : (sent, Integer("DT_BaseObject.m_iObjectMode") ?? 0);
+    }
 
     /// <summary>The table a weapon's own properties arrive under.</summary>
     private const string WeaponTable = "DT_BaseCombatWeapon";

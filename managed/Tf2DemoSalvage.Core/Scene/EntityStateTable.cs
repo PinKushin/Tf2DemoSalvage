@@ -41,6 +41,12 @@ public sealed class EntityStateTable
         _baselines = baselines;
     }
 
+    /// <summary>Whether the demo has the old numbers of what an engineer builds (<see cref="ObjectNumbers.AreOld"/>).</summary>
+    public bool HasOldObjectNumbers { get; init; }
+
+    /// <summary>The demo's numbers of weapons (B1300).</summary>
+    public WeaponNumbers Weapons { get; init; } = WeaponNumbers.Todays;
+
     /// <summary>Dereferences an entity handle, checking its serial as the engine does.</summary>
     /// <param name="handle">The handle as the wire carried it, or <c>null</c> when absent.</param>
     /// <returns>The entity's slot, or <c>null</c> when the handle names nothing live.</returns>
@@ -469,7 +475,10 @@ public sealed class EntityStateTable
                 entity.EntityIndex,
                 entity.ClassId,
                 entity.SerialNumber,
-                _classNames.GetValueOrDefault(entity.ClassId));
+                _classNames.GetValueOrDefault(entity.ClassId))
+            {
+                HasOldObjectNumbers = HasOldObjectNumbers,
+            };
 
             _entities[entity.EntityIndex] = state;
 

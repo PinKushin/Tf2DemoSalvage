@@ -31,6 +31,9 @@ public readonly record struct SceneBuilding(int EntityIndex)
     /// <summary>`OBJ_SENTRYGUN`.</summary>
     public const int Sentrygun = 2;
 
+    /// <summary>`OBJ_ATTACHMENT_SAPPER`.</summary>
+    public const int Sapper = 3;
+
     /// <summary>`MODE_TELEPORTER_ENTRANCE` (tf_shareddefs.h:1389), a `CObjectTeleporter`'s mode.</summary>
     public const int TeleporterEntrance = 0;
 
