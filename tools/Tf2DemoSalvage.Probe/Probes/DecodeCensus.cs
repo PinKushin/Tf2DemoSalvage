@@ -29,7 +29,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 ///
 /// | stage | test it answers for | production calls |
 /// |---|---|---|
-/// | container | every corpus test's first step | <see cref="DemoCommandReader.Read(Stream, Action{ReadOnlyMemory{byte}, string})"/> |
+/// | container | every corpus test's first step | <see cref="DemoCommandReader.Read(Stream, Action{long, string})"/> |
 /// | schema | `Corpus.Schema` | <see cref="SendTableParser.Parse"/> on every `dem_datatables` |
 /// | messages | `RoundTrip_EveryWritableMessage_ReproducesItsOwnBitsExactly`, `PayloadRoundTrip_TheCorpus_IsReported` | <see cref="NetMessageReader"/>, <see cref="NetMessageWriter"/> |
 /// | entities | `EntityRoundTrip_TheCorpus_IsReported` | <see cref="EntityDecoder.Decode"/>, <see cref="EntityDecoder.EncodeEntities(IReadOnlyList{DecodedEntity}, IReadOnlyList{int}, bool, int, out int)"/> |
@@ -80,7 +80,6 @@ internal sealed class DemoCensus
     private readonly string _name;
     private int _count;
     private DemoCommandType _last;
-    private ReadOnlyMemory<byte> _tail;
     private string? _truncated;
     private bool _read;
     private bool _schema;
@@ -117,7 +116,7 @@ internal sealed class DemoCensus
     /// The offsets are the stream's own positions around the read, carried out (B243): the array census found them
     /// by a command's slice of the whole file, which a streamed command does not have.
     /// </remarks>
-    internal static IEnumerable<Located> Walk(string path, Action<ReadOnlyMemory<byte>, string>? onTruncated = null)
+    internal static IEnumerable<Located> Walk(string path, Action<long, string>? onTruncated = null)
     {
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferBytes, FileOptions.SequentialScan);
         stream.Seek(DemoHeader.SizeBytes, SeekOrigin.Begin);
@@ -301,7 +300,7 @@ internal sealed class DemoCensus
         // One walk, every kind counted in it (`a-streamed-demo-is-read-per-enumeration.md`).
         Dictionary<DemoCommandType, long> kinds = [];
 
-        foreach (Located entry in Walk(_path, (tail, reason) => (_tail, _truncated) = (tail, reason)))
+        foreach (Located entry in Walk(_path, (_, reason) => _truncated = reason))
         {
             _count++;
             _last = entry.Command.Type;
@@ -646,7 +645,8 @@ internal sealed class DemoCensus
         {
             using (StreamWriter writer = new(text, append: false, CliEncoding))
             {
-                DemoAssembly.Write(writer, _header, DemoCommandCollection.Open(_path), _tail);
+                DemoCommandCollection commands = DemoCommandCollection.Open(_path);
+                DemoAssembly.Write(writer, _header, commands, commands.Tail);
             }
 
             _row.Set("assembly_bytes", new FileInfo(text).Length);
