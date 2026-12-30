@@ -6,13 +6,16 @@ namespace Tf2DemoSalvage.Core.Container;
 /// <summary>A demo file as the viewer and the command line read it: as it is, or mended where it is damaged and can be (B1294, D309).</summary>
 /// <remarks>
 /// **One place opens a demo's commands to play or to print them**, so the viewer, the command line and a mended copy written to disk all have the same bytes. Not through
-/// here: the assembly text, which compiles back to the file's own bytes, and the probes. Looking for damage in a whole demo costs a few reads: each command of the
-/// load data is stepped over by its length.
+/// here: the assembly text, which compiles back to the file's own bytes, and the probes. Looking for damage steps over every command by its length, once for a
+/// file: opening a demo asks several times.
 /// </remarks>
 public static class DemoFile
 {
     /// <summary>Read-ahead; the command reader asks for a few bytes at a time.</summary>
     private const int BufferBytes = 1 << 16;
+
+    /// <summary>The file looked at last, and what was found.</summary>
+    private static Looked? s_last;
 
     /// <summary>The repair a demo needs.</summary>
     /// <param name="path">The file.</param>
@@ -20,7 +23,26 @@ public static class DemoFile
     public static DemoMend? MendOf(string path)
     {
         using FileStream file = Raw(path);
-        return DemoMend.Find(file);
+        string full = Path.GetFullPath(path);
+
+        // The log's as well, which a user may put there after a first look; a file that is not there has a time of its own.
+        Looked look = new(full, file.Length, File.GetLastWriteTimeUtc(full), File.GetLastWriteTimeUtc(DemoRosters.LogOf(full)), null);
+
+        if (s_last is { } last && last with { Mend = null } == look)
+        {
+            return last.Mend;
+        }
+
+        DemoMend? mend = DemoMend.Find(file);
+
+        if (mend is not null)
+        {
+            using Stream mended = OpenRead(path, mend);
+            mend = mend.Named(mended, DemoRosters.LogBeside(full));
+        }
+
+        s_last = look with { Mend = mend };
+        return mend;
     }
 
     /// <summary>Opens a demo to read, and says what was mended.</summary>
@@ -90,6 +112,9 @@ public static class DemoFile
 
         return mend;
     }
+
+    /// <summary>What a file was when it was looked at, and what was found.</summary>
+    private sealed record Looked(string Path, long Length, DateTime Written, DateTime Log, DemoMend? Mend);
 
     private static FileStream Raw(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferBytes, FileOptions.SequentialScan);

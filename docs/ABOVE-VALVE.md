@@ -14,6 +14,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | With `mat_picmip` stated nowhere every texture has its file's full size (TF2's default is 0, at which 1,956 of its own are smaller; even its lowest, -10, leaves 67 smaller) | B1262 | `Parse_MatPicmip_IsWithinTheEnginesBoundsAndNothingUnsaid`, `LevelsLeftOut_OfAFileThatAsksForAnotherShape_IsNoneOnlyUnstated` |
 | Instant rewind: a step back never reads the demo from its start | D217, D246 | `Rewind_AShortStepBack_ShowsNoMoreThanItsWindow` |
 | A demo two servers wrote into is mended as it is opened and plays whole, and the mended copy can be saved (TF2 ends at the damage) | D309 | `OpenRead_ADemoOfTwoWriters_ReadsWhole`, `SaveMended_OfADemoTwoServersWrote_WritesACopyThatIsWhole` |
+| In such a demo a player whose name is lost is numbered, or named by the match's server log beside the demo | D309 | `OpenRead_TwoRecordingsRunTogether_NamesWhoDiesInTheSecond` |
 | The session itself turns rewind on | D246 | `RenderFrame_AStepBackAfterTheOpening_ShowsItsTick` |
 | Rewind through the real transport bar | D246 | `Transport_JumpBackToTheStart_ShowsIt` |
 | Maps fetched from a mirror | none found | `MapDownloader_TheDefaultMirror_IsHttps` |

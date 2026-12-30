@@ -459,9 +459,11 @@ viewer plays up to that place and ends there, as TF2 does. Another copy of the f
 and the log says why.
 
 **The status bar says *mended*.** The file is damaged in a way the viewer can put right: two servers recorded into it at once, so that a few bytes near its
-start are lost or doubled. It plays whole. A lost byte is stood in for, so a few of the game's own names may have a wrong letter, and the list of players near the start of the file is left
-out, since it is the other server's: whoever joined after the recording began has his name, and one who was there before has none. File > Save mended copy writes
-the mended demo to a new file, which other programs can read. The damaged file is never changed.
+start are lost or doubled, or one recording breaks off in the middle of the file and the other goes on. It plays whole, one behind the other. A lost byte is stood in for, so a few of the
+game's own names may have a wrong letter, and the list of players is left out, since it is the other server's: whoever joined after the recording began has his name, and one who was there before is *Unknown* and a number.
+If you have the match's server log (its lines begin `L 08/25/2012 - 20:18:10:`), put it beside the demo under the demo's name, `match.log` for `match.dem`, and open the demo again: it names them. The viewer knows the match by its kills, so a log of another one names nobody, and part of the right one is enough.
+Where the second recording goes on, its beginning is lost, so a few things are not known until they change: for the first moments a player can have the wrong class or weapon, and the match clock can be missing. File > Save mended copy writes
+the mended demo to a new file, which other programs can read up to where the second recording goes on; from there most will stop, since they do not work out what the viewer does. The damaged file is never changed.
 
 **The map is missing.** If your install lacks the map, the viewer downloads it to
 `%LOCALAPPDATA%\Tf2DemoSalvage\maps`. It also downloads the older version of a map when your demo was recorded on

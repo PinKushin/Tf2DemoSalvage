@@ -42,6 +42,9 @@ public static class SchemaClasses
     /// </remarks>
     public const string CombatWeaponTable = "DT_BaseCombatWeapon";
 
+    /// <summary>A player's class.</summary>
+    public const string PlayerClass = "CTFPlayer";
+
     /// <summary>The payload cart's class, and every other <c>func_tracktrain</c>'s.</summary>
     public const string TrainClass = "CFuncTrackTrain";
 

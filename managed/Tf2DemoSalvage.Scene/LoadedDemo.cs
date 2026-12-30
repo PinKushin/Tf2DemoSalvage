@@ -90,7 +90,8 @@ public sealed class LoadedDemo
 
         byte[] headerBytes = new byte[DemoHeader.SizeBytes];
 
-        using (FileStream stream = File.OpenRead(path))
+        // As it is played: a mended demo of two recordings states the ticks of both (B1294).
+        using (Stream stream = DemoFile.OpenRead(path, out _))
         {
             int read = stream.ReadAtLeast(headerBytes, headerBytes.Length, throwOnEndOfStream: false);
 

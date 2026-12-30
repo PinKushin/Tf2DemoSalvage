@@ -725,6 +725,30 @@ public sealed class EntityStateTableTests
         (table.OfClass("CD").Any(), table.OfClass("CC").Any(), table.OfClass("never").Any()).ShouldBe((true, false, false));
     }
 
+    /// <summary>
+    /// Behind a join a handle has the second recording's serial (B1294), so it names what stands in its slot until that enters anew; before one, and after that, its serial counts.
+    /// One found to be another thing has no serial, and the second such in a slot is another thing again.
+    /// </summary>
+    [Test]
+    public void Resolve_AHandleOfTheSecondRecording_NamesItsSlotUntilThatEntersAnew()
+    {
+        const int Slot = 30, Theirs = (9 << EntityState.EdictBitCount) | Slot;
+        EntityStateTable table = new(EntityBaselines.None);
+        table.Apply(Entity(Slot, EntityUpdateType.Enter, classId: 3));
+        table.Resolve(Theirs).ShouldBeNull("one recording");
+
+        table.TablesReplaced();
+        table.Resolve(Theirs).ShouldBe(Slot);
+
+        table.Apply(new DecodedEntity(Slot, 4, SerialNumber: 0, EntityUpdateType.Enter, []));
+        table.Apply(new DecodedEntity(Slot, 5, SerialNumber: 0, EntityUpdateType.Enter, []));
+        table.All.ShouldHaveSingleItem().ClassId.ShouldBe(5);
+        table.Resolve(Theirs).ShouldBe(Slot);
+
+        table.Apply(new DecodedEntity(Slot, 5, SerialNumber: 8, EntityUpdateType.Enter, []));
+        table.Resolve(Theirs).ShouldBeNull("entered anew, with another serial");
+    }
+
     private static DecodedEntity Entity(
         int index, EntityUpdateType update, params DecodedProperty[] properties) =>
         new(index, ClassId: 212, SerialNumber: 1, update, properties);

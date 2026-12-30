@@ -74,9 +74,24 @@ public sealed class EntityStateTable
 
         // Absent, and a slot nothing occupies, are the same answer: nothing to point at.
         return _entities.TryGetValue(slot, out EntityState? occupant)
-            && occupant.SerialNumber == raw >> EntityState.EdictBitCount
+            && (occupant.SerialNumber == raw >> EntityState.EdictBitCount || _withoutSerial?.Contains(slot) == true)
                 ? slot
                 : null;
+    }
+
+    /// <summary>
+    /// The entities held as one recording went over into another, until they enter anew: the second's handles have serials of its own, which its lost beginning
+    /// gave out (B1294, above Valve). Null for a demo of one recording.
+    /// </summary>
+    private HashSet<int>? _withoutSerial;
+
+    /// <summary>Says that another block of string tables came: <see cref="EntityDecoder.TablesReplaced"/>.</summary>
+    public void TablesReplaced()
+    {
+        if (_entities.Count > 0)
+        {
+            _withoutSerial = [.. _entities.Keys];
+        }
     }
 
     /// <summary>
@@ -429,8 +444,15 @@ public sealed class EntityStateTable
         bool statesSerial = entity.UpdateType == EntityUpdateType.Enter;
         bool created = false;
 
+        // One the decoder found out to be another thing has no serial to state, and says so by 0.
+        if (statesSerial && _withoutSerial is { } without)
+        {
+            _ = entity.SerialNumber == 0 ? without.Add(entity.EntityIndex) : without.Remove(entity.EntityIndex);
+        }
+
+        // The class as well: two such, one after the other in one slot, have the same serial.
         if (!_entities.TryGetValue(entity.EntityIndex, out EntityState? state) ||
-            (statesSerial && state.SerialNumber != entity.SerialNumber))
+            (statesSerial && (state.SerialNumber != entity.SerialNumber || state.ClassId != entity.ClassId)))
         {
             created = true;
 

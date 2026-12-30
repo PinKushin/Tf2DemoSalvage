@@ -490,6 +490,108 @@ public sealed class EntityDecoderTests
             Decoder().Decode(writer.Build(), Header(1, delta: true), writer.BitCount));
     }
 
+    /// <summary>
+    /// One that never entered and stands before the map's first thing is a player (B1294): behind the place where a recording goes over into another there are
+    /// players the first never had. Behind that thing it could be anything, and is taken for what there is most of among the classes its update reads as.
+    /// </summary>
+    [TestCase(3, 1)]
+    [TestCase(7, 0)]
+    public void Decode_AnUpdateOfOneThatNeverEntered_IsAPlayersOnlyAmongTheirSlots(int index, int classId)
+    {
+        List<SendProperty> properties = [new(SendPropType.Int, "m_iHealth", Unsigned, string.Empty, 0f, 0f, 10, 0)];
+        EntityDecoder decoder = new(
+            new DemoSchema(
+                [new SendTable("DT_Test", true, properties)],
+                [new ServerClass(0, "CThing", "DT_Test"), new ServerClass(1, SchemaClasses.PlayerClass, "DT_Test")]),
+            ClassBits);
+
+        // The world, a player at 1 and the map's first thing at 5.
+        BitWriter world = new();
+
+        foreach ((uint gap, uint entering) in ((uint, uint)[])[(0, 0), (0, 1), (3, 0)])
+        {
+            world.UBitVar(gap);
+            world.Write((uint)EntityUpdateType.Enter, 2).Write(entering, ClassBits).Write(0, 10).Write(0, 1);
+        }
+
+        decoder.Decode(world.Build(), Header(3), world.BitCount).Count.ShouldBe(3);
+        decoder.TablesReplaced();
+
+        BitWriter update = new();
+        update.UBitVar((uint)index);
+        update.Write((uint)EntityUpdateType.Delta, 2).Write(1, 1).UBitVar(0).Write(125, 10).Write(0, 1).Write(0, 1);
+
+        DecodedEntity unmet = decoder.Decode(update.Build(), Header(1, delta: true), update.BitCount).ShouldHaveSingleItem();
+        (unmet.EntityIndex, unmet.ClassId, unmet.UpdateType, unmet.Properties[0].Value.AsInt).ShouldBe((index, classId, EntityUpdateType.Enter, 125));
+        decoder.Decode(update.Build(), Header(1, delta: true), update.BitCount).ShouldHaveSingleItem().UpdateType.ShouldBe(EntityUpdateType.Delta, "met now");
+    }
+
+    /// <summary>
+    /// Behind a join an entity's number may be another thing's (B1294): the one class its update reads as to the snapshot's very end is taken, and it begins anew.
+    /// Without a join, and for one that came since, nothing is searched.
+    /// </summary>
+    [TestCase(true, false, true)]
+    [TestCase(false, false, false)]
+    [TestCase(true, true, false)]
+    public void Decode_AnUpdateLaidOutForAnotherClass_IsFoundOnlyForOneFromBeforeAJoin(bool joined, bool cameSince, bool found)
+    {
+        static SendTable Table(string name, params int[] widths) =>
+            new(name, true, [.. widths.Select(static (bits, index) => new SendProperty(SendPropType.Int, "m_i" + index, Unsigned, string.Empty, 0f, 0f, bits, 0))]);
+
+        EntityDecoder decoder = new(
+            new DemoSchema(
+                [Table("DT_Crate", 5), Table("DT_Rocket", 9, 13, 21), Table("DT_Medikit", 3, 7)],
+                [new ServerClass(0, "CCrate", "DT_Crate"), new ServerClass(1, "CRocket", "DT_Rocket"), new ServerClass(2, "CMedikit", "DT_Medikit")]),
+            ClassBits);
+
+        BitWriter enter = new();
+        enter.UBitVar(40);
+        enter.Write((uint)EntityUpdateType.Enter, 2).Write(0, ClassBits).Write(0, 10).Write(0, 1);
+        decoder.Decode(enter.Build(), Header(1), enter.BitCount);
+
+        if (joined)
+        {
+            decoder.TablesReplaced();
+        }
+
+        if (cameSince)
+        {
+            BitWriter again = new();
+            again.UBitVar(40);
+            again.Write((uint)EntityUpdateType.Enter, 2).Write(0, ClassBits).Write(0, 10).Write(0, 1).Write(0, 1);
+            decoder.Decode(again.Build(), Header(1, delta: true), again.BitCount);
+        }
+
+        // A rocket's: three properties of 9, 13 and 21 bits.
+        BitWriter update = new();
+        update.UBitVar(40);
+        update.Write((uint)EntityUpdateType.Delta, 2)
+            .Write(1, 1).UBitVar(0).Write(300, 9)
+            .Write(1, 1).UBitVar(0).Write(5000, 13)
+            .Write(1, 1).UBitVar(0).Write(1_500_000, 21)
+            .Write(0, 1).Write(0, 1);
+
+        if (!found)
+        {
+            PacketEntitiesMessage played = Header(1, delta: true) with { Body = update.Build(), LengthBits = update.BitCount };
+
+            // What plays a demo goes on behind a join, and nowhere else.
+            if (!joined)
+            {
+                Should.Throw<System.IO.InvalidDataException>(() => decoder.DecodePlayed(played));
+                return;
+            }
+
+            decoder.DecodePlayed(played).ShouldBeEmpty();
+        }
+
+        // Once a snapshot is lost, what entered in it is not known, so nothing is certain any more.
+        DecodedEntity rocket = decoder.Decode(update.Build(), Header(1, delta: true), update.BitCount).ShouldHaveSingleItem();
+        (rocket.ClassId, rocket.UpdateType).ShouldBe((1, EntityUpdateType.Enter));
+        rocket.Properties.Select(static property => property.Value.AsInt).ShouldBe([300, 5000, 1_500_000]);
+        decoder.Decode(update.Build(), Header(1, delta: true), update.BitCount).ShouldHaveSingleItem().UpdateType.ShouldBe(EntityUpdateType.Delta);
+    }
+
     [Test]
     public void Decode_PropertyIndices_FollowFlattenedOrderNotDeclaredOrder()
     {

@@ -93,6 +93,80 @@ public static class DemoStringTables
         return writer.Build();
     }
 
+    /// <summary>Where the name begins that a cut block ends inside of (B1294).</summary>
+    /// <param name="payload">The block up to where it is cut.</param>
+    /// <returns>Its first bit; null for a block that is whole or ends elsewhere, as in a count or an entry's data.</returns>
+    internal static int? CutName(ReadOnlySpan<byte> payload)
+    {
+        BitReader reader = new(payload);
+        int? name = null;
+
+        try
+        {
+            int tableCount = reader.ReadByte();
+
+            for (int table = 0; table < tableCount; table++)
+            {
+                _ = NetBitReading.ReadStringBytes(ref reader);
+
+                // The server's entries, and behind their bit the client's own.
+                for (int side = 0; side < 2 && (side == 0 || reader.ReadBit()); side++)
+                {
+                    int count = (int)reader.ReadUInt32(16);
+
+                    for (int index = 0; index < count; index++)
+                    {
+#pragma warning disable S1854 // Read in the catch below, when the next line runs out of block.
+                        name = reader.BitsRead;
+#pragma warning restore S1854
+                        _ = NetBitReading.ReadStringBytes(ref reader);
+                        name = null;
+
+                        if (reader.ReadBit())
+                        {
+                            _ = NetBitReading.CopyBits(ref reader, (int)reader.ReadUInt32(16) * 8);
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+        catch (Exception cut) when (cut is System.IO.EndOfStreamException or System.IO.InvalidDataException)
+        {
+            // It is cut, which is what is asked.
+            return name;
+        }
+    }
+
+    /// <summary>A block of one table, at the layout <see cref="Read"/> reads. The engine finds a block's tables by name and leaves the others alone.</summary>
+    /// <param name="table">The table.</param>
+    /// <returns>The command's payload.</returns>
+    internal static byte[] Alone(DemoStringTable table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+
+        BitWriter writer = new();
+        writer.Write(1, 8);
+        writer.WriteString(table.Name);
+        writer.Write((uint)table.Entries.Count, 16);
+
+        foreach (StringTableEntry entry in table.Entries)
+        {
+            writer.WriteString(entry.Text ?? string.Empty);
+            writer.WriteBit(entry.UserData.Count > 0);
+
+            if (entry.UserData.Count > 0)
+            {
+                writer.Write((uint)entry.UserData.Count, 16);
+                writer.WriteBytes([.. entry.UserData]);
+            }
+        }
+
+        writer.WriteBit(false);
+        return writer.Build();
+    }
+
     private static void Entries(
         ref BitReader reader, BitWriter writer, ReadOnlySpan<byte> payload, ref int copied, Func<int, byte[], bool> drop)
     {

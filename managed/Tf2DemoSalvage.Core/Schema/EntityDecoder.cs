@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using Tf2DemoSalvage.Core.Net;
@@ -126,7 +127,7 @@ public sealed record DecodedTempEntity(
 /// Flattened property lists are cached per class. A demo has hundreds of classes and tens of
 /// thousands of snapshots, and flattening walks the whole table hierarchy every time.
 /// </remarks>
-public sealed class EntityDecoder : IEntityBaselines
+public sealed partial class EntityDecoder : IEntityBaselines
 {
     /// <summary><c>MAX_EDICTS</c>: the engine's hard ceiling on entity slots.</summary>
     internal const int MaxEntities = 2048;
@@ -275,6 +276,12 @@ public sealed class EntityDecoder : IEntityBaselines
     {
         ArgumentNullException.ThrowIfNull(header);
 
+        // Asked before anything is taken from it: a snapshot that goes wrong half way leaves classes behind that nothing has.
+        if (_cameSince is not null && header.IsDelta && !ReadsToItsEnd(body, header, lengthBits))
+        {
+            throw new InvalidDataException("One recording has gone over into another here, and no class makes this snapshot read.");
+        }
+
         BitReader reader = new(body);
         List<DecodedEntity> entities = new(header.UpdatedEntries);
         _removed.Clear();
@@ -317,6 +324,12 @@ public sealed class EntityDecoder : IEntityBaselines
 
             entities.Add(entity);
             _entityEndBits.Add(reader.BitsRead);
+
+            // What was found to be another thing did not come in play, and is no more likely for it.
+            if (header.IsDelta && entity.UpdateType == EntityUpdateType.Enter && _cameSince?.Contains(entityIndex) != false)
+            {
+                _madeInPlay.Add(entity.ClassId);
+            }
 
             // **Which baseline this entity actually deltas against, resolved while the snapshot is
             // still in hand.** `EffectiveProperties` is handed one entity and cannot know the named
@@ -607,6 +620,7 @@ public sealed class EntityDecoder : IEntityBaselines
             int serial = (int)reader.ReadUInt32(SerialNumberBits);
             _entityClasses[entityIndex] = classId;
             _occupied.Add(entityIndex);
+            _cameSince?.Add(entityIndex);
 
             return new DecodedEntity(
                 entityIndex, classId, serial, updateType,
@@ -628,6 +642,16 @@ public sealed class EntityDecoder : IEntityBaselines
 
         if (!_entityClasses.TryGetValue(entityIndex, out int existingClass))
         {
+            if (UnmetPlayer(entityIndex) is { } player)
+            {
+                _entityClasses[entityIndex] = player;
+                _occupied.Add(entityIndex);
+
+                return new DecodedEntity(
+                    entityIndex, player, 0, EntityUpdateType.Enter,
+                    ReadProperties(ref reader, player), indexPayloadBits);
+            }
+
             // Stryker disable all : the String mutator wraps the interpolated literal in a ternary
             // that cannot bind to string.Create's interpolated-string handler (CS1620), and Safe
             // Mode then drops every mutation in this method — B410.
@@ -639,8 +663,9 @@ public sealed class EntityDecoder : IEntityBaselines
             // Stryker restore all
         }
 
+        // One found to be another thing than before begins anew.
         return new DecodedEntity(
-            entityIndex, existingClass, 0, updateType,
+            entityIndex, existingClass, 0, _foundAnew.Remove(entityIndex) ? EntityUpdateType.Enter : updateType,
             ReadProperties(ref reader, existingClass), indexPayloadBits);
     }
 
