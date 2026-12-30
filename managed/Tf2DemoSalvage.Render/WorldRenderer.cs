@@ -2628,7 +2628,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // with. A decal drawn against a flattened alpha paints its whole quad as solid colour,
         // which is what made the patch under a health pack look like a placeholder marker.
         ComPtr<ID3D11ShaderResourceView> view = CreateTexture(
-            device, context, present.Width, present.Height, present.Image, srgb);
+            device, context, present.Width, present.Height, present.Image, srgb, present.Flags);
 
         TextureSamplers.Tag(view, present.Flags);
 
@@ -2765,7 +2765,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
                 try
                 {
-                    views[index] = CreateBlockTexture(device, texture.Width, texture.Height, texture.Image.Loaded(Into), srgb);
+                    views[index] = CreateBlockTexture(
+                        device, texture.Width, texture.Height, texture.Image.Loaded(Into), srgb,
+                        VtfTexture.LevelsOnDevice(texture.Width, texture.Height, texture.Flags));
                 }
                 catch (Exception failure) when (failure is System.IO.IOException or System.IO.InvalidDataException)
                 {
@@ -10959,7 +10961,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         int width,
         int height,
         TextureImage image,
-        bool srgb = true)
+        bool srgb = true,
+        uint? flags = null)
     {
         // Read from its file here, one at a time, if it is still there (B968).
         try
@@ -10974,16 +10977,19 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             (width, height, image) = (ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image());
         }
 
+        // A file's texture has the levels the engine would use of it (B1256); one made here has them all.
+        int most = flags is { } stated ? VtfTexture.LevelsOnDevice(width, height, stated) : int.MaxValue;
+
         return image.IsNative
-            ? CreateBlockTexture(device, width, height, image, srgb)
-            : CreatePixelTexture(device, context, width, height, image.Top.Span, srgb);
+            ? CreateBlockTexture(device, width, height, image, srgb, most)
+            : CreatePixelTexture(device, context, width, height, image.Top.Span, srgb, mips: most > 1, most: most);
     }
 
-    /// <summary>Uploads DXT blocks untouched, with the file's own mip chain.</summary>
+    /// <summary>Uploads DXT blocks untouched, with the file's own mip chain as far as <paramref name="most"/> levels.</summary>
     private static ComPtr<ID3D11ShaderResourceView> CreateBlockTexture(
-        ComPtr<ID3D11Device> device, int width, int height, TextureImage image, bool srgb)
+        ComPtr<ID3D11Device> device, int width, int height, TextureImage image, bool srgb, int most)
     {
-        int levels = image.Levels.Count;
+        int levels = Math.Min(image.Levels.Count, most);
         Texture2DDesc description = new()
         {
             Width = (uint)width,
@@ -11068,6 +11074,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             mips = Math.Min(mips, cubeFaces[face].Image.Levels.Count);
         }
+
+        // As any texture (B1256): a baked cube of 32 has no smaller level.
+        mips = Math.Min(mips, VtfTexture.LevelsOnDevice(size, size, cubeFaces[0].Flags));
 
         Texture2DDesc description = new()
         {
@@ -11205,15 +11214,17 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         ReadOnlySpan<byte> pixels,
         bool srgb,
         Silk.NET.DXGI.Format? format = null,
-        bool mips = true)
+        bool mips = true,
+        int most = int.MaxValue)
     {
+        int whole = System.Numerics.BitOperations.Log2((uint)Math.Max(width, height)) + 1;
         Texture2DDesc description = new()
         {
             Width = (uint)width,
             Height = (uint)height,
 
-            // Zero means "every level down to 1x1", which the driver fills in.
-            MipLevels = mips ? 0u : 1u,
+            // The driver fills in all but the first.
+            MipLevels = mips ? (uint)Math.Min(whole, most) : 1u,
             ArraySize = 1,
             Format = format ?? (srgb
                 ? Silk.NET.DXGI.Format.FormatR8G8B8A8UnormSrgb

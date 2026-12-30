@@ -48553,7 +48553,17 @@ Tests: `Pose_AParentNoViewIsHanded_CarriesItsChildUnlessDormant`, `Pose_AChildOn
 *Found* in the review of B1255. A `$phong` material with `$basemapalphaphongmask 1` leaves the skin shader under `mat_phong 0`, and the generic shader then lights it by `$selfillum_envmapmask_alpha` (`vertexlitgeneric_dx9_helper.cpp:466-472`, `:812`). What ours keeps for that setting, `MapGenericReflection`, carries no such glow.
 *Measured*: none of TF2's own files names the three together with an `$envmapmask`; only a map's or a player's own material could. `mat_phong` is 1 unless a config turns it off.
 
-## B1256 — the wire of a far wooden fence is not drawn (2026-12-29) — OPEN
+## B1262 — a texture's own size limit is not taken (2026-12-29) — OPEN
+
+*Read* for B1256: before `mat_picmip` TF2 takes a texture down to the size its file's `LOD` resource says (`materialsystem.dll` of 2026-12-16, `0x1800381d0`), and a `mat_picmip` below 0 goes back up a level for each, never past the file's size. Ours uploads the largest level whatever the file says.
+*Measured*: 1,956 of the 34,971 textures of TF2's own files say less than they hold, 1,276 of them by one level, 556 by two and 124 by more; many are weapons'. So near by they are sharper here than in TF2 at `mat_picmip 0`, its default; at -1 the 680 of more than one level still are. *Not seen* beside TF2.
+
+## B1256 — the wire of a far wooden fence is not drawn (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1256-smallest-mip`)
+
+**Why**: TF2 never has the small mips that ours went on to. A texture's chain ends with the first level whose smaller side is 32 or less, unless the texture has `TEXTUREFLAGS_ALL_MIPS` (0x400). *Read* in `materialsystem.dll` (`0x1800381d0`), which every texture goes through; the launch option `-forceallmips` turns it off. How it was found: finding 135.
+*Measured*: 21,861 of the 34,971 textures of TF2's own files are over 32 and have no such flag, so what is far keeps a sharper level everywhere. **Fixed** in `VtfTexture.LevelsOnDevice`, for every texture and cube that comes of a VTF. *Not carried*: `-forceallmips`; the paint kits' composed textures, whose flags in TF2 were not read.
+*Seen* beside TF2 on Direct3D 9: the grate of `cp_dustbowl` is the same wire for wire, the fence of `pl_upward` has its dots, and B1258's stripes are black. *Not measured*: what sharper far levels cost a frame. *Not looked at*: how they shimmer in motion, beside TF2's.
+Tests: `LevelsOnDevice_ByTheSmallerSideAndTheFlags_IsTheEnginesCount`, `DrawModelPose_ATextureFarAway_EndsAtItsLevelOf32UnlessItHasAllMips`.
 
 *Seen* beside TF2 on `pl_upward` (camera -64 -2784 512, 6 43, right of the middle): the frames are there and the wire in them is gone, where TF2 (Direct3D 9) has it as dots. The wire of the grates of B1254 is the same: at the end of `cp_dustbowl`'s yard TF2 has it dense and ours is a few lines. The same fence near by is equal. It is no level of detail: both draw the first. *Not known*: the model, and what its texture's alpha comes to at that distance on either side.
 
@@ -48565,7 +48575,9 @@ A spot set beside TF2 for what stands behind a doorway has to be taken through t
 *Seen* beside TF2 on `cp_process_f12` (camera -560 -513 1024, 12 42): `props_spytech/radio_tower001`, a static prop at 864 2920 904, stands over the building in ours and not in TF2.
 *Measured* in TF2: `r_portalsopenall 1` shows it; `r_occlusion 0` and `r_novis 1` do not. So an areaportal closed to that view hides it. *Not known*: which, why it is open in ours, and on how many maps this shows; it may be a rule and not one tower (B1214, B1229).
 
-## B1258 — hazard stripes are a shade blurrier than TF2's (2026-12-29) — OPEN
+## B1258 — hazard stripes are a shade blurrier than TF2's (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1256-smallest-mip`), by B1256
+
+*Seen* with B1256's fix at both spots: the stripes are as black as TF2's. Another mip level it was, and not for marks alone: a stripe's texture is small and its black goes first.
 
 *Seen* beside TF2 on Direct3D 9: the black of the yellow stripes round `cp_gullywash_final1`'s middle point (camera 157 -448 982, 30 16) and `cp_process_f12`'s (-560 -513 1024, 12 42) is paler in ours. They are marks; the floor beside them is equal. *Not known*: whether another mip level is taken, and why for marks alone.
 

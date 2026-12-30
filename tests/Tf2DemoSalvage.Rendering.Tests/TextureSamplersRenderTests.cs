@@ -163,6 +163,89 @@ public sealed class TextureSamplersRenderTests
         HasOnlyItsTwoColours(target).ShouldBe(nearest);
     }
 
+    /// <remarks>
+    /// **A far surface is read from the smallest level the engine has of its texture** (B1256; `materialsystem.dll` `0x1800381d0`): one of
+    /// 64 by 64 ends at 32 by 32 without `ALL_MIPS`. Thirty-two repeats over sixty-four pixels ask for level 5. In the blocks' own chain
+    /// the first two levels are black and the rest white; the widened texture has bars four texels wide, still there at level 1 and one
+    /// gray (188) below it, and is read at the middle of a light one.
+    /// </remarks>
+    [TestCase(false, 0u, 0)]
+    [TestCase(false, 0x400u, 255)]
+    [TestCase(true, 0u, 255)]
+    [TestCase(true, 0x400u, 188)]
+    public void DrawModelPose_ATextureFarAway_EndsAtItsLevelOf32UnlessItHasAllMips(bool widened, uint flags, int expected)
+    {
+        const int Edge = 64;
+        using OffscreenTarget target = Target();
+
+        byte[] bars = [.. Enumerable.Range(0, Edge * Edge * 4).Select(static at => at % 4 == 3 || at / 4 % 8 < 4 ? (byte)255 : (byte)0)];
+        MapTexture texture = widened
+            ? new MapTexture(Edge, Edge, Edge, Edge, TextureImage.Rgba(bars), IsTransparent: false) { Flags = flags }
+            : BlackThenWhite(Edge, black: 2, flags);
+
+        DrawModel(target, MapAssets.ForMaterials([texture], ["UnlitGeneric"]), repeats: 32f, along: 2f / Edge);
+
+        target.PixelAt(Size / 2, Size / 2).Red.ShouldBeInRange(expected - 6, expected + 6);
+    }
+
+    /// <remarks>
+    /// **A reflected cube ends the same way** (B1256). A card eight pixels wide whose normals turn from one side to the other sweeps the
+    /// reflection over most of the way round, some ninety texels of a face of 256 a pixel: past level 4, where the engine has none.
+    /// </remarks>
+    [TestCase(4, 0u, 0)]
+    [TestCase(4, 0x400u, 255)]
+    [TestCase(0, 0u, 255, Description = "the control: a white cube shows")]
+    public void DrawModelPose_ACubeSweptOverAFewPixels_EndsAtItsLevelOf32UnlessItHasAllMips(int black, uint flags, int expected)
+    {
+        const float Half = 300f, Card = Half / 8f;
+        using OffscreenTarget target = Target();
+        MapTexture face = BlackThenWhite(256, black, flags);
+
+        static WorldVertex Corner(float x, float z) => new(x, 0f, z, 0.5f, 0.5f, 0f, 0f, 0f)
+        {
+            NormalX = x > 0f ? 0.9f : -0.9f,
+            NormalY = -0.44f,
+            TangentX = 1f,
+            TangentW = 1f,
+        };
+
+        target.Clear(0f, 0f, 0f);
+        target.DrawModelPose(
+            [Corner(-Card, -Card), Corner(Card, -Card), Corner(Card, Card), Corner(-Card, -Card), Corner(Card, Card), Corner(-Card, Card)],
+            [new WorldBatch(0, 0, 6)],
+            new FreeCamera { Origin = (0f, -Half, 0f), Angles = (0f, 90f, 0f), Aspect = 1f }.ToMatrix(),
+            [1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f],
+            MapAssets.ForMaterials(
+                [White() with { Image = Pixels(static _ => false) }],
+                ["UnlitGeneric"],
+                cubemaps: [new MapCubemap(
+                    [face, face, face, face, face, face],
+                    new((1f, 1f, 1f), 0f, 1f, MaskedByBaseAlpha: false, 1f, MaskedByNormalMapAlpha: false))]),
+            light: null,
+            bothSides: true);
+
+        // Where the reflection turns fastest across a pair of pixels.
+        Enumerable.Range((Size / 2) - 3, 6).Max(x => target.PixelAt(x, Size / 2).Red).ShouldBeInRange(expected - 6, expected + 6);
+    }
+
+    /// <summary>A block texture whose first levels are black and the rest white.</summary>
+    private static MapTexture BlackThenWhite(int edge, int black, uint flags)
+    {
+        ReadOnlyMemory<byte>[] chain =
+        [
+            .. Enumerable.Range(0, System.Numerics.BitOperations.Log2((uint)edge) + 1).Select(level =>
+            {
+                int blocks = Math.Max(1, (edge >> level) / 4);
+                byte shade = level < black ? (byte)0 : (byte)255;
+
+                // Both of a block's colors, and each texel the first.
+                return new ReadOnlyMemory<byte>([.. Enumerable.Range(0, blocks * blocks * 8).Select(at => at % 8 < 4 ? shade : (byte)0)]);
+            }),
+        ];
+
+        return new MapTexture(edge, edge, edge, edge, new TextureImage(VtfFormat.Dxt1, chain), IsTransparent: false) { Flags = flags };
+    }
+
     /// <summary>The HUD's textures are the same system's, filter and all.</summary>
     [TestCase(Clamps, false)]
     [TestCase(Clamps | 1u, true)]
@@ -281,7 +364,7 @@ public sealed class TextureSamplersRenderTests
     }
 
     /// <summary>A quad over the whole view, read from (1, 1) at its upper left to (2, 2): one, or two halves one above the other.</summary>
-    private static void DrawModel(OffscreenTarget target, MapAssets assets, int materials = 1)
+    private static void DrawModel(OffscreenTarget target, MapAssets assets, int materials = 1, float repeats = 1f, float along = 0f)
     {
         const float Half = 300f;
 
@@ -292,7 +375,8 @@ public sealed class TextureSamplersRenderTests
             float top = Half - (material * 2f * Half / materials);
             float bottom = top - (2f * Half / materials);
 
-            WorldVertex Corner(float x, float z) => new(x, 0f, z, 1.5f + (x / (2f * Half)), 1.5f - (z / (2f * Half)), 0f, 0f, 0f)
+            WorldVertex Corner(float x, float z) => new(
+                x, 0f, z, (repeats * (1.5f + (x / (2f * Half)))) + along, repeats * (1.5f - (z / (2f * Half))), 0f, 0f, 0f)
             {
                 NormalY = -1f,
                 TangentX = 1f,

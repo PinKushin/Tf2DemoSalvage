@@ -312,6 +312,45 @@ public sealed class VtfTexture
     /// </remarks>
     public uint Flags { get; }
 
+    /// <summary>`TEXTUREFLAGS_NOMIP` (`vtf.h`).</summary>
+    private const uint NoMipFlag = 0x100;
+
+    /// <summary>`TEXTUREFLAGS_ALL_MIPS` (`vtf.h:45`).</summary>
+    private const uint AllMipsFlag = 0x400;
+
+    /// <summary>How many mip levels the engine puts on the device for a texture of a size (B1256).</summary>
+    /// <param name="width">The width of the largest level used.</param>
+    /// <param name="height">Its height.</param>
+    /// <param name="flags">The VTF's flags word.</param>
+    /// <returns>The count, the largest level included.</returns>
+    /// <remarks>
+    /// **The chain ends with the first level whose smaller side is 32 or less**, unless the texture has <c>ALL_MIPS</c>
+    /// (<c>CTexture</c>'s size computation, `materialsystem.dll` of 2026-12-16, `0x1800381d0`): 256 by 256 has four levels, and one
+    /// of 32 by 32 has itself alone. So a far fence keeps its wire, where the levels below have none left past the material's
+    /// <c>$alphatestreference</c>. *Not carried*: the launch option <c>-forceallmips</c> (`0x180017410`), which gives every texture its whole chain.
+    /// </remarks>
+    public static int LevelsOnDevice(int width, int height, uint flags)
+    {
+        if ((flags & NoMipFlag) != 0)
+        {
+            return 1;
+        }
+
+        if ((flags & AllMipsFlag) != 0)
+        {
+            return System.Numerics.BitOperations.Log2((uint)Math.Max(1, Math.Max(width, height))) + 1;
+        }
+
+        int levels = 1;
+
+        for (int smaller = Math.Min(width, height); smaller > 32; smaller >>= 1)
+        {
+            levels++;
+        }
+
+        return levels;
+    }
+
     /// <summary>Whether the texture stores cube faces rather than one image.</summary>
     public bool IsCubeMap => (Flags & EnvmapFlag) != 0;
 
