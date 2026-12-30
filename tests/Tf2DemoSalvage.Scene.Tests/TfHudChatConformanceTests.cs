@@ -288,7 +288,7 @@ public sealed class TfHudChatConformanceTests
 
     private static double Clock { get; set; } = 100;
 
-    private static HudState State() =>
+    internal static HudState State() =>
         new(true, true, 0, 125, true, CurTime: 5f, Team: 2, LocalIndex: 1,
             Players: [new ScenePlayer(1, 0f, 0f, 0f, 2, 125, 1), new ScenePlayer(2, 0f, 0f, 0f, 3, 125, 1)],
             Names: new Dictionary<int, string> { [1] = "Me", [2] = "Blue" });
@@ -313,7 +313,7 @@ public sealed class TfHudChatConformanceTests
         new(0, type, (byte[])[.. head, .. Encoding.UTF8.GetBytes(text), 0, .. tail]);
 
     /// <summary>Each run the history draws, and the colour it is drawn in.</summary>
-    private static List<(string Text, string Colour)> Painted(TfHudChat chat)
+    internal static List<(string Text, string Colour)> Painted(TfHudChat chat)
     {
         TextRecorder surface = new();
 
@@ -323,7 +323,9 @@ public sealed class TfHudChatConformanceTests
         return [.. surface.Runs];
     }
 
-    private static TfHudChat Built()
+    /// <param name="words">More of the game's strings.</param>
+    /// <param name="items">The item schema.</param>
+    internal static TfHudChat Built(IReadOnlyDictionary<string, string>? words = null, ItemSchema? items = null)
     {
         Clock = 100;
 
@@ -332,7 +334,7 @@ public sealed class TfHudChatConformanceTests
                 Scheme
                 {
                     Colors { }
-                    BaseSettings { "TFColors.ChatTextBlue" "{{BlueName}}" "TFColors.ChatTextRed" "70 80 90 255" "TFColors.ChatTextYellow" "{{Yellow}}" }
+                    BaseSettings { "TFColors.ChatTextBlue" "{{BlueName}}" "TFColors.ChatTextRed" "70 80 90 255" "TFColors.ChatTextYellow" "{{Yellow}}" "QualityColorUnique" "1 2 3 255" "ItemRarityRare" "4 5 6 255" }
                     Borders { }
                     Fonts { }
                 }
@@ -347,13 +349,19 @@ public sealed class TfHudChatConformanceTests
             ["Voice"] = "Voice",
             ["Voice_Menu_Medic"] = "MEDIC!",
         };
+
+        foreach ((string token, string word) in words ?? new Dictionary<string, string>())
+        {
+            strings[token] = word;
+        }
+
         VguiContext context = new(colours, VguiBorders.Load(scheme, colours, 480), scheme.Find("Fonts")!, 640, 480, "english")
         {
             Surface = new TextRecorder(),
-            Localize = strings.GetValueOrDefault,
+            Localize = token => strings.GetValueOrDefault(token.TrimStart('#')),
             Read = static path => path == "scripts/voicecommands.txt" ? Encoding.UTF8.GetBytes(VoiceMenus) : null,
         };
-        HudViewport viewport = new() { Wide = 640, Tall = 480, Context = context };
+        HudViewport viewport = new() { Wide = 640, Tall = 480, Context = context, Items = items };
         TfHudChat chat = new(viewport) { Wide = 280, Tall = 120 };
 
         chat.PerformApplySchemeSettings(context);

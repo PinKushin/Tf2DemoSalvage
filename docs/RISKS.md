@@ -48519,6 +48519,35 @@ texcoords run from half a texel of the mapping size to one less a half.
 **What was done**: `UnlitTwoTexture`, additive, over the screen: `$basetexture`'s frames by `AnimatedTexture`, scrolled, times `$texture2`
 (`ScreenOverlayMaterial.Product`, `PsScreenProduct`), scaled as light is. The same half-texel edges now go for `effects/stealth_overlay`, which had 0 to 1.
 
+*Observed* beside TF2's film at ticks 21685 and 21755: the same fire along the same edges, in the same strength. "Mr.ano_0 left the game (Client
+Disconnect)" of B1313 stands in both; the four older lines of TF2's film are of the ticks it had just skipped, which it prints all at once.
+
+## B1313 — who joins, leaves, changes team or finds an item is never told in the chat (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
+
+*Found* in the same film: TF2's chat says "zippyDOODAD left the game (Removed from match by system)" and four more, ours nothing. No message of the
+demo carries these lines: the client writes them itself on a game event, in `ClientModeShared::FireGameEvent` (`clientmode_shared.cpp:1010-1456`) and
+`ClientModeTFNormal::FireGameEvent` (`tf/clientmode_tf.cpp:665-1442`), and neither was ever read here. In that demo of twenty minutes there are 12 who
+join, 37 changes of team, 7 who leave and 2 items found; `z1800.dem` has 11 changed server settings.
+
+**What was done**: `TfHudChat.ClientMode.cs`: joining, leaving, teams, server settings, achievements, items found, buybacks and canteens, each under its
+bit of `cl_chatfilters`; an achievement also has its flourish and its sound (`HitEffects`). TF2 numbers its achievements in code alone, so
+`Data/achievements.txt` holds the 520 of the SDK. An older demo's names, `player_connect` and a change of team without a name, are read as its client did.
+
+*Left, so open as B1310*: the lines and notices of Halloween's bosses, a duel's, and an arena's; `IsInTraining`'s filter; the green of an achievement's name (`SourceScheme`).
+
+## B1314 — the announcer does not say who won, and a round starts without its music (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
+
+*Found* reading for B1313. The server's rules send most of what the announcer says, and the music at a round's start and end, as the game event
+`teamplay_broadcast_audio` with a script's name and a team (`teamplayroundbased_gamerules.cpp:3383`, `tf_gamerules.cpp:22356`), and the client plays it to
+itself. Nothing here heard that event, and nobody missed it in words: `z1800.dem` holds 27 of them, "Announcer.Success" and "Announcer.Failure",
+"Hud.PointCaptured", "Game.TeamRoundStart2", "Game.YourTeamWon". What a map's own logic says arrives as a sound and was always there, which hid it.
+
+*Read* (`clientmode_shared.cpp:1178-1217`): it is for the local player's team, or for the team of whom he watches in the eyes, in chase or at a point, or with
+255 for everybody; so a SourceTV watcher in free camera hears none of either team's, as in TF2.
+
+**What was done**: `TfHudChat.ClientMode.cs`, and the last of a side who dies in Mann vs. Machine or in matchmaking (`tf/clientmode_tf.cpp:749-818`). A seek
+plays none that lie before it, as with the HUD's other sounds. *Not built*: a broadcast that names a player is pitched as his voice (`ClientAdjustVOPitch`).
+
 ## B1304 — those who were dead before a demo begins are thrown about at its start (2026-12-30) — NOT A FAULT: TF2 does the same
 
 *Seen first* in a film of TF2 where four bots killed before the recording left no pieces, smoke or ash, while ours had them all. That film was begun

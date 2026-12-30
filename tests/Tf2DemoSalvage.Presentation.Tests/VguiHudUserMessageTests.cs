@@ -48,6 +48,25 @@ public sealed class VguiHudUserMessageTests
         hud.Chat.History.Text.ShouldContain("Caller");
     }
 
+    /// <summary>`teamplay_broadcast_audio` (B1314) reaches the chat, which has the client mode's events, and is heard.</summary>
+    [Test]
+    public void Frame_ABroadcast_IsHeard()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        HudState state = new(true, true, 0, 100, true, 100, 150, 1f, 2, LocalIndex: 1, Players: [new ScenePlayer(1, 0f, 0f, 0f, 2, 100, 3)]);
+        SceneGameEvent won = new(
+            10, "teamplay_broadcast_audio", new Dictionary<string, object?> { ["team"] = 2, ["sound"] = "Game.YourTeamWon" },
+            new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 1 };
+        List<string> said = [];
+        hud.Chat.SoundEmitter = said.Add;
+
+        host.BeginFrame(640, 480);
+        hud.Frame(state with { Team = 2 }, [new HudGameEvent(won, 1f, [], 1, state.Rules, string.Empty, 0)]);
+
+        said.ShouldBe(["Game.YourTeamWon"]);
+    }
+
     /// <summary>`USER_MESSAGE( MVMVictory )` and `mvm_mission_update` (tf_hud_mann_vs_machine_status.cpp:91, :1684) reach Mann vs. Machine's status, B1235.</summary>
     [Test]
     public void Frame_AMissionsMessageAndEvent_ReachItsStatus()

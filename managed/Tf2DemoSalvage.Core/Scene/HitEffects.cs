@@ -54,8 +54,11 @@ public sealed class HitEffects
     [
         "crit_text", "minicrit_text", "doubledonk_text", "sploosh_text", "dragons_fury_effect", "stomp_text",
         "healthlost_red", "healthlost_blu", "healthgained_red", "healthgained_blu", "healthgained_red_large", "healthgained_blu_large",
-        "healthgained_red_giant", "healthgained_blu_giant",
+        "healthgained_red_giant", "healthgained_blu_giant", "achieved",
     ];
+
+    /// <summary>`m_flNextAchievementAnnounceTime`, by player.</summary>
+    private readonly Dictionary<int, float> _nextAchievement = [];
 
     /// <summary>`m_flNextMiniCritEffectTime`, by victim and effect.</summary>
     private readonly Dictionary<(int Victim, int Effect), float> _next = [];
@@ -64,6 +67,8 @@ public sealed class HitEffects
     /// <param name="player">His entity's index.</param>
     internal void Removed(int player)
     {
+        _nextAchievement.Remove(player);
+
         for (int effect = 0; effect < Effects.Length; effect++)
         {
             _next.Remove((player, effect));
@@ -83,6 +88,24 @@ public sealed class HitEffects
 
             case "player_healonhit":
                 Healed(list, heard.GetInt("entindex"), heard.GetInt("amount"));
+                break;
+
+            case "achievement_earned" when list.PlayerAt(heard.GetInt("player")) is { IsDormant: false } proud:
+                float now = heard.World?.CurTime ?? 0f;
+
+                // `ShouldAnnounceAchievement`: ten seconds since his last (`clientmode_shared.cpp:1272-1283`, `c_tf_player.cpp:9983`).
+                if (!_nextAchievement.TryGetValue(proud.Index, out float after) || after < now)
+                {
+                    _nextAchievement[proud.Index] = now + 10f;
+
+                    if (proud.Index != list.LocalPlayer && proud.LifeState == 0)
+                    {
+                        Create(list, proud, "achieved", PointFollow);
+                    }
+
+                    list.AddOwnSound(new OwnSound(proud.Index, string.Empty, "Achievement.Earned") { FromWeapon = true, Phase = ClientSoundPhase.Network });
+                }
+
                 break;
 
             case "building_healed" when list.Get(heard.GetInt("building")) is { } building:

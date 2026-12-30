@@ -444,7 +444,7 @@ public sealed class VguiHud
                 Viewport.Seeks++;
                 Chat.Restore(
                     (carry?.ChatMessages ?? []).SkipLast((userMessages ?? []).Count(TfHudChat.Prints)),
-                    (carry?.ChatEvents ?? []).SkipLast((events ?? []).Count(static fired => TfHudChat.ListensFor.Contains(fired.Event.Name))),
+                    (carry?.ChatEvents ?? []).SkipLast((events ?? []).Count(static fired => TfHudChat.Prints(fired.Event))),
                     state);
             }
 

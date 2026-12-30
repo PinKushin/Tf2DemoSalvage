@@ -16,12 +16,12 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// `ChatScheme.res` — then faded after `hud_saytext_time` (12) over `CHAT_HISTORY_IDLE_FADE_TIME` (2.5) on the wall clock.
 /// `Clear` stops message mode and never empties the history, so a seek ends every line's fade and replays its window's
 /// lines over them, each at the playthrough's age (`VguiHud`, D270; B876 fix 10).
-/// `VoiceSubtitle` is a line of a voice menu, "(Voice) name: MEDIC!" (`:958`, B1307).
+/// `VoiceSubtitle` is a line of a voice menu, "(Voice) name: MEDIC!" (`:958`, B1307). The lines the client's mode writes are in the class's other file.
 /// **Not modelled:** the input line, message mode and the filters button, all invisible while nobody types; party chat; `titles.txt` lookups in `SayText` and `TextMsg`; the profanity filter and Steam-ignored players; muted
-/// players; `IsInTraining`'s filter; the freeze-cam screenshot; `COLOR_CUSTOM`, which nothing in TF sets; and the
+/// players; `IsInTraining`'s filter; the freeze-cam screenshot; and the
 /// `SourceScheme` of `COLOR_ACHIEVEMENT`, taken as the chat's own.
 /// </remarks>
-public sealed class TfHudChat : VguiEditablePanel, IHudElement
+public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
 {
     private const float HistoryIdleFadeTime = 2.5f;
     private const float HistoryFadeTime = 0.25f;
@@ -96,9 +96,6 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
 
     /// <summary>35, "less than statpanel" (tf_hud_chat.h:87).</summary>
     public int RenderGroupPriority => 35;
-
-    /// <summary>The events `Init` listens for.</summary>
-    public static IReadOnlySet<string> ListensFor { get; } = new HashSet<string>(["hltv_chat"], StringComparer.Ordinal);
 
     /// <inheritdoc/>
     /// <remarks>`BaseChat.res`, then a painted, bordered background of `DullWhite` at 127, and no history scroll bar.</remarks>
@@ -224,10 +221,17 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
     {
         ArgumentNullException.ThrowIfNull(fired);
 
-        if (fired.Name == "hltv_chat" && state.HasLocalPlayer)
+        if (fired.Name == SourceTvChat)
         {
-            ChatPrintf(state.LocalIndex, ChatFilterNone, "(SourceTV) " + fired.GetString("text"), state);
+            if (state.HasLocalPlayer)
+            {
+                ChatPrintf(state.LocalIndex, ChatFilterNone, "(SourceTV) " + fired.GetString("text"), state);
+            }
+
+            return;
         }
+
+        ClientModeEvent(fired, state);
     }
 
     /// <summary>Whether a user message prints to the chat: `SayText`, `SayText2`, `VoiceSubtitle`, and a `TextMsg` sent to `HUD_PRINTTALK` (:881).</summary>
@@ -523,7 +527,7 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
         {
             ColorPlayerName => ClientColor(clientIndex, state),
             ColorLocation => ColorDarkGreen,
-            ColorCustom => default,
+            ColorCustom => _custom,
             _ => Scheme()?.GetColor("TFColors.ChatTextYellow", BgColor) ?? ColorYellow,
         };
 

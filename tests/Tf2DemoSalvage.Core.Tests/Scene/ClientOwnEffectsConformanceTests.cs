@@ -449,6 +449,28 @@ public sealed class ClientOwnEffectsConformanceTests
         client.Made.Select(static made => made.System).ShouldBe(system is null ? [] : [system]);
     }
 
+    /// <summary>
+    /// `achievement_earned` (`clientmode_shared.cpp:1253-1306`): a flourish over his head and its sound, once in ten seconds; neither the
+    /// recorder nor the dead have the flourish.
+    /// </summary>
+    [TestCase(Mate, false, 1, 1)]
+    [TestCase(Mate, true, 0, 1)]
+    [TestCase(Watcher, false, 0, 1)]
+    public void AchievementEarned_ByAPlayer_IsSeenAndHeardOnceInTenSeconds(int player, bool dead, int seen, int heard)
+    {
+        Client client = new();
+        client.Player(90, player, Blue, dead: dead);
+
+        client.Hear(100, "achievement_earned", ("player", player), ("achievement", 1001));
+        client.Hear(700, "achievement_earned", ("player", player), ("achievement", 1002));
+
+        client.Made.Select(static made => made.System).ShouldBe(Enumerable.Repeat("achieved", seen));
+        client.List.OwnSounds.Select(static own => (own.Weapon, own.Script)).ShouldBe(Enumerable.Repeat<(int, string?)>((player, "Achievement.Earned"), heard));
+
+        client.Hear(800, "achievement_earned", ("player", player), ("achievement", 1003));
+        client.List.OwnSounds.Count.ShouldBe(heard + 1, "ten and a half seconds on");
+    }
+
     /// <summary>`building_healed` (`tf_hud_account.cpp:375-384`): the large number of its team, 32 over it, whatever the amount.</summary>
     [TestCase(Red, "healthgained_red_large")]
     [TestCase(Blue, "healthgained_blu_large")]

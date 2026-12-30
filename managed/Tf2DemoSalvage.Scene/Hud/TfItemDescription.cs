@@ -214,6 +214,19 @@ public static class TfItemDescription
     /// <returns>The scheme color name, or null.</returns>
     public static string? QualityColor(int quality) => quality >= 0 && quality < QualityColors.Length ? QualityColors[quality] : null;
 
+    /// <summary>`GetWearLocalizationString` (econ_item_constants.cpp:249): the wear's band.</summary>
+    internal static string WearToken(float wear) => wear switch
+    {
+        <= 0.2f => "#TFUI_InvTooltip_FactoryNew",
+        <= 0.4f => "#TFUI_InvTooltip_MinimalWear",
+        <= 0.6f => "#TFUI_InvTooltip_FieldTested",
+        <= 0.8f => "#TFUI_InvTooltip_WellWorn",
+        <= 1.0f => "#TFUI_InvTooltip_BattleScared",
+
+        // "default wear" (`EconWear_ToIntCategory`), NaN included.
+        _ => "#TFUI_InvTooltip_FieldTested",
+    };
+
     /// <summary>`GetQuality()` for an item with no backpack (econ_item_view.cpp:446): `AE_NORMAL`, whatever was networked.</summary>
     /// <param name="item">The item.</param>
     /// <returns>`AE_NORMAL`.</returns>
@@ -740,19 +753,6 @@ public static class TfItemDescription
 
             AddDescLine(Construct(Find(format), Find(rarity.LocKey), type, wear), rarity.AttribColor, FlagMisc);
         }
-
-        /// <summary>`GetWearLocalizationString` (tf_item_schema.cpp): the wear's band.</summary>
-        private static string WearToken(float wear) => wear switch
-        {
-            <= 0.2f => "#TFUI_InvTooltip_FactoryNew",
-            <= 0.4f => "#TFUI_InvTooltip_MinimalWear",
-            <= 0.6f => "#TFUI_InvTooltip_FieldTested",
-            <= 0.8f => "#TFUI_InvTooltip_WellWorn",
-            <= 1.0f => "#TFUI_InvTooltip_BattleScared",
-
-            // "default wear" (econ_item_constants.cpp, `EconWear_ToIntCategory`), NaN included.
-            _ => "#TFUI_InvTooltip_FieldTested",
-        };
 
         /// <summary>`Generate_ItemLevelDesc` (:1378).</summary>
         private void ItemLevelDesc()

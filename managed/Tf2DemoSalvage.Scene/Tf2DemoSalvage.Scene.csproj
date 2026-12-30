@@ -79,6 +79,8 @@
   -->
   <ItemGroup>
     <EmbeddedResource Include="Data\sequence-eras*.txt" LogicalName="Tf2DemoSalvage.Scene.%(Filename)%(Extension)" />
+    <!-- TF2's achievements by number (B1313): declared in its code, so no file of the game has them. -->
+    <EmbeddedResource Include="Data\achievements.txt" LogicalName="Tf2DemoSalvage.Scene.achievements.txt" />
   </ItemGroup>
 
   <ItemGroup>

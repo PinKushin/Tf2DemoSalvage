@@ -67,10 +67,10 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     /// <summary>The last user message heard, by reference: it carries no order of reading but its place in the host's list.</summary>
     private SceneUserMessage? _heardMessage;
 
-    /// <summary>The newest user messages that print to the chat so far, oldest first (<see cref="TfHudChat.Prints"/>; B1012).</summary>
+    /// <summary>The newest user messages that print to the chat so far, oldest first (<see cref="TfHudChat.Prints(SceneUserMessage)"/>; B1012).</summary>
     public IReadOnlyList<SceneUserMessage> ChatMessages => _chatMessages;
 
-    /// <summary>The newest events that print to the chat so far, oldest first (<see cref="TfHudChat.ListensFor"/>; B1012).</summary>
+    /// <summary>The newest events that print to the chat so far, oldest first (<see cref="TfHudChat.Prints(SceneGameEvent)"/>; B1012).</summary>
     public IReadOnlyList<SceneGameEvent> ChatEvents => _chatEvents;
 
     /// <summary>
@@ -148,7 +148,7 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
                 DuckBanners++;
             }
 
-            if (TfHudChat.ListensFor.Contains(events[at].Name))
+            if (TfHudChat.Prints(events[at]))
             {
                 Keep(_chatEvents, events[at]);
             }
