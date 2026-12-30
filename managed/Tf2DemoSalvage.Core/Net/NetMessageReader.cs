@@ -581,7 +581,7 @@ public static class NetMessageReader
         };
     }
 
-    /// <summary>The type width a protocol-15 demo's first packet was written at (B440).</summary>
+    /// <summary>The type width the first packet of a demo of protocol 15 or below was written at (B440, B1297).</summary>
     /// <param name="payload">The first packet the demo's state reads.</param>
     /// <param name="protocol">The demo header's network protocol.</param>
     /// <returns>Six when the packet's <c>svc_ServerInfo</c> restates the protocol read at six; five otherwise.</returns>

@@ -48397,6 +48397,15 @@ One at an attachment, as the flag on a carrier's back, goes by his bones and is 
 The player list of such a file is the other server's and is left out (B1294, D309), so only `player_connect` names anyone. *Measured* on `163984_auto-20120825-2018-cp_snakewater`: five of its players connect in it and are named, and the rest is named nowhere: its chat is the console's alone, 21 lines, and there is no `player_changename`. Its 364 `player_death` have each victim's user ID beside his entity, so a name by user ID is enough.
 *To do*, in the order of D309: what a demo does tell, chat that names its speaker and `player_disconnect`, which has a name; then the match's server log, which the user gives: `"name<user ID><Steam ID><team>"` in each of its lines. Until then such a player is drawn without a name.
 
+## B1297 — a demo of 2008 that somebody converted to play in today's TF2 is refused (2026-12-30) — FIXED 2026-12-30 (branch `fix/b1297-converted-demos`)
+
+Found on demos of 2008 that were made to play in today's TF2 and given out on Reddit, original beside converted, ten of each (`incoming/reddit-2008`). The originals read whole. A converted one stopped at its first packet.
+*Measured*, one beside the other: the converted demo keeps its protocol, 14, and has two things written again the way today's TF2 reads them at any protocol: the message type in six bits and not five, and the data tables with a seven-bit bit count and `DPT_VectorXY` numbered, as every build since late 2009 writes them (B440).
+What `common/proto_version.h` has a number for, such as the compression flag of string tables, stays as protocol 14 has it. The map is renamed, `cp_dustbowl_2008june` for one, and comes in the download.
+A third is the model index in `svc_BSPDecal`, 13 bits of `SP_MODEL_INDEX_BITS` whatever the length of `modelprecache`, which stays 1,024 (B489). Changed too, and no matter for reading: the voice codec is named `steam` at quality 0, not `vaudio_speex`, and sounds TF2 has turned into `.mp3` since are renamed.
+**Fixed**: at 15 and below the first packet decides the width and the data tables their layout, as B440 made it at 15; below 15 with six bits the model index is today's. Tests: `MessageTypeBits_AtAnotherProtocol_IsThePacketsOnlyBelow16`, `Parse_ASchemaWrittenAgainForTodaysTf2_IsReadWhateverItsProtocol`, `ModelIndexBits_WithA1024ModelPrecache_AreTodaysOnlyInAConvertedDemo`.
+*Measured* after it: all ten converted demos read to their end, with as many snapshots and deaths as their originals (`fdbs-23-11-08_2`: 100,973 and 936), and nothing undecoded in either. *Not tried*: one of them in the viewer; whether the voice in one is Speex under the new name.
+
 ## B1296 — the scheduled mutation run finds no test and mutates nothing (2026-12-29) — OPEN
 
 *Measured* on GitHub: the Core and command-line jobs of `mutation.yml` have ended in failure since 2026-12-24 (run 52536784541: `TestDiscoverer: Test discovery has been aborted!`, `Number of tests found: 0`). `test.yml` runs the same tests, so they can be found there; *not known* is what differs, Stryker's own test host or the runtime it starts.
