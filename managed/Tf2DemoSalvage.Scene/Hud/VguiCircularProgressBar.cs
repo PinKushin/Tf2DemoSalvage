@@ -126,8 +126,9 @@ public sealed class VguiCircularProgressBar(VguiPanel? parent, string? name) : V
     /// <param name="wide">The panel's width.</param>
     /// <param name="tall">The panel's height.</param>
     /// <param name="triangles">Room for eight triangles.</param>
+    /// <param name="start">`m_iStartSegment`: the first wedge is filled as this one would be, and so on round; a clockwise bar's alone.</param>
     /// <returns>How many triangles were written.</returns>
-    public static int CircleSegment(float endProgress, bool clockwise, int wide, int tall, Span<VguiVertex> triangles)
+    public static int CircleSegment(float endProgress, bool clockwise, int wide, int tall, Span<VguiVertex> triangles, int start = 0)
     {
         float halfWide = wide / 2f;
         float halfTall = tall / 2f;
@@ -145,13 +146,14 @@ public sealed class VguiCircularProgressBar(VguiPanel? parent, string? name) : V
 
             if (clockwise)
             {
-                // `m_iStartSegment` is 0, so the wedge walked is segment `i`.
-                if (endRadians <= segment.MinRadians)
+                float from = Segments[(start + i) % 8].MinRadians;
+
+                if (endRadians <= from)
                 {
                     continue;
                 }
 
-                inside = endRadians - segment.MinRadians;
+                inside = endRadians - from;
                 float sweep = i % 2 == 1 ? SegmentAngle - inside : inside;
 
                 edge = inside < SegmentAngle ? Partial(segment, sweep, i, wide, tall) : corner2;

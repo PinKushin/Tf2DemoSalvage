@@ -14,10 +14,35 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// *Interpolated*: which panel it is goes by the building's team, as the server chooses it, and not by the name it sends (`m_nPanelName`); and the
 /// needle's figures are TF2's `scripts/screens/obj_dispenser_*.res`, here in code, so a HUD's own of that name is not read; and the needle's 30 ms are the
 /// game's, where vgui's are the wall clock's, so that a seek has it where playing would.
-/// *Not built*: the panels on a view model, a spy's watch and his kit (`VGUI_SCREEN_ATTACHED_TO_VIEWMODEL`), and a map's own `vgui_screen`.
+/// **And as the face of a spy's watch** (B1318), on the view model in his other hand (`VGUI_SCREEN_ATTACHED_TO_VIEWMODEL`):
+/// <code>
+/// GetControlPanelInfo which face, by the watch's view model                                                                         (tf_weapon_invis.cpp:351-370)
+/// OnTick              the cloak meter over 100;  a pocket watch's green at 100, red below 40, or else yellow                         (vgui_pda_panel.cpp:202-292)
+/// GetRenderGroup      drawn with the view models                                                                                    (c_vguiscreen.cpp:213-219)
+/// </code>
+/// *Not built*: the lists of the disguise kit (`pda_panel_spy`) and of the engineer's build tool (`pda_panel`), and a map's own `vgui_screen`.
 /// </remarks>
 public sealed class ClientVguiScreen
 {
+    /// <summary>The faces of the watches, in the order `GetControlPanelInfo` asks.</summary>
+    public enum Face
+    {
+        /// <summary>`pda_panel_spy_invis_pocket`, the Dead Ringer's.</summary>
+        Pocket,
+
+        /// <summary>`pda_panel_spy_invis_pocket_ttg`, the Enthusiast's Timepiece's.</summary>
+        Timepiece,
+
+        /// <summary>`pda_panel_spy_invis_pocket_hm`, the Quackenbirdt's.</summary>
+        Quackenbirdt,
+
+        /// <summary>`pda_panel_spy_invis`: a row of bars.</summary>
+        Bars,
+    }
+
+    /// <summary>The weapon a watch is.</summary>
+    private const string WatchClass = "CTFWeaponInvis";
+
     /// <summary>The server class.</summary>
     public const string ClassName = "CVGuiScreen";
 
@@ -51,6 +76,12 @@ public sealed class ClientVguiScreen
     /// <summary>Whether it is a RED building's, or else a BLU one's.</summary>
     public bool Red { get; private set; }
 
+    /// <summary>The face it is of the watch it is on; null on a building.</summary>
+    public Face? Watch { get; private set; }
+
+    /// <summary>`GetSpyCloakMeter()` of whose watch it is, 0 to 100.</summary>
+    public float Cloak { get; private set; }
+
     /// <summary>The receive.</summary>
     /// <param name="state">The entity as the packet left it.</param>
     internal void Receive(EntityState state)
@@ -69,12 +100,30 @@ public sealed class ClientVguiScreen
     internal void Think(ClientEntityList list, ClientEntity screen, float curtime)
     {
         ClientEntity? building = screen.MoveParent;
-        bool shown = building?.Dispenser is not null && (_flags & (Active | OnViewModel)) == Active && !screen.IsDormant && !building.IsDormant &&
+        bool held = (_flags & OnViewModel) != 0;
+
+        Watch = held && building is { IsViewModel: true, ModelPath: { } model, ViewModelWeapon: { } weapon } &&
+            string.Equals(list.Get(weapon)?.ClassName, WatchClass, StringComparison.Ordinal)
+            ? FaceOf(model)
+            : null;
+
+        bool shown = (held ? Watch is not null : building?.Dispenser is not null) && (_flags & Active) != 0 && !screen.IsDormant && !building!.IsDormant &&
             (screen.Effects & ClientEntity.NoDrawEffect) == 0 && list.Get(list.LocalPlayer) is { } local &&
             ((_flags & ToTeammates) == 0 || local.Team <= 0 || local.Team == building.Team);
 
         On = shown ? building!.Index : null;
         Red = building?.Team == SceneTeams.Red;
+
+        if (Watch is not null)
+        {
+            // A spy the client no longer hears of leaves it where it was.
+            if (building?.ViewModelOwner is { } spy && list.Get(spy) is { IsDormant: false } owner)
+            {
+                Cloak = owner.CloakMeter;
+            }
+
+            return;
+        }
 
         // Out of sight it goes on to the metal last sent.
         if (building?.Dispenser is { } dispenser)
@@ -92,4 +141,11 @@ public sealed class ClientVguiScreen
         _next = curtime + TickSeconds - 0.0005f;
         Needle += Math.Clamp(_wanted - Needle, -Turn, Turn);
     }
+
+    /// <summary>`CTFWeaponInvis::GetControlPanelInfo` (`tf_weapon_invis.cpp:351-370`).</summary>
+    private static Face FaceOf(string model) =>
+        model.Contains("pocket", StringComparison.OrdinalIgnoreCase) ? Face.Pocket
+        : model.Contains("ttg_watch_spy", StringComparison.OrdinalIgnoreCase) ? Face.Timepiece
+        : model.Contains("hm_watch", StringComparison.OrdinalIgnoreCase) ? Face.Quackenbirdt
+        : Face.Bars;
 }

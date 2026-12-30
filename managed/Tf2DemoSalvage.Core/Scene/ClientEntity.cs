@@ -1093,6 +1093,9 @@ public sealed class ClientEntity
     /// <summary>A TF player's `m_hOffHandWeapon.Get()`'s index (`c_tf_player.cpp:3836`); null for none (B862).</summary>
     public int? OffHandWeapon { get; set; }
 
+    /// <summary>A TF player's `m_Shared.GetSpyCloakMeter()`, 0 to 100 (`tf_player_shared.cpp:586`): what his watch shows (<see cref="ClientVguiScreen"/>).</summary>
+    public float CloakMeter { get; set; }
+
     /// <summary>A TF player's `m_Shared.m_nNumHealers` (`tf_player_shared.cpp:361`), 0 until sent (B862).</summary>
     public int NumHealers { get; set; }
 

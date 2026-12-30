@@ -48494,11 +48494,20 @@ made the commonest). Each is *read* as to where it is made and not further:
 
 *Not in the list*: what the server sends by name, which any demo carries, and Pyrovision's other names for all of them (not built).
 
-## B1318 — a spy's watch and his disguise kit have no panel in his own eyes (2026-12-30) — OPEN
+## B1318 — a spy's watch and his disguise kit have no panel in his own eyes (2026-12-30) — OPEN, gated parts merge (D278): the watch FIXED
+
+**The watch** (branch `fix/b1318-watch-meter`): `ClientVguiScreen.Watch` is its face, by the view model as `GetControlPanelInfo` chooses it, and
+`ClientEntity.CloakMeter` what it shows; `VguiScreenDraw` draws a row of bars, or a pocket watch's pie over what is spent, among the view models
+(`RENDER_GROUP_VIEW_MODEL_TRANSLUCENT`). *Seen* in TF2, in a recording of a spy who walks cloaked: the bars are teal. I had read them white, the default of
+`GetSchemeColor`; the scheme seeds `ProgressBar.FgColor` from `BrightControlText` (`VguiScheme`'s table). Ours at the same tick has them in the same place, (57, 214, 213) where TF2's are (57, 217, 217). *Not seen beside TF2*: the three pocket watches.
+Their pie is taken to have the color `OnTick` sets though its material states no `$vertexcolor`, as the HUD's pictures are. *Interpolated*: the panels' figures are
+TF2's `scripts/screens/pda_spy_invis*.res`, here in code.
+
+**Left**: the kit's list, the engineer's build tool's (`pda_panel`, `screen_pda.res`), and a map's own.
 
 *Read* for the dispenser's gauge (B1315): a `CVGuiScreen` of `VGUI_SCREEN_ATTACHED_TO_VIEWMODEL` hangs on the view model's `controlpanel` attachments
 (`baseviewmodel_shared.cpp`), the cloak's meter on a watch (`pda_panel_spy_invis` and its `_pocket`, `_ttg`, `_hm`, `tf_weapon_invis.cpp:351`,
-`scripts/screens/pda_spy_invis*.res`) and the pictures of the disguise kit (`pda_panel_spy`, `tf_weapon_pda.cpp:132`). Nothing here names either. A map's own
+`scripts/screens/pda_spy_invis*.res`) and the pictures of the disguise kit (`pda_panel_spy`, `tf_weapon_pda.cpp:132`). Nothing here named either. A map's own
 `vgui_screen` too, which no map of TF2's has been searched for.
 
 ## B1305 — Halloween's dead: a zombie blown to pieces, and the Bombinomicon's blast (2026-12-30) — OPEN

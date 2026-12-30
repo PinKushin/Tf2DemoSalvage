@@ -581,6 +581,15 @@ public sealed class ImpactParticles
                 {
                     into.Add(jet, LightOf(entity.Index, jet.Ramp), eye, forward, right, up, sees, place);
                 }
+                else if (entity.Screen is { Watch: not null } watch)
+                {
+                    // On the view model of the eyes looked through, which the main view alone draws (`DrawViewModels`).
+                    if (ReferenceEquals(into, _main) && watch.On is { } held && entities.Get(held)?.ViewModelOwner == _frame.Followed &&
+                        _models.AttachmentPoint(ViewmodelScene.OffHandEntityIndex, watch.Attachment) is { } face)
+                    {
+                        into.AddToViewModel(watch, _models.ViewModelEffectPoint(face), eye);
+                    }
+                }
                 else if (entity.Screen is { On: { } building } screen)
                 {
                     if (_models.AttachmentPoint(building, screen.Attachment) is { } panel)
