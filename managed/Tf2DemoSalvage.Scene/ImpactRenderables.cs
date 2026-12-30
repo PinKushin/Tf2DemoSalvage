@@ -256,6 +256,28 @@ public sealed class ImpactRenderables
         }
     }
 
+    /// <summary>A dispenser's gauge, a renderable of its own (B1315).</summary>
+    /// <param name="screen">The screen.</param>
+    /// <param name="place">Its attachment, posed.</param>
+    /// <param name="eye">The view's origin.</param>
+    /// <param name="sees">Whether the view collates a box; null collates every one.</param>
+    /// <param name="placeOf">The view's place for a collated box; null places none.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public void Add(
+        ClientVguiScreen screen,
+        ParticleControlPoint place,
+        Vector3 eye,
+        Func<(Vector3 Min, Vector3 Max), bool>? sees,
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+
+        if (!VguiScreenDraw.FacesAway(place, eye) && Collates(VguiScreenDraw.BoxOf(screen, place), place.At, sees, placeOf))
+        {
+            VguiScreenDraw.Build(screen, place, _cornersFor);
+        }
+    }
+
     /// <summary>A map's smoke volume, likewise (B990).</summary>
     /// <param name="volume">The volume.</param>
     /// <param name="at">Where its entity is, which moves its box and not its puffs.</param>

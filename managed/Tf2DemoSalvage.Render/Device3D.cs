@@ -5563,17 +5563,18 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 // has no vertex lighting to be lit by. What it has is `m_Lighting` out of the lump,
                 // which `CDetailModel::Init` keeps as `m_Color`, and vrad baked per instance.
                 //
-                // **Carried as a cube with all six faces equal**, which is what a single colour
-                // means: the model is lit the same from every direction, exactly as an unlit
-                // material modulated by one colour would be. Drawn without it every detail model
-                // was full-bright white-yellow against grass vrad had shaded.
+                // **It is the draw's color modulation** (`DrawOpaqueRenderable`, `viewrender.cpp`), in gamma, below: an unlit
+                // material reads no light, so carried as a cube alone it was lost and every one was as bright as its texture (B1317).
                 Light: DetailModelLight(placed.Lighting),
                 Sun: null,
                 Alpha: placed.Alpha,
 
                 // The same point the fade measured from, so lighting and reflection would agree
                 // with it if either is added.
-                Origin: placed.Origin));
+                Origin: placed.Origin)
+            {
+                RenderColor = DetailModels.Modulation(placed.Lighting),
+            });
         }
 
         if (report)

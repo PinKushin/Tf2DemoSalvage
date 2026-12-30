@@ -229,6 +229,14 @@ public sealed class DetailModelConformanceTests
         fade.Alpha(2000f * 2000f).ShouldBe((byte)0);
     }
 
+    /// <summary>`LinearToGamma` of the lump's light (`detailobjectsystem.cpp:928`): a tenth of a whole one is 0.351 in gamma; past a whole one it is white.</summary>
+    [TestCase(25.5f, 90)]
+    [TestCase(255f, 255)]
+    [TestCase(400f, 255)]
+    [TestCase(0f, 0)]
+    public void Modulation_TheLumpsLight_IsInGamma(float light, int modulation) =>
+        DetailModels.Modulation((light, light, light)).ShouldBe(((byte)modulation, (byte)modulation, (byte)modulation));
+
     /// <summary>The eye, at the world origin, so a distance is the model's own X.</summary>
     private static readonly (float X, float Y, float Z) Eye = (0f, 0f, 0f);
 

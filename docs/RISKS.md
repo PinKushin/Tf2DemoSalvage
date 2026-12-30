@@ -28653,7 +28653,7 @@ Chased so far:
 - **`C_BreakableSurface`** — open. Its draw differs only once the surface is BROKEN, when it goes
   translucent and installs a custom brush-surface renderer.
 
-Still unread: `C_VGuiScreen`, `C_EntityDissolve`, `C_PasstimeBall`, `C_TFAmmoPack`. `CDetailModel`
+Still unread: `C_PasstimeBall`, `C_TFAmmoPack` (`C_VGuiScreen` is B1315, `C_EntityDissolve` B1303). `CDetailModel`
 was read and became B360 below.
 
 ### B360 FIXED 2026-09-05: the map's detail props — the grass — were never read or drawn
@@ -48589,6 +48589,35 @@ itself. Nothing here heard that event, and nobody missed it in words: `z1800.dem
 
 **What was done**: `TfHudChat.ClientMode.cs`, and the last of a side who dies in Mann vs. Machine or in matchmaking (`tf/clientmode_tf.cpp:749-818`). A seek
 plays none that lie before it, as with the HUD's other sounds. *Not built*: a broadcast that names a player is pitched as his voice (`ClientAdjustVOPitch`).
+
+## B1315 — a dispenser's screen is black (2026-12-30) — FIXED (branch `fix/b1315-dark-dispenser`)
+
+*Seen* beside TF2's film of `demostf-koth_product_final-2026-08-07` at tick 6560: TF2's dispenser has a lit blue gauge whose needle stands at its metal, ours the
+model's dark hollow. `C_VGuiScreen` had stood on the audit's list of classes never read.
+
+*Read*: a building has a `CVGuiScreen` at each `controlpanelN_ll` of its model (`tf_obj.cpp:460-556`), a panel of 480 by 240 drawn in the world
+(`c_vguiscreen.cpp:432-573`): a background and a needle that goes to the metal over 400 at 80 degrees a second (`RotatingProgressBar.cpp`). It is for the
+building's own team; a SourceTV client's player is of none and sees all.
+
+**What was done**: `ClientVguiScreen`, `VguiScreenDraw`. *Interpolated*: the panel goes by the team, and the figures of the `.res` are in code. The panels on a
+view model, a spy's watch and his kit, are B1318.
+
+## B1317 — some plants shine in the shade (2026-12-30) — FIXED (branch `fix/b1315-dark-dispenser`)
+
+*Seen* beside TF2 on `cp_granary` near (-700, -2250): dry stems bright yellow where TF2's are dark. They are detail props that are models (`cp_granary` has 324), whose
+materials must be unlit. *Read*: vrad's light for each is what its draw is modulated by (`CDetailModel::GetColorModulation`, `detailobjectsystem.cpp:889-929`, asked by
+`DrawOpaqueRenderable`, `viewrender.cpp:3936`). Ours handed it on as an ambient cube, which worked until B639 had an unlit material read no light, as in TF2, and
+nothing was left to darken them. **What was done**: `DetailModels.Modulation`, into the draw's color.
+
+## B1316 — a dispenser in the shade of a wall is much darker than TF2's (2026-12-30) — NOT A FAULT: TF2's is as dark in another run
+
+*Seen* in the same films. TF2's stands lit on the sides that face the sun, warm gray where the metal is gray, and ours has the shade's violet alone; the demoman beside
+it is alike in both. *Measured* with `prop-light` on `koth_product_final`: from its lighting point (-1538, -499, 197), and from the center of its light cache cell,
+(-1552, -496, 192), a ray to the sun ends on `WOOD_WALL008A` 72 and 51 units off, so by the rules we hold TF2's has no sun either.
+
+*Observed* then in TF2 itself, the demo skipped to 6555 anew and slowed: the dispenser is as dark as ours, on the same tick and from the same place. What a model is lit
+with after a skip depends on what the light cache held (B735: past `lightcache_maxmiss` a model takes the nearest entry's), and the film's was some neighbor's in the sun.
+So **light beside a film of TF2 begun with a skip is no evidence**; look twice.
 
 ## B1304 — those who were dead before a demo begins are thrown about at its start (2026-12-30) — NOT A FAULT: TF2 does the same
 

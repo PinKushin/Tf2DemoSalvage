@@ -1278,6 +1278,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
 
+            entity.Screen?.Think(this, entity, curtime);
+
             // `C_Func_Dust::ClientThink`, always from its creation (`c_func_dust.cpp:164`, `:180-202`).
             entity.Dust?.Think(this, frameTime);
 

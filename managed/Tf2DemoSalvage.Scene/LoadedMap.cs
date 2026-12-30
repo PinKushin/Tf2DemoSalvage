@@ -146,6 +146,9 @@ public sealed class LoadedMap
         return used;
     }
 
+    /// <summary>The materials the client's own quads draw with on any level: the impact effects' and a dispenser's gauge (B1315).</summary>
+    internal static IReadOnlyList<string> EffectMaterials { get; } = [.. ImpactEffects.Materials, .. VguiScreenDraw.Materials];
+
     /// <summary>
     /// **The particle systems this demo precaches** (B415, B905), whose materials a map load resolves. Definitions for all
     /// 9,050 are read regardless; this is the set whose TEXTURES get uploaded: every name in the demo's
@@ -412,7 +415,7 @@ public sealed class LoadedMap
                     decalMaterials: decalMaterials,
                     effectMaterials: precached is null
                         ? []
-                        : [.. ImpactEffects.Materials, .. ImpactEffects.SmokeMaterials(level.Entities), .. items.WorldTextFonts.Select(WorldTextFonts.MaterialOf)],
+                        : [.. EffectMaterials, .. ImpactEffects.SmokeMaterials(level.Entities), .. items.WorldTextFonts.Select(WorldTextFonts.MaterialOf)],
 
                     // The demo's war painted items' forced materials and composite textures (B754).
                     painted: precached is null ? null : game.Weapons.PaintedIn(items.ItemWires));
