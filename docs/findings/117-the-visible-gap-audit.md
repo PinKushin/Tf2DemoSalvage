@@ -75,3 +75,18 @@ would draw on a map that places them; no sampled TF2 map does. **Not read:** `DT
   condition-particle module. A capture of a burning player would settle it; none was taken here (UI claim unverifiable
   by reading).
 - The `PropertyCensusProbe` is untracked in the worktree. Commit it as a probe, or discard.
+
+## What this audit could not see (2026-12-30)
+
+It asked which fields a demo sends and nobody reads. A dispenser's targets, a call for a medic, a crit in `player_hurt` and a player's water level were all
+read, for something else, so each counted as covered while what TF2 *draws* from it was missing: the dispenser's beams, the red cross in its bubble,
+"CRITICAL HIT!!!", the splash of a dive (B1307, B1308). One film of a pug beside TF2's showed the first of them within a minute.
+
+**The denominator that sees them is what the client creates.** Two lists, each generated from TF2 itself and each a few seconds' work:
+
+- every quoted name in the client's and shared sources that a shipped `.pcf` defines, less the names our sources hold (about 200 names, which come down to
+  the dozen groups of B1308 and B1310; a name of ours put together from parts reads as missing and has to be looked at);
+- every `DECLARE_HUDELEMENT`, less our HUD classes: the damage numbers, the marks for where a hit came from, the sticky counter, the engineer's building
+  panel and the panel after a won round had never been built, and never been filed (B1309).
+
+Both ask "what does TF2 make", where the wire can only answer "what was TF2 told".

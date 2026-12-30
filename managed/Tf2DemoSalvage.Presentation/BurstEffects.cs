@@ -3325,13 +3325,9 @@ public sealed class BurstEffects
 
         foreach ((int number, int entity) in dispatch.Points ?? [])
         {
-            if (_models.AbsOrigin(entity) is { } posed)
+            if ((_models.AbsOrigin(entity) ?? (_frame.Entities?.Get(entity) is { } unposed ? StandsAt(unposed) : null)) is { } stands)
             {
-                placed.Add((number, posed));
-            }
-            else if (_frame.Entities?.Get(entity) is { } unposed)
-            {
-                placed.Add((number, StandsAt(unposed)));
+                placed.Add((number, stands with { At = stands.At + new Vector3(0f, 0f, dispatch.PointsRaised) }));
             }
         }
 

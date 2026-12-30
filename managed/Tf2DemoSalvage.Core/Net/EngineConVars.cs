@@ -473,6 +473,7 @@ public static class EngineConVars
         new("hud_deathnotice_time", "6", Replicated: false, Cheat: false),                     // tf/hud_basedeathnotice.cpp:31
         new("hud_saytext_time", "12", Replicated: false, Cheat: false),                        // hud_basechat.cpp:37
         new("cl_chatfilters", "63", Replicated: false, Cheat: false),                          // hud_basechat.cpp:39
+        new("cl_showtextmsg", "1", Replicated: false, Cheat: false),                           // hud_basechat.cpp:38
         new("cl_hud_minmode", "0", Replicated: false, Cheat: false),                           // tf/clientmode_tf.cpp:288
         new("cl_mvm_wave_status_visible_during_wave", "0", Replicated: false, Cheat: false),   // tf/tf_hud_mann_vs_machine_status.cpp:48
         new("cl_use_tournament_specgui", "0", Replicated: false, Cheat: false),                // tf/vgui/tf_spectatorgui.cpp:77

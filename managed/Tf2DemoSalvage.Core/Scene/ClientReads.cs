@@ -394,7 +394,8 @@ internal static partial class ClientReads
             new SceneUserMessage(tick, user.UserMessageType, user.Body),
         UserMessage
         {
-            Name: SceneUserMessage.PlayerPickupWeapon or SceneUserMessage.MvmAnnouncement or SceneUserMessage.MvmVictory or SceneUserMessage.MvmServerKickTimeUpdate
+            Name: SceneUserMessage.PlayerPickupWeapon or SceneUserMessage.MvmAnnouncement or SceneUserMessage.MvmVictory or
+                SceneUserMessage.MvmServerKickTimeUpdate or SceneUserMessage.VoiceSubtitle
         } named => new SceneUserMessage(tick, named.UserMessageType, named.Body) { Name = named.Name },
         _ => null,
     };

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Hud;
@@ -14,8 +16,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// `ChatScheme.res` — then faded after `hud_saytext_time` (12) over `CHAT_HISTORY_IDLE_FADE_TIME` (2.5) on the wall clock.
 /// `Clear` stops message mode and never empties the history, so a seek ends every line's fade and replays its window's
 /// lines over them, each at the playthrough's age (`VguiHud`, D270; B876 fix 10).
-/// **Not modelled:** the input line, message mode and the filters button, all invisible while nobody types; voice subtitles;
-/// party chat; `titles.txt` lookups in `SayText` and `TextMsg`; the profanity filter and Steam-ignored players; muted
+/// `VoiceSubtitle` is a line of a voice menu, "(Voice) name: MEDIC!" (`:958`, B1307).
+/// **Not modelled:** the input line, message mode and the filters button, all invisible while nobody types; party chat; `titles.txt` lookups in `SayText` and `TextMsg`; the profanity filter and Steam-ignored players; muted
 /// players; `IsInTraining`'s filter; the freeze-cam screenshot; `COLOR_CUSTOM`, which nothing in TF sets; and the
 /// `SourceScheme` of `COLOR_ACHIEVEMENT`, taken as the chat's own.
 /// </remarks>
@@ -49,7 +51,15 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
     private static readonly (byte, byte, byte, byte) ColorRed = (255, 63, 63, 255);
     private static readonly (byte, byte, byte, byte) ColorBlue = (153, 204, 255, 255);
 
+    private const string VoiceCommands = "scripts/voicecommands.txt", ShowTextMessages = "cl_showtextmsg";
+
     private VguiContext? _scheme;
+
+    /// <summary>`m_VoiceCommandMenus`' subtitles, read when first asked for: a level's rules read them once (`multiplay_gamerules.cpp:1543-1605`).</summary>
+    private string[][]? _voiceMenus;
+
+    /// <summary>`m_bEnteringVoice`: the line being printed is a voice subtitle.</summary>
+    private bool _voice;
 
     /// <summary>`CHudChat( "CHudChat" )`: the history (fades cleared), the invisible chat line, under the viewport at -30.</summary>
     /// <param name="viewport">The viewport.</param>
@@ -134,6 +144,16 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
     {
         ArgumentNullException.ThrowIfNull(message);
 
+        if (message.Name is { } named)
+        {
+            if (named == SceneUserMessage.VoiceSubtitle)
+            {
+                VoiceSubtitle(message, state);
+            }
+
+            return;
+        }
+
         BodyReader body = new(message.Body.Span);
 
         switch (message.Type)
@@ -144,12 +164,56 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
             case SceneUserMessage.SayText2:
                 SayText2(ref body, state);
                 break;
-            case SceneUserMessage.TextMsg:
+            case SceneUserMessage.TextMsg when state.ConVars.GetBool(ShowTextMessages):
                 TextMsg(ref body, state);
                 break;
             default:
                 break;
         }
+    }
+
+    /// <summary>`MsgFunc_VoiceSubtitle` (:958-1017).</summary>
+    private void VoiceSubtitle(SceneUserMessage message, HudState state)
+    {
+        // No `g_PR` yet.
+        if (state.Names is null || !state.ConVars.GetBool(ShowTextMessages))
+        {
+            return;
+        }
+
+        int client = message.ByteAt(0);
+        string subtitle = Subtitle(message.ByteAt(1), message.ByteAt(2));
+
+        _voice = true;
+        ChatPrintf(client, ChatFilterNone, $"{ColorPlayerName}({Find("#Voice")}) {SubtitleName(client, state)}{ColorNormal}: {Find(subtitle) ?? subtitle}", state);
+        _voice = false;
+    }
+
+    /// <summary>`CMultiplayRules::GetVoiceCommandSubtitle` (`multiplay_gamerules.cpp:1898-1915`): empty for a line there is not.</summary>
+    private string Subtitle(int menu, int item)
+    {
+        const int MostItems = 9;
+
+        _voiceMenus ??= (_scheme ?? HudViewport.Of(this)?.Context)?.Read?.Invoke(VoiceCommands) is { } script
+            ? [.. KeyValuesTree.Load(script, VoiceCommands, _ => null).Children.Select(
+                static lines => lines.Children.Take(MostItems).Select(static line => line.Find("subtitle")?.Value ?? string.Empty).ToArray())]
+            : [];
+
+        return menu < _voiceMenus.Length && item < _voiceMenus[menu].Length ? _voiceMenus[menu][item] : string.Empty;
+    }
+
+    /// <summary>`CHudChat::GetDisplayedSubtitlePlayerName` (tf_hud_chat.cpp:366-394): a spy dressed as the other team's, to them, speaks as whom he is dressed as.</summary>
+    private static string SubtitleName(int client, HudState state)
+    {
+        int shown = client;
+
+        if (state.HasLocalPlayer && state.Player(client) is { } player && player.Conditions.Has(PlayerConditions.Disguised) &&
+            player.DisguiseTeam != player.Team && TeamOf(state, state.LocalIndex) != player.Team && player.DisguiseTarget is { } target)
+        {
+            shown = target;
+        }
+
+        return state.Names?.GetValueOrDefault(shown) ?? string.Empty;
     }
 
     /// <summary>`FireGameEvent` (:1857): `hltv_chat` as the local player's "(SourceTV)" line.</summary>
@@ -165,16 +229,17 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
         }
     }
 
-    /// <summary>Whether a user message prints to the chat: `SayText`, `SayText2`, and a `TextMsg` sent to `HUD_PRINTTALK` (:881).</summary>
+    /// <summary>Whether a user message prints to the chat: `SayText`, `SayText2`, `VoiceSubtitle`, and a `TextMsg` sent to `HUD_PRINTTALK` (:881).</summary>
     /// <param name="message">The user message.</param>
     /// <returns>Whether it does, its filter and an empty text aside.</returns>
     public static bool Prints(SceneUserMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        return message.Name is null
-            && (message.Type is SceneUserMessage.SayText or SceneUserMessage.SayText2
-                || (message.Type == SceneUserMessage.TextMsg && !message.Body.IsEmpty && message.Body.Span[0] == HudPrintTalk));
+        return message.Name is { } named
+            ? named == SceneUserMessage.VoiceSubtitle
+            : message.Type is SceneUserMessage.SayText or SceneUserMessage.SayText2
+                || (message.Type == SceneUserMessage.TextMsg && !message.Body.IsEmpty && message.Body.Span[0] == HudPrintTalk);
     }
 
     /// <summary>
@@ -472,7 +537,11 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
             return ColorGreen;
         }
 
-        return TeamOf(state, clientIndex) switch
+        // "if this player is on the other team, disguised as my team, show disguised color" (tf_hud_chat.cpp:325-333).
+        int local = TeamOf(state, state.LocalIndex);
+        bool dressedAsOurs = _voice && state.Player(clientIndex) is { } spy && spy.Conditions.Has(PlayerConditions.Disguised) && spy.DisguiseTeam == local;
+
+        return (dressedAsOurs ? local : TeamOf(state, clientIndex)) switch
         {
             TeamRed => Scheme()?.GetColor("TFColors.ChatTextRed", ColorRed) ?? ColorRed,
             TeamBlue => Scheme()?.GetColor("TFColors.ChatTextBlue", ColorBlue) ?? ColorBlue,

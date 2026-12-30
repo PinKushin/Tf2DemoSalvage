@@ -1,0 +1,496 @@
+using System.Collections.Generic;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// What TF2's client makes by itself, no server naming it: a call for a medic (B1307), a spy's smoke, a dive, a dispenser's beams, the words over
+/// one who is hit (B1308); through the packets, the events and the data-change queue.
+/// </summary>
+/// <remarks>
+/// <code>
+/// c_tf_player.cpp:4550, :8138   m_bSaveMeParity turned over → speech_mediccall at the head, point 1 his health's share; his own team alone, unless he is
+///                               dressed as the other and not cloaked; none in a match's summary
+/// :6000, tf_player_shared.cpp:7253   dead, a disguised enemy cloaked, or undressed → gone at once
+/// c_tf_player.cpp:5826          cig_smoke: a spy alive, uncloaked, dry, not the recorder, not one dressed as another class to his enemies, no robot
+/// :4612-4638                    eyes under within 0.5 s of touching water → water_playerdive;  up again → water_playeremerge, not by a respawn
+/// c_obj_dispenser.cpp:120-245   a beam for each target, dispenser_heal_red or _blue at heal_origin; Building_Dispenser.Heal begun again with each
+/// c_tf_player.cpp:10854-10973   player_hurt: g_BonusEffects by bonuseffect, or minicrit, or crit
+/// tf_hud_account.cpp:320-396    player_healonhit: healthgained_*, healthlost_* over anyone but the local player
+/// </code>
+/// </remarks>
+public sealed class ClientOwnEffectsConformanceTests
+{
+    private const int Watcher = 1, Mate = 2, Other = 3, Machine = 40;
+    private const int Red = 2, Blue = 3;
+    private const int Soldier = 3, Spy = 8;
+    private const int AbsOriginFollow = 1, Point = 3, PointFollow = 4;
+    private const int Head = 7, Lips = 8, HealOrigin = 9;
+
+    [Test]
+    public void Call_ATeammates_IsOverHisHeadWithHisHealthsShare()
+    {
+        Client client = new();
+        client.Player(100, Mate, Blue, health: 50);
+        client.Made.ShouldBeEmpty("the control: he has not called");
+
+        client.Player(110, Mate, Blue, health: 50, called: true);
+
+        SceneEffectDispatch made = client.Made.ShouldHaveSingleItem();
+        (made.System, made.Entity, made.DamageType, made.Attachment, made.Tick, made.ControlPoint1, made.WhoeverWatches)
+            .ShouldBe(("speech_mediccall", Mate, PointFollow, Head, 110, (0.25f, 0.25f, 0.25f), true));
+        client.Stops.ShouldBe([null]);
+    }
+
+    /// <summary>Each call turns the parity over, and stops the bubble before.</summary>
+    [Test]
+    public void Call_Again_ReplacesTheBubble()
+    {
+        Client client = new();
+        client.Player(100, Mate, Blue);
+        client.Player(110, Mate, Blue, called: true);
+        client.Player(120, Mate, Blue);
+
+        client.Made.Select(static made => made.Tick).ShouldBe([110, 120]);
+        client.Stops.ShouldBe([120, null]);
+    }
+
+    /// <summary>Whom a call is shown to.</summary>
+    [TestCase(Red, 0, false, 0, TestName = "Call_AnEnemys_IsNotShown")]
+    [TestCase(Red, Blue, false, 1, TestName = "Call_AnEnemySpyDressedAsOurs_IsShown")]
+    [TestCase(Red, Blue, true, 0, TestName = "Call_AnEnemySpyDressedAsOursAndCloaked_IsNotShown")]
+    [TestCase(Blue, Red, false, 1, TestName = "Call_OurSpyDressedAsTheirs_IsShown")]
+    public void Call_ByWhomHeIsDressedAs_IsShownOrNot(int team, int dressedAs, bool cloaked, int shown)
+    {
+        Client client = new();
+        List<int> conditions = [];
+
+        if (dressedAs != 0)
+        {
+            conditions.Add(PlayerConditions.Disguised);
+        }
+
+        if (cloaked)
+        {
+            conditions.Add(PlayerConditions.Stealthed);
+        }
+
+        client.Player(100, Other, team, Spy, conditions, disguiseTeam: dressedAs, disguiseClass: Soldier);
+        client.Player(110, Other, team, Spy, conditions, disguiseTeam: dressedAs, disguiseClass: Soldier, called: true);
+
+        client.Made.Count(static made => made.System == "speech_mediccall").ShouldBe(shown);
+    }
+
+    /// <summary>The recorder's own is made, and is not for a view from his eyes.</summary>
+    [Test]
+    public void Call_TheRecordersOwn_IsNotForHisEyes()
+    {
+        Client client = new();
+        client.Player(110, Watcher, Blue, called: true);
+
+        client.Made.ShouldHaveSingleItem().WhoeverWatches.ShouldBeFalse();
+    }
+
+    /// <summary>His death, his cloak as an enemy and his undressing each take the bubble at once.</summary>
+    [TestCase("dies")]
+    [TestCase("cloaks")]
+    [TestCase("undresses")]
+    public void Think_ACallerWhoIsGone_LosesHisBubbleAtOnce(string how)
+    {
+        Client client = new();
+        int[] dressed = [PlayerConditions.Disguised];
+        client.Player(100, Other, Red, Spy, dressed, disguiseTeam: Blue, disguiseClass: Soldier);
+        client.Player(110, Other, Red, Spy, dressed, disguiseTeam: Blue, disguiseClass: Soldier, called: true);
+        client.Made.ShouldHaveSingleItem().Removed.ShouldBeFalse("the control");
+
+        client.Player(
+            120, Other, Red, Spy,
+            how switch { "undresses" => [], "cloaks" => [PlayerConditions.Disguised, PlayerConditions.Stealthed], _ => dressed },
+            disguiseTeam: how == "undresses" ? 0 : Blue, disguiseClass: Soldier, called: true, dead: how == "dies");
+
+        client.Made[0].Removed.ShouldBeTrue();
+        client.Stops[0].ShouldBe(120);
+    }
+
+    /// <summary>`CanLightCigarette`.</summary>
+    [TestCase(Blue, Spy, null, 0, true)]
+    [TestCase(Blue, Soldier, null, 0, false)]
+    [TestCase(Blue, Spy, PlayerConditions.Stealthed, 0, false)]
+    [TestCase(Blue, Spy, PlayerConditions.Urine, 0, false)]
+    [TestCase(Blue, Spy, PlayerConditions.Disguised, Soldier, true)]
+    [TestCase(Red, Spy, PlayerConditions.Disguised, Soldier, false)]
+    [TestCase(Red, Spy, PlayerConditions.Disguised, Spy, true)]
+    public void Think_ASpy_SmokesUnlessItGivesHimAway(int team, int playerClass, int? condition, int dressedAs, bool smokes)
+    {
+        Client client = new();
+
+        client.Player(100, Other, team, playerClass, condition is { } has ? [has] : [], disguiseTeam: Blue, disguiseClass: dressedAs);
+        client.Player(110, Other, team, playerClass, condition is { } still ? [still] : [], disguiseTeam: Blue, disguiseClass: dressedAs);
+
+        client.Made.Where(static made => made.System != "peejar_drips").Select(static made => (made.System, made.DamageType, made.Attachment, made.Tick))
+            .ShouldBe(smokes ? [("cig_smoke", PointFollow, Lips, 100)] : []);
+    }
+
+    [Test]
+    public void Think_ASmokingSpyWhoCloaksAndIsBack_LightsAnother()
+    {
+        Client client = new();
+        client.Player(100, Mate, Blue, Spy);
+        client.Player(110, Mate, Blue, Spy, [PlayerConditions.Stealthed]);
+        client.Player(120, Mate, Blue, Spy);
+
+        client.Made.Select(static made => made.Tick).ShouldBe([100, 120]);
+        client.Stops.ShouldBe([110, null]);
+    }
+
+    /// <summary>Under at once is a dive, whose point 1 is where his middle was; wading in is none.</summary>
+    [TestCase(10, true)]
+    [TestCase(40, false)]
+    public void DataChanged_EyesUnderWater_IsADiveWithinHalfASecond(int ticks, bool dives)
+    {
+        Client client = new();
+        client.Player(100, Mate, Blue);
+        client.Player(110, Mate, Blue, water: 1);
+        client.Player(110 + ticks, Mate, Blue, water: 3);
+
+        if (!dives)
+        {
+            client.Made.ShouldBeEmpty();
+            return;
+        }
+
+        SceneEffectDispatch made = client.Made.ShouldHaveSingleItem();
+        (made.System, made.DamageType, made.ControlPoint1).ShouldBe(("water_playerdive", AbsOriginFollow, (5f, 6f, 48f)));
+    }
+
+    /// <summary>Up from under water he drips until he is dead; a respawn does not count as coming up.</summary>
+    [TestCase(0, 1)]
+    [TestCase(1, 0)]
+    public void DataChanged_ComingUp_DripsUnlessHeRespawned(int spawns, int drips)
+    {
+        Client client = new();
+        client.Player(100, Mate, Blue, water: 1);
+        client.Player(200, Mate, Blue, water: 3);
+        client.Made.ShouldBeEmpty("the control: he waded in");
+
+        client.Player(210, Mate, Blue, water: 1, spawn: spawns);
+
+        client.Made.Count.ShouldBe(drips);
+
+        if (drips == 0)
+        {
+            return;
+        }
+
+        (client.Made[0].System, client.Made[0].Points).ShouldSatisfyAllConditions(
+            static made => made.System.ShouldBe("water_playeremerge"),
+            static made => made.Points.ShouldBe([(1, Mate)]));
+        client.Player(220, Mate, Blue, water: 1, dead: true);
+        client.Stops.ShouldBe([220]);
+    }
+
+    /// <summary>A beam each, on its target 50 up, and one hum begun again with the second.</summary>
+    [TestCase(Red, "dispenser_heal_red")]
+    [TestCase(Blue, "dispenser_heal_blue")]
+    public void Dispenser_WhomItHeals_HasABeamEach(int team, string system)
+    {
+        Client client = new();
+        client.Player(90, Mate, Blue);
+        client.Player(90, Other, Blue);
+
+        client.Dispenser(100, team, [Mate]);
+        client.Dispenser(110, team, [Mate, Other]);
+
+        client.Made.Select(static made => (made.System, made.Entity, made.DamageType, made.Attachment, made.Tick, made.PointsRaised, made.Points![0]))
+            .ShouldBe([(system, Machine, PointFollow, HealOrigin, 100, 50f, (1, Mate)), (system, Machine, PointFollow, HealOrigin, 110, 50f, (1, Other))]);
+        SoundPatch hum = client.List.WeaponSounds.Playing.ShouldHaveSingleItem();
+        (hum.Weapon, hum.Script, hum.Tick).ShouldBe((Machine, "Building_Dispenser.Heal", 110));
+
+        client.Dispenser(120, team, [Other]);
+        client.Stops.ShouldBe([120, null]);
+        client.List.WeaponSounds.Playing.Count.ShouldBe(1, "somebody is healed still");
+
+        client.Dispenser(130, team, []);
+        client.Stops.ShouldBe([120, 130]);
+        client.List.WeaponSounds.Playing.ShouldBeEmpty();
+    }
+
+    /// <summary>A payload cart's has no model of its own; Player Destruction's is on its carrier, at his chest.</summary>
+    [TestCase("CObjectCartDispenser", 0x04, 0f)]
+    [TestCase("CPlayerDestructionDispenser", 0x0c, 50f)]
+    public void Dispenser_WithNoModel_BeamsFromItsOrigin(string className, int flags, float raised)
+    {
+        Client client = new();
+        client.Player(90, Mate, Blue);
+
+        client.Dispenser(100, Blue, [Mate], className, flags);
+
+        SceneEffectDispatch made = client.Made.ShouldHaveSingleItem();
+        (made.DamageType, made.Attachment, made.Raised).ShouldBe((AbsOriginFollow, -1, raised));
+    }
+
+    /// <summary>"don't want to show this effect for stealthed spies"; one the client does not have has none either.</summary>
+    [Test]
+    public void Dispenser_ACloakedSpyOrOneUnseen_HasNoBeam()
+    {
+        Client client = new();
+        client.Player(90, Mate, Blue, Spy, [PlayerConditions.Stealthed]);
+
+        client.Dispenser(100, Blue, [Mate, Other]);
+
+        client.Made.ShouldBeEmpty();
+        client.List.WeaponSounds.Playing.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Dispenser_Removed_IsSilent()
+    {
+        Client client = new();
+        client.Player(90, Mate, Blue);
+        client.Dispenser(100, Blue, [Mate]);
+        client.List.WeaponSounds.Playing.Count.ShouldBe(1, "the control");
+
+        client.List.Remove(Machine);
+
+        client.List.WeaponSounds.Playing.ShouldBeEmpty();
+    }
+
+    /// <summary>`g_BonusEffects`, by number and by the fields of older demos: none, 4, leaves it to them, and crit is read last.</summary>
+    [TestCase("bonuseffect", 0, "crit_text", "TFPlayer.CritHit")]
+    [TestCase("bonuseffect", 1, "minicrit_text", "TFPlayer.CritHitMini")]
+    [TestCase("bonuseffect", 2, "doubledonk_text", "TFPlayer.DoubleDonk")]
+    [TestCase("bonuseffect", 3, "sploosh_text", null)]
+    [TestCase("bonuseffect", 4, null, null)]
+    [TestCase("bonuseffect", 5, "dragons_fury_effect", null)]
+    [TestCase("bonuseffect", 6, "stomp_text", "TFPlayer.Stomp")]
+    [TestCase("bonuseffect", 7, null, null)]
+    [TestCase("crit", 1, "crit_text", "TFPlayer.CritHit")]
+    [TestCase("minicrit", 1, "minicrit_text", "TFPlayer.CritHitMini")]
+    public void Hurt_ByTheRecorder_HasItsWordsAndSoundOfItsKind(string field, int value, string? text, string? sound)
+    {
+        Client client = new();
+        client.Player(90, Other, Red);
+
+        client.Hurt(100, attacker: Watcher, victim: Other, (field, value));
+
+        client.Made.Select(static made => made.System).ShouldBe(text is null ? [] : [text]);
+        client.List.OwnSounds.Select(static own => (own.Weapon, own.Script, own.Phase))
+            .ShouldBe(sound is null ? [] : [(Watcher, sound, ClientSoundPhase.Network)], "in the attacker's own ears");
+
+        if (text is not null)
+        {
+            client.Made[0].Entity.ShouldBe(Other);
+            client.Made[0].DamageType.ShouldBe(value == 5 ? 0 : PointFollow);
+        }
+    }
+
+    /// <summary>Another's crit is his alone; one everyone may see is his team's; a double donk both teams', from the victim.</summary>
+    [TestCase(0, false, Red, 0)]
+    [TestCase(0, true, Red, 0)]
+    [TestCase(0, true, Blue, 1)]
+    [TestCase(2, false, Red, 1)]
+    public void Hurt_ByAnother_ShowsAsItsFilterSays(int effect, bool allSee, int attackersTeam, int shown)
+    {
+        Client client = new();
+        client.Player(90, Mate, attackersTeam);
+        client.Player(90, Other, attackersTeam == Red ? Blue : Red);
+
+        client.Hurt(100, attacker: Mate, victim: Other, ("bonuseffect", effect), ("allseecrit", allSee ? 1 : 0));
+
+        client.Made.Count.ShouldBe(shown);
+        client.List.OwnSounds.Select(static own => own.Weapon).ShouldBe(shown == 0 ? [] : [Other]);
+    }
+
+    /// <summary>`m_flNextMiniCritEffectTime`: half a second between two a whole team sees; none between one's own.</summary>
+    [TestCase(Mate, 1)]
+    [TestCase(Watcher, 2)]
+    public void Hurt_TwiceAtOnce_ShowsOnceUnlessItIsHisOwn(int attacker, int shown)
+    {
+        Client client = new();
+        client.Player(90, Mate, Blue);
+        client.Player(90, Other, Red);
+
+        client.Hurt(100, attacker, Other, ("bonuseffect", 0), ("allseecrit", 1));
+        client.Hurt(110, attacker, Other, ("bonuseffect", 0), ("allseecrit", 1));
+        client.Made.Count.ShouldBe(shown);
+
+        client.Hurt(160, attacker, Other, ("bonuseffect", 0), ("allseecrit", 1));
+        client.Made.Count.ShouldBe(shown + 1, "past the half second");
+    }
+
+    [TestCase(PlayerConditions.Disguised, 0, 0)]
+    [TestCase(PlayerConditions.Disguised, 1, 1)]
+    [TestCase(93, 0, 0)]
+    public void Hurt_ADisguisedOrResistingVictim_ShowsWhereItMay(int condition, int showDisguised, int shown)
+    {
+        Client client = new();
+        client.Player(90, Other, Red, Spy, [condition], disguiseTeam: Red, disguiseClass: Soldier);
+        int before = client.Made.Count;
+
+        client.Hurt(100, Watcher, Other, ("bonuseffect", 0), ("showdisguisedcrit", showDisguised));
+
+        (client.Made.Count - before).ShouldBe(shown);
+    }
+
+    /// <summary>The words give way to the damage numbers only for one who says so; the sound does not.</summary>
+    [TestCase(null, null, 1)]
+    [TestCase("1", "0", 0)]
+    [TestCase("0", "0", 1)]
+    public void Hurt_WithDamageNumbersInTheWay_KeepsItsSound(string? numbers, string? above, int shown)
+    {
+        Client client = new(name => name switch { "hud_combattext" => numbers, "hud_combattext_doesnt_block_overhead_text" => above, _ => null });
+        client.Player(90, Other, Red);
+
+        client.Hurt(100, Watcher, Other, ("bonuseffect", 0));
+
+        client.Made.Count.ShouldBe(shown);
+        client.List.OwnSounds.Count.ShouldBe(1);
+    }
+
+    /// <summary>The number's kind by how much, in his own team's color.</summary>
+    [TestCase(Other, Red, 99, "healthgained_red")]
+    [TestCase(Other, Red, 100, "healthgained_red_large")]
+    [TestCase(Other, Red, -1, "healthlost_red")]
+    [TestCase(Mate, Blue, 20, "healthgained_blu")]
+    [TestCase(Watcher, Blue, 20, null)]
+    public void Healed_ByAHit_HasItsNumberUnlessItIsTheRecorder(int player, int team, int amount, string? system)
+    {
+        Client client = new();
+
+        if (player != Watcher)
+        {
+            client.Player(90, player, team);
+        }
+
+        client.Hear(100, "player_healonhit", ("entindex", player), ("amount", amount));
+
+        client.Made.Select(static made => (made.System, made.DamageType, made.Attachment)).ShouldBe(system is null ? [] : [(system, Point, Head)]);
+    }
+
+    /// <summary>An enemy spy dressed as one of ours heals in our color, not to give him away.</summary>
+    [Test]
+    public void Healed_AnEnemySpyDressedAsOurs_IsInOurColor()
+    {
+        Client client = new();
+        client.Player(90, Other, Red, Spy, [PlayerConditions.Disguised], disguiseTeam: Blue, disguiseClass: Soldier);
+
+        client.Hear(100, "player_healonhit", ("entindex", Other), ("amount", 20));
+
+        client.Made.ShouldHaveSingleItem().System.ShouldBe("healthgained_blu");
+    }
+
+    private sealed class Client
+    {
+        private const int EdictBits = 11, Serial = 6;
+
+        private static readonly ClientFrameClock Clock = new(1f, 0.1f, 1f);
+        private readonly ClientEntityPackets _packets;
+        private readonly EntityStateTable _table = new(EntityBaselines.None);
+        private readonly HashSet<int> _made = [];
+
+        /// <summary>A client whose recorder is BLU, with models that have what the effects ask for.</summary>
+        public Client(System.Func<string, string?>? conVars = null)
+        {
+            ModelFacts facts = new([false], StaticProp: false, SequenceLoops: null)
+            {
+                LookupAttachment = static name => name switch { "head" => Head, "cig_smoke" => Lips, "heal_origin" => HealOrigin, _ => 0 },
+                AttachmentCount = HealOrigin,
+            };
+            List = new ClientEntityList(static _ => true, _ => facts)
+            {
+                ClassModel = static playerClass => $"class{playerClass}.mdl",
+                Install = () => new FixedFacts(new Dictionary<string, ModelFacts>()),
+                ClientConVars = conVars,
+            };
+            ModelPrecache models = new();
+            models.Replace([new StringTableEntry(9, "models/buildables/dispenser.mdl", [])]);
+            _packets = new ClientEntityPackets(
+                List, static _ => false, animating: static _ => true, models: models, protocol: 24, player: static state => state.EntityIndex < Machine);
+            List.LocalPlayer = Watcher;
+            Player(50, Watcher, Blue);
+        }
+
+        public ClientEntityList List { get; }
+
+        public IReadOnlyList<SceneEffectDispatch> Made => List.Particles.Created;
+
+        public IReadOnlyList<int?> Stops => List.Particles.CreatedStops;
+
+        public void Player(
+            int tick, int player, int team, int playerClass = Soldier, IReadOnlyCollection<int>? conditions = null, int health = 200, bool called = false,
+            int disguiseTeam = 0, int disguiseClass = 0, int water = 0, int spawn = 0, bool dead = false)
+        {
+            int Word(int word) =>
+                (conditions ?? []).Where(one => one / 32 == word).Aggregate(0, static (bits, one) => bits | (1 << (one % 32)));
+
+            Send(tick, player, 5,
+            [
+                Int(0, "DT_BaseEntity", "m_iTeamNum", team),
+                Int(1, "DT_TFPlayerClassShared", "m_iClass", playerClass),
+                Int(2, "DT_TFPlayerShared", "m_nPlayerCond", Word(0)),
+                Int(3, "DT_TFPlayerShared", "m_nPlayerCondEx", Word(1)),
+                Int(4, "DT_TFPlayerShared", "m_nPlayerCondEx2", Word(2)),
+                Int(5, "DT_TFPlayerShared", "m_nDisguiseTeam", disguiseTeam),
+                Int(6, "DT_TFPlayerShared", "m_nDisguiseClass", disguiseClass),
+                Int(7, "DT_TFPlayer", "m_nWaterLevel", water),
+                Int(8, "DT_TFPlayer", "m_iSpawnCounter", spawn),
+                Int(9, "DT_TFPlayer", "m_bSaveMeParity", called ? 1 : 0),
+                Int(10, "DT_BasePlayer", "m_iHealth", health),
+                Int(11, "DT_BasePlayer", "m_lifeState", dead ? 2 : 0),
+                Of(12, "DT_BaseEntity", "m_vecOrigin", PropertyValue.FromVector(5f, 6f, 7f), SendPropType.Vector),
+            ]);
+        }
+
+        public void Dispenser(int tick, int team, IReadOnlyList<int> healed, string className = "CObjectDispenser", int flags = 0)
+        {
+            _table.SetClassName(9, className);
+            Send(tick, Machine, 9,
+            [
+                Int(0, "DT_BaseEntity", "m_iTeamNum", team),
+                Int(1, "DT_BaseObject", "m_fObjectFlags", flags),
+                Int(3, "DT_BaseEntity", "m_nModelIndex", 9),
+                Of(2, "DT_ObjectDispenser", "\"healing_array\"",
+                    PropertyValue.FromArray([.. healed.Select(static one => PropertyValue.FromInt(one | (Serial << EdictBits)))]), SendPropType.Array),
+            ]);
+        }
+
+        public void Hurt(int tick, int attacker, int victim, params (string Name, int Value)[] fields) =>
+            Hear(tick, "player_hurt", [("attacker", 100 + attacker), ("userid", 100 + victim), .. fields]);
+
+        public void Hear(int tick, string name, params (string Name, int Value)[] fields)
+        {
+            Dictionary<int, PlayerInfo> roster = new[] { Watcher, Mate, Other }.ToDictionary(
+                static slot => slot, static slot => new PlayerInfo("p", UserId: 100 + slot, SteamId: "a", EntityIndex: slot, IsBot: false, IsSourceTv: false));
+
+            List.FrameTick = tick;
+            List.Hits.Hear(List, new SceneGameEvent(tick, name, fields.ToDictionary(static one => one.Name, static one => (object?)one.Value), roster)
+            {
+                Read = 0,
+                World = new EventWorld(tick * 0.015f, [], SceneGameRules.Unsent, Watcher),
+            });
+        }
+
+        /// <summary>A packet, its data's change, and the thinks of its frame.</summary>
+        private void Send(int tick, int entity, int classId, IReadOnlyList<DecodedProperty> properties)
+        {
+            DecodedEntity sent = new(entity, classId, Serial, _made.Add(entity) ? EntityUpdateType.Enter : EntityUpdateType.Delta, [.. properties]);
+
+            _table.Apply(sent);
+            List.FrameTick = tick;
+            _packets.Apply([sent], _table, Clock);
+            List.ProcessOnDataChangedEvents(
+                tick * 0.015f, static player => new ScenePlayer(player.Index, 0f, 0f, 0f, player.Team, player.Health, player.PlayerClass) { MaxHealth = 200 });
+            List.PerformThinkFunctions(tick * 0.015f, tick: tick);
+        }
+
+        private static DecodedProperty Int(int index, string table, string name, int value) =>
+            Of(index, table, name, PropertyValue.FromInt(value), SendPropType.Int);
+
+        private static DecodedProperty Of(int index, string table, string name, PropertyValue value, SendPropType type) =>
+            new(index, new FlatProperty(new SendProperty(type, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), value);
+    }
+}

@@ -57,7 +57,7 @@ public sealed class LoadedMapTests
     /// **Every name in the demo's <c>ParticleEffectNames</c> table is loaded, whether or not a message names it** (B905):
     /// the client precaches each entry as it arrives (<c>OnParticleSystemStringTableChanged</c>,
     /// cdll_client_int.cpp:1854-1858, installed on that table at :1921-1926), and the server's <c>CTFPlayer::Precache</c>
-    /// puts every player's systems there (tf_player.cpp:3003-3065), so <c>healthgained_red</c> is ready before any effect asks
+    /// puts every player's systems there (tf_player.cpp:3003-3065), so <c>spell_overheal_red</c> is ready before any effect asks
     /// for it. Both tables arrive as the demo's own <c>svc_CreateStringTable</c>s, so the routing into the pre-read is under
     /// test too. The control is a name held only by the <c>EffectDispatch</c> table, a list of effect names and not of
     /// particle systems, which must not be loaded.
@@ -72,12 +72,12 @@ public sealed class LoadedMapTests
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 0,
-                SyntheticDemo.StringTable("ParticleEffectNames", [("healthgained_red", [])]),
-                SyntheticDemo.StringTable("EffectDispatch", [("ParticleEffect", []), ("healthgained_blu", [])]))));
+                SyntheticDemo.StringTable("ParticleEffectNames", [("spell_overheal_red", [])]),
+                SyntheticDemo.StringTable("EffectDispatch", [("ParticleEffect", []), ("spell_overheal_blu", [])]))));
 
         List<string> used = LoadedMap.ParticleSystemsUsed(game, read.Precached, [], []);
 
-        (used.Contains("healthgained_red"), used.Contains("healthgained_blu")).ShouldBe((true, false));
+        (used.Contains("spell_overheal_red"), used.Contains("spell_overheal_blu")).ShouldBe((true, false));
     }
 
     /// <summary>
@@ -95,11 +95,11 @@ public sealed class LoadedMapTests
             SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
             SyntheticDemo.StringTables(
                 0,
-                ("ParticleEffectNames", [("healthgained_red", null)]),
-                ("EffectDispatch", [("ParticleEffect", null), ("healthgained_blu", null)]))));
+                ("ParticleEffectNames", [("spell_overheal_red", null)]),
+                ("EffectDispatch", [("ParticleEffect", null), ("spell_overheal_blu", null)]))));
 
         List<string> used = LoadedMap.ParticleSystemsUsed(game, read.Precached, [], []);
 
-        (used.Contains("healthgained_red"), used.Contains("healthgained_blu")).ShouldBe((true, false));
+        (used.Contains("spell_overheal_red"), used.Contains("spell_overheal_blu")).ShouldBe((true, false));
     }
 }

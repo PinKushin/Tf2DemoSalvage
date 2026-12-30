@@ -5585,6 +5585,10 @@ internal static class SyntheticPlayer
     {
         const int TeamClassId = 2;
         const int PlayerArraySlots = 4;
+
+        // `SPROP_INSIDEARRAY` (`dt_common.h`), and the array's name as `SendPropArray2` writes it, marks and all (B1311).
+        const int InsideArray = 1 << 8;
+        const string PlayerArray = "\"player_array\"";
         redPlayers ??= [];
         bluePlayers ??= [];
         DemoSchema baseline = Schema(OriginTable.NonLocal);
@@ -5597,11 +5601,10 @@ internal static class SyntheticPlayer
                 [
                     UnsignedInt("m_iTeamNum", bits: 5), Int("m_iScore", bits: 32),
                     Int("m_iRoundsWon", bits: 8), String("m_szTeamname"),
-                    Table("player_array", "player_array"),
+                    UnsignedInt("player_array_element", bits: 10) with { Flags = SendPropDecoder.UnsignedFlag | InsideArray },
+                    new SendProperty(SendPropType.Array, PlayerArray, 0, string.Empty, 0f, 0f, 0, PlayerArraySlots),
                 ]),
             new SendTable("DT_TFTeam", NeedsDecoder: true, [Table("baseclass", "DT_Team")]),
-            new SendTable("player_array", NeedsDecoder: true,
-                [.. Enumerable.Range(0, PlayerArraySlots).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 11))]),
         ];
 
         DemoSchema schema = new(
@@ -5634,9 +5637,9 @@ internal static class SyntheticPlayer
                 ["m_szTeamname"] = PropertyValue.FromString(name),
             };
 
-            for (int slot = 0; slot < players.Count; slot++)
+            if (players.Count > 0)
             {
-                data[$"player_array.{slot:D3}"] = PropertyValue.FromInt(players[slot]);
+                data[PlayerArray] = PropertyValue.FromArray([.. players.Select(static player => PropertyValue.FromInt(player))]);
             }
 
             return data;

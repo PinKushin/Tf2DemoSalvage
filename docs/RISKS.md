@@ -48468,6 +48468,45 @@ other script that one entity emits twice in a tick. *Not listened to.*
 - A wearer of the Bombinomicon (`bombinomicon_effect_on_death`) blows up in 1.2 seconds, where his corpse then is, with `bombinomicon_burningdebris`, its
   Halloween twin and `Bombinomicon.Explode` (`:947-950`, `:1088-1101`, `:1427-1475`), dissolving or not.
 
+## B1307 — one who calls for a medic has no bubble over him and no line in the chat (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
+
+*Found* in a film of the pug `rgl-pug-2026-08-10-pov` beside TF2's: for five seconds a demoman ran under a red cross in a speech bubble, and the chat
+said "(Voice) HubertTheFish: MEDIC!" again and again. Ours had neither. The chat's own header had listed voice subtitles as "not modelled" since it was
+written, and nobody filed it.
+
+*Read*: `m_bSaveMeParity` turns over with each call, and the client makes `speech_mediccall` at his head with his health's share at point 1, which the red
+of its cross goes by (`c_tf_player.cpp:4550`, `:8138-8203`): his own team alone sees it, unless he is a spy dressed as the other team. It is gone when he
+dies, cloaks as an enemy or undresses. The line is `VoiceSubtitle`, three bytes, whose words are in `scripts/voicecommands.txt` (`hud_basechat.cpp:958-1017`).
+In a SourceTV demo the local player is a spectator, so no bubble shows there, as in TF2.
+
+**What was done**: `PlayerEffects`, `TfHudChat.VoiceSubtitle`, and `cl_showtextmsg`, which every `TextMsg` asks as well (`:911`).
+
+*Left, so open as B1310*: a medic's panel of callers at the edge of the screen (`CTFMedicCallerPanel`) and his automatic ones (`hud_medicautocallers`).
+
+## B1311 — every team is read as empty (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
+
+*Found* as a dispenser's beams (B1308) passed their tests and never showed in a real demo. The wire's name for a dispenser's targets is `"healing_array"`
+with the quotation marks in it, for `SendPropArray2` makes text of an argument that is text already (`#arrayName`, `dt_send.h:795`), and the list comes as
+one value. A team's players are sent the same way (`team.cpp:47-52`), and ours asked for `player_array.000` and so on, which no demo has. So the
+scoreboard counted 0 players on each side, and the time until a dead player is back took each team for one of a single player (`GetRespawnTimeScalar`,
+`teamplayroundbased_gamerules.cpp:648-660`): a wave longer than five seconds was cut to a quarter, or to five.
+
+The test passed since its demo was written in the shape the reader wanted. `SyntheticPlayer.DemoWithTeams` writes the real one now. The other two lists of
+the kind, `"player_object_array"` and `"team_object_array"`, are read nowhere.
+
+## B1308 — effects TF2's client makes by itself, which no demo names (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`), the rest is B1310
+
+*Found* by a list nobody had made: every quoted name in the client's and shared sources of `source-sdk-2013` that a shipped `.pcf` defines, less those our
+sources name. `docs/findings/117` had asked which fields go unread, and these are made from fields we read. The commonest of them, now made:
+- **a dispenser's beams** to those it heals, a payload cart's and Player Destruction's too, with their hum (`c_obj_dispenser.cpp:91-290`, `ClientDispenser`);
+- **"CRITICAL HIT!!!"**, its mini twin, the double donk, the stomp and the Dragon's Fury's mark over whom the recorder hits, and their sounds
+  (`c_tf_player.cpp:10854-10973`, `HitEffects`);
+- **the numbers over one healed by his own hits**, and over a building healed (`tf_hud_account.cpp:320-396`);
+- **the splash of one who dives and the drips of one who comes up** (`c_tf_player.cpp:4612-4638`, `PlayerEffects`);
+- **a spy's cigarette smoke** (`:5826-5868`, `:5976-5992`).
+
+*Interpolated*: a spy counts as cloaked by his conditions and not by `m_flInvisibility`, so his smoke is back up to two seconds early.
+
 ## B1304 — those who were dead before a demo begins are thrown about at its start (2026-12-30) — NOT A FAULT: TF2 does the same
 
 *Seen first* in a film of TF2 where four bots killed before the recording left no pieces, smoke or ash, while ours had them all. That film was begun
