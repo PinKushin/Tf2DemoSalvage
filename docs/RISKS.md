@@ -48421,6 +48421,20 @@ demo's tick and 200. It has the constant now, and the highest it has reached wit
 run beside `vphysics.dll`: `docs/findings/51`, "Water". *Left out, each by what is read*: a ball in water, which TF2's client never makes; the current, which `vbsp` always writes as zero; virtual terrain as a
 phantom. *Seen* beside TF2 with the splash of B1074: a medic's corpse goes under in 2fort's moat, comes up and floats in both.
 
+## B1306 — the five sounds of one splash are one sound five times (2026-12-30) — OPEN, low
+
+*Read*, in the reviews of B1074: a hard splash calls `EmitSound( "Physics.WaterSplash" )` five times (`fx_water.cpp:237-248`), each with its own draw of
+wave, pitch and volume. Here the five share a pitch and a volume, for `EntitySounds.Emit` draws them from the tick, the entity and the script, which are
+the same for all five. So it is five times one splash, louder than TF2's five. The slope of the same fault: any script one entity emits twice in a tick.
+
+## B1305 — Halloween's dead: a zombie blown to pieces, and the Bombinomicon's blast (2026-12-30) — OPEN
+
+*Read*, while B1303 was built; nothing here does either, and no demo at hand has been looked through for them.
+- "Don't gib zombies, always just ragdoll": one who `BRenderAsZombie()` as he dies is left whole, whatever the server sent (`c_tf_player.cpp:1225-1232`).
+  `Disguise.RendersAsZombie` answers for a living player; a corpse would need it as it is made.
+- A wearer of the Bombinomicon (`bombinomicon_effect_on_death`) blows up in 1.2 seconds, where his corpse then is, with `bombinomicon_burningdebris`, its
+  Halloween twin and `Bombinomicon.Explode` (`:947-950`, `:1088-1101`, `:1427-1475`), dissolving or not.
+
 ## B1268 — a render test's picture differed from itself (2026-12-30) — FIXED (branch `fix/b1268-repeatable-draw`)
 
 *Measured*: `FaceFlexDemoRenderTests` failed its control, one draw repeated, in 5 of 7 runs: 5 pixels at the soldier's eyes, by at most 2 steps of
