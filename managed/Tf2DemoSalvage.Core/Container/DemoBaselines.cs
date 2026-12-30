@@ -91,7 +91,7 @@ internal sealed record DemoBaselines(byte[] Start, long Resume, int Count)
         {
             return [.. ItemLookAhead.Collect(DemoCommandReader.Read(demo), (ushort)DemoHeader.Parse(head).NetworkProtocol).MadeBaselines.OrderBy(static one => one.Key)];
         }
-        catch (Exception failure) when (failure is InvalidDataException or EndOfStreamException)
+        catch (Exception failure) when (failure is ArgumentException or InvalidDataException or EndOfStreamException)
         {
             DecodeLog.Lost("entities", $"no baseline is looked for in a demo that does not decode: {failure.Message}");
             return [];

@@ -473,7 +473,7 @@ Where the second recording goes on, its beginning is lost, so a few things are n
 the mended demo to a new file, which other programs can read up to where the second recording goes on; from there most will stop, since they do not work out what the viewer does. The damaged file is never changed.
 
 If it says *the starting state of … kinds of weapon was not in it and was made anew*, a SourceTV recording lacks what those weapons were as it began, and TF2 quits on such a demo. The viewer works it out from the demo's other weapons, so
-they are in their owners' hands again, each as the ordinary weapon of its kind. Whether a mended copy of such a demo plays in TF2 is not known: today's TF2 plays no demo from before July 2023 at all.
+their owners have them again, each as the ordinary weapon of its kind. Whether a mended copy of such a demo plays in TF2 is not known: today's TF2 plays no demo from before July 2023 at all.
 
 **The map is missing.** If your install lacks the map, the viewer downloads it to
 `%LOCALAPPDATA%\Tf2DemoSalvage\maps`. It also downloads the older version of a map when your demo was recorded on

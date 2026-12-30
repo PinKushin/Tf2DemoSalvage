@@ -23,8 +23,8 @@ internal static class LostBaseline
     /// <summary>`WEAPON_IS_CARRIED_BY_PLAYER` and `WEAPON_IS_ACTIVE` (shareddefs.h:296-298), and `EF_BONEMERGE | EF_BONEMERGE_FASTCULL` with `EF_NODRAW` beside.</summary>
     private const int Carried = 1, InHand = 2, Merged = 129, NotDrawn = 32;
 
-    /// <summary>With `OBJ_ATTACHMENT_SAPPER` (tf_shareddefs.h), which a Spy's builder builds.</summary>
-    private const int EdictBits = 11, Nobody = (1 << 21) - 1, Spy = 8, SpysSapper = 735, Sapper = 3;
+    /// <summary>With `OBJ_ATTACHMENT_SAPPER` (tf_shareddefs.h:1373), which a Spy's builder builds, and `BUILDER_INVALID_OBJECT` (:1561), which another's begins with.</summary>
+    private const int EdictBits = 11, Nobody = (1 << 21) - 1, Spy = 8, SpysSapper = 735, Sapper = 3, NothingToBuild = 255;
 
     /// <summary>The stock item of each weapon class (items_game.txt, `baseitem`), and the one item `CTFShotgun_Revenge` is.</summary>
     private static readonly Dictionary<string, int> Stock = new(StringComparer.Ordinal)
@@ -34,7 +34,7 @@ internal static class LostBaseline
         ["CTFScatterGun"] = 13, ["CTFSniperRifle"] = 14, ["CTFMinigun"] = 15, ["CTFSMG"] = 16, ["CTFSyringeGun"] = 17,
         ["CTFRocketLauncher"] = 18, ["CTFGrenadeLauncher"] = 19, ["CTFPipebombLauncher"] = 20, ["CTFFlameThrower"] = 21, ["CTFPistol"] = 22,
         ["CTFPistol_Scout"] = 23, ["CTFRevolver"] = 24, ["CTFWeaponPDA_Engineer_Build"] = 25, ["CTFWeaponPDA_Engineer_Destroy"] = 26, ["CTFWeaponPDA_Spy"] = 27,
-        ["CTFWeaponBuilder"] = 28, ["CWeaponMedigun"] = 29, ["CTFWeaponInvis"] = 30,
+        ["CTFWeaponBuilder"] = 28, ["CWeaponMedigun"] = 29, ["CTFWeaponInvis"] = 30, ["CTFWeaponSapper"] = SpysSapper,
     };
 
     /// <summary>What of a sibling is its own and no other's.</summary>
@@ -155,7 +155,7 @@ internal static class LostBaseline
 
         // `CTFWeaponInvis` is held in the other hand (tf_weapon_invis.cpp:53).
         values["DT_LocalWeaponData.m_nViewModelIndex"] = PropertyValue.FromInt(name == "CTFWeaponInvis" ? 1 : 0);
-        values["DT_BuilderLocalData.m_iObjectType"] = PropertyValue.FromInt(sapper ? Sapper : 0);
+        values["DT_BuilderLocalData.m_iObjectType"] = PropertyValue.FromInt(sapper ? Sapper : NothingToBuild);
         values["DT_TFWeaponBase.m_hExtraWearable"] = values["DT_TFWeaponBase.m_hExtraWearableViewModel"] = values["DT_BaseEntity.m_hEffectEntity"] =
             PropertyValue.FromInt(Nobody);
         values[Owner] = values["DT_BaseEntity.m_hOwnerEntity"] = values["DT_BaseEntity.moveparent"] = PropertyValue.FromInt(owner);
