@@ -48555,7 +48555,7 @@ first packet. The copy's five stand there, and nothing later lands on them.
 entity: `RecvProp type doesn't match server type for DT_ObjectDispenser/"healing_array"`, Valve's change of July 2023, which every older demo meets. No client of
 the demo's own time is at hand.
 
-## B1318 — a spy's watch and his disguise kit have no panel in his own eyes (2026-12-30) — OPEN, gated parts merge (D278): the watch FIXED
+## B1318 — a spy's watch has no panel in his own eyes (2026-12-30) — FIXED (branches `fix/b1318-watch-meter`, `fix/b1318-panels`); the disguise kit has none in TF2 either
 
 **The watch** (branch `fix/b1318-watch-meter`): `ClientVguiScreen.Watch` is its face, by the view model as `GetControlPanelInfo` chooses it, and
 `ClientEntity.CloakMeter` what it shows; `VguiScreenDraw` draws a row of bars, or a pocket watch's pie over what is spent, among the view models
@@ -48566,12 +48566,16 @@ bar's edge, since its wedges are a square's, and a view model turned over by `cl
 Their pie is taken to have the color `OnTick` sets though its material states no `$vertexcolor`, as the HUD's pictures are. *Interpolated*: the panels' figures are
 TF2's `scripts/screens/pda_spy_invis*.res`, here in code.
 
-**Left**: the kit's list, the engineer's build tool's (`pda_panel`, `screen_pda.res`), and a map's own.
+**The disguise kit and the engineer's two tools: NOT A FAULT, TF2 draws nothing on them.** I had filed their lists from the client's panels alone, `pda_panel_spy` and
+`pda_panel_engineer_*` (`vgui_pda_panel.cpp:114-158`), and from the weapon asking `GetPanelName()` (`tf_weapon_pda.cpp:132`), without reading what that
+answers: `""` for all three (`tf_weapon_pda.h`), and a name with no panel makes none (`CreatePanelMetaClass`, `panelmetaclassmgr.cpp`; `DrawModel` returns,
+`c_vguiscreen.cpp:541`). `pda_panel` is the base weapon's, which nobody is given. *Measured*: `server.dll` of 2007, of 2011 and of today holds the text of the
+watch's panels and of none of these, so no server has ever asked for one. Ours draws none (`Think_AScreenInTheHand_IsDrawnForAWatchThatIsOut`).
 
-*Read* for the dispenser's gauge (B1315): a `CVGuiScreen` of `VGUI_SCREEN_ATTACHED_TO_VIEWMODEL` hangs on the view model's `controlpanel` attachments
-(`baseviewmodel_shared.cpp`), the cloak's meter on a watch (`pda_panel_spy_invis` and its `_pocket`, `_ttg`, `_hm`, `tf_weapon_invis.cpp:351`,
-`scripts/screens/pda_spy_invis*.res`) and the pictures of the disguise kit (`pda_panel_spy`, `tf_weapon_pda.cpp:132`). Nothing here named either. A map's own
-`vgui_screen` too, which no map of TF2's has been searched for.
+**A map's own `vgui_screen`: no map at hand has one.** *Measured* 2026-12-30: no entity whose class holds `vgui` in 245 of the 246 maps installed
+(`entity-keys`; control: `cp_badlands` lists its 92 `info_player_teamspawn`; `cp_process_f7` was not found by the probe and not searched). The `VguiScreen` string table of
+973 demos (`stringtable-entries`) names the dispenser's two, a blank and the watch's four, and nothing else; it is each table as its recording began, and 16 of
+the oldest demos keep none there. A map that had one would show nothing in ours. It is not built, since there is nothing to see it on.
 
 ## B1305 — Halloween's dead: a zombie blown to pieces, and the Bombinomicon's blast (2026-12-30) — OPEN
 
@@ -48672,7 +48676,7 @@ model's dark hollow. `C_VGuiScreen` had stood on the audit's list of classes nev
 building's own team; a SourceTV client's player is of none and sees all.
 
 **What was done**: `ClientVguiScreen`, `VguiScreenDraw`. *Interpolated*: the panel goes by the team, and the figures of the `.res` are in code. The panels on a
-view model, a spy's watch and his kit, are B1318.
+view model, a spy's watch, are B1318.
 
 ## B1317 — some plants shine in the shade (2026-12-30) — FIXED (branch `fix/b1315-dark-dispenser`)
 

@@ -1580,7 +1580,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   effects TF2's client makes by itself that are still missing: the glow, charge and fuse of several weapons in hand, the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
 - **The HUD (beta.77), open:**
-  what is still missing, most of it seen in few demos: a medic's list of callers, the lists on a Spy's disguise kit and an Engineer's build tool, a duel, arena mode, training (B1309, B1310, B1318).
+  what is still missing, most of it seen in few demos: a medic's list of callers, a duel, arena mode, training (B1309, B1310).
 - **Effects, hats and corpses (beta.72), open:**
   a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);
