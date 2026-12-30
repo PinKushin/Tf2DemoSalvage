@@ -48430,7 +48430,8 @@ Tests: `Read_UnknownCommandByte_EndsThereAndSaysSo`, `Read_ADamagedCommand_EndsL
 
 ## B1292 — in a demo older than `m_hGlowEnt` the payload cart has no outline (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1292-old-cart`), above Valve
 
-**Fixed**: `PayloadCarts` makes the server's search in the map, and `GlowObjects` asks it where a watcher has no `m_hGlowEnt` at all. The demo has no names, so the cart is known in it by its model, the one nearest the watcher's own train where a map has two. Tests: `PayloadCartsConformanceTests`.
+**Fixed**: `PayloadCarts` makes the server's search in the map, and `GlowObjects` asks it where a watcher has no `m_hGlowEnt` at all. The demo has no names, so the cart is known in it by its model, the one the watcher's own train carries, else the nearest to it, where a map has two. Tests: `PayloadCartsConformanceTests`.
+*Seen* in `auto-20090715-1926-pl_badwater` at tick 40000, through a player's eyes with `replay_rendersetting_renderglow 1`: the cart outlined in the attackers' blue. The step from the map to `GlowObjects` in the viewer has no test of its own.
 *Read* over the maps of this machine: most payload maps tie a `prop_physics_override` to the train; `pl_aquarius`, `pl_citadel`, `pl_embargo` and a few more hang a `prop_dynamic` on it. As it was filed:
 
 *Asked by the owner* ("can that be fixed?"). *Read*: the server names the cart to outline in `CTeamTrainWatcher`'s `m_hGlowEnt` (`team_train_watcher.cpp:139`, `:762-818`), and `GlowObjects.Made` reads that alone. A demo whose schema lacks the property names none, so its cart has no outline; TF2 itself shows none there either, so this would be an

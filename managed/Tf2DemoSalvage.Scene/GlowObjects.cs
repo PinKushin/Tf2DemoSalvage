@@ -126,7 +126,7 @@ public static class GlowObjects
 
         foreach (EntityState entity in table.All)
         {
-            if (Made(state, table, entity, cart) is { } glow && !isDormant(entity.EntityIndex))
+            if (!isDormant(entity.EntityIndex) && Made(state, table, entity, cart) is { } glow)
             {
                 Add(glow);
             }
@@ -164,7 +164,7 @@ public static class GlowObjects
         };
     }
 
-    /// <summary>`m_hGlowEnt`, or what it would be where the server had no such property: its baseline states every one it has.</summary>
+    /// <summary>`m_hGlowEnt`, or what it would be where the server had no such property: one that has it states it in the watcher's baseline, since no proxy withholds it (team_train_watcher.cpp:139).</summary>
     private static int? CartOf(EntityStateTable table, EntityState watcher, Func<EntityState, int?>? cart) =>
         watcher.Integer("DT_TeamTrainWatcher.m_hGlowEnt") is { } named ? table.Resolve(named) : cart?.Invoke(watcher);
 

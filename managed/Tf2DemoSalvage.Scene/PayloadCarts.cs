@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Scene;
 /// else the first prop_dynamic whose parent is the train
 /// else the train itself
 /// </code>
-/// The demo has no names, so the thing is known in it by its model, the one nearest the train where there are several.
+/// The demo has no names, so the thing is known in it by its model; where there are several, the one the train carries, else the one nearest it.
 /// A hidden or absent cart has no outline by what an outline asks of any entity, as in a demo of today (the owner's rule, B1292).
 /// </remarks>
 public sealed class PayloadCarts
@@ -42,16 +42,17 @@ public sealed class PayloadCarts
         {
             string name = Key(watcher, "train");
 
-            if (name.Length == 0 || Named(entities, name) is not { } train || Key(train, "model") is not { Length: > 0 } brush)
+            // The first of that name, and only if it is a train (:842).
+            if (Named(entities, name) is not { ClassName: "func_tracktrain" } train || Key(train, "model") is not { Length: > 0 } brush)
             {
                 continue;
             }
 
-            BspEntity? found = Tied(entities, name) ?? Hung(entities, name);
-            string model = found is null ? string.Empty : Key(found, "model");
+            // One without a model is found all the same, and has no outline.
+            string? model = (Tied(entities, name) ?? Hung(entities, name)) is { } found ? Slashes(Key(found, "model")) : null;
 
             // Blue unless the map says (:324).
-            Cart cart = new(int.TryParse(Key(watcher, "TeamNum"), out int team) && team != 0 ? team : SceneTeams.Blu, brush, model.Length == 0 ? null : Slashes(model));
+            Cart cart = new(int.TryParse(Key(watcher, "TeamNum"), out int team) && team != 0 ? team : SceneTeams.Blu, brush, model);
 
             // A map of stages has a watcher for each, of one train.
             if (!carts.Contains(cart))
@@ -92,7 +93,11 @@ public sealed class PayloadCarts
         }
 
         // The two prop classes and the multiplayer's; the name first, since a model index is read by a key built for each asking.
-        return table.All.Where(entity => entity.ClassName?.Contains("Prop", StringComparison.Ordinal) == true && Has(entity, model)).MinBy(entity => Away(entity, train))?.EntityIndex;
+        return table.All.Where(entity => entity.ClassName?.Contains("Prop", StringComparison.Ordinal) == true && Has(entity, model))
+            .MinBy(entity => (IsCarried(entity) ? 0 : 1, Away(entity, train)))?.EntityIndex;
+
+        // What the train carries sends its place on it and not in the world, so nothing is told by where that is.
+        bool IsCarried(EntityState entity) => train is not null && table.Resolve(entity.Integer("DT_BaseEntity.moveparent")) == train.EntityIndex;
 
         bool Has(EntityState entity, string name) =>
             entity.ModelIndex() is { } index && modelName(index) is { } held && string.Equals(Slashes(held), name, StringComparison.OrdinalIgnoreCase);

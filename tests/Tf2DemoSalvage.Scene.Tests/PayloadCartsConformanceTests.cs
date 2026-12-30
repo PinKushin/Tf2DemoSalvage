@@ -27,6 +27,8 @@ public sealed class PayloadCartsConformanceTests
     [TestCase(Watcher + Train, 20)]
     [TestCase(Watcher, null)]
     [TestCase(Train + Hung, null)]
+    [TestCase(Watcher + Train + Hung + Constraint + """{ "classname" "info_target" "targetname" "cart_prop" }""", null)]
+    [TestCase(Watcher + """{ "classname" "func_door" "targetname" "cart_train" "model" "*7" }""" + Hung, null)]
     public void For_AWatcher_IsWhatTheServersSearchFinds(string map, int? expected)
     {
         EntityStateTable table = new(EntityBaselines.None);
@@ -38,10 +40,15 @@ public sealed class PayloadCartsConformanceTests
         PayloadCarts.Of(Parse(map)).For(table.All.First(), table, Name).ShouldBe(expected);
     }
 
-    /// <summary>Two trains with one model of cart: each watcher's own, by its team and by where its train stands.</summary>
-    [TestCase(Red, 21)]
-    [TestCase(Blue, 22)]
-    public void For_OneOfTwoTrains_IsTheCartBesideIt(int team, int expected)
+    /// <summary>
+    /// Two trains with one model of cart: each watcher's own, by its team, and by what its train carries, which sends its place on the train (baseentity.cpp:190-205);
+    /// where nothing is carried, by where the train stands.
+    /// </summary>
+    [TestCase(Red, true, 22)]
+    [TestCase(Blue, true, 21)]
+    [TestCase(Red, false, 21)]
+    [TestCase(Blue, false, 22)]
+    public void For_OneOfTwoTrains_IsItsOwnCart(int team, bool carried, int expected)
     {
         string map = string.Concat(new[] { ("red", Red, "*7"), ("blue", Blue, "*8") }.Select(static train =>
             $$"""
@@ -53,8 +60,9 @@ public sealed class PayloadCartsConformanceTests
         Put(table, 10, 1, "CTeamTrainWatcher", Int("DT_BaseEntity", "m_iTeamNum", team));
         Put(table, 19, 2, SchemaClasses.TrainClass, Model(1), At(0f));
         Put(table, 20, 2, SchemaClasses.TrainClass, Model(4), At(1000f));
-        Put(table, 21, 3, "CDynamicProp", Model(3), At(40f));
-        Put(table, 22, 3, "CDynamicProp", Model(3), At(960f));
+        // Carried, the blue one has the lower number and both stand at one place on their trains.
+        Put(table, 21, 3, "CDynamicProp", carried ? [Model(3), At(12f), Carrier(20)] : [Model(3), At(40f)]);
+        Put(table, 22, 3, "CDynamicProp", carried ? [Model(3), At(12f), Carrier(19)] : [Model(3), At(960f)]);
 
         PayloadCarts.Of(Parse(map)).For(table.All.First(), table, Name).ShouldBe(expected);
     }
@@ -99,6 +107,8 @@ public sealed class PayloadCartsConformanceTests
     private static IReadOnlyList<BspEntity> Parse(string map) => BspEntities.Parse(Encoding.ASCII.GetBytes(map));
 
     private static DecodedProperty Model(int index) => Int("DT_BaseEntity", "m_nModelIndex", index);
+
+    private static DecodedProperty Carrier(int train) => Int("DT_BaseEntity", "moveparent", train | (Serial << EntityState.EdictBitCount));
 
     private static DecodedProperty At(float x) =>
         new(0, new FlatProperty(new SendProperty(SendPropType.Vector, "m_vecOrigin", 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null), PropertyValue.FromVector(x, 0f, 0f));
