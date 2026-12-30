@@ -131,6 +131,23 @@ public sealed class SpecularAndEnvMapMaskConformanceTests
     }
 
     /// <remarks>
+    /// **And it asks for no `$envmap`** (B1255): the combo is `hasSelfIllumInEnvMapMask &amp;&amp; bHasEnvmapMask`
+    /// (`vertexlitgeneric_dx9_helper.cpp:812`), so the farm's cypress, which names a mask and no envmap, is lit by it.
+    /// </remarks>
+    [TestCase("VertexLitGeneric", Mask + "\"$selfillum_envmapmask_alpha\" 1\n", true)]
+    [TestCase("VertexLitGeneric", Mask, false)]
+    [TestCase("VertexLitGeneric", "\"$selfillum_envmapmask_alpha\" 1\n", false)]
+    [TestCase("LightmappedGeneric", Mask + "\"$selfillum_envmapmask_alpha\" 1\n", false)]
+    public void Resolve_SelfIllumEnvMapMaskAlphaWithNoEnvmap_LightsFromTheMaskAlone(string shader, string body, bool expected)
+    {
+        MapEnvmapShading? shading = SkinShaderFallbackConformanceTests.Resolve(Base + body, shader).LocalReflection;
+
+        (shading is { MaskAlone: true, SelfIllumFromMaskAlpha: true, MaskTexture: not null }).ShouldBe(expected);
+        (shading is null).ShouldBe(!expected, "nothing else is carried for a material that reflects nothing");
+        Shading(Base + Envmap + Mask + "\"$selfillum_envmapmask_alpha\" 1\n").MaskAlone.ShouldBeFalse("with an envmap it reflects");
+    }
+
+    /// <remarks>
     /// **The production wiring of the mask's coordinate** (B720 review): `Resolve` puts `$envmapmasktransform` in the base
     /// texture's second transform for a world material that samples its mask (`lightmappedgeneric_vs20.fxc:196-205`), and
     /// leaves `$texture2transform` there for one that does not — no mask, or a `$basetexture2` that needs the set.

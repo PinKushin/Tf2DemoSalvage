@@ -83,6 +83,62 @@ public sealed class SpecularAndEnvMapMaskRenderTests
         full.ShouldBe((255, 255, 255), "eight times the albedo is past white");
     }
 
+    /// <remarks>
+    /// **The mask lights a surface that reflects nothing** (B1255): the combo asks for the mask and not for the cube
+    /// (`vertexlitgeneric_dx9_helper.cpp:812`). An alpha of 32 is a glow of one, the albedo itself, whatever the light; a mask
+    /// of white would show in a reflection. So it is with no envmap on a map with cubes and on one without, with an envmap the
+    /// map has no cube for, and with one that `mat_specular 0` takes away (`:214-218` leaves the mask).
+    /// </remarks>
+    [Test]
+    public void DrawModelPose_SelfIllumFromTheMaskWithoutACube_IsTheAlbedo()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        MapEnvmapShading glow = Plain with
+        {
+            MaskTexture = Texture(255, 255, 255, 32),
+            MaskedByMaskTexture = true,
+            SelfIllumFromMaskAlpha = true,
+            UndefinedWithoutSpecular = true,
+        };
+
+        MapAssets Local(MapEnvmapShading shading, bool placed)
+        {
+            MapAssets own = Material(shading);
+
+            return MapAssets.ForMaterials(
+                own.Textures,
+                ["VertexLitGeneric"],
+                localReflections: [shading],
+                placedCubemaps: placed ? [new MapPlacedCubemap(new BspCubemap(0, -100, 0, 32), own.Cubemaps[0]!.Value.Faces)] : null);
+        }
+
+        (int R, int G, int B) lit = Draw(target, Material(null), specular: true);
+        (int R, int G, int B) reflecting = Draw(target, Local(glow, placed: true), specular: true);
+
+        TestContext.Out.WriteLine($"lit {lit}, glowing and reflecting {reflecting}");
+
+        lit.G.ShouldBeLessThan(120, "the control: the ambient light alone is darker than the albedo");
+        reflecting.G.ShouldBeGreaterThan(136, "the control: a cube there is still reflects");
+
+        foreach ((string what, MapAssets assets, bool specular) in new[]
+        {
+            ("no envmap, cubes on the map", Local(glow with { MaskAlone = true }, placed: true), true),
+            ("no envmap, no cubes", Local(glow with { MaskAlone = true }, placed: false), true),
+            ("an envmap the map has no cube for", Local(glow, placed: false), true),
+            ("an envmap mat_specular 0 undefines", Material(glow), false),
+        })
+        {
+            ((double)Draw(target, assets, specular).G).ShouldBe(128, 1, what);
+        }
+    }
+
     /// <summary>A loaded mask the setting does not sample masks nothing.</summary>
     [Test]
     public void DrawModelPose_EnvMapMaskTextureNotSampled_LeavesTheReflectionWhole()

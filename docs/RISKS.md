@@ -48489,15 +48489,24 @@ They are `props_gameplay/door_grate002_top.mdl` and `_bottom.mdl`, `prop_dynamic
 *Measured* with `moment-dump` on the demo's tick: the two props are there, their parent is named (entity 500), and they stand at their offset from it, (0.125, -0.281, 5), so at the map's origin.
 *Seen*: 0.1.0-beta.76 misses them too, at the same spot and tick. *Not known*: whether the viewer places them there too or that is the probe's view alone, and why.
 
-## B1255 — a tree of Dustbowl's sky room is lit in stripes (2026-12-29) — OPEN
+## B1255 — the farm maps' cypress is lit in stripes (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1255-selfillum-without-envmap`)
 
-*Seen* beside TF2 on `cp_dustbowl` (camera 1544 2184 114, 15 14, at the right edge over the fence): a cypress of the 3D sky is orange and violet in stripes where TF2 has one flat green. *Not known*: which model it is, how it is lit, and whether other models of sky rooms are lit so.
+*Seen* beside TF2 on `cp_dustbowl` (camera 1544 2184 114, 15 14, at the right edge over the fence): a cypress is orange and violet in stripes where TF2 has one flat green. It was filed as a tree of the 3D sky; it is `props_farm/tree001`, a static prop of the map itself.
+
+*Read*: its material names an `$envmapmask` and `$selfillum_envmapmask_alpha 1`, and no `$envmap`. The mask's alpha then lights the tree with its own color in place of the baked light (`vertexlit_and_unlit_generic_ps2x.fxc:431-437`), and that asks for the mask alone:
+`hasSelfIllumInEnvMapMask && bHasEnvmapMask` (`vertexlitgeneric_dx9_helper.cpp:812`). Ours carried the mask with the reflection, so a material with no reflection had neither. For the same reason the light went with the cube on a map that bakes none, and under `mat_specular 0`, which undefines `$envmap` and leaves the mask (`:214-218`).
+*Measured*: 27 of these trees on 5 of 244 maps (`arena_byre`, `cp_dustbowl`, `cp_granary`, `ctf_2fort`, `tr_dustbowl`). It is the one material of TF2's own files that names the mask and the parameter and no `$envmap`.
+
+**Fixed** in `MapAssets` (`MapEnvmapShading.MaskAlone`) and the model shader. *Seen* beside TF2 at that camera: the same green, 127 124 98 in TF2 and 129 126 100 in ours; why ours is that much lighter was not looked into. The other four maps were not compared. Tests: `Resolve_SelfIllumEnvMapMaskAlphaWithNoEnvmap_LightsFromTheMaskAlone`, `DrawModelPose_SelfIllumFromTheMaskWithoutACube_IsTheAlbedo`.
 
 ## B1256 — the wire of a far wooden fence is not drawn (2026-12-29) — OPEN
 
 *Seen* beside TF2 on `pl_upward` (camera -64 -2784 512, 6 43, right of the middle): the frames are there and the wire in them is gone, where TF2 (Direct3D 9) has it as dots. The same fence near by is equal. It is no level of detail: both draw the first. *Not known*: the model, and what its texture's alpha comes to at that distance on either side.
 
-## B1257 — a tower TF2 hides behind closed areaportals is drawn (2026-12-29) — OPEN
+## B1257 — a tower TF2 hides behind closed areaportals is drawn (2026-12-29) — CLOSED 2026-12-29, no fault: the picture was a free camera's
+
+**Why**: the picture was taken with a camera of our own at the recorder's place, and for such a camera no area is asked, by decision (B1214, D246): the bits are of where the recorder stood. *Seen*: the same tick of the same demo with `--first-person` has no tower, as TF2 has none.
+A spot set beside TF2 for what stands behind a doorway has to be taken through the recorder's eyes.
 
 *Seen* beside TF2 on `cp_process_f12` (camera -560 -513 1024, 12 42): `props_spytech/radio_tower001`, a static prop at 864 2920 904, stands over the building in ours and not in TF2.
 *Measured* in TF2: `r_portalsopenall 1` shows it; `r_occlusion 0` and `r_novis 1` do not. So an areaportal closed to that view hides it. *Not known*: which, why it is open in ours, and on how many maps this shows; it may be a rule and not one tower (B1214, B1229).

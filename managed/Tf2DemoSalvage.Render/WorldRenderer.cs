@@ -2081,7 +2081,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 lit = lerp(lit, selfIllumTint.rgb * albedo.rgb, illumMask);
                 lit = SkinShades() ? max(0.0f, lit) : lit;
             }
-            else if (envmapControl.z > 3.5f && surfaceColours.x < 0.5f)
+            else if (abs(envmapControl.z) > 3.5f && surfaceColours.x < 0.5f)
             {
                 // **`$selfillum_envmapmask_alpha`: the mask's alpha lights the surface, past one for a glow** (B720):
                 //   HALF3 selfIllumComponent = g_SelfIllumTint * albedo;
@@ -3201,7 +3201,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// The presence a drawn reflection carries: 2 where it samples <c>$envmapmask</c> at the base's coordinate (the model
     /// shaders), 3 where at its own (the lightmapped ones, carried in the second coordinate, B720), else 1.
     /// </summary>
-    /// <remarks>4: a model mask whose alpha also lights the surface (<c>$selfillum_envmapmask_alpha</c>, B720).</remarks>
+    /// <remarks>
+    /// 4: a model mask whose alpha also lights the surface (<c>$selfillum_envmapmask_alpha</c>, B720). <see cref="WithoutTheCube"/>
+    /// is the same where nothing is reflected.
+    /// </remarks>
     private static float Presence(bool maskedByMaskTexture, bool ownCoordinate = false, bool selfIllumFromAlpha = false) =>
         (maskedByMaskTexture, ownCoordinate, selfIllumFromAlpha) switch
         {
@@ -3210,6 +3213,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             (true, false, true) => 4f,
             (true, false, false) => 2f,
         };
+
+    /// <summary>
+    /// What is left of a <see cref="Presence"/> when no envmap is drawn: -4 for a mask that lights the surface, which asks for
+    /// the mask and not for the cube (<c>vertexlitgeneric_dx9_helper.cpp:812</c>; B1255), else 0.
+    /// </summary>
+    private static float WithoutTheCube(float presence) => MathF.Abs(presence) > 3.5f ? -4f : 0f;
 
     /// <summary>
     /// Materials whose envmap <c>mat_specular 0</c> undefines on their default draw (<see cref="MapEnvmapShading.UndefinedWithoutSpecular"/>);
@@ -4905,14 +4914,17 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A material asking for the map's own cubemap on a map that bakes none reflects
             // nothing, which is what the engine does: with no local cubemap bound the sample has
             // nothing to read. Guarded here rather than in the shader so the flag stays truthful.
-            if (local is not null && assets.PlacedCubemaps.Count == 0)
+            // A mask that lights the surface stands without one (B1255).
+            bool reflectsLocal = local is { MaskAlone: false } && assets.PlacedCubemaps.Count > 0;
+
+            if (local is { SelfIllumFromMaskAlpha: false } && !reflectsLocal)
             {
                 local = null;
             }
 
             MapEnvmapShading? shading = reflection?.Shading ?? local;
 
-            if (local is not null)
+            if (reflectsLocal)
             {
                 _usesLocalCubemap.Add(index);
             }
@@ -4940,6 +4952,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float hasEnvmap = shading is null or { SkinMask: EnvMapMask.Nothing }
                 ? 0f
                 : Presence(shading.Value.MaskedByMaskTexture, shading.Value.MaskAtItsOwnCoordinate, shading.Value.SelfIllumFromMaskAlpha);
+
+            if (reflection is null && !reflectsLocal)
+            {
+                hasEnvmap = WithoutTheCube(hasEnvmap);
+            }
 
             // **`$envmapmask` and `mat_specular 0`** (B720 part 5): the mask is uploaded where some setting samples it, and
             // `envmapControl.z` 2 says this draw does; whether `mat_specular 0` undefines the envmap is read at the bind.
@@ -7797,7 +7814,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             contents[EnvmapPresenceSlot] > 0.5f)
         {
             contents = Scratch(contents);
-            contents[EnvmapPresenceSlot] = 0f;
+            contents[EnvmapPresenceSlot] = WithoutTheCube(contents[EnvmapPresenceSlot]);
         }
 
         // **Mode 5: the error texture is this world face's bump** (B720, `ReadsTheErrorTextureAsItsBump`): the non-bump
@@ -7827,9 +7844,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             contents[CubeReadingSlot] = cubeReading;
         }
 
-        // Bound only for a draw that reads it (presence 2): the shader samples t20 nowhere else, so a stale view in the slot
-        // is never read, and the 122 shipped materials that sample one are all that pay the call.
-        if (contents[EnvmapPresenceSlot] > 1.5f && materialIndex >= 0 && materialIndex < _envmapMasks.Count)
+        // Bound only for a draw that reads it (presence 2 and past it, or -4): the shader samples t20 nowhere else, so a stale
+        // view in the slot is never read, and the 122 shipped materials that sample one are all that pay the call.
+        if (MathF.Abs(contents[EnvmapPresenceSlot]) > 1.5f && materialIndex >= 0 && materialIndex < _envmapMasks.Count)
         {
             BindTexture(context, EnvmapMaskTextureSlot, _envmapMasks[materialIndex]);
         }
