@@ -428,8 +428,51 @@ public sealed partial class EntityModelSet
     internal float[]? AttachmentToWorld(int entity, int number) => AttachmentMatrix(entity, AttachmentPick.Numbered(number));
 
     /// <summary>The attachment's world matrix, 3×4 row-major, for the attachment <paramref name="pick"/> chooses.</summary>
-    private float[]? AttachmentMatrix(int entity, AttachmentPick pick) =>
-        InScene(entity) is not { } prop ? null : BakedAttachmentMatrix(prop, pick) ?? PosedAttachmentMatrix(entity, pick);
+    private float[]? AttachmentMatrix(int entity, AttachmentPick pick) => MatrixOn(InScene(entity), pick);
+
+    private float[]? MatrixOn(SceneProp? held, AttachmentPick pick) =>
+        held is not { } prop ? null : BakedAttachmentMatrix(prop, pick) ?? PosedAttachmentMatrix(prop.EntityIndex, pick);
+
+    /// <inheritdoc/>
+    public (float X, float Y, float Z)? AttachmentPositionOnDemand(int entity, int number) =>
+        MatrixOn(InScene(entity) ?? OnDemand(entity), AttachmentPick.Numbered(number)) is { } at ? (at[3], at[7], at[11]) : null;
+
+    /// <summary>
+    /// An entity by its index, whether or not the frame draws it or a view was handed it, dormant or not; null for one the client does
+    /// not hold. <see cref="MomentScene"/> sets it each frame (B1259).
+    /// </summary>
+    internal Func<int, SceneProp?>? Held { get; set; }
+
+    /// <summary>What <see cref="OnDemand"/> was told this frame, so each entity is asked for once.</summary>
+    private readonly Dictionary<int, SceneProp?> _onDemand = [];
+
+    /// <summary>
+    /// An entity no pass holds, its state brought up to date for this question alone (B1259): `CalcAttachments` calls `SetupBones` of
+    /// whatever is asked (`c_baseanimating.cpp:2088-2094`). **It joins no pass**: what asks for the entities a pass posed is
+    /// answered as before. Null for one the client does not hold, or that is no studio model: `C_BaseEntity::GetAttachment` answers
+    /// its own origin (`c_baseentity.cpp:1916-1921`).
+    /// </summary>
+    private SceneProp? OnDemand(int entity)
+    {
+        if (!_frameProps.TryGetValue(entity, out SceneProp? prop) && !_onDemand.TryGetValue(entity, out prop))
+        {
+            prop = Held?.Invoke(entity);
+            _onDemand[entity] = prop;
+            HoldParents(prop, Held);
+        }
+
+        if (prop is not { Kind: SceneModelKind.Studio, ModelPath.Length: > 0 } || LoadMdl(prop.ModelPath) is null)
+        {
+            return null;
+        }
+
+        if (!StateIsCurrent(entity))
+        {
+            SimulateAhead(prop);
+        }
+
+        return prop;
+    }
 
     /// <summary>
     /// The same on a model baked in its one pose, a rocket's: the engine poses it like any other, so its attachment rides its
@@ -791,7 +834,7 @@ public sealed partial class EntityModelSet
     /// </remarks>
     public System.Numerics.Vector3? HitboxPointNearest(int entity, int number, System.Numerics.Vector3 viewer)
     {
-        if (InScene(entity) is null ||
+        if ((InScene(entity) ?? OnDemand(entity)) is null ||
             !_entities.TryGetValue(entity, out AnimatingEntity? animating) ||
             !_entityModels.TryGetValue(entity, out string? model) ||
             !_frames.TryGetValue(model, out PropModels.ModelFrames? frames) ||

@@ -244,6 +244,7 @@ public sealed partial class EntityModelSet
 
         _frameProps.Clear();
         _frameLacks.Clear();
+        _onDemand.Clear();
         _absolute.Clear();
 
         // Indexed: a `foreach` over the interface boxes an enumerator every frame.
@@ -254,21 +255,25 @@ public sealed partial class EntityModelSet
 
         for (int at = 0; undrawn is not null && at < props.Count; at++)
         {
-            SceneProp? below = props[at];
+            HoldParents(props[at], undrawn);
+        }
+    }
 
-            // Each turn adds an entity or a miss, or ends, so a chain that loops ends too.
-            while (below?.AttachedTo is { } parent && !_frameProps.ContainsKey(parent) && !_frameLacks.Contains(parent))
+    /// <summary>Asks for each entity a prop hangs from, up its chain, that the frame does not hold.</summary>
+    private void HoldParents(SceneProp? below, Func<int, SceneProp?>? undrawn)
+    {
+        // Each turn adds an entity or a miss, or ends, so a chain that loops ends too.
+        while (undrawn is not null && below?.AttachedTo is { } parent && !_frameProps.ContainsKey(parent) && !_frameLacks.Contains(parent))
+        {
+            below = undrawn(parent);
+
+            if (below is null)
             {
-                below = undrawn(parent);
-
-                if (below is null)
-                {
-                    _frameLacks.Add(parent);
-                }
-                else
-                {
-                    _frameProps[parent] = below;
-                }
+                _frameLacks.Add(parent);
+            }
+            else
+            {
+                _frameProps[parent] = below;
             }
         }
     }

@@ -313,6 +313,104 @@ public sealed class MoveChildPlacementConformanceTests
         models.IsPosed(1).ShouldBeFalse();
     }
 
+    /// <summary>
+    /// **A player who is not drawn carries what hangs from him** (B1259): `CalcAbsolutePosition` composes onto the move parent and
+    /// asks nothing of it (`c_baseentity.cpp:4393-4401`). The dead one stands at 199 and the child 2 along: 201. A spectator has no
+    /// class to be drawn as, and stands somewhere all the same. The control: he is not drawn himself.
+    /// </summary>
+    [TestCase(SceneTeams.Red, false, 1)]
+    [TestCase(1, true, null)]
+    public void Pose_AModelHungFromAPlayerWhoIsNotDrawn_IsCarried(int team, bool drawn, int? playerClass)
+    {
+        ScenePlayer player = new(1, 199f, 0f, 0f, team, Health: 0, playerClass, Drawn: drawn);
+        SceneProp child = new(2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: 1);
+
+        EntityModelSet models = new() { Geometry = _ => Baked() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Appearance = new StubAppearance() };
+
+        scene.Build([player], [child], Info());
+        scene.Pose(Info());
+
+        scene.Drawn.Select(prop => prop.EntityIndex).ShouldBe([2]);
+        scene.Instances.Single(model => model.ModelPath == ChildModel).Matrix[12].ShouldBe(201f, 1e-3f);
+    }
+
+    /// <summary>
+    /// **And through an attachment of his** (`:4330-4339`): dead at (100, 200, 300) turned 90, his muzzle stands at (100, 201, 300)
+    /// and the child two past it.
+    /// </summary>
+    [Test]
+    public void Pose_AModelOnTheAttachmentOfAPlayerWhoIsNotDrawn_IsAttachmentTimesLocal()
+    {
+        ScenePlayer player = new(1, 100f, 200f, 300f, SceneTeams.Red, Health: 0, PlayerClass: 1, Yaw: 90f, Drawn: false);
+        SceneProp child = new(2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: 1, AttachmentPoint: 1);
+
+        EntityModelSet models = new() { Geometry = path => path == ChildModel ? Baked() : WithMuzzle() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Appearance = new StubAppearance() };
+
+        scene.Build([player], [child], Info());
+        scene.Pose(Info());
+
+        float[] matrix = scene.Instances.Single().Matrix;
+        (matrix[12], matrix[13], matrix[14]).ShouldBe((100f, 203f, 300f));
+    }
+
+    /// <summary>
+    /// **An item merged onto a player who is not drawn is not drawn either**: `C_BaseAnimating::DrawModel` draws one only when its
+    /// follow's own draw set up bones (`c_baseanimating.cpp:3236-3247`), and holding him for what hangs from him changes none of it.
+    /// </summary>
+    [Test]
+    public void Pose_AnItemMergedOntoAPlayerWhoIsNotDrawn_IsNotDrawn()
+    {
+        ScenePlayer player = new(1, 199f, 0f, 0f, SceneTeams.Red, Health: 0, PlayerClass: 1, Drawn: false);
+        SceneProp item = new(2, ChildModel, SceneModelKind.Studio, new ScenePose(), AttachedTo: 1, BoneMerged: true) { Follows = true };
+
+        EntityModelSet models = new() { Geometry = _ => WithMuzzle() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Appearance = new StubAppearance() };
+
+        scene.Build([player], [item], Info());
+        scene.Pose(Info());
+
+        scene.Instances.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// **An attachment and a hitbox of an entity nobody draws and nothing hangs from** (B1259): `GetAttachment` sets up the bones of
+    /// whatever is asked (`c_baseanimating.cpp:2088-2134`), a dormant entity too, and so does a beam's end on a hitbox
+    /// (`view_beams.cpp:233-257`). It hangs from another such entity, 100 along, and its model was never read: 100 + 99 and one more
+    /// for the muzzle; its box is 2 to 3 along, and the viewer stands past it. The control: an effect that asks what a pass posed
+    /// is told of none.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AttachmentPositionOnDemand_OfAnEntityNobodyDraws_IsItsAttachment(bool dormant)
+    {
+        SceneProp train = new(1, "*7", SceneModelKind.Brush, new ScenePose { X = 100f, RenderMode = RenderModes.None });
+        SceneProp gun = new(3, ParentModel, SceneModelKind.Studio, new ScenePose { X = 99f, RenderMode = RenderModes.None }, AttachedTo: 1);
+
+        EntityModelSet models = new()
+        {
+            Geometry = _ => WithMuzzle() with { Hitboxes = [[new StudioHitbox(0, 0, new(2f, -1f, -1f), new(3f, 1f, 1f), 0x1)]] },
+        };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        MomentInfo info = Info() with
+        {
+            HiddenPropAt = entity => entity switch { 1 => train, 3 => gun, _ => null },
+            EntityDormant = entity => dormant && entity == 3,
+        };
+
+        scene.Build([], [], info);
+        scene.Pose(info);
+
+        models.AttachmentPosition(3, 1).ShouldBeNull();
+        models.HitboxPointNearest(3, 1, new(900f, 0f, 0f)).ShouldBe(new System.Numerics.Vector3(202f, 0f, 0f));
+        models.AttachmentPositionOnDemand(3, 1).ShouldBe((200f, 0f, 0f));
+        models.AttachmentPositionOnDemand(3, 2).ShouldBeNull("it has no such attachment");
+        models.AttachmentPositionOnDemand(1, 1).ShouldBeNull("a brush has none");
+        models.AttachmentPositionOnDemand(8, 1).ShouldBeNull("the client holds no such entity");
+        models.AttachmentPosition(3, 1).ShouldBeNull();
+    }
+
     /// <summary>Each parent the frame lacks is asked for once, whether it is got or not, however many hang from it.</summary>
     [Test]
     public void PlaceFrame_TwoChildrenOfOneParent_AsksForItOnce()

@@ -1954,6 +1954,8 @@ public sealed class BurstEffects
 
         public (float X, float Y, float Z)? AttachmentPosition(int entity, int number) => null;
 
+        public (float X, float Y, float Z)? AttachmentPositionOnDemand(int entity, int number) => null;
+
         public ParticleControlPoint? AttachmentPoint(int entity, int number) => null;
 
         public ParticleControlPoint? AttachmentPoint(int entity, string name) => null;
