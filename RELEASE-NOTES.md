@@ -2,6 +2,7 @@
 
 ## Changes in 0.1.0-beta.78
 
+- **A sentry under a Wrangler has its laser and its shield (B1310).** The beam goes from the gun to what it aims at, and the shield glows round it in his team's color and fades in a second when it goes. No version had any of it. It follows TF2's source and was not compared with TF2 on screen; seen in the viewer on a match of 2026.
 - **A SourceTV demo that lost what some weapons were is mended (B1320).** TF2 quits on such a demo with `GetClassBaseline failed`. The viewer played it but left those weapons out; now it works out what they were from the demo's other weapons, so a Spy has his knife again. File > Save mended copy, or `tf2demosalvage -m`, writes a repaired file. Whether TF2 plays that file is not known: today's TF2 refuses every demo from before July 2023, and the one at hand is older.
 
 ## Changes in 0.1.0-beta.77
@@ -63,7 +64,6 @@
 - **The announcer says who won, and a round starts with its music (B1314).** "Success!", "You failed!", the music of a round's start and end and the sound of a captured point were missing in every version where the server leaves them to the game to play. In a SourceTV demo you hear those of the team you watch, and in free camera neither's, as in TF2.
 - **The chat tells who joins, leaves and changes team (B1313).** So it does who finds an item, who earns an achievement and which server setting changed, each only as `cl_chatfilters` lets it.
 - **Dry stems and other plants no longer shine in the shade (B1317).** On `cp_granary` and other maps some were as bright as in full sun.
-- **A sentry under a Wrangler has its laser and its shield (B1310).** The beam goes from the gun to what it aims at, and the shield glows round it in his team's color and fades in a second when it goes. No version had any of it. It follows TF2's source and was not compared with TF2 on screen; seen in the viewer on a match of 2026.
 - **A dispenser's screen shows its metal (B1315).** It was a black hollow; now the gauge is lit and its needle swings to what is in it, as in TF2.
 - **A Spy's watch shows his cloak (B1318).** In first person its face was empty; now the bars on it, or the pie of the Dead Ringer and the other pocket watches, tell how much is left. The bars were compared with TF2, the pocket watches follow its source.
 - **Fire licks in from the edges of the screen while the recorder burns (B1312).** Compared with TF2 at two moments of one demo: the same fire in the same places.
@@ -1577,7 +1577,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   the panels after a lost wave and a won mission, and Mann vs. Machine's own scoreboard, are missing (B1235);
   with outlines on, what Mannpower and a coach outline has none, and all go for a moment while a jump runs (B1228);
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
-  effects TF2's client makes by itself that are still missing: the Wrangler's laser and shield, the light on a mini-sentry, the glow, charge and fuse of several weapons in hand, the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
+  effects TF2's client makes by itself that are still missing: the light on a mini-sentry, the glow, charge and fuse of several weapons in hand, the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
 - **The HUD (beta.77), open:**
   what is still missing, most of it seen in few demos: a medic's list of callers, the lists on a Spy's disguise kit and an Engineer's build tool, a duel, arena mode, training (B1309, B1310, B1318).
 - **Effects, hats and corpses (beta.72), open:**
