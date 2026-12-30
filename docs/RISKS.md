@@ -48392,6 +48392,14 @@ Here a map's HDR cube is on the device in its one largest level at every `mat_pi
 *Read*, not seen: a move child is composed onto `GetAbsAngles()` of its parent (`c_baseentity.cpp:4396-4401`), which for a player other than the local one stay zero, since his send table leaves `m_angRotation` out (`tf_player.cpp:773`). Here the player's prop has the angles he is drawn at (`m_angRender`), and its children take those, whether he is drawn or not.
 One at an attachment, as the flag on a carrier's back, goes by his bones and is right. *Not known*: whether anything hangs from a player at none.
 
+## B1300 — in a demo older than July 2010 a shot or an explosion is taken for another weapon's (2026-12-30) — FIXED 2026-12-30 (branch `fix/b1300-old-weapon-numbers`)
+
+Found by the review of B1299 (Sonnet) as a suspicion, and *measured*: `ETFWeaponType` (`tf_shareddefs.h:405-524`) had four orders. A rocket launcher is 21 in demos of 2007 and 2008, 23 in July 2009, 22 from January 2010; a scattergun 15, 17 and 16; a pipe 49, 53, 52 and, from July 2010, 53 again. The numbers are `weaponid` beside `weapon` in `player_death` of 25 demos,
+and the lists of 2007, 2008, 2011 and 2013 were *read* in those clients' own `g_aWeaponNames`, whose order is the numbers'.
+So `TFExplosionCallback` (`tf_fx_explosions.cpp:45-59`) looked a rocket of 2008 up as the tranquilizer gun, which has no script, and gave it the plain blast and sound; a volley of 2008 was the pyro's shotgun and not the scattergun, with that script's pellets, and a minigun a sniper rifle. *Read*, not seen or heard in a film of the old client.
+**Fixed**: `WeaponNumbers` tells a demo's order by the server classes its schema has, since each weapon that came in the middle of the list came with one: `CTFBat_Wood`, `CTFStunBall`, `CTFProjectile_Jar`, `CTFProjectile_JarMilk`. The host gives a temp entity and an event the number of now as they come. One more stood before the knife in July 2009 and not in January 2010, which no class tells; it is taken to have gone as
+`CTFSword` came (*interpolated*: no demo between is at hand). Tests: `WeaponNumbersConformanceTests`. *Not looked for*: other lists numbered anew, such as conditions and custom kills.
+
 ## B1299 — in a demo older than July 2010 a sentry is taken for a sapper, and a teleporter's exit for a sentry (2026-12-30) — FIXED 2026-12-30 (branch `fix/b1299-old-objects`)
 
 *Seen* on `pyro.dem` of 2008 beside its copy converted to today's TF2 (B1297), tick 4000: over a sentry stood "built by Eljay" in the one and "Sentry Gun built by Eljay" in the other.

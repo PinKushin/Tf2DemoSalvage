@@ -1876,9 +1876,12 @@ public sealed partial class EntityState
     /// In `DT_BuilderLocalData`, which `SendProxy_SendLocalWeaponDataTable` sends to the owner alone
     /// (`tf_weapon_builder.cpp:32-40`): every other builder stays at its constructor's `BUILDER_INVALID_OBJECT`.
     /// </remarks>
-    public int? ObjectType() => Integer("DT_BuilderLocalData.m_iObjectType") is { } sent && HasOldObjectNumbers
-        ? ObjectNumbers.Now(sent).Type
-        : Integer("DT_BuilderLocalData.m_iObjectType");
+    public int? ObjectType()
+    {
+        int? sent = Integer("DT_BuilderLocalData.m_iObjectType");
+
+        return sent is { } old && HasOldObjectNumbers ? ObjectNumbers.Now(old).Type : sent;
+    }
 
     /// <summary>What a building is, `m_iObjectType` and `m_iObjectMode`, as TF2 numbers them now.</summary>
     /// <returns>Both; 0 for one that is unsent.</returns>

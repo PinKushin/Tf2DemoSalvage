@@ -1,6 +1,7 @@
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -26,9 +27,20 @@ public sealed class ObjectNumbersConformanceTests
         SceneBuilding sentry = played.BuildingsAt(100).ShouldHaveSingleItem();
         (sentry.ObjectType, sentry.ObjectMode).ShouldBe((SceneBuilding.Sentrygun, old ? 0 : 1));
 
-        if (old)
-        {
-            played.AtTheEnd().HudHeard.Events.Single(static heard => heard.Name == "object_destroyed").GetInt("objecttype").ShouldBe(SceneBuilding.Sentrygun);
-        }
+        // Said to be 3 in both: a sentry then, a sapper now.
+        played.AtTheEnd().HudHeard.Events.Single(static heard => heard.Name == "object_destroyed").GetInt("objecttype")
+            .ShouldBe(old ? SceneBuilding.Sentrygun : SceneBuilding.Sapper);
+    }
+
+    /// <summary>What an engineer's builder holds, which its owner alone is sent.</summary>
+    [TestCase(true, SceneBuilding.Sentrygun)]
+    [TestCase(false, SceneBuilding.Sapper)]
+    public void ObjectType_OfABuilder_IsTodays(bool old, int expected)
+    {
+        EntityStateTable table = new(EntityBaselines.None) { HasOldObjectNumbers = old };
+        FlatProperty kind = new(new SendProperty(SendPropType.Int, "m_iObjectType", 0, string.Empty, 0f, 0f, 8, 0), "DT_BuilderLocalData", null);
+        table.Apply(new DecodedEntity(9, 4, 1, EntityUpdateType.Enter, [new DecodedProperty(0, kind, PropertyValue.FromInt(3))]));
+
+        table.All.ShouldHaveSingleItem().ObjectType().ShouldBe(expected);
     }
 }

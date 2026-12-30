@@ -22,7 +22,7 @@ public static class ObjectNumbers
     {
         ArgumentNullException.ThrowIfNull(schema);
 
-        return schema.Tables.FirstOrDefault(static table => table.Name == "DT_BaseObject") is { } objects
+        return schema.FindTable("DT_BaseObject") is { } objects
             && !objects.Properties.Any(static property => property.Name == "m_iObjectMode");
     }
 
@@ -40,8 +40,10 @@ public static class ObjectNumbers
 
     /// <summary>What an event of a demo with old numbers says, with the new one of the object it is about.</summary>
     /// <param name="said">Its values.</param>
-    /// <returns>Them; the same ones for an event about no object.</returns>
-    /// <remarks>`object_destroyed` alone names one by `objecttype` (modevents.res).</remarks>
+    /// <returns>Them; the same ones for an event without `objecttype`.</returns>
+    /// <remarks>
+    /// `object_destroyed`, `object_removed` and `object_detonated` have that. Those of building, carrying and sapping name it by `object`, and nothing here reads them.
+    /// </remarks>
     internal static IReadOnlyDictionary<string, object?> Now(IReadOnlyDictionary<string, object?> said) =>
         said.TryGetValue("objecttype", out object? sent) && sent is IConvertible number
             ? new Dictionary<string, object?>(said) { ["objecttype"] = (short)Now(number.ToInt32(CultureInfo.InvariantCulture)).Type }

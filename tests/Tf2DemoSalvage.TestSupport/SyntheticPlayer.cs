@@ -3025,10 +3025,10 @@ internal static class SyntheticPlayer
     /// delta ten ticks later carries the demo past it: a new object at a reused index.
     /// </param>
     /// <returns>A demo's bytes.</returns>
-    /// <param name="old">Whether objects have no mode and a sentry is 3, as before July 2010 (B1299); one is then said to be destroyed as well.</param>
-    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null, bool old = false)
+    /// <param name="old">Whether objects have no mode and a sentry is 3, as before July 2010 (B1299); where it is said at all one is also said to be destroyed, as 3.</param>
+    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null, bool? old = null)
     {
-        string mode = old ? "m_iNoMode" : "m_iObjectMode";
+        string mode = old == true ? "m_iNoMode" : "m_iObjectMode";
         const int BuilderClassId = PlayerClassId;
         const int SentrygunClassId = 1;
         DemoSchema baseline = Schema(OriginTable.NonLocal);
@@ -3084,7 +3084,7 @@ internal static class SyntheticPlayer
                 ["m_iHealth"] = PropertyValue.FromInt(111),
                 ["m_iMaxHealth"] = PropertyValue.FromInt(150),
                 ["m_bHasSapper"] = PropertyValue.FromInt(1),
-                ["m_iObjectType"] = PropertyValue.FromInt(old ? 3 : 2), // OBJ_SENTRYGUN
+                ["m_iObjectType"] = PropertyValue.FromInt(old == true ? 3 : 2), // OBJ_SENTRYGUN
                 ["m_bBuilding"] = PropertyValue.FromInt(1),
                 ["m_bPlacing"] = PropertyValue.FromInt(0),
                 ["m_bCarried"] = PropertyValue.FromInt(1),
@@ -3142,7 +3142,7 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, again.Tick + 10, Snapshot([], again.Tick)));
         }
 
-        if (old)
+        if (old is not null)
         {
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol, 101,

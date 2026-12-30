@@ -1261,6 +1261,7 @@ public sealed partial class DemoHost : IDisposable
 
         FiredTick = tick;
         EntityStateTable table = _table;
+        effect = table.Weapons.Now(effect);
         ClientEntityList entities = Entities;
         Effects.Record(
             name,
@@ -2744,7 +2745,7 @@ public sealed partial class DemoHost : IDisposable
 
             case GameEventMessage { Name: { } eventName } fired:
                 _rosterAtEvent ??= new Dictionary<int, PlayerInfo>(_roster);
-                SceneGameEvent heard = new(tick, eventName, _table is { HasOldObjectNumbers: true } ? ObjectNumbers.Now(fired.Values) : fired.Values, _rosterAtEvent)
+                SceneGameEvent heard = new(tick, eventName, Today(fired.Values), _rosterAtEvent)
                 {
                     Read = _reads,
                     Vision = RenderVision.Vision,
@@ -2885,12 +2886,25 @@ public sealed partial class DemoHost : IDisposable
         }
     }
 
+    /// <summary>What an event says, with what it names by a number as TF2 numbers it now (B1299, B1300).</summary>
+    private IReadOnlyDictionary<string, object?> Today(IReadOnlyDictionary<string, object?> said)
+    {
+        if (_table is not { } table)
+        {
+            return said;
+        }
+
+        said = table.Weapons.Now(said);
+
+        return table.HasOldObjectNumbers ? ObjectNumbers.Now(said) : said;
+    }
+
     /// <summary>`dem_datatables`: the schema, the decoder, the table and the client entities, then any early baselines.</summary>
     private void ReadDataTables(DemoCommand command)
     {
         DemoSchema schema = SendTableParser.Parse(command.Payload.Span, _state.NetworkProtocol);
         _decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
-        _table = new EntityStateTable(_decoder) { HasOldObjectNumbers = ObjectNumbers.AreOld(schema) };
+        _table = new EntityStateTable(_decoder) { HasOldObjectNumbers = ObjectNumbers.AreOld(schema), Weapons = WeaponNumbers.Of(schema, _state.NetworkProtocol) };
         _cameras = new PointCameraFeed();
         _occluders = new OccluderFeed();
         _table.Clock.IntervalPerTick = IntervalPerTick;
