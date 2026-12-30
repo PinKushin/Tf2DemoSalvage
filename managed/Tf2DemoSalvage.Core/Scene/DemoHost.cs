@@ -2744,7 +2744,7 @@ public sealed partial class DemoHost : IDisposable
 
             case GameEventMessage { Name: { } eventName } fired:
                 _rosterAtEvent ??= new Dictionary<int, PlayerInfo>(_roster);
-                SceneGameEvent heard = new(tick, eventName, fired.Values, _rosterAtEvent)
+                SceneGameEvent heard = new(tick, eventName, _table is { HasOldObjectNumbers: true } ? ObjectNumbers.Now(fired.Values) : fired.Values, _rosterAtEvent)
                 {
                     Read = _reads,
                     Vision = RenderVision.Vision,
@@ -2890,7 +2890,7 @@ public sealed partial class DemoHost : IDisposable
     {
         DemoSchema schema = SendTableParser.Parse(command.Payload.Span, _state.NetworkProtocol);
         _decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
-        _table = new EntityStateTable(_decoder);
+        _table = new EntityStateTable(_decoder) { HasOldObjectNumbers = ObjectNumbers.AreOld(schema) };
         _cameras = new PointCameraFeed();
         _occluders = new OccluderFeed();
         _table.Clock.IntervalPerTick = IntervalPerTick;

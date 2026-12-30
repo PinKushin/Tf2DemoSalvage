@@ -3025,8 +3025,10 @@ internal static class SyntheticPlayer
     /// delta ten ticks later carries the demo past it: a new object at a reused index.
     /// </param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null)
+    /// <param name="old">Whether objects have no mode and a sentry is 3, as before July 2010 (B1299); one is then said to be destroyed as well.</param>
+    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null, bool old = false)
     {
+        string mode = old ? "m_iNoMode" : "m_iObjectMode";
         const int BuilderClassId = PlayerClassId;
         const int SentrygunClassId = 1;
         DemoSchema baseline = Schema(OriginTable.NonLocal);
@@ -3041,7 +3043,7 @@ internal static class SyntheticPlayer
                     UnsignedInt("m_iObjectType", bits: 8), UnsignedInt("m_bBuilding", bits: 1), UnsignedInt("m_bPlacing", bits: 1),
                     UnsignedInt("m_bCarried", bits: 1), UnsignedInt("m_bMiniBuilding", bits: 1), UnsignedInt("m_bDisabled", bits: 1),
                     UnsignedInt("m_hBuilder", bits: 21), UnsignedInt("m_iUpgradeLevel", bits: 3), UnsignedInt("m_iUpgradeMetal", bits: 10),
-                    UnsignedInt("m_iUpgradeMetalRequired", bits: 10), UnsignedInt("m_iObjectMode", bits: 2),
+                    UnsignedInt("m_iUpgradeMetalRequired", bits: 10), UnsignedInt(mode, bits: 2),
                     UnsignedInt("m_bDisposableBuilding", bits: 1), NoScaleFloat("m_flPercentageConstructed"),
                     VectorXy("m_vecOrigin", bits: 32), Float("m_vecOrigin[2]", low: -16384f, high: 16384f, bits: 32),
                     Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"),
@@ -3082,7 +3084,7 @@ internal static class SyntheticPlayer
                 ["m_iHealth"] = PropertyValue.FromInt(111),
                 ["m_iMaxHealth"] = PropertyValue.FromInt(150),
                 ["m_bHasSapper"] = PropertyValue.FromInt(1),
-                ["m_iObjectType"] = PropertyValue.FromInt(2), // OBJ_SENTRYGUN
+                ["m_iObjectType"] = PropertyValue.FromInt(old ? 3 : 2), // OBJ_SENTRYGUN
                 ["m_bBuilding"] = PropertyValue.FromInt(1),
                 ["m_bPlacing"] = PropertyValue.FromInt(0),
                 ["m_bCarried"] = PropertyValue.FromInt(1),
@@ -3094,7 +3096,7 @@ internal static class SyntheticPlayer
                 ["m_iUpgradeLevel"] = PropertyValue.FromInt(3),
                 ["m_iUpgradeMetal"] = PropertyValue.FromInt(197),
                 ["m_iUpgradeMetalRequired"] = PropertyValue.FromInt(200),
-                ["m_iObjectMode"] = PropertyValue.FromInt(1),
+                [mode] = PropertyValue.FromInt(1),
                 ["m_bDisposableBuilding"] = PropertyValue.FromInt(1),
                 ["m_flPercentageConstructed"] = PropertyValue.FromFloat(0.75f),
                 ["m_vecOrigin"] = PropertyValue.FromVectorXY(x, -64.25f),
@@ -3138,6 +3140,14 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol, again.Tick, Snapshot([Sentry(again.X) with { SerialNumber = 56 }], 100)));
             commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, again.Tick + 10, Snapshot([], again.Tick)));
+        }
+
+        if (old)
+        {
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 101,
+                new GameEventListMessage([new GameEventDefinition(1, "object_destroyed", [new GameEventField("objecttype", GameEventValueType.Short)])]),
+                new GameEventMessage(1, "object_destroyed", new Dictionary<string, object?> { ["objecttype"] = (short)3 })));
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);

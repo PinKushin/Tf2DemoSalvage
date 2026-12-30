@@ -48392,6 +48392,13 @@ Here a map's HDR cube is on the device in its one largest level at every `mat_pi
 *Read*, not seen: a move child is composed onto `GetAbsAngles()` of its parent (`c_baseentity.cpp:4396-4401`), which for a player other than the local one stay zero, since his send table leaves `m_angRotation` out (`tf_player.cpp:773`). Here the player's prop has the angles he is drawn at (`m_angRender`), and its children take those, whether he is drawn or not.
 One at an attachment, as the flag on a carrier's back, goes by his bones and is right. *Not known*: whether anything hangs from a player at none.
 
+## B1299 — in a demo older than July 2010 a sentry is taken for a sapper, and a teleporter's exit for a sentry (2026-12-30) — FIXED 2026-12-30 (branch `fix/b1299-old-objects`)
+
+*Seen* on `pyro.dem` of 2008 beside its copy converted to today's TF2 (B1297), tick 4000: over a sentry stood "built by Eljay" in the one and "Sentry Gun built by Eljay" in the other.
+*Measured* with the text output over demos of 2008 to 2010: an entrance is 1 and an exit 2, a sentry 3 and a sapper 4 in `pyro`, `power` and `auto-20090715-1926-pl_badwater`, in the entities and in `object_destroyed`; in `auto-20101109-2141-cp_badlands` a sentry is 2, as in `ObjectType_t` now (`tf_shareddefs.h:1366-1376`). Both of the last have protocol 15.
+What tells them apart is `m_iObjectMode`, which came with today's numbers: a teleporter is one object in two modes since. So a destroyed sentry was a "Sapper" among the kills, a destroyed exit a "Sentry Gun", and an engineer who recorded carried a sapper's model as he built a sentry (*read*, not seen).
+**Fixed**: `ObjectNumbers` gives a building, a builder's object and the event the number of now where the schema has no such mode. TF2 of today would show the wrong ones, as it cannot play these demos; the old client's own is what is followed (D288). Tests: `ObjectNumbersConformanceTests`. *Not looked for*: other lists that were numbered anew.
+
 ## B1298 — in a mended demo a player who was there before the recording began has no name (2026-12-30) — FIXED 2026-12-30 (branch `fix/b1298-names`), above Valve
 
 **Fixed** (D309): `DemoRosters` puts whoever dies in a recording into his slot of the player list, by the user ID and entity of `player_death`. His name is the server log's, a file beside the demo of its name ending in `.log`, where it has five kills in a row with the recording: the file is of two servers with user IDs of their own. Without one he is `Unknown` and his number.

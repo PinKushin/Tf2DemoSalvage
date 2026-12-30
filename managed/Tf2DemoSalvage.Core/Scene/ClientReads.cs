@@ -164,12 +164,14 @@ internal static partial class ClientReads
             .Concat(entities.OfClass(DispenserClass))
             .Concat(entities.OfClass(TeleporterClass)))
         {
+            (int type, int mode) = building.BuildingType();
+
             (buildings ??= []).Add(new SceneBuilding(building.EntityIndex)
             {
                 Health = building.Integer("DT_BaseObject.m_iHealth") ?? 0,
                 MaxHealth = building.Integer("DT_BaseObject.m_iMaxHealth") ?? 0,
-                ObjectType = building.Integer("DT_BaseObject.m_iObjectType") ?? 0,
-                ObjectMode = building.Integer("DT_BaseObject.m_iObjectMode") ?? 0,
+                ObjectType = type,
+                ObjectMode = mode,
                 Team = building.Integer("DT_BaseEntity.m_iTeamNum"),
                 BuilderEntityIndex = EntityState.Slot(building.Integer("DT_BaseObject.m_hBuilder")),
                 Sapped = building.Integer("DT_BaseObject.m_bHasSapper") is > 0,
