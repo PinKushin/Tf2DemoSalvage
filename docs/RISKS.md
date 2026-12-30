@@ -48460,6 +48460,22 @@ the same for all five. So it is five times one splash, louder than TF2's five.
 **Fixed**: the splashes of a frame draw one after another from one stream (`Frame_ACorpseThatFallsIntoWater_SplashesFiveTimesEachItsOwn`). *Not looked at*: any
 other script that one entity emits twice in a tick. *Not listened to.*
 
+## B1310 — effects TF2's client makes by itself: the ones still missing (2026-12-30) — OPEN
+
+From a list of every quoted name in the client's and shared sources of `source-sdk-2013` that a shipped `.pcf` defines, less those our sources name (B1308
+made the commonest). Each is *read* as to where it is made and not further:
+- the Wrangler's laser, whose end is a trace a frame, and its shield, a model that fades and a glow (`c_obj_sentrygun.cpp:247-360`, `:405-455`); the light
+  that turns on a mini-sentry (`cart_flashinglight`, `:372-392`);
+- a medic's panel of callers and his automatic ones (`tf_hud_mediccallers.cpp`, `tf_weapon_medigun.cpp:2497-2560`);
+- the bubble over one who waits for a taunt partner (`speech_taunt_*`, `c_tf_player.cpp:8230-8262`), over a fallen player to be revived in Mann vs. Machine
+  (`speech_revivecall`, `tf_revive.cpp`), a duel's and a birthday's marks (`:5455-5503`);
+- weapons in hand: the Cow Mangler's idle, charge and muzzle, the Loose Cannon's fuse, the Thermal Thruster, the Hot Hand, the burning arrow on the
+  Huntsman's string, the Machina's charge, the Manmelter, the Short Circuit;
+- what a dropped weapon drains with (`drain_effect`), Pass Time's beam, a robot engineer's teleporter nest;
+- Halloween's: gifts, souls, spells, and the three bosses.
+
+*Not in the list*: what the server sends by name, which any demo carries, and Pyrovision's other names for all of them (not built).
+
 ## B1305 — Halloween's dead: a zombie blown to pieces, and the Bombinomicon's blast (2026-12-30) — OPEN
 
 *Read*, while B1303 was built; nothing here does either, and no demo at hand has been looked through for them.
