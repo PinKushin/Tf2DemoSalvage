@@ -14,69 +14,102 @@ namespace Tf2DemoSalvage.Core.Tests.Container;
 public sealed class DemoRostersTests
 {
     /// <summary>
-    /// A server's log has each player as `"name&lt;user ID&gt;&lt;Steam ID&gt;&lt;team&gt;"`, two in a line where one kills another; the last name he had is his. The console and a chat
-    /// line that imitates one are nobody.
+    /// A server's log has each player as `"name&lt;user ID&gt;&lt;Steam ID&gt;&lt;team&gt;"`, two in a line where one kills another; the last name he had is his. The console is
+    /// nobody, and a chat line that has the like of one in it names its speaker alone.
     /// </summary>
     [Test]
-    public void PlayersOf_AServersLog_HasEachByHisUserId()
+    public void Parse_AServersLog_HasEachByHisUserIdAndWhoKilledWhom()
     {
-        IReadOnlyDictionary<int, DemoRosters.Logged> players = DemoRosters.PlayersOf(
+        DemoRosters.ServerLog log = DemoRosters.Parse(
         [
             """L 08/25/2012 - 20:18:10: "Old name<71><STEAM_0:1:1234><Red>" joined team "Red" """,
             """L 08/25/2012 - 20:19:10: "qn. <3 Greg<78><[U:1:99]><Blue>" killed "New name<71><STEAM_0:1:1234><Red>" with "scattergun" (attacker_position "1 2 3") """,
-            """L 08/25/2012 - 20:19:11: "Console<0><Console><Console>" say "a<5><b>" """,
+            """L 08/25/2012 - 20:19:11: "Console<0><Console><Console>" say "hello" """,
             """L 08/25/2012 - 20:19:12: "Bot01<80><BOT><Red>" changed role to "scout" """,
+            """L 08/25/2012 - 20:19:13: "Jester<81><STEAM_0:0:5><Red>" say "Fake<78><STEAM_0:0:9><Blue>" """,
+            """L 08/25/2012 - 20:19:14: "Jester<81><STEAM_0:0:5><Red>" say "x" killed "Fake<71><STEAM_0:0:9><Blue>" """,
+            """L 08/25/2012 - 20:19:15: World triggered "Round_Start" """,
         ]);
 
-        players.OrderBy(static player => player.Key).Select(static player => (player.Key, player.Value.Name, player.Value.SteamId)).ShouldBe(
-            [(71, "New name", "STEAM_0:1:1234"), (78, "qn. <3 Greg", "[U:1:99]"), (80, "Bot01", "BOT")]);
+        log.Players.OrderBy(static player => player.Key).Select(static player => (player.Key, player.Value.Name, player.Value.SteamId)).ShouldBe(
+            [(71, "New name", "STEAM_0:1:1234"), (78, "qn. <3 Greg", "[U:1:99]"), (80, "Bot01", "BOT"), (81, "Jester", "STEAM_0:0:5")]);
+        log.Kills.ShouldBe([(78, 71)]);
+    }
+
+    /// <summary>What the log beside the demo is.</summary>
+    public enum Beside
+    {
+        /// <summary>None.</summary>
+        Nothing,
+
+        /// <summary>The second server's.</summary>
+        Its,
+
+        /// <summary>One with the same user IDs and other kills.</summary>
+        AnothersMatch,
+
+        /// <summary>The second server's, held by a program that lets nobody read.</summary>
+        Locked,
     }
 
     /// <summary>
-    /// Behind a join: who dies was there before and is told by his user ID, in his slot; one who connected first is left to the demo, and so is the first recording. With a
-    /// log he has its name and account, without one a number.
+    /// Behind a join: who dies was there before and is told by his user ID, in his slot; one who connected first is left to the demo, and so is the first recording. With its
+    /// server's log he has its name and account, else a number: a log with other kills is another match's, and one that cannot be read is as none.
     /// </summary>
-    [TestCase(false)]
-    [TestCase(true)]
-    public void OpenRead_TwoRecordingsRunTogether_NamesWhoDiesInTheSecond(bool log)
+    [TestCase(Beside.Nothing)]
+    [TestCase(Beside.Its)]
+    [TestCase(Beside.AnothersMatch)]
+    [TestCase(Beside.Locked)]
+    public void OpenRead_TwoRecordingsRunTogether_NamesWhoDiesInTheSecond(Beside beside)
     {
         const string Other = "another server";
         byte[] first = Match("former server", "Alice", packets: 700, first: 4, static packet => packet == 9 ? [Events, Death(3, 2)] : []);
         byte[] second = Match(Other, "Bob", packets: 500, first: 5000, static packet => packet switch
         {
             400 => [Events, Connect("Carol", 4, 90)],
-            410 => [Events, Death(90, 5)],
-            420 => [Events, Death(71, 3)],
-            430 => [Events, Death(78, 8)],
+            410 => [Events, Death(90, 5, 71)],
+            420 => [Events, Death(71, 3, 78)],
+            430 => [Events, Death(78, 8, 71)],
             440 => [Events, Death(99, 3)],
+            450 => [Events, Death(98, 4000)],
             _ => [],
         });
         string folder = Directory.CreateTempSubdirectory("roster").FullName;
 
         try
         {
-            string path = Path.Combine(folder, "match.dem");
+            string path = Path.Combine(folder, "match.dem"), logPath = Path.Combine(folder, "match.log");
             File.WriteAllBytes(path, [.. first[..Seam], .. second[Seam..]]);
             _ = DemoFile.ReadAllBytes(path, out DemoMend? before);
             before.ShouldNotBeNull().Unknown.ShouldBe(2, "the control, and the first look, which is kept");
 
-            if (log)
+            if (beside != Beside.Nothing)
             {
-                File.WriteAllText(Path.Combine(folder, "match.log"), """L 08/25/2012 - 20:18:10: "Greg<71><STEAM_0:1:1234><Red>" joined team "Red" """);
+                string victim = beside == Beside.AnothersMatch ? "Dan<12><BOT><Blue>" : "Greg, whose name goes on and on é<71><STEAM_0:1:1234><Red>";
+                File.WriteAllLines(logPath,
+                [
+                    $"""L 08/25/2012 - 20:18:10: "Hank<78><BOT><Blue>" killed "{victim}" with "scattergun" """,
+                    $"""L 08/25/2012 - 20:18:11: "{victim}" killed "Hank<78><BOT><Blue>" with "scattergun" """,
+                ]);
             }
 
+            using FileStream? hold = beside == Beside.Locked ? new FileStream(logPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null;
             byte[] read = DemoFile.ReadAllBytes(path, out DemoMend? mend);
-            (mend.ShouldNotBeNull().Unknown, mend.FromLog).ShouldBe(log ? (1, 1) : (2, 0));
+            bool named = beside == Beside.Its;
+            (mend.ShouldNotBeNull().Unknown, mend.FromLog).ShouldBe(named ? (0, 2) : (2, 0));
             List<DemoCommand> commands = [.. DemoCommandReader.Read(read.AsMemory(DemoHeader.SizeBytes))];
 
             Dictionary<int, PlayerInfo> players = [];
             RosterBuilder.Replace(
                 DemoStringTables.Read(commands.Last(static command => command.Type == DemoCommandType.StringTables).Payload.Span).Single().Entries, players);
-            players.Values.OrderBy(static player => player.EntityIndex).Select(static player => (player.EntityIndex, player.Name, player.UserId, player.SteamId, player.FriendsId)).ShouldBe(
+
+            // 31 bytes of a name, and no part of a letter.
+            players.Values.OrderBy(static player => player.EntityIndex)
+                .Select(static player => (player.EntityIndex, player.Name, player.UserId, player.SteamId, player.FriendsId, player.IsBot)).ShouldBe(
             [
-                (1, "SourceTV", 0, string.Empty, 0u),
-                log ? (3, "Greg", 71, "STEAM_0:1:1234", 2469u) : (3, "Unknown 3", 71, string.Empty, 0u),
-                (8, "Unknown 8", 78, string.Empty, 0u),
+                (1, "SourceTV", 0, string.Empty, 0u, false),
+                named ? (3, "Greg, whose name goes on and on", 71, "STEAM_0:1:1234", 2469u, false) : (3, "Unknown 3", 71, string.Empty, 0u, false),
+                named ? (8, "Hank", 78, "BOT", 0u, true) : (8, "Unknown 8", 78, string.Empty, 0u, false),
             ]);
 
             // The ticks behind the longer list stand where they belong.
@@ -102,7 +135,7 @@ public sealed class DemoRostersTests
         using MemoryStream told = new(SyntheticDemo.AsRecorded(
             SyntheticDemo.DefaultProtocol,
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1, Events, Death(71, 3))));
-        DemoMend named = mend.Named(told, new Dictionary<int, DemoRosters.Logged>());
+        DemoMend named = mend.Named(told, DemoRosters.ServerLog.None);
         List<DemoCommand> with = Read(named, damaged, out int longer);
 
         with.Count.ShouldBe(without.Count + 1);

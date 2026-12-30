@@ -333,6 +333,7 @@ public static class Program
         writer.WriteLine("                          (default: the summary plus a per-command listing)");
         writer.WriteLine();
         writer.WriteLine("  -m, --mend              write a mended copy of a damaged demo to a new file (needs -o)");
+        writer.WriteLine("                          (the match's server log beside it, demo.log for demo.dem, names its players)");
         writer.WriteLine();
         writer.WriteLine("  -e, --entities          expand entity snapshots into properties (trace only)");
         writer.WriteLine("      --entity-limit <n>  expand only the first n snapshots; implies -e");

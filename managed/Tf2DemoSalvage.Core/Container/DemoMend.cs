@@ -124,20 +124,21 @@ public sealed class DemoMend
 
     /// <summary>The same repair with those in its player lists who were there before (B1298).</summary>
     /// <param name="mended">The demo as this reads it.</param>
-    /// <param name="logged">The players a server's log names.</param>
+    /// <param name="log">The server's log.</param>
     /// <returns>It.</returns>
-    internal DemoMend Named(Stream mended, IReadOnlyDictionary<int, DemoRosters.Logged> logged)
+    internal DemoMend Named(Stream mended, DemoRosters.ServerLog log)
     {
         byte[] head = new byte[DemoHeader.SizeBytes];
         mended.ReadExactly(head);
-        IReadOnlyList<IReadOnlyDictionary<int, int>> there =
-            DemoRosters.There(DemoCommandReader.Read(mended), (ushort)DemoHeader.Parse(head).NetworkProtocol);
+        IReadOnlyList<DemoRosters.Recording> recordings =
+            DemoRosters.RecordingsOf(DemoCommandReader.Read(mended), (ushort)DemoHeader.Parse(head).NetworkProtocol);
 
         // The first recording's own list stands where only what is behind it was mended. Behind a mended start a block of its own follows the tables.
-        bool started = Missing != 0 && there[0].Count > 0;
-        int[] users = [.. there.Skip(Missing != 0 ? 0 : 1).SelectMany(static players => players.Values)];
+        bool started = Missing != 0 && recordings[0].There.Count > 0;
+        DemoRosters.Recording[] listed = [.. recordings.Skip(Missing != 0 ? 0 : 1)];
+        int there = listed.Sum(static recording => recording.There.Count);
 
-        if (users.Length == 0)
+        if (there == 0)
         {
             return this;
         }
@@ -147,7 +148,9 @@ public sealed class DemoMend
             if (own > 0)
             {
                 int at = DemoCommandReader.CommandHeaderBytes + LengthBytes;
-                return DemoJoins.Tables(DemoRosters.With(bytes[at..], there[own], logged), BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(1)));
+                return own < recordings.Count
+                    ? DemoJoins.Tables(DemoRosters.With(bytes[at..], recordings[own], log), BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(1)))
+                    : bytes;
             }
 
             if (!started)
@@ -155,14 +158,20 @@ public sealed class DemoMend
                 return bytes;
             }
 
-            byte[] start = [.. bytes, .. DemoJoins.Tables(DemoRosters.With(_roster, there[0], logged), 0)];
+            byte[] start = [.. bytes, .. DemoJoins.Tables(DemoRosters.With(_roster, recordings[0], log), 0)];
             Span<byte> length = start.AsSpan(SignonLengthOffset, LengthBytes);
             BinaryPrimitives.WriteInt32LittleEndian(length, BinaryPrimitives.ReadInt32LittleEndian(length) + start.Length - bytes.Length);
             return start;
         });
 
-        int known = users.Count(logged.ContainsKey);
-        return new DemoMend(pieces, Missing, Joins, _roster) { FromLog = known, Unknown = users.Length - known };
+        int known = listed.Sum(recording => recording.There.Values.Count(log.Of(recording).ContainsKey));
+
+        if (known == 0 && log.Players.Count > 0)
+        {
+            Diagnostics.DecodeLog.Lost("roster", "the server log beside the demo has not its kills, so it is another match's and names nobody");
+        }
+
+        return new DemoMend(pieces, Missing, Joins, _roster) { FromLog = known, Unknown = there - known };
     }
 
     /// <summary>Looks for the damage and its repair.</summary>

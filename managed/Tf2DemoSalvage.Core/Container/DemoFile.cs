@@ -38,7 +38,7 @@ public static class DemoFile
         if (mend is not null)
         {
             using Stream mended = OpenRead(path, mend);
-            mend = mend.Named(mended, DemoRosters.LoggedBeside(full));
+            mend = mend.Named(mended, DemoRosters.LogBeside(full));
         }
 
         s_last = look with { Mend = mend };

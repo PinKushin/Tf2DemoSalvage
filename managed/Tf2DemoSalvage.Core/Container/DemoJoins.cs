@@ -100,8 +100,9 @@ internal static class DemoJoins
             bool again = seam < began;
 
             // A recording that is damaged without another in it has no seam before the damage, or packets of its own behind it, their ticks going on: it ends at the
-            // damage, as in TF2 (B1293). So does one damaged before its first packet, whose load data is not whole.
-            if (frames == 0 || (again && joins == 0) || joins == MostJoins ||(!again && walked.Exists(command => command.At >= seam && command.GoesOn)) || Next(file, again ? at + 1 : seam) is not { } next)
+            // damage, as in TF2 (B1293). So does one damaged before its first packet, whose load data is not whole. Damaged within a packet of a seam it is taken
+            // for two: their ticks may go on as well, where two servers began together (`auto-20120824-2158-koth_viaduct`, 9449 and 9458).
+            if (frames == 0 || (again && joins == 0) || joins == MostJoins || (!again && walked.Exists(command => command.At >= seam && command.GoesOn)) || Next(file, again ? at + 1 : seam) is not { } next)
             {
                 break;
             }

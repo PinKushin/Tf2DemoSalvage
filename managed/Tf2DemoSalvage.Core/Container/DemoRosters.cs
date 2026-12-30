@@ -13,32 +13,84 @@ namespace Tf2DemoSalvage.Core.Container;
 
 /// <summary>Who was in a mended demo's matches before it recorded them (B1298, D309): the list that said so is the other server's, or lost.</summary>
 /// <remarks>
-/// **The demo tells who stands where**: `player_death` has its victim's user ID beside his entity, and everybody dies. **It does not tell his name**, but
+/// **The demo tells who stands where**: `player_death` has its victim's user ID beside his entity, and whoever plays dies. **It does not tell his name**, but
 /// a server's log does, in each of its lines: `"name&lt;user ID&gt;&lt;Steam ID&gt;&lt;team&gt;"`. The log is the user's to give, a file beside the demo of the demo's name ending in `.log`;
-/// without it such a player is `Unknown` and his slot's number, so that two of them can be told apart.
+/// without it such a player is `Unknown` and his number, so that two of them can be told apart.
+///
+/// **A log is one server's and the file has two**, each with user IDs of its own: it names the players of the recording whose kills it has.
 ///
 /// Whoever connects in the recording is named by the demo itself, and is left to it.
 /// </remarks>
 internal static partial class DemoRosters
 {
-    /// <summary>What a log is not longer than: a day's is some tens of megabytes.</summary>
-    private const long MostLog = 1 << 28;
+    /// <summary>What a log is not longer than: a match's is some hundreds of kilobytes.</summary>
+    private const long MostLog = 1 << 26;
+
+    /// <summary>What a line of one is not longer than: the engine writes it from a buffer of 1,024.</summary>
+    private const int MostLine = 4096;
+
+    /// <summary>`ABSOLUTE_PLAYER_LIMIT` (public/const.h), the highest entity a player has.</summary>
+    private const int LastPlayer = 255;
 
     /// <summary>`player_info_t`'s fields as <see cref="PlayerInfo.RecordFields"/> has them.</summary>
-    private const int NameBytes = 32, UserIdAt = 32, GuidAt = 36, GuidBytes = 33, FriendsIdAt = 72;
+    private const int NameBytes = 32, UserIdAt = 32, GuidAt = 36, GuidBytes = 33, FriendsIdAt = 72, FakePlayerAt = 108;
+
+    /// <summary>What a log has for the Steam ID of a bot.</summary>
+    private const string Bot = "BOT";
 
     /// <summary>A player as a server's log names him.</summary>
     /// <param name="Name">His name, the last he had.</param>
     /// <param name="SteamId">His Steam ID as the log writes it.</param>
     internal readonly record struct Logged(string Name, string SteamId);
 
-    /// <summary>The players of the log that lies beside a demo.</summary>
+    /// <summary>A server's log.</summary>
+    /// <param name="Players">Each player by his user ID.</param>
+    /// <param name="Kills">Who killed whom, by user IDs.</param>
+    internal sealed record ServerLog(IReadOnlyDictionary<int, Logged> Players, IReadOnlySet<(int Killer, int Victim)> Kills)
+    {
+        /// <summary>No log.</summary>
+        public static ServerLog None { get; } = new(new Dictionary<int, Logged>(), new HashSet<(int, int)>());
+
+        /// <summary>The players it names of a recording: none of another server's, whose kills are not in it.</summary>
+        /// <param name="recording">The recording.</param>
+        /// <returns>Each by his user ID.</returns>
+        public IReadOnlyDictionary<int, Logged> Of(Recording recording) =>
+            recording.Kills.Count(Kills.Contains) * 2 > recording.Kills.Count ? Players : None.Players;
+    }
+
+    /// <summary>One of a mended demo's recordings.</summary>
+    /// <param name="There">Who was there as it began: by slot, his user ID.</param>
+    /// <param name="Kills">Who killed whom in it, by user IDs.</param>
+    internal sealed record Recording(Dictionary<int, int> There, List<(int Killer, int Victim)> Kills);
+
+    /// <summary>The log that lies beside a demo.</summary>
     /// <param name="path">The demo's path.</param>
-    /// <returns>Each by his user ID; empty where there is no such log.</returns>
-    public static IReadOnlyDictionary<int, Logged> LoggedBeside(string path)
+    /// <returns>It; <see cref="ServerLog.None"/> where there is none that can be read, and that is said.</returns>
+    public static ServerLog LogBeside(string path)
     {
         FileInfo log = new(LogOf(path));
-        return log.Exists && log.Length <= MostLog ? PlayersOf(File.ReadLines(log.FullName)) : new Dictionary<int, Logged>();
+
+        if (!log.Exists)
+        {
+            return ServerLog.None;
+        }
+
+        if (log.Length > MostLog)
+        {
+            Diagnostics.DecodeLog.Lost("roster", $"{log.Name} is too long to be a match's log and is not read");
+            return ServerLog.None;
+        }
+
+        try
+        {
+            return Parse(File.ReadLines(log.FullName));
+        }
+        catch (Exception unread) when (unread is IOException or UnauthorizedAccessException or RegexMatchTimeoutException)
+        {
+            // The demo plays without the names.
+            Diagnostics.DecodeLog.Lost("roster", $"reading {log.Name}", unread);
+            return ServerLog.None;
+        }
     }
 
     /// <summary>Where a demo's log lies.</summary>
@@ -46,31 +98,48 @@ internal static partial class DemoRosters
     /// <returns>The path of it, whether there is one or not.</returns>
     public static string LogOf(string path) => Path.ChangeExtension(path, ".log");
 
-    /// <summary>The players a server's log names.</summary>
+    /// <summary>Reads a server's log.</summary>
     /// <param name="lines">Its lines.</param>
-    /// <returns>Each by his user ID.</returns>
-    public static IReadOnlyDictionary<int, Logged> PlayersOf(IEnumerable<string> lines)
+    /// <returns>The log.</returns>
+    /// <remarks>Of each line whom it begins with, and whom he killed. What stands behind them can be anybody's words, a chat line's above all.</remarks>
+    public static ServerLog Parse(IEnumerable<string> lines)
     {
         Dictionary<int, Logged> players = [];
+        HashSet<(int, int)> kills = [];
 
-        foreach (Match named in lines.SelectMany(static line => Named().Matches(line)))
+        foreach (Match line in lines.Where(static line => line.Length <= MostLine).Select(static line => Line().Match(line)).Where(static line => line.Success))
         {
-            if (int.TryParse(named.Groups["user"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int user))
+            int who = Take("user", "name", "steam");
+
+            if (line.Groups["victim"].Success)
             {
-                players[user] = new Logged(named.Groups["name"].Value, named.Groups["steam"].Value);
+                kills.Add((who, Take("victim", "victimname", "victimsteam")));
+            }
+
+            int Take(string user, string name, string steam)
+            {
+                int id = int.Parse(line.Groups[user].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture);
+
+                // The server's own console has 0.
+                if (id > 0)
+                {
+                    players[id] = new Logged(line.Groups[name].Value, line.Groups[steam].Value);
+                }
+
+                return id;
             }
         }
 
-        return players;
+        return new ServerLog(players, kills);
     }
 
-    /// <summary>Who was there as each of a mended demo's recordings began: by slot, his user ID.</summary>
+    /// <summary>What a mended demo's recordings tell of their players.</summary>
     /// <param name="commands">The mended demo's commands.</param>
     /// <param name="protocol">Its network protocol.</param>
     /// <returns>One for the first and one for each that goes on behind a join.</returns>
-    public static IReadOnlyList<IReadOnlyDictionary<int, int>> There(IEnumerable<DemoCommand> commands, ushort protocol)
+    public static IReadOnlyList<Recording> RecordingsOf(IEnumerable<DemoCommand> commands, ushort protocol)
     {
-        List<Dictionary<int, int>> recordings = [[]];
+        List<Recording> recordings = [new([], [])];
         HashSet<int> told = [];
         NetDecodeState state = new() { NetworkProtocol = protocol };
         bool playing = false;
@@ -79,7 +148,7 @@ internal static partial class DemoRosters
         {
             if (command.Type == DemoCommandType.StringTables && playing)
             {
-                recordings.Add([]);
+                recordings.Add(new([], []));
                 told.Clear();
             }
 
@@ -93,18 +162,21 @@ internal static partial class DemoRosters
             foreach (GameEventMessage said in NetMessageReader.Read(command.Payload.Span, state).Messages.OfType<GameEventMessage>())
             {
                 // One who connects takes his slot from then on; of the dead the first in a slot was there before.
-                switch (said.Name)
+                if (said.Name is "player_connect" or "player_connect_client" && Number(said, "index") is { } slot)
                 {
-                    case "player_connect" when Number(said, "index") is { } slot:
-                        told.Add(slot);
-                        break;
+                    told.Add(slot);
+                }
+                else if (said.Name == "player_death" && Number(said, "userid") is { } user)
+                {
+                    if (Number(said, "victim_entindex") is { } entity and > 0 and <= LastPlayer && told.Add(entity - 1))
+                    {
+                        recordings[^1].There[entity - 1] = user;
+                    }
 
-                    case "player_death" when Number(said, "victim_entindex") is { } entity and > 0 && Number(said, "userid") is { } user && told.Add(entity - 1):
-                        recordings[^1][entity - 1] = user;
-                        break;
-
-                    default:
-                        break;
+                    if (Number(said, "attacker") is { } killer and > 0 && killer != user)
+                    {
+                        recordings[^1].Kills.Add((killer, user));
+                    }
                 }
             }
         }
@@ -114,15 +186,16 @@ internal static partial class DemoRosters
 
     /// <summary>A player list with those who were there in it.</summary>
     /// <param name="block">The list as a block of its own, with SourceTV alone; its slots are kept.</param>
-    /// <param name="there">Who was there, by slot his user ID.</param>
-    /// <param name="logged">The log's players.</param>
+    /// <param name="recording">The recording it is for.</param>
+    /// <param name="log">The server's log.</param>
     /// <returns>The new block.</returns>
-    public static byte[] With(byte[] block, IReadOnlyDictionary<int, int> there, IReadOnlyDictionary<int, Logged> logged)
+    public static byte[] With(byte[] block, Recording recording, ServerLog log)
     {
         DemoStringTable? list = DemoStringTables.Read(block).FirstOrDefault(static table => table.Name == RosterBuilder.TableName);
         List<StringTableEntry> entries = [.. list?.Entries ?? []];
+        IReadOnlyDictionary<int, Logged> logged = log.Of(recording);
 
-        foreach ((int slot, int user) in there.OrderBy(static player => player.Key))
+        foreach ((int slot, int user) in recording.There.OrderBy(static player => player.Key))
         {
             while (entries.Count <= slot)
             {
@@ -132,9 +205,9 @@ internal static partial class DemoRosters
             // SourceTV is in a slot of its own.
             if (entries[slot].UserData.Count == 0)
             {
+                string number = (slot + 1).ToString(CultureInfo.InvariantCulture);
                 entries[slot] = new StringTableEntry(
-                    slot, slot.ToString(CultureInfo.InvariantCulture),
-                    Record(user, logged.TryGetValue(user, out Logged known) ? known : new Logged($"Unknown {(slot + 1).ToString(CultureInfo.InvariantCulture)}", string.Empty)));
+                    slot, slot.ToString(CultureInfo.InvariantCulture), Record(user, logged.TryGetValue(user, out Logged known) ? known : new Logged("Unknown " + number, string.Empty)));
             }
         }
 
@@ -149,6 +222,7 @@ internal static partial class DemoRosters
         BinaryPrimitives.WriteInt32LittleEndian(record.AsSpan(UserIdAt), user);
         Put(player.SteamId, GuidBytes - 1, record.AsSpan(GuidAt));
         BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(FriendsIdAt), AccountOf(player.SteamId));
+        record[FakePlayerAt] = player.SteamId == Bot ? (byte)1 : (byte)0;
         return record;
 
         // A name that is too long ends before the character that does not fit.
@@ -169,13 +243,21 @@ internal static partial class DemoRosters
         return id.Groups["odd"] is { Success: true } odd ? unchecked((account * 2) + (uint)(odd.ValueSpan[0] - '0')) : account;
     }
 
-    private static int? Number(GameEventMessage said, string key) =>
-        said.Values.TryGetValue(key, out object? value) && value is IConvertible number ? number.ToInt32(CultureInfo.InvariantCulture) : null;
+    private static int? Number(GameEventMessage said, string key) => said.Values.TryGetValue(key, out object? value)
+        ? value switch
+        {
+            int number => number,
+            short number => number,
+            byte number => number,
+            _ => null,
+        }
+        : null;
 
+    // A name can have anything in it but the quote that ends it, so no two parts of this can share a stretch of a line for long.
     [GeneratedRegex("""
-        "(?<name>[^"]*?)<(?<user>\d{1,9})><(?<steam>STEAM_[0-9:]+|\[U:1:\d+\]|BOT)><[^<>"]*>"
-        """, RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Named();
+        ^[^"]*"(?<name>[^"]*)<(?<user>\d{1,9})><(?<steam>[^<>"]*)><[^<>"]*>"( killed "(?<victimname>[^"]*)<(?<victim>\d{1,9})><(?<victimsteam>[^<>"]*)><[^<>"]*>")?
+        """, RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10_000)]
+    private static partial Regex Line();
 
     [GeneratedRegex("""^(STEAM_\d:(?<odd>[01]):(?<account>\d{1,10})|\[U:1:(?<account>\d{1,10})\])$""", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Account();

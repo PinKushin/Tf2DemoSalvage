@@ -12791,6 +12791,7 @@ after an f12 load (D181), and the fallback for a seek past what it had reached.
 - What was put in, taken out or could not be told is said, on screen and by the command. Bytes that are not known are not passed off as the recording's.
 - **The players' names can come from the match's server log, which the user gives** (the owner: *"we can actually fix them with the real logs, but they would probably need to be user provided or input"*): the player list of such a file is the other server's. A log line has a player's name,
   user ID, Steam ID and team, and the demo's own events have the user IDs. First what the demo itself still tells, such as chat, which names its speaker; then the log; what neither tells is shown as unknown.
+  Built 2026-12-30 as a file beside the demo of its name ending in `.log`, taken where it has the recording's kills (B1298). Chat is not read: the two demos that need names have none but the console's.
 - **The repair knows nothing but the file** (2026-12-30). Lost bytes could be taken from a healthy demo of the same map and server build. The owner: *"uhhh thats not generic, unless we ask the user for a correct era demo to compare to, id rather just hardcode the answer in a generic way"*.
   So what is lost is worked out from what has to be true of the rest: tables end where they say, a snapshot ends where it says. A name or two that cannot be told may be wrong: *"if we have to drop voice its fine btw, theres probably not voice in it anyway"*.
 

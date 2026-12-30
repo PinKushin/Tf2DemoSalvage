@@ -455,7 +455,8 @@ and the log says why.
 
 **The status bar says *mended*.** The file is damaged in a way the viewer can put right: two servers recorded into it at once, so that a few bytes near its
 start are lost or doubled, or one recording breaks off in the middle of the file and the other goes on. It plays whole, one behind the other. A lost byte is stood in for, so a few of the
-game's own names may have a wrong letter, and the list of players is left out, since it is the other server's: whoever joined after the recording began has his name, and one who was there before has none.
+game's own names may have a wrong letter, and the list of players is left out, since it is the other server's: whoever joined after the recording began has his name, and one who was there before is *Unknown* and a number.
+If you have the match's server log (its lines begin `L 08/25/2012 - 20:18:10:`), put it beside the demo under the demo's name, `match.log` for `match.dem`, and open the demo again: it names them. A log of another match names nobody.
 Where the second recording goes on, its beginning is lost, so a few things are not known until they change: for the first moments a player can have the wrong class or weapon, and the match clock can be missing. File > Save mended copy writes
 the mended demo to a new file, which other programs can read up to where the second recording goes on; from there most will stop, since they do not work out what the viewer does. The damaged file is never changed.
 

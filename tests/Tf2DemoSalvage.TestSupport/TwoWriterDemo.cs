@@ -90,16 +90,18 @@ public static class TwoWriterDemo
     /// <summary>What the server says once of its events: a death and one who connects, with what a player is told by in each (modevents.res).</summary>
     public static GameEventListMessage Events { get; } = new(
     [
-        new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short), new GameEventField("victim_entindex", GameEventValueType.Long)]),
+        new GameEventDefinition(1, "player_death", 
+            [new GameEventField("userid", GameEventValueType.Short), new GameEventField("victim_entindex", GameEventValueType.Long), new GameEventField("attacker", GameEventValueType.Short)]),
         new GameEventDefinition(2, "player_connect", [new GameEventField("name", GameEventValueType.String), new GameEventField("index", GameEventValueType.Byte), new GameEventField("userid", GameEventValueType.Short)]),
     ]);
 
     /// <summary>A death.</summary>
     /// <param name="user">The dead man's user ID.</param>
     /// <param name="entity">His entity.</param>
+    /// <param name="killer">His killer's user ID; 0 for the world.</param>
     /// <returns>The message.</returns>
-    public static INetMessage Death(int user, int entity) =>
-        new GameEventMessage(1, "player_death", new System.Collections.Generic.Dictionary<string, object?> { ["userid"] = (short)user, ["victim_entindex"] = entity });
+    public static INetMessage Death(int user, int entity, int killer = 0) => new GameEventMessage(
+        1, "player_death", new System.Collections.Generic.Dictionary<string, object?> { ["userid"] = (short)user, ["victim_entindex"] = entity, ["attacker"] = (short)killer });
 
     /// <summary>One who connects.</summary>
     /// <param name="name">His name.</param>
