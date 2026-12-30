@@ -780,6 +780,7 @@ public sealed partial class DemoHost : IDisposable
         _interpolation = InterpolationAmountNow();
         // `Host_FilterTime` (`0x1801a1920`) holds `host_frametime` as a float; `_Host_RunFrame` (`0x1801a5eb0`) widens it
         // into the double remainder. Its cap is the viewer clock's (`PlaybackPresenter.MaximumFrameSeconds`, B931).
+        _drawnBefore = DrawnTick;
         _remainder += (float)frameTime;
 
         int ticks = 0;
@@ -1271,9 +1272,15 @@ public sealed partial class DemoHost : IDisposable
             Frame?.RecorderTeam,
             PlaybackTick,
             entities.Get,
-            (x, y, z) => ((entities.PointContents?.Invoke(entities)?.Invoke(x, y, z) ?? 0) & ContentsWater) != 0);
+            (x, y, z) => ((entities.PointContents?.Invoke(entities)?.Invoke(x, y, z) ?? 0) & ContentsWater) != 0,
+
+            // A skip's long frame shows nothing, so it counts from the tick alone.
+            (_reader.IsSkipping ? Math.Max(_drawnBefore, tick) : _drawnBefore, DrawnTick));
         Entities.TempEntities?.Receive(this, name, effect);
     }
+
+    /// <summary><see cref="DrawnTick"/> of the frame before the one that runs.</summary>
+    private double _drawnBefore;
 
     /// <summary>`CONTENTS_WATER` (`bspflags.h`).</summary>
     private const int ContentsWater = 0x20;

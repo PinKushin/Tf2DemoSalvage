@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -24,6 +29,45 @@ public sealed class BlastFeedConformanceTests
             .ShouldBe((5, (1f, 2f, 3f), 128, 50, 1.6f, 9, null));
         (blast.Flags & BlastLimits.NoSound, blast.Flags & BlastLimits.NoFireball, blast.Flags & BlastLimits.NoParticles)
             .ShouldBe((BlastLimits.NoSound, BlastLimits.NoFireball, BlastLimits.None));
+    }
+
+    /// <summary>Fired on a host, it knows when its own frame began and is drawn, and is told which way it goes; one read off the host has its tick.</summary>
+    /// <remarks>Frames of two and a half ticks, so that frame begins before the tick it fired on or in the middle of one.</remarks>
+    [Test]
+    public void Record_InAFrame_KeepsWhenThatFrameBegan()
+    {
+        byte[] demo = SyntheticEffects.Demo(
+            [], [], [], [],
+            new SyntheticEffects.Effect(100, SceneBlast.EventClassName, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)),
+
+            // Only so the demo goes on.
+            new SyntheticEffects.Effect(200, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal)));
+        List<double> drawn = [0d];
+        using DemoHost host = SyntheticEffects.Played(demo);
+        SceneBlast whole = host.Effects.Blasts.All.ShouldHaveSingleItem();
+        (whole.Frame.Drawn - whole.Frame.From).ShouldBe(1d, 1e-3);
+        whole.Tick.ShouldBeInRange((int)Math.Floor(whole.Frame.From + 1e-3), (int)Math.Floor(whole.Frame.Drawn + 1e-3));
+
+        using DemoHost slow = new(
+            [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes))], SyntheticDemo.DefaultProtocol, new ClientInterp(), static _ => new ClientEntityList(static _ => false));
+
+        while (!slow.Stopped)
+        {
+            slow.RunFrame(slow.IntervalPerTick * 2.5);
+            drawn.Add(slow.DrawnTick);
+
+            if (slow.Effects.Blasts.All.Count > 0)
+            {
+                break;
+            }
+        }
+
+        slow.Effects.Blasts.All.ShouldHaveSingleItem().Frame.ShouldBe((drawn[^2], drawn[^1]));
+
+        BlastFeed feed = new();
+        feed.Record(SceneBlast.EventClassName, Effect(), 5);
+        feed.Turn((0f, 1f, 0f));
+        (feed.All[0].Frame, feed.All[0].Away).ShouldBe(((5d, 6d), (0f, 1f, 0f)));
     }
 
     [Test]

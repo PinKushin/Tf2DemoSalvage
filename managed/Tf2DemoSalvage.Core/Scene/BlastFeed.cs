@@ -50,6 +50,15 @@ public readonly record struct SceneBlast(
     /// <summary>Its place among all the demo's temp entities (B505).</summary>
     public int TempEntity { get; init; }
 
+    /// <summary>
+    /// The drawn tick of the frame before the one it fired in, and of that one: what is drawn of it adds its own frame's time first
+    /// (`c_te_explosion.cpp:180-182`). The tick it fired on and the next where no frame said.
+    /// </summary>
+    public (double From, double Drawn) Frame { get; init; } = (Tick, Tick + 1d);
+
+    /// <summary>`GetForceDirection`, away from what stood round it as it fired (`fx_explosion.cpp:785-815`); null where no map was there to ask.</summary>
+    public (float X, float Y, float Z)? Away { get; init; }
+
     /// <summary>Reads a decoded one; an unsent field is zero, as the client's constructor leaves it (`c_te_explosion.cpp:139-155`).</summary>
     /// <param name="effect">The decoded effect.</param>
     /// <param name="tick">The tick it fires on.</param>
@@ -141,8 +150,11 @@ public sealed class BlastFeed
     /// <param name="tick">The tick it fires on.</param>
     /// <param name="tempEntity">Its place among all the demo's temp entities.</param>
     /// <param name="inWater">Whether a place is in water right now, or null off a map.</param>
+    /// <param name="frame">When the firing frame began and is drawn (<see cref="SceneBlast.Frame"/>), or null off the host.</param>
     /// <returns><c>true</c> when it was one and was recorded.</returns>
-    public bool Record(string className, DecodedTempEntity effect, int tick, int tempEntity = 0, Func<float, float, float, bool>? inWater = null)
+    public bool Record(
+        string className, DecodedTempEntity effect, int tick, int tempEntity = 0, Func<float, float, float, bool>? inWater = null,
+        (double From, double Drawn)? frame = null)
     {
         if (!string.Equals(className, SceneBlast.EventClassName, StringComparison.Ordinal))
         {
@@ -150,10 +162,15 @@ public sealed class BlastFeed
         }
 
         SceneBlast blast = SceneBlast.Of(effect, tick) with { TempEntity = tempEntity };
+        blast = blast with { Frame = frame ?? blast.Frame };
         (float x, float y, float z) = blast.Position;
 
         _blasts.Add(inWater?.Invoke(x, y, z) == true ? blast with { Water = SceneBlast.SurfaceOver(blast.Position, inWater) } : blast);
 
         return true;
     }
+
+    /// <summary>Says which way the blast just recorded goes, found by who knows what stands round it, as it fires (<see cref="SceneBlast.Away"/>).</summary>
+    /// <param name="away">The direction.</param>
+    public void Turn((float X, float Y, float Z) away) => _blasts[^1] = _blasts[^1] with { Away = away };
 }

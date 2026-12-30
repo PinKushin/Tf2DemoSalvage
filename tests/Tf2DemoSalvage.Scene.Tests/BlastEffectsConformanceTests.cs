@@ -6,6 +6,8 @@ using System.Numerics;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -263,7 +265,7 @@ public sealed class BlastEffectsConformanceTests
     public void Build_AFlashStraightAhead_IsSeventyTimesItsSize()
     {
         GlowQuery asked = default;
-        ParticleBatch drawn = Flash([Dry], 100, query =>
+        ParticleBatch drawn = Flash([Dry], 101, query =>
         {
             asked = query;
             return 0.5f;
@@ -275,8 +277,11 @@ public sealed class BlastEffectsConformanceTests
         drawn.Corners.Max(static corner => corner.Y - 20f).ShouldBe(0.29f * 70f, 0.01f);
         drawn.Corners.Max(static corner => corner.Z - 30f).ShouldBe(0.265f * 70f, 0.01f);
 
+        // The upper corners have the picture's lower edge (`warp_overlay.cpp:71-93`).
+        drawn.Corners.ShouldAllBe(static corner => (corner.V > 0.5f) == (corner.Z > 30f));
+
         GlowQuery first = asked;
-        Flash([Dry], 103, query =>
+        Flash([Dry], 104, query =>
         {
             asked = query;
             return 1f;
@@ -288,14 +293,80 @@ public sealed class BlastEffectsConformanceTests
         drawn.Corners[0].Blue.ShouldBe(MathF.Pow(0.7f * 0.425f, 2.2f), 1e-3f);
     }
 
+    /// <summary>
+    /// `m_flLifetime` is the frames' own times, that of the frame it fired in among them (`c_te_explosion.cpp:182`): between two ticks it has faded by
+    /// half a tick more, and one fired in a frame that began at 99.2 is that much older, asked by the shape it had when that frame was drawn.
+    /// </summary>
+    [TestCase(100d, 101d, 101.5, 1.5f, 1f)]
+    [TestCase(99.2, 101.4, 101.4, 2.2f, 2.2f)]
+    [TestCase(99.2, 101.4, 102.4, 3.2f, 2.2f)]
+    public void Build_AFlashBetweenTicks_IsAsOldAsItsFrames(double from, double fired, double drawn, float ticks, float asked)
+    {
+        GlowQuery query = default;
+        DetailSpriteVertex corner = Flash([Dry with { Frame = (from, fired) }], drawn, one =>
+        {
+            query = one;
+            return 1f;
+        }).ShouldHaveSingleItem().Corners[0];
+
+        corner.Red.ShouldBe(MathF.Pow(1f - (ticks * 0.15f), 2.2f), 1e-3f);
+        query.ProxyAspect.ShouldBe((0.05f + (0.24f * asked)) / (0.025f + (0.24f * asked)), 1e-4f);
+    }
+
+    /// <summary>
+    /// `Probe` (`fx_explosion.cpp:759-779`) from 50 before a wall, a hundred each way: a solid wall and a static prop push the blast off, a window, a
+    /// grate and a player let it go straight up, as a mask with no `CONTENTS_MONSTER` passes a player (`util_shared.cpp:252-256`).
+    /// </summary>
+    [TestCase("solid", -1f, 0f)]
+    [TestCase("prop", -1f, 0f)]
+    [TestCase("window", 0f, 1f)]
+    [TestCase("grate", 0f, 1f)]
+    [TestCase("player", 0f, 1f)]
+    public void Receive_ABlastBesideSomething_GoesAwayFromWhatIsSolid(string beside, float x, float z)
+    {
+        MapLevel open = new(null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
+        MapLevel level = beside switch
+        {
+            "solid" => Walled(0x1),
+            "window" => Walled(0x2),
+            "grate" => Walled(0x8),
+            "prop" => open with
+            {
+                StaticProps = StaticPropCollision.From(
+                    [new BspStaticProp("models/box.mdl", 239f, 0f, 0f, 0f, 0f, 0f, 1f, Solid: 6)], static _ => StaticPropCollisionConformanceTests.Collide(), static _ => 7),
+            },
+            _ => open,
+        };
+        ShotWorld world = new(level, new HitscanTracers(static _ => null), []);
+        SyntheticEffects.Effect blast = new(100, SceneBlast.EventClassName, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+        {
+            ["m_vecOrigin[0]"] = PropertyValue.FromFloat(150f), ["m_nMagnitude"] = PropertyValue.FromInt(100),
+        });
+
+        using DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo(
+                [new(2, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(beside == "player" ? 220f : 5000f, 0f, -40f, 2))], [], [], [], blast),
+            list: () => new ClientEntityList(static _ => false) { TempEntities = new ClientShots(() => world, static () => DemoAppearance.None) });
+
+        (float X, float Y, float Z) away = host.Effects.Blasts.All.ShouldHaveSingleItem().Away.ShouldNotBeNull();
+        Vector3.Distance(new Vector3(away.X, away.Y, away.Z), new Vector3(x, 0f, z)).ShouldBeLessThan(1e-4f);
+
+        MapLevel Walled(int contents) => open with { Leaves = SniperDotsConformanceTests.Wall(contents) };
+    }
+
+    /// <summary>What it is made of flies the way it was found to go.</summary>
+    [Test]
+    public void Create_ABlastTurned_FliesThatWay() =>
+        Of(BlastEffects.Create(Dry with { Away = (-1f, 0f, 0f) }, Open, White, Middle), ImpactEmitterKind.Fire, "effects/fire_cloud2")[0].Velocity.X.ShouldBe(-2352f, 0.1f);
+
     /// <summary>It is gone from a tenth of a second on, 40 degrees off the view, with no fireball, under water, and before it.</summary>
-    [TestCase(105, 0f, BlastLimits.None, false, 1)]
-    [TestCase(106, 0f, BlastLimits.None, false, 0)]
+    [TestCase(106, 0f, BlastLimits.None, false, 1)]
+    [TestCase(107, 0f, BlastLimits.None, false, 0)]
     [TestCase(99, 0f, BlastLimits.None, false, 0)]
-    [TestCase(100, 39f, BlastLimits.None, false, 1)]
-    [TestCase(100, 41f, BlastLimits.None, false, 0)]
-    [TestCase(100, 0f, BlastLimits.NoFireball, false, 0)]
-    [TestCase(100, 0f, BlastLimits.None, true, 0)]
+    [TestCase(101, 39f, BlastLimits.None, false, 1)]
+    [TestCase(101, 41f, BlastLimits.None, false, 0)]
+    [TestCase(101, 0f, BlastLimits.NoFireball, false, 0)]
+    [TestCase(101, 0f, BlastLimits.None, true, 0)]
     public void Build_AFlash_IsShortAndNearTheMiddle(int tick, float off, BlastLimits flags, bool wet, int drawn)
     {
         SceneBlast blast = Dry with { Flags = flags, Water = wet ? ((10f, 20f, 40f), 10f) : null };
@@ -303,11 +374,11 @@ public sealed class BlastEffectsConformanceTests
         Flash([blast], tick, static _ => 1f, off).Count.ShouldBe(drawn);
     }
 
-    private static IReadOnlyList<ParticleBatch> Flash(IReadOnlyList<SceneBlast> blasts, int tick, Func<GlowQuery, float> visible, float off = 0f)
+    private static IReadOnlyList<ParticleBatch> Flash(IReadOnlyList<SceneBlast> blasts, double drawn, Func<GlowQuery, float> visible, float off = 0f)
     {
         (float sin, float cos) = MathF.SinCos(float.DegreesToRadians(off));
 
-        return new BlastFlashes().Build(blasts, tick, 0.015f, new Vector3(-490f, 20f, 30f), new Vector3(cos, sin, 0f), Overlay(), visible);
+        return new BlastFlashes().Build(blasts, drawn, 0.015f, new Vector3(-490f, 20f, 30f), new Vector3(cos, sin, 0f), Overlay(), visible);
     }
 
     private static EngineSprite Overlay() => EngineSprite.Init(

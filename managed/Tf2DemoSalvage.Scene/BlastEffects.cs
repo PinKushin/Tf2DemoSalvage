@@ -39,7 +39,7 @@ public static class BlastEffects
 
     /// <summary>`BaseExplosionEffect().Create` or `WaterExplosionEffect().Create`, as the blast fired in water or not.</summary>
     /// <param name="blast">The blast.</param>
-    /// <param name="trace">The world trace, brushes only.</param>
+    /// <param name="trace">What the chunks bounce off: the world's brushes only (`particle_collision.cpp:92`).</param>
     /// <param name="light">`GetLightForPoint( at, true )`.</param>
     /// <param name="random">`random->RandomFloat`.</param>
     /// <returns>The effect.</returns>
@@ -54,7 +54,7 @@ public static class BlastEffects
         ImpactEffect effect = new();
         EffectDraw draw = new(random);
         Vector3 origin = new(blast.Position.X, blast.Position.Y, blast.Position.Z);
-        Vector3 away = ForceDirection(origin, blast.Magnitude, trace);
+        Vector3 away = blast.Away is { } way ? new Vector3(way.X, way.Y, way.Z) : Vector3.UnitZ;
         bool core = blast.Scale != 0f && (blast.Flags & BlastLimits.NoFireball) == 0;
         bool debris = (blast.Flags & BlastLimits.NoParticles) == 0;
 
@@ -259,7 +259,7 @@ public static class BlastEffects
         return sparks;
     }
 
-    /// <summary>`CreateDebris`' chunks (`:628-697`), which join a burst of flecks near by as a bullet's do (<see cref="FleckMerge"/>).</summary>
+    /// <summary>`CreateDebris`' chunks (`:628-697`). They join no other burst: their box is 256 across, past the 120 to which two are joined (<see cref="FleckMerge"/>).</summary>
     private static ImpactEmitter Flecks(Vector3 origin, Vector3 away, Func<Vector3, Vector3, BspTrace> trace, EffectDraw draw)
     {
         ImpactEmitter flecks = new(ImpactEmitterKind.Fleck)
@@ -382,7 +382,7 @@ public static class BlastEffects
         return drops;
     }
 
-    /// <summary>`CreateMisc`'s gout (`:1274-1307`): thrown up slower one after another, and from the ninth down, which its clip height takes at once.</summary>
+    /// <summary>`CreateMisc`'s gout (`:1274-1307`): thrown up slower one after another, the ninth not at all and the rest down, each gone once it has sunk its own size.</summary>
     private static ImpactEmitter Gout(Vector3 surface, Vector3 color, float luminosity, EffectDraw draw)
     {
         ImpactEmitter gout = new(ImpactEmitterKind.Splash)

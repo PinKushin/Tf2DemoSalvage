@@ -870,7 +870,7 @@ public sealed class FrameParticles
         // And every blast's flash, a `CGlowOverlay` too (B1074).
         IReadOnlyList<ParticleBatch> flashes = _blastFlashes.Build(
             frame.Host?.Effects.Blasts.All,
-            frame.Tick,
+            frame.Host?.DrawnTick ?? frame.Tick,
             frame.Host?.IntervalPerTick ?? 0f,
             mainEye,
             new Vector3(ahead, across, above),

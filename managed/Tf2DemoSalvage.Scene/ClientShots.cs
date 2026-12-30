@@ -118,15 +118,34 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// `C_TEExplosion::PostDataUpdate`'s `AffectRagdolls`, for the map's loose props, the dead and their pieces (<see cref="ClientProps.Thrown"/>,
     /// B1037, B1061).
     /// </summary>
-    /// <remarks>What is seen of it is <see cref="BlastEffects"/>.</remarks>
+    /// <remarks>
+    /// What is seen of it is <see cref="BlastEffects"/>, and goes away from what stands round it now: `Probe` (`fx_explosion.cpp:759-779`) is a
+    /// `UTIL_TraceLine` with `CONTENTS_SOLID` and no one passed over. That mask has no `CONTENTS_MONSTER`, without which `StandardFilterRules`
+    /// (`util_shared.cpp:241-271`) passes every entity that is no brush, a player too; nor a window, nor what moves by `MOVETYPE_PUSH`. So it is the
+    /// world, its static props and the brushes that stand still.
+    /// </remarks>
     private void Blast(DemoHost host, SceneBlast blast)
     {
-        if (ClientPhysics.Of(host) is not { } physics || physics.Props.Count + physics.Corpses.Count == 0 || world() is not { } at)
+        if (world() is not { } at)
         {
             return;
         }
 
         Vector3 center = new(blast.Position.X, blast.Position.Y, blast.Position.Z);
+        IReadOnlyList<SolidBrush> still =
+        [
+            .. DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing.Where(brush =>
+                host.Entities?.Get(brush.Entity) is not { RenderMode: not RenderModes.Normal } and not { MoveType: MoveTypePush }),
+        ];
+
+        host.Effects.Blasts.Turn(Tuple(BlastEffects.ForceDirection(
+            center, blast.Magnitude, (from, to) => at.Level.Trace(Tuple(from), Tuple(to), (0f, 0f, 0f), BspLeafTree.ContentsSolid, still))));
+
+        if (ClientPhysics.Of(host) is not { } physics || physics.Props.Count + physics.Corpses.Count == 0)
+        {
+            return;
+        }
+
         (int radius, int magnitude) = (blast.Radius, blast.Magnitude);
 
         // `UTIL_TraceLine( …, MASK_SHOT_HULL, NULL, … )`: the world, every player's box and every solid entity, which what it asks about never is.

@@ -45,6 +45,7 @@ public sealed class EffectFeeds
     /// <param name="frameTick">The firing frame's playback tick (<see cref="SceneExplosion.FrameTick"/>), or null for the stamp's.</param>
     /// <param name="entity">The host's client entity at an index (<see cref="SceneEffectDispatch.Struck"/>), or null off the host.</param>
     /// <param name="inWater">Whether a place is in water right now (<see cref="SceneExplosion.InWater"/>, <see cref="SceneBlast.Water"/>), or null off a map.</param>
+    /// <param name="frame">When the firing frame began and is drawn (<see cref="SceneBlast.Frame"/>), or null off the host.</param>
     /// <returns>Whether a feed took it.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -61,7 +62,8 @@ public sealed class EffectFeeds
         int? localTeam = null,
         int? frameTick = null,
         Func<int, ClientEntity?>? entity = null,
-        Func<float, float, float, bool>? inWater = null)
+        Func<float, float, float, bool>? inWater = null,
+        (double From, double Drawn)? frame = null)
     {
         int place = ++_offered;
 
@@ -72,7 +74,7 @@ public sealed class EffectFeeds
             Dispatches.Record(className, effect, tick, place, frameTick, entity) ||
             TfParticleEffects.Record(className, effect, tick) ||
             Sparks.Record(className, effect, tick) ||
-            Blasts.Record(className, effect, tick, place, inWater);
+            Blasts.Record(className, effect, tick, place, inWater, frame);
     }
 
     /// <summary>How many temp entities have been offered: the place of the last among them (B505).</summary>
