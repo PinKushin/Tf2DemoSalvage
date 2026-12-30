@@ -581,6 +581,13 @@ public sealed class ImpactParticles
                 {
                     into.Add(jet, LightOf(entity.Index, jet.Ramp), eye, forward, right, up, sees, place);
                 }
+                else if (entity.Screen is { On: { } building } screen)
+                {
+                    if (_models.AttachmentPoint(building, screen.Attachment) is { } panel)
+                    {
+                        into.Add(screen, panel, eye, sees, place);
+                    }
+                }
                 else if (entity is { WorldText: { } text, ShowsText: true })
                 {
                     into.Add(text, entity.AbsOrigin, entity.AbsAngles, right, up, _frame.Host.CurTime, entities.ClientConVars, sees, place);

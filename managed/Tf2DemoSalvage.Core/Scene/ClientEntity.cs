@@ -1294,6 +1294,9 @@ public sealed class ClientEntity
     /// <summary>A `C_SteamJet`'s steam, set on creation; null for every other class (B990).</summary>
     public ClientSteamJet? SteamJet { get; internal set; }
 
+    /// <summary>A `C_VGuiScreen`'s, set on creation; null for every other class (B1315).</summary>
+    public ClientVguiScreen? Screen { get; internal set; }
+
     /// <summary>A `C_PointWorldText`'s text, set on creation; null for every other class (B1201).</summary>
     public ClientWorldText? WorldText { get; internal set; }
 

@@ -54,6 +54,9 @@ public sealed class ClientDispenser
     private int _flags;
     private bool _update;
 
+    /// <summary>`GetMetalAmmoCount()`, `m_iAmmoMetal`: what its gauge shows (<see cref="ClientVguiScreen"/>).</summary>
+    public int Metal { get; private set; }
+
     /// <summary>Whether a class is a dispenser.</summary>
     /// <param name="className">The networked class name, or null.</param>
     /// <returns>True for `CObjectDispenser` and what derives from it.</returns>
@@ -66,6 +69,7 @@ public sealed class ClientDispenser
     internal void Receive(EntityState state, EntityStateTable table, bool sent)
     {
         _flags = state.Integer("DT_BaseObject.m_fObjectFlags") ?? 0;
+        Metal = state.Integer("DT_ObjectDispenser.m_iAmmoMetal") ?? 0;
 
         if (!sent)
         {

@@ -412,7 +412,7 @@ public sealed class LoadedMap
                     decalMaterials: decalMaterials,
                     effectMaterials: precached is null
                         ? []
-                        : [.. ImpactEffects.Materials, .. ImpactEffects.SmokeMaterials(level.Entities), .. items.WorldTextFonts.Select(WorldTextFonts.MaterialOf)],
+                        : [.. ImpactEffects.Materials, .. VguiScreenDraw.Materials, .. ImpactEffects.SmokeMaterials(level.Entities), .. items.WorldTextFonts.Select(WorldTextFonts.MaterialOf)],
 
                     // The demo's war painted items' forced materials and composite textures (B754).
                     painted: precached is null ? null : game.Weapons.PaintedIn(items.ItemWires));

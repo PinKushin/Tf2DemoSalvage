@@ -48564,6 +48564,27 @@ itself. Nothing here heard that event, and nobody missed it in words: `z1800.dem
 **What was done**: `TfHudChat.ClientMode.cs`, and the last of a side who dies in Mann vs. Machine or in matchmaking (`tf/clientmode_tf.cpp:749-818`). A seek
 plays none that lie before it, as with the HUD's other sounds. *Not built*: a broadcast that names a player is pitched as his voice (`ClientAdjustVOPitch`).
 
+## B1315 — a dispenser's screen is black (2026-12-30) — FIXED (branch `fix/b1315-dark-dispenser`), the panels on a view model are B1310's
+
+*Seen* beside TF2's film of `demostf-koth_product_final-2026-08-07` at tick 6560: TF2's dispenser has a lit blue gauge whose needle stands at its metal, ours the
+model's dark hollow. `C_VGuiScreen` had stood on the audit's list of classes never read.
+
+*Read*: a building has a `CVGuiScreen` at each `controlpanelN_ll` of its model (`tf_obj.cpp:460-556`), a panel of 480 by 240 drawn in the world
+(`c_vguiscreen.cpp:432-573`): a background and a needle that goes to the metal over 400 at 80 degrees a second (`RotatingProgressBar.cpp`). It is for the
+building's own team; a SourceTV client's player is of none and sees all.
+
+**What was done**: `ClientVguiScreen`, `VguiScreenDraw`. *Interpolated*: the panel goes by the team, and the figures of the `.res` are in code.
+
+## B1316 — a dispenser in the shade of a wall is much darker than TF2's (2026-12-30) — NOT A FAULT: TF2's is as dark in another run
+
+*Seen* in the same films. TF2's stands lit on the sides that face the sun, warm gray where the metal is gray, and ours has the shade's violet alone; the demoman beside
+it is alike in both. *Measured* with `prop-light` on `koth_product_final`: from its lighting point (-1538, -499, 197), and from the center of its light cache cell,
+(-1552, -496, 192), a ray to the sun ends on `WOOD_WALL008A` 72 and 51 units off, so by the rules we hold TF2's has no sun either.
+
+*Observed* then in TF2 itself, the demo skipped to 6555 anew and slowed: the dispenser is as dark as ours, on the same tick and from the same place. What a model is lit
+with after a skip depends on what the light cache held (B735: past `lightcache_maxmiss` a model takes the nearest entry's), and the film's was some neighbor's in the sun.
+So **light beside a film of TF2 begun with a skip is no evidence**; look twice.
+
 ## B1304 — those who were dead before a demo begins are thrown about at its start (2026-12-30) — NOT A FAULT: TF2 does the same
 
 *Seen first* in a film of TF2 where four bots killed before the recording left no pieces, smoke or ash, while ours had them all. That film was begun
