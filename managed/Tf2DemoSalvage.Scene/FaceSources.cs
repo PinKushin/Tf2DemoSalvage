@@ -86,9 +86,15 @@ public sealed record FaceFeed(
     }
 }
 
+/// <summary>A frame as a face reads it, on three clocks that a recording keeps seconds to hours apart (B1267).</summary>
+/// <param name="CurTime">`gpGlobals->curtime` in seconds, which its history is stamped with.</param>
+/// <param name="Ran">The client's run time in seconds (<see cref="MomentInfo.RunSeconds"/>), which a voice is aged by.</param>
+/// <param name="Tick">The demo's tick, which <see cref="InterpolationSchedule"/> is asked by.</param>
+public readonly record struct FaceClock(double CurTime, double Ran, double Tick);
+
 /// <summary>One sound an entity's mouth follows: its sentence and when it began (B513).</summary>
 /// <param name="Sentence">The cached lip-sync data.</param>
-/// <param name="StartedSeconds">When the sound began, demo seconds.</param>
+/// <param name="StartedSeconds">When the sound began, on the client's run time.</param>
 /// <param name="IgnorePhonemes"><c>SND_IGNORE_PHONEMES</c>.</param>
 public readonly record struct FaceVoice(Sentence Sentence, double StartedSeconds, bool IgnorePhonemes)
 {
@@ -233,7 +239,7 @@ public sealed class FaceSources
 
     /// <summary>The voice sources an entity's mouth holds now (<c>CMouthInfo</c>), at most four, in the order added.</summary>
     /// <param name="entity">The entity.</param>
-    /// <param name="seconds">Demo seconds.</param>
+    /// <param name="seconds">The client's run time now (<see cref="MomentInfo.RunSeconds"/>), which the starts are on; not `curtime` (B1267).</param>
     /// <returns>Each source with the start of the channel last mixing it.</returns>
     /// <remarks>
     /// **The mixer's rule, read in disassembly** (x64 <c>engine.dll</c>, <c>snd_mix.cpp</c>'s

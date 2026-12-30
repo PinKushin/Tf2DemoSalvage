@@ -1478,9 +1478,7 @@ public sealed partial class EntityState
     /// entity (a new object) holds no time.
     /// </remarks>
     /// <remarks>
-    /// **The stamp is the time itself, on the server's axis, carried by one offset for the whole recording** (B880 review
-    /// 10), so the caller derives it — <see cref="SimulatedAtTick"/> plus <see cref="EntityStateTable.StampOffset"/> — rather
-    /// than this storing a second copy (B880 review 12). The engine stamps a history with the time
+    /// **The stamp is the time itself, on the server's axis** (B880 review 10): <see cref="SimulatedAtTick"/>. The engine stamps a history with the time
     /// (<c>GetLastChangeTime</c>, <c>c_baseentity.cpp:5964-5991</c>) and plays on the server's clock (each <c>net_Tick</c>
     /// sets the client tick, <c>CClockDriftMgr::SetServerTick</c>, engine.dll <c>0x180165fa0</c>), so two entries are their
     /// times' difference apart whatever packets carried them. Review 9 placed each at its WRITE packet's offset and review 8

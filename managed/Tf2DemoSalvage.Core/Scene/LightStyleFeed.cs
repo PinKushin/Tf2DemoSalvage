@@ -9,8 +9,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <summary>Every light style's pattern over a demo, from the <c>lightstyles</c> string table.</summary>
 /// <remarks>
 /// **The pattern is the entry's user data**, its text only the style's number. `R_AnimateLight` (`engine.dll`
-/// `0x1800d3ec0`) reads it through `GetStringUserData` and takes one off the length for the terminating null. A switchable
-/// light flips its style between `"m"` and `"a"` as it turns on and off — `koth_harvest_event` does so 80 times — so the
+/// `0x1800d50c0` in the x64 build stamped <c>0x6AC41507</c>, `0x1800d3ec0` in an earlier one) reads it through `GetStringUserData` and takes one off the
+/// length for the terminating null. A switchable light flips its style between `"m"` and `"a"` as it turns on and off — `koth_harvest_event` does so 80 times — so the
 /// table is kept as a history by tick, which a seek can ask at any point.
 /// </remarks>
 public sealed class LightStyleFeed

@@ -320,3 +320,11 @@ public sealed class RagdollFadeConformanceTests
             FirstTick: 100,
             LastTick: 6000);
 }
+
+/// <summary>A corpse made on its first tick, on a clock that begins with the demo's.</summary>
+internal static class RagdollFadeTestClock
+{
+    internal static bool Gone(
+        this RagdollFade fade, SceneRagdoll corpse, double seconds, bool visible, double? frameAge = null, double? limpSeconds = null) =>
+        fade.Gone(corpse, seconds, visible, corpse.FirstTick * fade.IntervalPerTick, frameAge, limpSeconds);
+}

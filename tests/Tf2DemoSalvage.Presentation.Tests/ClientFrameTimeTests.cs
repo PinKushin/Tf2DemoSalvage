@@ -24,6 +24,9 @@ public sealed class ClientFrameTimeTests
     /// <summary>The clock of a client that has played the demo to its end, so it has read every pause.</summary>
     private static readonly ClientClock Clock = Hosted.At(PausedDemo, 10).Table.ShouldNotBeNull().Clock;
 
+    /// <summary>What `curtime` is ahead of the run time by: the server's tick less the demo's (B1267).</summary>
+    private const double Served = 1000d;
+
     private static readonly float Interval = Hosted.Build(PausedDemo).IntervalPerTick;
 
     /// <summary>A fractional moment inside the pause: curtime the whole tick, frametime 0, not running — every consumer the
@@ -33,7 +36,7 @@ public sealed class ClientFrameTimeTests
     {
         ClientFrameTime frame = ClientFrameTime.Of(serverPaused: true, playing: true, 4.5, 0.015);
 
-        (frame, Clock.CurTickAt(frame.Tick)).ShouldBe((new ClientFrameTime(false, 4d, 0d), 3d));
+        (frame, Clock.CurTickAt(frame.Tick)).ShouldBe((new ClientFrameTime(false, 4d, 0d), Served + 3d));
     }
 
     /// <summary>The control: past the unpause the client runs on the transport's moment and frame time, four paused ticks behind.</summary>
@@ -42,7 +45,7 @@ public sealed class ClientFrameTimeTests
     {
         ClientFrameTime frame = ClientFrameTime.Of(serverPaused: false, playing: true, 8.5, 0.015);
 
-        (frame, Clock.CurTickAt(frame.Tick)).ShouldBe((new ClientFrameTime(true, 8.5, 0.015), 4.5));
+        (frame, Clock.CurTickAt(frame.Tick)).ShouldBe((new ClientFrameTime(true, 8.5, 0.015), Served + 4.5));
     }
 
     /// <summary>
@@ -60,7 +63,7 @@ public sealed class ClientFrameTimeTests
     [TestCase(7.5, 3.5)]
     [TestCase(9d, 5d)]
     public void ClientTickAt_AroundAServerPause_HoldsAtThePausedTickAndAgreesWithCurtime(double tick, double run) =>
-        new[] { Clock.ClientTickAt(tick), Clock.CurTickAt(tick) }.ShouldBe([run, run], 1e-9);
+        new[] { Clock.ClientTickAt(tick), Clock.CurTickAt(tick) }.ShouldBe([run, Served + run], 1e-9);
 
     /// <summary>The run clock is monotone across a pause: every step of a hundredth of a tick from 2 to 8 reads no lower than the last.</summary>
     [Test]
@@ -88,7 +91,7 @@ public sealed class ClientFrameTimeTests
     [TestCase(8.5, 4.5)]
     public void SpriteClock_AroundAServerPause_IsTheClientsClock(double shown, double client) =>
         FrameParticles.SpriteClock(new ParticleFrame(null, (int)shown, new FreeCamera(), [], 0f, 0, false, shown, Host: Hosted.At(PausedDemo, 10)))
-            .ShouldBe(client * Interval, 1e-9);
+            .ShouldBe((Served + client) * Interval, 1e-9);
 
     /// <summary>
     /// The frame's own clock (B880 review 14, item 1): `ViewFrame.CurTick`, what the effect entities' frame time and
@@ -99,7 +102,7 @@ public sealed class ClientFrameTimeTests
     [TestCase(8.5, 4.5)]
     public void CurTick_AroundAServerPause_IsTheClientsClock(double shown, double client) =>
         new ViewFrame(PlayedToTheEnd(), null, null, (int)shown, shown, true, false, null, 0, 0, 0f, 0d, false, false, false) { TransportPaused = false }
-            .CurTick.ShouldBe(client);
+            .CurTick.ShouldBe(Served + client);
 
     private static DemoMoments PlayedToTheEnd()
     {
@@ -133,7 +136,8 @@ public sealed class ClientFrameTimeTests
 
         PlayTo(presenter, ClientFrameTime.Of(serverPaused: transport is >= 3d and < 7d, playing: true, transport, 0.015).Tick, (int)transport);
 
-        presenter.BuiltFor.ShouldNotBeNull().Seconds.ShouldBe(clientTick * Interval, 1e-9);
+        presenter.BuiltFor.ShouldNotBeNull().Seconds.ShouldBe((Served + clientTick) * Interval, 1e-9);
+        presenter.BuiltFor.ShouldNotBeNull().RunSeconds.ShouldBe(clientTick * Interval, 1e-9, "what a voice line is aged by");
     }
 
     /// <summary>
@@ -167,6 +171,24 @@ public sealed class ClientFrameTimeTests
 
         curTime.ShouldBe(host.CurTime);
         ((curTime - from) / interval).ShouldBe(ticksFrom19, 1e-3f);
+    }
+
+    /// <summary>
+    /// **One `curtime`, whichever is asked** (B1267): the host's own, which TF2's was seen to be, and the clock's that the drawing asks by tick, on each frame
+    /// of a demo begun at the server's tick 1,000 and slammed twice, and of one the server paused.
+    /// </summary>
+    [TestCase(true, 40)]
+    [TestCase(false, 10)]
+    public void CurTickAt_OnEachFrameOfADemo_IsTheHostsCurTime(bool slammed, int last)
+    {
+        byte[] demo = slammed ? SlammedDemo : PausedDemo;
+
+        foreach (int tick in Enumerable.Range(1, last))
+        {
+            DemoHost host = Hosted.At(demo, tick);
+
+            (host.Table.ShouldNotBeNull().Clock.CurTickAt(host.DrawnTick) * host.IntervalPerTick).ShouldBe(host.CurTime, 1e-4, $"at {tick}");
+        }
     }
 
     /// <summary>
@@ -232,6 +254,6 @@ public sealed class ClientFrameTimeTests
     {
         ClientFrameTime frame = ClientFrameTime.Of(serverPaused: false, playing: false, 8.5, 0.015);
 
-        (frame, Clock.CurTickAt(frame.Tick)).ShouldBe((new ClientFrameTime(false, 8d, 0d), 4d));
+        (frame, Clock.CurTickAt(frame.Tick)).ShouldBe((new ClientFrameTime(false, 8d, 0d), Served + 4d));
     }
 }

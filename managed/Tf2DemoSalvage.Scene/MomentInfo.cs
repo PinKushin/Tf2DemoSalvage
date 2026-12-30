@@ -28,7 +28,10 @@ namespace Tf2DemoSalvage.Scene;
 /// (B354). Null is a SourceTV recording, whose viewer is a spectator carrying nothing.
 /// </param>
 /// <param name="HolidayVisionFlags">`TF_VISION_FILTER_HALLOWEEN` while Halloween or a full moon is active, else 0.</param>
-/// <param name="ServerTime">The server clock in seconds, which the cloak ramp is timed on.</param>
+/// <param name="ServerTime">
+/// The drawn host's own `gpGlobals->curtime`, handed over as its frame left it (<see cref="DemoHost.CurTime"/>), which what a networked time is taken
+/// from reads: cloaks, übercharges, a paint spell. <see cref="Seconds"/> is the same time worked out for the moment, which may lie between two frames.
+/// </param>
 /// <param name="HalloweenScenario">`m_halloweenScenario`, which caps the Hightower stealth spell.</param>
 /// <param name="LightAverage">The watcher's `r_lightaverage` (B676).</param>
 /// <param name="LightInterp">The watcher's `r_lightinterp` (B676).</param>

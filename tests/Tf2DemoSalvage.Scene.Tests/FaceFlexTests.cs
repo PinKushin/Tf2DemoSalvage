@@ -124,6 +124,31 @@ public sealed class FaceFlexTests
         face.Global["smile"].ShouldBe(0.6f, 1e-6f);
     }
 
+    /// <remarks>
+    /// A line is as old as it has played, the sum of the frames' times, and the server's `curtime` is seconds to hours ahead of that; asked at
+    /// `curtime` it is over before it starts (B1267). Half a second into a second's line on tick 0.
+    /// </remarks>
+    [TestCase(500d, 0.5d, 0.6f)]
+    [TestCase(0.5d, 500d, 0f)]
+    public void FaceDriving_AVoiceLine_IsAsOldAsTheClientHasRun(double curtime, double ran, float smile)
+    {
+        FaceSources sources = new(
+            Hearing([Sound(0, "vo/line.wav", channel: 2, entity: 4)]),
+            new Dictionary<string, Sentence>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["sound\\vo\\line.wav"] = new([new SentencePhoneme(0, 0f, 1f)], [], 22050, 22050),
+            },
+            name => name == "phonemes" ? Phonemes() : null,
+            new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase) { ["sound\\vo\\line.wav"] = 1f });
+        EntityModelSet models = new() { Faces = sources, RunSeconds = ran };
+        SceneProp player = new(
+            4, "models/player/scout.mdl", SceneMath.Classify("models/player/scout.mdl"), new ScenePose { Scale = 1f }, null);
+
+        models.Add([player], static _ => ModelFramesFixture.OneSecondLoop(string.Empty) with { Flex = Model });
+
+        models.FaceDriving(player, curtime).ShouldNotBeNull()["smile"].ShouldBe(smile, 1e-6f);
+    }
+
     [Test]
     public void Step_ASoundFlaggedIgnorePhonemes_MovesNoMouth()
     {
@@ -198,6 +223,46 @@ public sealed class FaceFlexTests
 
         falling.Global["smile"].ShouldBe(neverFell.Global["smile"], 1e-6f);
         System.Math.Abs(falling.Global["smile"] - 0.975f).ShouldBeGreaterThan(1e-3f, "read at its own time it extrapolates");
+    }
+
+    /// <summary>
+    /// **The delay is the demo's tick's, on a server up for hours** (B1267): it falls from 0.25 s to 0.1 s at tick 1,000, 50 s in, and the face is drawn
+    /// at ticks 20 to 26 while `curtime` stands at 501 to 501.3 s, which over 0.05 s is tick 10,020. So it draws as a face whose delay never fell.
+    /// </summary>
+    [Test]
+    public void FaceDriving_OnAServerUpForHours_ReadsTheDelayAtTheDemosTick()
+    {
+        Core.Net.ServerConVars raised = new();
+        raised.Apply(new Core.Net.SetConVarMessage([new KeyValuePair<string, string>("sv_client_min_interp_ratio", "4")]));
+        SceneTaunt scene = Scene(Animation(0f, 4f, "smile", 0.5f));
+        double at = 0d;
+        FaceSources sources = new(
+            new FaceFeed(_ => Playing(scene, at), static () => null, 0.05d)
+            {
+                Interpolation = Core.Scene.InterpolationSchedule.From(
+                    new Core.Net.ClientInterp(0.05f, 1f, 20f), raised, [(1000, new Core.Net.ServerConVars())], 0.05d),
+            },
+            new Dictionary<string, Sentence>(),
+            _ => null);
+        EntityModelSet models = new() { Faces = sources };
+        SceneProp player = new(
+            4, "models/player/scout.mdl", SceneMath.Classify("models/player/scout.mdl"), new ScenePose { Scale = 1f }, null);
+        models.Add([player], static _ => ModelFramesFixture.OneSecondLoop(string.Empty) with { Flex = Model });
+        ActorFace neverFell = new(Model, "m.mdl", null, interpolation: Core.Scene.InterpolationSchedule.Constant(0.05d, 0.2d), created: 501d);
+        ActorFace fell = new(Model, "m.mdl", null, interpolation: TenthOfASecond, created: 501d);
+        float drawn = 0f;
+
+        foreach (double t in (double[])[1d, 1.1d, 1.2d, 1.3d])
+        {
+            at = t;
+            (models.RunSeconds, models.CurrentTick) = (t, t / 0.05d);
+            drawn = models.FaceDriving(player, 500d + t).ShouldNotBeNull()["smile"];
+            neverFell.Step(500d + t, 1, Playing(scene, t), []);
+            fell.Step(500d + t, 1, Playing(scene, t), []);
+        }
+
+        drawn.ShouldBe(neverFell.Global["smile"], 1e-6f);
+        System.Math.Abs(drawn - fell.Global["smile"]).ShouldBeGreaterThan(1e-3f, "the control: under the later delay it is another");
     }
 
     [Test]
@@ -493,4 +558,12 @@ public sealed class FaceFlexTests
     }
 
     private static void Int(Span<byte> s, int at, int value) => BinaryPrimitives.WriteInt32LittleEndian(s[at..], value);
+}
+
+/// <summary>A face stepped where the three clocks begin as one, at 0.05 s a tick.</summary>
+internal static class FaceTestClock
+{
+    /// <remarks>A millionth of a tick more, so that a whole tick the division leaves a hair short is not the one before.</remarks>
+    internal static void Step(this ActorFace face, double t, int caller, IReadOnlyList<FaceScene> scenes, IReadOnlyList<FaceVoice> voices) =>
+        face.Step(new FaceClock(t, t, (t / 0.05d) + 1e-6d), caller, scenes, voices);
 }

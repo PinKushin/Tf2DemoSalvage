@@ -33,8 +33,8 @@ public sealed class EntityStateTableTests
         table.NoteNetTick(130, Core.Container.DemoCommandType.Packet, 0);
         table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 0);
 
-        table.StampOffset.ShouldBe(-100);
-        table.Clock.CurTickAt(0).ShouldBe(30d, "30 ahead: lag -30");
+        table.Clock.FirstOffset.ShouldBe(-100);
+        table.Clock.CurTickAt(0).ShouldBe(130d, "30 ahead: lag -30");
         table.ReadAt(Core.Container.DemoCommandType.Signon, 9000).ShouldBe(1, "after the last packet read, at 0");
         table.NotePacket(7);
         table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7);
@@ -136,7 +136,7 @@ public sealed class EntityStateTableTests
         table.NoteClock(FullSnapshot, Packet, 6);
         table.NoteClock(new Core.Net.NetTickMessage(1300, 0, 0), Packet, 6);
 
-        (table.Clock.CurTickAt(0), table.ReadAt(Packet, 6)).ShouldBe((300d, 0));
+        (table.Clock.CurTickAt(0), table.ReadAt(Packet, 6)).ShouldBe((1300d, 0));
     }
 
     /// <summary>
@@ -208,7 +208,7 @@ public sealed class EntityStateTableTests
         table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 6);
         table.NoteNetTick(1301, Core.Container.DemoCommandType.Packet, 7);
 
-        (table.Clock.CurTickAt(0), table.Clock.CurTickAt(7)).ShouldBe((300d, 307d));
+        (table.Clock.CurTickAt(0), table.Clock.CurTickAt(7)).ShouldBe((1300d, 1307d));
         table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7, "the control: a later packet at its own tick");
     }
 
@@ -234,7 +234,7 @@ public sealed class EntityStateTableTests
         table.NoteClock(new Core.Net.NetTickMessage(110, 0, 0), Packet, 40).ShouldBeTrue();
         table.NoteClock(new Core.Net.SetPauseMessage(false), Packet, 40).ShouldBeTrue();
 
-        (table.Clock.CurTickAt(25), table.Clock.CurTickAt(40), table.Clock.CurTickAt(60)).ShouldBe((10d, 10d, 30d));
+        (table.Clock.CurTickAt(25), table.Clock.CurTickAt(40), table.Clock.CurTickAt(60)).ShouldBe((110d, 110d, 130d));
         table.NoteClock(new Core.Net.SetConVarMessage([]), Packet, 41).ShouldBeFalse("the control: not a clock message");
     }
 

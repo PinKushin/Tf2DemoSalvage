@@ -421,7 +421,7 @@ public sealed class ClientCorpses
         body.Ragdoll = seed.Gib ? Thrown(world, seed) : Fallen(world, seed, body);
 
         // `CRagdoll::Init`: "It's moving now..." — the clock at creation (`ragdoll.cpp:124-125`).
-        body.Ragdoll.LastOriginChange = frame.Clock.CurTickAt(begins) * (double)frame.Interval;
+        body.Ragdoll.LastOriginChange = frame.CurTime;
     }
 
     /// <summary>
