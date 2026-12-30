@@ -274,7 +274,7 @@ public sealed class ImpactRenderables
 
         if (!VguiScreenDraw.FacesAway(place, eye) && Collates(VguiScreenDraw.BoxOf(screen, place), place.At, sees, placeOf))
         {
-            VguiScreenDraw.Build(screen, place, CornersFor);
+            VguiScreenDraw.Build(screen, place, _cornersFor);
         }
     }
 

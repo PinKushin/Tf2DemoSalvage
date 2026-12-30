@@ -12,7 +12,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// RotatingProgressBar every 30 ms toward -85 + 170 × place degrees by 2.4;  from -85 when made                                       (RotatingProgressBar.cpp:80-160)
 /// </code>
 /// *Interpolated*: which panel it is goes by the building's team, as the server chooses it, and not by the name it sends (`m_nPanelName`); and the
-/// needle's figures are TF2's `scripts/screens/obj_dispenser_*.res`, here in code, so a HUD's own of that name is not read.
+/// needle's figures are TF2's `scripts/screens/obj_dispenser_*.res`, here in code, so a HUD's own of that name is not read; and the needle's 30 ms are the
+/// game's, where vgui's are the wall clock's, so that a seek has it where playing would.
 /// *Not built*: the panels on a view model, a spy's watch and his kit (`VGUI_SCREEN_ATTACHED_TO_VIEWMODEL`), and a map's own `vgui_screen`.
 /// </remarks>
 public sealed class ClientVguiScreen
@@ -33,6 +34,7 @@ public sealed class ClientVguiScreen
 
     private int _flags;
     private float _next;
+    private float _wanted = Start;
 
     /// <summary>`m_flWidth` and `m_flHeight`, in units.</summary>
     public (float Width, float Height) Size { get; private set; }
@@ -74,16 +76,20 @@ public sealed class ClientVguiScreen
         On = shown ? building!.Index : null;
         Red = building?.Team == SceneTeams.Red;
 
+        // Out of sight it goes on to the metal last sent.
+        if (building?.Dispenser is { } dispenser)
+        {
+            _wanted = Start + (dispenser.Metal / MostMetal * (End - Start));
+        }
+
         // One tick a frame at the most, as `ivgui` runs a signal that is due.
-        if (building?.Dispenser is not { } dispenser || (curtime < _next && curtime >= _next - (2f * TickSeconds)))
+        if (curtime < _next && curtime >= _next - (2f * TickSeconds))
         {
             return;
         }
 
         // Half a millisecond short, so that two frames of 0.015 are a tick.
         _next = curtime + TickSeconds - 0.0005f;
-
-        float wanted = Start + (dispenser.Metal / MostMetal * (End - Start));
-        Needle += Math.Clamp(wanted - Needle, -Turn, Turn);
+        Needle += Math.Clamp(_wanted - Needle, -Turn, Turn);
     }
 }

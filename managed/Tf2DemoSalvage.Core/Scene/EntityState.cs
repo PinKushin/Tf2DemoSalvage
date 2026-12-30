@@ -137,6 +137,7 @@ public sealed partial class EntityState
                 "m_SpreadSpeed", "m_Speed", "m_StartSize", "m_EndSize", "m_Rate", "m_JetLength", "m_bEmit", "m_bFaceLeft", "m_nType",
                 "m_spawnflags", "m_flRollSpeed",
             ],
+            ["DT_ObjectDispenser"] = ["m_iAmmoMetal"],
             [ClientVguiScreen.Table] = ["m_flWidth", "m_flHeight", "m_fScreenFlags", "m_nAttachmentIndex"],
             [ClientWorldText.Table] =
             [

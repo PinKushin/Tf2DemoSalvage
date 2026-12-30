@@ -33,6 +33,44 @@ public sealed class VguiScreenConformanceTests
         client.Screen.Size.ShouldBe((20f, 11f));
     }
 
+    /// <summary>Not `EF_NODRAW` (`ShouldDraw`, `:576`), and not of a building the client does not have; its needle goes on to the metal it last heard.</summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void Think_AScreenHiddenOrOfABuildingGone_IsNotDrawn(bool hidden, bool gone)
+    {
+        Client client = new(Blue);
+        client.Send(100, Blue, metal: 400, Active);
+        client.Screen.On.ShouldBe(Machine, "the control");
+
+        client.Send(110, Blue, metal: 400, Active, hidden ? 0x20 : 0, gone);
+
+        client.Screen.On.ShouldBeNull();
+        client.Frames(111, 400);
+        client.Screen.Needle.ShouldBe(85f, 0.001f);
+    }
+
+    /// <summary>The view is handed a screen's two pictures, and none from behind it; the level loads them.</summary>
+    [Test]
+    public void Add_AScreen_IsABatchOfEachPictureFromInFront()
+    {
+        Client client = new(Red);
+        client.Send(100, Red, metal: 200, Active);
+        ParticleControlPoint at = new(Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ);
+        Dictionary<string, ParticleMaterial> loaded = LoadedMap.EffectMaterials.ToDictionary(
+            static name => name, static _ => new ParticleMaterial(null, [], SpriteBlend.Translucent), StringComparer.OrdinalIgnoreCase);
+        ImpactRenderables view = new();
+
+        view.Begin();
+        view.Add(client.Screen, at, new Vector3(0f, 0f, 100f), null, null);
+        view.Batches(loaded).Count.ShouldBe(2);
+
+        view.Begin();
+        view.Add(client.Screen, at, new Vector3(0f, 0f, -100f), null, null);
+        view.Batches(loaded).ShouldBeEmpty();
+
+        Built(client.Screen, at).Keys.First().ShouldBe("vgui/dispenser_meter_bg_red");
+    }
+
     /// <summary>From -85 degrees by 2.4 each 0.03 seconds, to where the metal of 400 has it.</summary>
     [Test]
     public void Think_TheNeedle_SwingsToTheMetalAtEightyDegreesASecond()
@@ -113,7 +151,7 @@ public sealed class VguiScreenConformanceTests
 
         public ClientVguiScreen Screen => _list.Get(Machine + 1)!.Screen!;
 
-        public void Send(int tick, int team, int metal, int flags)
+        public void Send(int tick, int team, int metal, int flags, int effects = 0, bool gone = false)
         {
             const int EdictBits = 11;
 
@@ -129,7 +167,14 @@ public sealed class VguiScreenConformanceTests
                 Of("DT_VGuiScreen", "m_nAttachmentIndex", PropertyValue.FromInt(1), SendPropType.Int),
                 Of("DT_VGuiScreen", "m_flWidth", PropertyValue.FromFloat(20f), SendPropType.Float),
                 Of("DT_VGuiScreen", "m_flHeight", PropertyValue.FromFloat(11f), SendPropType.Float),
+                Of("DT_BaseEntity", "m_fEffects", PropertyValue.FromInt(effects), SendPropType.Int),
             ]);
+
+            if (gone)
+            {
+                Apply(tick, Machine, 9, [], EntityUpdateType.Leave);
+            }
+
             Frames(tick, 1);
         }
 
@@ -141,9 +186,9 @@ public sealed class VguiScreenConformanceTests
             }
         }
 
-        private void Apply(int tick, int entity, int classId, IReadOnlyList<DecodedProperty> properties)
+        private void Apply(int tick, int entity, int classId, IReadOnlyList<DecodedProperty> properties, EntityUpdateType? update = null)
         {
-            DecodedEntity sent = new(entity, classId, 6, _made.Add(entity) ? EntityUpdateType.Enter : EntityUpdateType.Delta, [.. properties]);
+            DecodedEntity sent = new(entity, classId, 6, update ?? (_made.Add(entity) ? EntityUpdateType.Enter : EntityUpdateType.Delta), [.. properties]);
 
             _table.Apply(sent);
             _list.FrameTick = tick;

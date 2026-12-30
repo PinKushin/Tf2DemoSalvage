@@ -28653,7 +28653,7 @@ Chased so far:
 - **`C_BreakableSurface`** — open. Its draw differs only once the surface is BROKEN, when it goes
   translucent and installs a custom brush-surface renderer.
 
-Still unread: `C_VGuiScreen`, `C_EntityDissolve`, `C_PasstimeBall`, `C_TFAmmoPack`. `CDetailModel`
+Still unread: `C_PasstimeBall`, `C_TFAmmoPack` (`C_VGuiScreen` is B1315, `C_EntityDissolve` B1303). `CDetailModel`
 was read and became B360 below.
 
 ### B360 FIXED 2026-09-05: the map's detail props — the grass — were never read or drawn
@@ -48564,7 +48564,7 @@ itself. Nothing here heard that event, and nobody missed it in words: `z1800.dem
 **What was done**: `TfHudChat.ClientMode.cs`, and the last of a side who dies in Mann vs. Machine or in matchmaking (`tf/clientmode_tf.cpp:749-818`). A seek
 plays none that lie before it, as with the HUD's other sounds. *Not built*: a broadcast that names a player is pitched as his voice (`ClientAdjustVOPitch`).
 
-## B1315 — a dispenser's screen is black (2026-12-30) — FIXED (branch `fix/b1315-dark-dispenser`), the panels on a view model are B1310's
+## B1315 — a dispenser's screen is black (2026-12-30) — FIXED (branch `fix/b1315-dark-dispenser`)
 
 *Seen* beside TF2's film of `demostf-koth_product_final-2026-08-07` at tick 6560: TF2's dispenser has a lit blue gauge whose needle stands at its metal, ours the
 model's dark hollow. `C_VGuiScreen` had stood on the audit's list of classes never read.
@@ -48573,7 +48573,15 @@ model's dark hollow. `C_VGuiScreen` had stood on the audit's list of classes nev
 (`c_vguiscreen.cpp:432-573`): a background and a needle that goes to the metal over 400 at 80 degrees a second (`RotatingProgressBar.cpp`). It is for the
 building's own team; a SourceTV client's player is of none and sees all.
 
-**What was done**: `ClientVguiScreen`, `VguiScreenDraw`. *Interpolated*: the panel goes by the team, and the figures of the `.res` are in code.
+**What was done**: `ClientVguiScreen`, `VguiScreenDraw`. *Interpolated*: the panel goes by the team, and the figures of the `.res` are in code. The panels on a
+view model, a spy's watch and his kit, are B1318.
+
+## B1317 — some plants shine in the shade (2026-12-30) — FIXED (branch `fix/b1315-dark-dispenser`)
+
+*Seen* beside TF2 on `cp_granary` near (-700, -2250): dry stems bright yellow where TF2's are dark. They are detail props that are models (`cp_granary` has 324), whose
+materials must be unlit. *Read*: vrad's light for each is what its draw is modulated by (`CDetailModel::GetColorModulation`, `detailobjectsystem.cpp:889-929`, asked by
+`DrawOpaqueRenderable`, `viewrender.cpp:3936`). Ours handed it on as an ambient cube, which worked until B639 had an unlit material read no light, as in TF2, and
+nothing was left to darken them. **What was done**: `DetailModels.Modulation`, into the draw's color.
 
 ## B1316 — a dispenser in the shade of a wall is much darker than TF2's (2026-12-30) — NOT A FAULT: TF2's is as dark in another run
 
