@@ -1,4 +1,8 @@
-# Tf2DemoSalvage 0.1.0-beta.77
+# Tf2DemoSalvage 0.1.0-beta.78
+
+## Changes in 0.1.0-beta.78
+
+- **A SourceTV demo that lost what some weapons were is mended (B1320).** TF2 quits on such a demo with `GetClassBaseline failed`. The viewer played it but left those weapons out; now it works out what they were from the demo's other weapons, so a Spy has his knife again. File > Save mended copy, or `tf2demosalvage -m`, writes a repaired file. Whether TF2 plays that file is not known: today's TF2 refuses every demo from before July 2023, and the one at hand is older.
 
 ## Changes in 0.1.0-beta.77
 
@@ -1568,7 +1572,6 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   on a SourceTV demo, switching the camera or the player leaves the auto-director on, where TF2 turns it off (B855);
   the free camera starts where you last left it, where TF2's starts from the view before it (B1237).
 - **The world (beta.77), open:**
-  a SourceTV demo can lack the starting state of some weapons; TF2 quits on such a demo, the viewer plays it and leaves those weapons out, a Spy's in the one at hand (B1320);
   naming the players of a mended demo by a server log was tried on made-up logs only, since no real one is at hand (B1298);
   the panels after a lost wave and a won mission, and Mann vs. Machine's own scoreboard, are missing (B1235);
   with outlines on, what Mannpower and a coach outline has none, and all go for a moment while a jump runs (B1228);
