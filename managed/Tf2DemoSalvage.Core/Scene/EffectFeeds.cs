@@ -32,6 +32,9 @@ public sealed class EffectFeeds
     /// <summary>`CTESparks`, `CTEMetalSparks` and `CTEArmorRicochet`.</summary>
     public SparkFeed Sparks { get; } = new();
 
+    /// <summary>`CTEExplosion`, a map's `env_explosion`.</summary>
+    public BlastFeed Blasts { get; } = new();
+
     /// <summary>Offers one decoded temp entity to each feed until one takes it.</summary>
     /// <param name="className">The class the effect's id resolved to.</param>
     /// <param name="effect">The decoded effect.</param>
@@ -41,7 +44,7 @@ public sealed class EffectFeeds
     /// <param name="localTeam">The local player's team as it fires, or null (<see cref="SceneExplosion.LocalTeam"/>).</param>
     /// <param name="frameTick">The firing frame's playback tick (<see cref="SceneExplosion.FrameTick"/>), or null for the stamp's.</param>
     /// <param name="entity">The host's client entity at an index (<see cref="SceneEffectDispatch.Struck"/>), or null off the host.</param>
-    /// <param name="inWater">Whether a place is in water right now (<see cref="SceneExplosion.InWater"/>), or null off a map.</param>
+    /// <param name="inWater">Whether a place is in water right now (<see cref="SceneExplosion.InWater"/>, <see cref="SceneBlast.Water"/>), or null off a map.</param>
     /// <returns>Whether a feed took it.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -68,7 +71,8 @@ public sealed class EffectFeeds
             Blood.Record(className, effect, tick, isPlayer) ||
             Dispatches.Record(className, effect, tick, place, frameTick, entity) ||
             TfParticleEffects.Record(className, effect, tick) ||
-            Sparks.Record(className, effect, tick);
+            Sparks.Record(className, effect, tick) ||
+            Blasts.Record(className, effect, tick, place, inWater);
     }
 
     /// <summary>How many temp entities have been offered: the place of the last among them (B505).</summary>

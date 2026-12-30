@@ -52063,16 +52063,22 @@ apart at both moments; a dead soldier's ammo box (`b1008hat`, local, ticks 370 a
 
 *Not carried*: the two temp entities, which nothing here reads at all.
 
-## B1074 — a loose body splashes in no water, and an `env_explosion` in it has its dry effect (2026-12-27) — OPEN, gated parts merge (D278): a weapon's blast in water FIXED (branch `fix/b1074-water-blast`)
+## B1074 — a loose body splashes in no water, and an `env_explosion` in it has its dry effect (2026-12-27) — OPEN, gated parts merge (D278): a weapon's blast in water FIXED (branch `fix/b1074-water-blast`), an `env_explosion` FIXED (branch `fix/b1074-explosion`)
 
 *Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket, the recorder and a watcher's ears the water of the map and of its brush entities. Two more of the client's own questions have no answer here:
 - an explosion in water takes its script's water effect (`bIsWater`, `tf_fx_explosions.cpp:73`): *fixed* 2026-12-28, asked by the host as the blast fires (`SceneExplosion.InWater`), of water and not of slime
   (`StepOver_AnExplosionInWater_IsItsWeaponsWaterEffect`). *Seen* beside TF2 the same day on a demo made for it (`b1074water`, the Original into 2fort's water, five blasts): the first begins, turns and fades in the same frames, its mean color
-  within a few steps of TF2's all the way (233, 170, 46 against 222, 175, 47 in its third frame, 121, 102, 95 against 124, 104, 94 in its last). `CTEExplosion`, a map's `env_explosion`, has its own (`c_te_explosion.cpp:257`), and here it has no fireball of either kind yet;
+  within a few steps of TF2's all the way (233, 170, 46 against 222, 175, 47 in its third frame, 121, 102, 95 against 124, 104, 94 in its last). `CTEExplosion`, a map's `env_explosion`, has its own (`c_te_explosion.cpp:257`): *fixed* 2026-12-30, below;
 - a loose body the client simulates splashes as it falls in, and asks there whether it is slime (`physics.cpp:844`).
 
 Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Ruled out*: `PhysicsCheckWaterTransition` (`physics_main_shared.cpp:1559`), which plays a sound as a thing enters or leaves water. Its callers are
 `PhysicsToss` (:1694) and `PhysicsCustom` (`physics_main_client.cpp:182`) of an entity that simulates itself; the projectiles the client makes are temporary entities (`CTempEnts`), which move by their own `Frame` and never call it.
+
+**An `env_explosion` had nothing at all here but its push** (2026-12-30): no fire, smoke, sparks, chunks, splash or sound. *Measured* in the entity lumps of the 246 maps installed: 9 on 8 maps, 6 of them with no fireball asked for. The three with one are on `koth_bagel_event` (over the cauldron, five a second while its fireballs fly, and one where a fireball lands) and `plr_hacksaw_event`. A prop or a breakable that explodes sends the same (`props.cpp:1700`, `func_break.cpp:1124`): the five crows of `pd_farmageddon` are such props.
+**Fixed** in `BlastFeed` (the water over it found as it fires), `BlastEffects` (`fx_explosion.cpp:203-697`, in water `:922-1307`), `BlastFlashes` (`warp_overlay.cpp`) and `ImpactSounds.OfBlasts`. They run on the emitters a bullet's impact has, by ticks from a seed of their own, so a seek into one finds it as playing does (D270).
+*Seen* beside TF2 the same day, from `frag-max.cfg` in both. On `koth_bagel_event`, the map's own cauldron made to explode thirteen times: the same fire at the same size and color, gone after the same five frames at 30 a second. In the moat of `ctf_2fort`, three made for it: the same column, ring and drops; the mean gray over it goes from 90 to 143 and back in 59 frames in TF2, from 93 to 138 and back in 59 here. *Not seen*: the bubbles, which need more than 128 units of water; a breakable's or a crow's; and the flash by itself, which both films have too faintly to tell. *Not listened to*: the sounds.
+*Interpolated*: every draw, as for an impact; and the surface is found by asking places, not by a trace. *Not carried*: a monitor's view of the flash. A server's spark shower comes as sparks of its own.
+Tests: `BlastFeedConformanceTests`, `BlastEffectsConformanceTests`, `StepOver_AMapsExplosion_BurnsInTheMapsLightAndGoes`, `BuildOver_AMapsExplosion_FlashesOverTheView`, `Frame_AMapsExplosion_SoundsByTheWaterOverIt`.
 
 ## B1073 — the Dr. Grordbort weapons do not spark in their owner's hands (2026-12-27) — FIXED
 

@@ -751,6 +751,46 @@ public sealed class ImpactParticlesTests
         Quads(impacts.WithOver([], Frame(played, tick), map.Data())).ShouldBe(SparkQuads(played, tick, metal));
     }
 
+    /// <summary>
+    /// A map's `env_explosion` through a frame's own path (B1074): its fireball in front of the camera on the tick after, its smoke in the map's
+    /// light (black where there is none), and all of it gone four seconds later.
+    /// </summary>
+    [Test]
+    public void StepOver_AMapsExplosion_BurnsInTheMapsLightAndGoes()
+    {
+        DemoMoments played = Timeline(
+            Effect(
+                100,
+                "CTEExplosion",
+                ("m_vecOrigin[0]", PropertyValue.FromFloat(500f)),
+                ("m_vecOrigin[2]", PropertyValue.FromFloat(64f)),
+                ("m_nMagnitude", PropertyValue.FromInt(50)),
+                ("m_fScale", PropertyValue.FromFloat(1f))),
+
+            // Only so the demo is this long.
+            Effect(600, "CTETFBlood"));
+        int fired = Hosted.Fired(played).ShouldNotBeNull().Blasts.All.ShouldHaveSingleItem().Tick;
+        ImpactMap dark = new Map().Data();
+        ImpactMap bright = dark with { Lighting = Bright() };
+
+        List<DetailSpriteVertex> At(int tick, ImpactMap map)
+        {
+            (ImpactParticles impacts, _) = Presenter();
+            impacts.StepOver(Frame(played, tick), map);
+            return Quads(impacts.WithOver([], Frame(played, tick), map));
+        }
+
+        At(fired - 1, bright).ShouldBeEmpty();
+        List<DetailSpriteVertex> burning = At(fired + 1, bright);
+        (burning.Count / 6).ShouldBeGreaterThan(4 + 8 + 32 + 16 + 32);
+        burning.Average(static corner => corner.X).ShouldBe(500f, 60f);
+
+        static int Black(List<DetailSpriteVertex> drawn) => drawn.Count(static corner => corner.Red <= 0f) / 6;
+        Black(burning).ShouldBe(0);
+        Black(At(fired + 1, dark)).ShouldBe(4 + 8 + 32);
+        At(fired + 270, bright).ShouldBeEmpty();
+    }
+
     [TestCase(660, 1, TestName = "StepOver_ASparkTenSecondsOld_IsStillOffered")]
     [TestCase(661, 0, TestName = "StepOver_ASparkPastItsWindow_IsNotOffered")]
     public void StepOver_AroundASparksWindow_OffersItForTenSeconds(int after, int expected)

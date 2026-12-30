@@ -188,8 +188,8 @@ public sealed class DemoModelsTests
 
     private const string StyledHat = "models/workshop/player/items/all_class/fall2013_the_special_eyes_style1/fall2013_the_special_eyes_style1_pyro.mdl";
 
-    /// <summary>What every demo loads: the two speaking head labels (<c>SetupHeadLabelMaterials</c>) and a light's glow (`glow_overlay.cpp:26`).</summary>
-    private static readonly string[] ClientMaterials = [HeadLabels.RedMaterial, HeadLabels.BlueMaterial, LightGlows.Material];
+    /// <summary>What every demo loads: the two speaking head labels (<c>SetupHeadLabelMaterials</c>) , a light's glow (`glow_overlay.cpp:26`) and a blast's flash (`warp_overlay.cpp:17`).</summary>
+    private static readonly string[] ClientMaterials = [HeadLabels.RedMaterial, HeadLabels.BlueMaterial, LightGlows.Material, BlastFlashes.Material];
 
     /// <remarks>
     /// **The head labels load when the local player is created, not when somebody speaks**: <c>C_TFPlayer::OnDataChanged</c>

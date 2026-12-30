@@ -6,6 +6,8 @@ using System.Numerics;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 
+using Draw = Tf2DemoSalvage.Scene.EffectDraw;
+
 namespace Tf2DemoSalvage.Scene;
 
 /// <summary>`PerformCustomEffects` (`fx_impact.cpp`): the debris, dust and sparks a bullet throws off a surface (B415).</summary>
@@ -48,7 +50,7 @@ public static class ImpactEffects
 
     /// <summary>Every material these effects draw with, and a map's own dust and snow (B990), for loading with the map.</summary>
     public static readonly string[] Materials =
-        [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ, ClientFuncDust.Material, Snowfall.Material];
+        [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ, ClientFuncDust.Material, Snowfall.Material, .. BlastEffects.Materials];
 
     /// <summary>
     /// What a map's smoke stacks, smoke volumes and steam jets draw with (`CSmokeStack::KeyValue`, `smokestack.cpp:188-224`; `CFuncSmokeVolume::Activate`,
@@ -503,18 +505,4 @@ public static class ImpactEffects
 
     private static Vector3 Normalized(Vector3 value) =>
         value == Vector3.Zero ? Vector3.Zero : Vector3.Normalize(value);
-
-    /// <summary>`random->RandomFloat` and `RandomInt` over one draw.</summary>
-    private readonly struct Draw(Func<float, float, float> random)
-    {
-        public float Float(float least, float most) => random(least, most);
-
-        /// <summary>`RandomInt`, inclusive of both ends.</summary>
-        public int Int(int least, int most) =>
-            Math.Min(most, least + (int)random(0f, most - least + 1));
-
-        /// <summary>A vector each of whose components is `RandomFloat( −spread, spread )`.</summary>
-        public Vector3 Spread(float spread) =>
-            new(random(-spread, spread), random(-spread, spread), random(-spread, spread));
-    }
 }

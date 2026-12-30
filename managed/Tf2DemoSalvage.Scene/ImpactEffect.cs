@@ -16,6 +16,18 @@ public sealed class ImpactEmitter(ImpactEmitterKind kind)
     /// <summary>`CDustParticle`'s roll floor on the PC.</summary>
     private const float DustRollFloor = 0.5f;
 
+    /// <summary>`CWaterExplosionParticle`'s speed floor (`fx_explosion.cpp:883`).</summary>
+    private const float BubbleSpeedFloor = 8f;
+
+    /// <summary>`CWaterExplosionParticle`'s roll floor (`fx_explosion.cpp:857`).</summary>
+    private const float BubbleRollFloor = 0.25f;
+
+    /// <summary>`SetNearClip`: the depths a sprite fades in between, 16 and 64 unless it is told others (`particles_simple.cpp:224-251`).</summary>
+    public (float From, float To) NearClip { get; init; } = (16f, 64f);
+
+    /// <summary>`CSplashParticle::SetClipHeight`: the water its drops are gone under; null for none.</summary>
+    public float? ClipHeight { get; init; }
+
     /// <summary>Which class it is.</summary>
     public ImpactEmitterKind Kind { get; } = kind;
 
@@ -137,31 +149,44 @@ public sealed class ImpactEmitter(ImpactEmitterKind kind)
         }
     }
 
-    /// <summary>`CSimpleEmitter::SimulateParticles`, with `CDustParticle`'s overrides for dust.</summary>
+    /// <summary>`CSimpleEmitter::SimulateParticles`, with the overrides of the kinds that have them.</summary>
     private bool StepSimple(ref ImpactParticle particle, float seconds)
     {
-        if (Kind == ImpactEmitterKind.Dust)
+        if (Kind == ImpactEmitterKind.Splash)
         {
-            // `decay = exp( log( 0.0001 ) * dtime / 0.5 )`, and a speed below 32 is raised to 32 along the old heading.
+            // `decay = exp( log( 0.0001 ) * dtime / 3 )`, then 800 of gravity.
+            particle.Velocity = (particle.Velocity * Decay(seconds, 3f)) - new Vector3(0f, 0f, 800f * seconds);
+        }
+        else if (Kind != ImpactEmitterKind.Simple)
+        {
+            // `decay = exp( log( 0.0001 ) * dtime / 0.5 )`, and a speed below the floor is raised to it along the old heading.
+            float floor = Kind == ImpactEmitterKind.Bubble ? BubbleSpeedFloor : DustSpeedFloor;
             Vector3 before = particle.Velocity;
-            Vector3 after = before * MathF.Exp(MathF.Log(0.0001f) * seconds / 0.5f);
+            Vector3 after = before * Decay(seconds, 0.5f);
 
-            particle.Velocity = after.LengthSquared() < DustSpeedFloor * DustSpeedFloor
-                ? Normalized(before) * DustSpeedFloor
-                : after;
+            particle.Velocity = after.LengthSquared() < floor * floor ? Normalized(before) * floor : after;
         }
 
         particle.Position += particle.Velocity * seconds;
+
+        // Below its clip height by its size as it was (`fx_water.cpp:583-592`).
+        if (ClipHeight is { } height &&
+            particle.Position.Z + particle.StartSize + ((particle.EndSize - particle.StartSize) * (particle.Lifetime / particle.DieTime)) < height)
+        {
+            return false;
+        }
+
         particle.Lifetime += seconds;
         particle.Roll += particle.RollDelta * seconds;
 
-        if (Kind == ImpactEmitterKind.Dust)
+        if (Kind != ImpactEmitterKind.Simple)
         {
-            float delta = particle.RollDelta + (particle.RollDelta * (seconds * -8f));
+            float floor = Kind == ImpactEmitterKind.Bubble ? BubbleRollFloor : DustRollFloor;
+            float delta = particle.RollDelta + (particle.RollDelta * (seconds * (Kind == ImpactEmitterKind.Splash ? -4f : -8f)));
 
-            if (MathF.Abs(delta) < DustRollFloor)
+            if (MathF.Abs(delta) < floor)
             {
-                delta = delta > 0f ? DustRollFloor : -DustRollFloor;
+                delta = delta > 0f ? floor : -floor;
             }
 
             particle.RollDelta = delta;
@@ -169,6 +194,8 @@ public sealed class ImpactEmitter(ImpactEmitterKind kind)
 
         return particle.Lifetime < particle.DieTime;
     }
+
+    private static float Decay(float seconds, float expected) => MathF.Exp(MathF.Log(0.0001f) * seconds / expected);
 
     /// <summary>`CFleckParticles::SimulateParticles`.</summary>
     private bool StepFleck(
@@ -240,11 +267,41 @@ public sealed record ImpactQuad(
 {
     /// <summary>`m_flLifeTime`.</summary>
     public float Lifetime { get; set; }
+
+    /// <summary>`m_flDeltaYaw`, in degrees a second.</summary>
+    public float YawDelta { get; init; }
+
+    /// <summary>`m_Color`.</summary>
+    public Vector3 Color { get; init; } = Vector3.One;
+
+    /// <summary>`m_flScaleBias` under `FXQUAD_BIAS_SCALE`; null without it.</summary>
+    public float? ScaleBias { get; init; }
+
+    /// <summary>`m_flAlphaBias` under `FXQUAD_BIAS_ALPHA`; null without it.</summary>
+    public float? AlphaBias { get; init; }
+}
+
+/// <summary>`CFXLine` (`fx_line.cpp`): a strip between two moving ends that turns to the viewer, widening and fading over its life (B1074).</summary>
+/// <param name="Material">`m_pMaterial`.</param>
+/// <param name="Start">`m_vecStart`, which never moves here: every line made has no `m_vecStartVelocity`.</param>
+/// <param name="End">`m_vecEnd` as it was made.</param>
+/// <param name="EndVelocity">`m_vecEndVelocity`.</param>
+/// <param name="Scale">`m_flStartScale`, `m_flEndScale`: how far it reaches to either side.</param>
+/// <param name="StartAlpha">`m_flStartAlpha`; it fades to nothing.</param>
+/// <param name="DieTime">`m_flDieTime`.</param>
+public sealed record ImpactLine(
+    string Material, Vector3 Start, Vector3 End, Vector3 EndVelocity, (float Start, float End) Scale, float StartAlpha, float DieTime)
+{
+    /// <summary>`m_flLifeTime`.</summary>
+    public float Lifetime { get; set; }
 }
 
 /// <summary>Everything one bullet impact put into the world as particles: its emitters and its quads (B415).</summary>
 public sealed class ImpactEffect
 {
+    /// <summary>The lines, client-side effects as the quads are.</summary>
+    public IList<ImpactLine> Lines { get; } = new List<ImpactLine>();
+
     /// <summary>The emitters.</summary>
     public IList<ImpactEmitter> Emitters { get; } = new List<ImpactEmitter>();
 
@@ -272,6 +329,14 @@ public sealed class ImpactEffect
                 }
             }
 
+            foreach (ImpactLine line in Lines)
+            {
+                if (line.Lifetime < line.DieTime)
+                {
+                    return false;
+                }
+            }
+
             return true;
         }
     }
@@ -294,13 +359,18 @@ public sealed class ImpactEffect
         AgeQuads(quadSeconds);
     }
 
-    /// <summary>Ages every quad: what its <c>Draw</c>'s own <c>Update( frametime )</c> does (`fx_quad.cpp:185-188`).</summary>
+    /// <summary>Ages every quad and line: what its <c>Draw</c>'s own <c>Update( frametime )</c> does (`fx_quad.cpp:185-188`, `fx_line.cpp`).</summary>
     /// <param name="seconds">The time the views' <c>DrawEffects</c> added.</param>
     public void AgeQuads(float seconds)
     {
         foreach (ImpactQuad quad in Quads)
         {
             quad.Lifetime += seconds;
+        }
+
+        foreach (ImpactLine line in Lines)
+        {
+            line.Lifetime += seconds;
         }
     }
 }

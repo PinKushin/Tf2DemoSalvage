@@ -153,6 +153,11 @@ public sealed class ImpactParticles
     /// <summary>Every spark temp entity's effect, stepped by ticks as the impacts' are.</summary>
     private readonly ImpactEffectRunner _sparkEffects = new();
 
+    /// <summary>Every `env_explosion`'s, likewise (B1074), and those in the window this tick.</summary>
+    private readonly ImpactEffectRunner _blastEffects = new();
+    private readonly List<(int Index, SceneBlast Blast)> _blastsNow = [];
+    private readonly List<(int Index, int Tick, int Seed)> _blastEvents = [];
+
     /// <summary>Every spark in the window this tick, reused.</summary>
     private readonly List<(int Index, SceneSpark Spark)> _sparksNow = [];
 
@@ -215,6 +220,7 @@ public sealed class ImpactParticles
         _thumbnails.Clear();
         _impactEffects.Clear();
         _sparkEffects.Clear();
+        _blastEffects.Clear();
         _tracerLines.Clear();
         _smokeCells.Clear();
         _steamLight.Clear();
@@ -329,6 +335,7 @@ public sealed class ImpactParticles
 
         StepImpactEffects(frame.Tick);
         StepSparks(frame.Tick);
+        StepBlasts(frame.Tick);
         StepSnow();
     }
 
@@ -543,6 +550,7 @@ public sealed class ImpactParticles
         into.Begin();
         _impactEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
         _sparkEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
+        _blastEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
 
         // A map's own dust and smoke (B990), the host's: dormant or not, as the effect is in the leaf system and not the entity.
         if (_frame.Host?.Entities is { } entities)
@@ -862,6 +870,38 @@ public sealed class ImpactParticles
                     ? ImpactEffects.Sparks(at, spark.Magnitude, spark.TrailLength, toward, trace, random)
                     : ImpactEffects.MetalSparks(at, toward, random);
             },
+            trace,
+            _drawEffectsAt);
+    }
+
+    /// <summary>Brings every blast's effect to this tick — `C_TEExplosion::PostDataUpdate` (`c_te_explosion.cpp:249-281`; B1074).</summary>
+    /// <remarks>Its flash is <see cref="BlastFlashes"/>'s, its sounds <see cref="ClientFrameSounds"/>'.</remarks>
+    private void StepBlasts(int tick)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_frame.Demo is not { } demo || _frame.Effects is not { } effects || _map is not { } map)
+        {
+            return;
+        }
+
+        IReadOnlyList<SceneBlast> blasts = effects.Blasts.All;
+
+        // The longest of it lives three seconds, as a bullet's flecks do.
+        TickWindow.Between(blasts, static blast => blast.Tick, tick - ImpactWindowTicks, tick, _blastsNow);
+        _blastEvents.Clear();
+
+        foreach ((int index, SceneBlast blast) in _blastsNow)
+        {
+            _blastEvents.Add((index, blast.Tick, SeededDraw.Of(index, 0, salt: 5)));
+        }
+
+        Func<Vector3, Vector3, BspTrace> trace = WorldTrace(map.Level);
+
+        _blastEffects.Advance(
+            _blastEvents,
+            tick,
+            demo.IntervalPerTick,
+            (index, random) => BlastEffects.Create(blasts[index], trace, at => EffectEntities.LightAt(map.Lighting, at), random),
             trace,
             _drawEffectsAt);
     }
