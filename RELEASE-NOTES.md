@@ -59,6 +59,7 @@
 - **Dry stems and other plants no longer shine in the shade (B1317).** On `cp_granary` and other maps some were as bright as in full sun.
 - **A dispenser's screen shows its metal (B1315).** It was a black hollow; now the gauge is lit and its needle swings to what is in it, as in TF2.
 - **Fire licks in from the edges of the screen while the recorder burns (B1312).** Compared with TF2 at two moments of one demo: the same fire in the same places.
+- **What hangs from a player turns as TF2 turns it (B1265).** The far end of a heal beam and the pluses of an overheal had the axes of his body. It follows TF2's source, was not compared with TF2 on screen, and is hard to see.
 - **The scoreboard counts each team's players (B1311).** It said 0 on both sides. The time until a dead player is back was wrong by it too, on servers with long respawns.
 - **The dust a taunt's kart throws up stays behind it (B1206).** It lay over the kart's own rim. Compared with TF2's film of the same landing: the rim is clean in both. The cause is general: TF2 draws some hats and weapons with see-through or glowing parts twice over, so they stand cleaner before smoke, and those parts are denser and brighter than they were. None of those was looked at beside TF2. What hangs on an item, such as a festive weapon's lights, is now drawn together with the item, as TF2 does.
 
