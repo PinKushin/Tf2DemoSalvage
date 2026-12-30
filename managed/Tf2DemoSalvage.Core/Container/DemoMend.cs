@@ -168,7 +168,7 @@ public sealed class DemoMend
 
         if (known == 0 && log.Players.Count > 0)
         {
-            Diagnostics.DecodeLog.Lost("roster", "the server log beside the demo has not its kills, so it is another match's and names nobody");
+            Diagnostics.DecodeLog.Lost("roster", "the server log beside the demo has no five kills in a row with it, so it is taken for another match's and names nobody");
         }
 
         return new DemoMend(pieces, Missing, Joins, _roster) { FromLog = known, Unknown = there - known };

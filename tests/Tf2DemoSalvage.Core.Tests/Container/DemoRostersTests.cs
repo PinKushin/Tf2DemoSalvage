@@ -45,7 +45,7 @@ public sealed class DemoRostersTests
         /// <summary>The second server's.</summary>
         Its,
 
-        /// <summary>One with the same user IDs and other kills.</summary>
+        /// <summary>One with the same user IDs, whose kills go otherwise.</summary>
         AnothersMatch,
 
         /// <summary>The second server's, held by a program that lets nobody read.</summary>
@@ -70,6 +70,8 @@ public sealed class DemoRostersTests
             410 => [Events, Death(90, 5, 71)],
             420 => [Events, Death(71, 3, 78)],
             430 => [Events, Death(78, 8, 71)],
+            432 => [Events, Death(71, 3, 78)],
+            434 => [Events, Death(78, 8, 71)],
             440 => [Events, Death(99, 3)],
             450 => [Events, Death(98, 4000)],
             _ => [],
@@ -85,12 +87,14 @@ public sealed class DemoRostersTests
 
             if (beside != Beside.Nothing)
             {
-                string victim = beside == Beside.AnothersMatch ? "Dan<12><BOT><Blue>" : "Greg, whose name goes on and on é<71><STEAM_0:1:1234><Red>";
-                File.WriteAllLines(logPath,
-                [
-                    $"""L 08/25/2012 - 20:18:10: "Hank<78><BOT><Blue>" killed "{victim}" with "scattergun" """,
-                    $"""L 08/25/2012 - 20:18:11: "{victim}" killed "Hank<78><BOT><Blue>" with "scattergun" """,
-                ]);
+                const string Greg = "Greg, whose name goes on and on é<71><STEAM_0:1:1234><Red>", Hank = "Hank<78><BOT><Blue>", Carol = "Carol<90><STEAM_0:1:7><Blue>";
+
+                // Another match has the same kills in another order.
+                (string, string)[] kills = beside == Beside.AnothersMatch
+                    ? [(Hank, Greg), (Greg, Hank), (Greg, Carol), (Greg, Hank), (Hank, Greg)]
+                    : [(Greg, Carol), (Hank, Greg), (Greg, Hank), (Hank, Greg), (Greg, Hank)];
+                File.WriteAllLines(
+                    logPath, ["""L 08/25/2012 - 20:18:09: "a<١><x><y>" """, .. kills.Select(static kill => $"""L 08/25/2012 - 20:18:10: "{kill.Item1}" killed "{kill.Item2}" with "scattergun" """)]);
             }
 
             using FileStream? hold = beside == Beside.Locked ? new FileStream(logPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null;

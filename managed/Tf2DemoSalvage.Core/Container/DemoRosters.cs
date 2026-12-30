@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Core.Container;
 /// a server's log does, in each of its lines: `"name&lt;user ID&gt;&lt;Steam ID&gt;&lt;team&gt;"`. The log is the user's to give, a file beside the demo of the demo's name ending in `.log`;
 /// without it such a player is `Unknown` and his number, so that two of them can be told apart.
 ///
-/// **A log is one server's and the file has two**, each with user IDs of its own: it names the players of the recording whose kills it has.
+/// **A log is one server's and the file has two**, each with user IDs of its own: it names the players of the recording that has five kills in a row with it.
 ///
 /// Whoever connects in the recording is named by the demo itself, and is left to it.
 /// </remarks>
@@ -45,17 +45,22 @@ internal static partial class DemoRosters
 
     /// <summary>A server's log.</summary>
     /// <param name="Players">Each player by his user ID.</param>
-    /// <param name="Kills">Who killed whom, by user IDs.</param>
-    internal sealed record ServerLog(IReadOnlyDictionary<int, Logged> Players, IReadOnlySet<(int Killer, int Victim)> Kills)
+    /// <param name="Kills">Who killed whom, by user IDs, in order.</param>
+    internal sealed record ServerLog(IReadOnlyDictionary<int, Logged> Players, IReadOnlyList<(int Killer, int Victim)> Kills)
     {
-        /// <summary>No log.</summary>
-        public static ServerLog None { get; } = new(new Dictionary<int, Logged>(), new HashSet<(int, int)>());
+        /// <summary>How many kills in a row are the same match: two teams of six have 72 pairs, so two matches of 350 kills have a row of five alike by a chance of one in some ten thousand.</summary>
+        private const int InARow = 5;
 
-        /// <summary>The players it names of a recording: none of another server's, whose kills are not in it.</summary>
+        /// <summary>No log.</summary>
+        public static ServerLog None { get; } = new(new Dictionary<int, Logged>(), []);
+
+        /// <summary>The players it names of a recording: none of another server's or another match's, whose kills are not in it.</summary>
         /// <param name="recording">The recording.</param>
         /// <returns>Each by his user ID.</returns>
-        public IReadOnlyDictionary<int, Logged> Of(Recording recording) =>
-            recording.Kills.Count(Kills.Contains) * 2 > recording.Kills.Count ? Players : None.Players;
+        public IReadOnlyDictionary<int, Logged> Of(Recording recording) => Rows(Kills).Intersect(Rows(recording.Kills)).Any() ? Players : None.Players;
+
+        private static IEnumerable<string> Rows(IReadOnlyList<(int Killer, int Victim)> kills) =>
+            Enumerable.Range(0, Math.Max(0, kills.Count - InARow + 1)).Select(first => string.Join(' ', Enumerable.Range(first, InARow).Select(at => kills[at])));
     }
 
     /// <summary>One of a mended demo's recordings.</summary>
@@ -105,7 +110,7 @@ internal static partial class DemoRosters
     public static ServerLog Parse(IEnumerable<string> lines)
     {
         Dictionary<int, Logged> players = [];
-        HashSet<(int, int)> kills = [];
+        List<(int, int)> kills = [];
 
         foreach (Match line in lines.Where(static line => line.Length <= MostLine).Select(static line => Line().Match(line)).Where(static line => line.Success))
         {
@@ -255,7 +260,7 @@ internal static partial class DemoRosters
 
     // A name can have anything in it but the quote that ends it, so no two parts of this can share a stretch of a line for long.
     [GeneratedRegex("""
-        ^[^"]*"(?<name>[^"]*)<(?<user>\d{1,9})><(?<steam>[^<>"]*)><[^<>"]*>"( killed "(?<victimname>[^"]*)<(?<victim>\d{1,9})><(?<victimsteam>[^<>"]*)><[^<>"]*>")?
+        ^[^"]*"(?<name>[^"]*)<(?<user>[0-9]{1,9})><(?<steam>[^<>"]*)><[^<>"]*>"( killed "(?<victimname>[^"]*)<(?<victim>[0-9]{1,9})><(?<victimsteam>[^<>"]*)><[^<>"]*>")?
         """, RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10_000)]
     private static partial Regex Line();
 
