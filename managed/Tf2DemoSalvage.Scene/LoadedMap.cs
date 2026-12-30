@@ -88,6 +88,9 @@ public sealed class LoadedMap
     /// <summary>The map's color tables (B1253).</summary>
     public ColorTables? ColorTables { get; private init; }
 
+    /// <summary>The map's payload carts (B1292), found when first asked.</summary>
+    public PayloadCarts Carts => field ??= PayloadCarts.Of(Level.Entities);
+
     /// <summary>What decal each impact leaves, or null for a map read without a demo.</summary>
     public ImpactDecals? ImpactDecals { get; private init; }
 

@@ -98,8 +98,10 @@ public static class GlowObjects
     /// <param name="isDormant">Whether an entity is out of the client's view.</param>
     /// <param name="spectated">Those `CTFHudSpectatorExtras` switched on (<see cref="TfHudSpectatorExtras.Glowing"/>).</param>
     /// <param name="into">The list, cleared first; an entity is in it once.</param>
+    /// <param name="cart">The cart of a train's watcher in a demo older than `m_hGlowEnt` (<see cref="PayloadCarts"/>); null for none.</param>
     public static void Into(
-        HudState state, EntityStateTable table, Func<int, bool> isDormant, IEnumerable<GlowObject> spectated, ICollection<GlowObject> into)
+        HudState state, EntityStateTable table, Func<int, bool> isDormant, IEnumerable<GlowObject> spectated, ICollection<GlowObject> into,
+        Func<EntityState, int?>? cart = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(isDormant);
@@ -124,7 +126,7 @@ public static class GlowObjects
 
         foreach (EntityState entity in table.All)
         {
-            if (Made(state, table, entity) is { } glow && !isDormant(entity.EntityIndex))
+            if (Made(state, table, entity, cart) is { } glow && !isDormant(entity.EntityIndex))
             {
                 Add(glow);
             }
@@ -132,12 +134,12 @@ public static class GlowObjects
     }
 
     /// <summary>The outline an entity makes, of itself or of another; null for none.</summary>
-    private static GlowObject? Made(HudState state, EntityStateTable table, EntityState entity)
+    private static GlowObject? Made(HudState state, EntityStateTable table, EntityState entity, Func<EntityState, int?>? cart)
     {
         return entity.ClassName switch
         {
             // c_team_train_watcher.cpp:77-92.
-            "CTeamTrainWatcher" => table.Resolve(entity.Integer("DT_TeamTrainWatcher.m_hGlowEnt")) is { } train
+            "CTeamTrainWatcher" => CartOf(table, entity, cart) is { } train
                 ? new GlowObject(train, OfTeam(TeamOf(entity)))
                 : null,
 
@@ -161,6 +163,10 @@ public static class GlowObjects
                 : null,
         };
     }
+
+    /// <summary>`m_hGlowEnt`, or what it would be where the server had no such property: its baseline states every one it has.</summary>
+    private static int? CartOf(EntityStateTable table, EntityState watcher, Func<EntityState, int?>? cart) =>
+        watcher.Integer("DT_TeamTrainWatcher.m_hGlowEnt") is { } named ? table.Resolve(named) : cart?.Invoke(watcher);
 
     private static int TeamOf(EntityState entity) => entity.Integer("DT_BaseEntity.m_iTeamNum") ?? 0;
 

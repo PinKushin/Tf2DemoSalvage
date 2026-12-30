@@ -48428,7 +48428,10 @@ The file is never written to: this is the viewer reading past damage, not demo r
 and the three without are damaged. How far the last packet lies before the header's tick says nothing alone: up to 20,749 ticks in a whole demo (Sonnet's count over up to 700 files). A demo damaged in its load data, as the first one here, now says that nothing of it plays, and plays nothing still. The tail of such a file is nearly all of it, so it is read off the file only for the assembly text that writes it back (`DemoCommandCollection.Tail`).
 Tests: `Read_UnknownCommandByte_EndsThereAndSaysSo`, `Read_ADamagedCommand_EndsLikeTheArrayReader`, `Damage_OfAFileDamagedHalfway_SaysHowLongItPlays`.
 
-## B1292 — in a demo older than `m_hGlowEnt` the payload cart has no outline (2026-12-29) — OPEN, above Valve
+## B1292 — in a demo older than `m_hGlowEnt` the payload cart has no outline (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1292-old-cart`), above Valve
+
+**Fixed**: `PayloadCarts` makes the server's search in the map, and `GlowObjects` asks it where a watcher has no `m_hGlowEnt` at all. The demo has no names, so the cart is known in it by its model, the one nearest the watcher's own train where a map has two. Tests: `PayloadCartsConformanceTests`.
+*Read* over the maps of this machine: most payload maps tie a `prop_physics_override` to the train; `pl_aquarius`, `pl_citadel`, `pl_embargo` and a few more hang a `prop_dynamic` on it. As it was filed:
 
 *Asked by the owner* ("can that be fixed?"). *Read*: the server names the cart to outline in `CTeamTrainWatcher`'s `m_hGlowEnt` (`team_train_watcher.cpp:139`, `:762-818`), and `GlowObjects.Made` reads that alone. A demo whose schema lacks the property names none, so its cart has no outline; TF2 itself shows none there either, so this would be an
 addition. The server's own search can be made here: what a `phys_constraint` ties to the train (`:771-789`, names that are in the map and not in the demo), else the `prop_dynamic` whose parent is the train (`:791-806`), else the train (`:809-812`). Only where the schema has no such property: one that is sent empty is the server's answer. **The owner's rule for it**, 2026-12-29: *"if it wouldnt outline something in a modern demo, because its like hidden for some map reason, it shouldnt for us either"*.
