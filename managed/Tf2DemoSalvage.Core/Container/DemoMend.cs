@@ -110,6 +110,11 @@ public sealed class DemoMend
                 said.Add($"{Players(Unknown)} there before it began {(FromLog > 0 ? "in no log" : "not named: a server log beside it, of the demo's name, names them")}");
             }
 
+            if (Baselines > 0)
+            {
+                said.Add($"the starting state of {(Baselines == 1 ? "1 kind of weapon" : $"{Baselines.ToString(CultureInfo.InvariantCulture)} kinds of weapon")} was not in it and was made anew");
+            }
+
             return $"mended: {string.Join("; ", said)}";
 
             static string Players(int count) => count == 1 ? "1 player" : $"{count.ToString(CultureInfo.InvariantCulture)} players";
@@ -118,6 +123,19 @@ public sealed class DemoMend
 
     /// <summary>How many players were there before a recording began and are named by nobody.</summary>
     public int Unknown { get; private init; }
+
+    /// <summary>How many weapons' classes a written copy was given a baseline for (<see cref="DemoBaselines"/>, B1320); 0 where a demo is only read, since it is then made as it plays.</summary>
+    public int Baselines { get; private init; }
+
+    /// <summary>The same repair, or one of nothing else, with baselines put in.</summary>
+    /// <param name="mend">The repair; null for a demo that needs no other.</param>
+    /// <param name="count">How many.</param>
+    /// <returns>It.</returns>
+    internal static DemoMend WithBaselines(DemoMend? mend, int count) =>
+        new(mend?._pieces ?? new DemoPieces([], [], []), mend?.Missing ?? 0, mend?.Joins ?? 0, mend?._roster ?? [])
+        {
+            Unknown = mend?.Unknown ?? 0, FromLog = mend?.FromLog ?? 0, Baselines = count,
+        };
 
     /// <summary>How many of those a server's log names.</summary>
     public int FromLog { get; private init; }

@@ -93,6 +93,75 @@ public static class DemoStringTables
         return writer.Build();
     }
 
+    /// <summary>A block with more entries behind one table's own, every other bit as it was (B1320).</summary>
+    /// <param name="payload">The command's payload.</param>
+    /// <param name="into">The table.</param>
+    /// <param name="entries">Each entry's name and its data.</param>
+    /// <returns>The new payload; null where the block has no such table, the table no room, or the tables do not end where the payload does.</returns>
+    /// <exception cref="System.IO.EndOfStreamException">The block ends inside a table.</exception>
+    internal static byte[]? WithEntries(ReadOnlySpan<byte> payload, string into, IReadOnlyList<(string Name, byte[] Data)> entries)
+    {
+        BitReader reader = new(payload);
+        BitWriter writer = new();
+        int copied = 0;
+        int tableCount = reader.ReadByte();
+        bool put = false;
+
+        for (int table = 0; table < tableCount; table++)
+        {
+            string name = NetBitReading.ReadString(ref reader);
+            int counted = reader.BitsRead;
+            int count = SkipEntries(ref reader);
+
+            if (!put && name == into && count + entries.Count <= ushort.MaxValue)
+            {
+                Append(writer, payload, copied, counted);
+                writer.Write((uint)(count + entries.Count), 16);
+                Append(writer, payload, counted + 16, reader.BitsRead);
+                copied = reader.BitsRead;
+                put = true;
+
+                foreach ((string entry, byte[] data) in entries)
+                {
+                    writer.WriteString(entry).WriteBit(true);
+                    writer.Write((uint)data.Length, 16).WriteBytes(data);
+                }
+            }
+
+            if (reader.ReadBit())
+            {
+                SkipEntries(ref reader);
+            }
+        }
+
+        if (!put || (reader.BitsRead + 7) / 8 != payload.Length)
+        {
+            return null;
+        }
+
+        Append(writer, payload, copied, reader.BitsRead);
+        return writer.Build();
+    }
+
+    /// <summary>Reads past a table's entries.</summary>
+    /// <returns>How many there were.</returns>
+    private static int SkipEntries(ref BitReader reader)
+    {
+        int count = (int)reader.ReadUInt32(16);
+
+        for (int index = 0; index < count; index++)
+        {
+            _ = NetBitReading.ReadStringBytes(ref reader);
+
+            if (reader.ReadBit())
+            {
+                _ = NetBitReading.CopyBits(ref reader, (int)reader.ReadUInt32(16) * 8);
+            }
+        }
+
+        return count;
+    }
+
     /// <summary>Where the name begins that a cut block ends inside of (B1294).</summary>
     /// <param name="payload">The block up to where it is cut.</param>
     /// <returns>Its first bit; null for a block that is whole or ends elsewhere, as in a count or an entry's data.</returns>
