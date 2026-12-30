@@ -584,7 +584,9 @@ public sealed class ImpactParticles
                 else if (entity.Screen is { Watch: not null } watch)
                 {
                     // On the view model of the eyes looked through, which the main view alone draws (`DrawViewModels`).
-                    if (ReferenceEquals(into, _main) && watch.On is { } held && entities.Get(held)?.ViewModelOwner == _frame.Followed &&
+                    // One that names no owner is the recorder's, as `DemoHost.Viewmodel` has it.
+                    if (ReferenceEquals(into, _main) && watch.On is { } held && _frame.Followed is { } followed &&
+                        (entities.Get(held)?.ViewModelOwner ?? followed) == followed &&
                         _models.AttachmentPoint(ViewmodelScene.OffHandEntityIndex, watch.Attachment) is { } face)
                     {
                         into.AddToViewModel(watch, _models.ViewModelEffectPoint(face), eye);

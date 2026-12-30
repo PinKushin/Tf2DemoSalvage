@@ -102,14 +102,14 @@ public sealed class ClientVguiScreen
         ClientEntity? building = screen.MoveParent;
         bool held = (_flags & OnViewModel) != 0;
 
-        Watch = held && building is { IsViewModel: true, ModelPath: { } model, ViewModelWeapon: { } weapon } &&
+        Watch = held && building is { IsViewModel: true, ViewModelWeapon: { } weapon } &&
             string.Equals(list.Get(weapon)?.ClassName, WatchClass, StringComparison.Ordinal)
-            ? FaceOf(model)
+            ? FaceOf(building.ModelPath ?? string.Empty)
             : null;
 
         bool shown = (held ? Watch is not null : building?.Dispenser is not null) && (_flags & Active) != 0 && !screen.IsDormant && !building!.IsDormant &&
-            (screen.Effects & ClientEntity.NoDrawEffect) == 0 && list.Get(list.LocalPlayer) is { } local &&
-            ((_flags & ToTeammates) == 0 || local.Team <= 0 || local.Team == building.Team);
+            (screen.Effects & ClientEntity.NoDrawEffect) == 0 &&
+            ((_flags & ToTeammates) == 0 || (list.Get(list.LocalPlayer) is { } local && (local.Team <= 0 || local.Team == building.Team)));
 
         On = shown ? building!.Index : null;
         Red = building?.Team == SceneTeams.Red;

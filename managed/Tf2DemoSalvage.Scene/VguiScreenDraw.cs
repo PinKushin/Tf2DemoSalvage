@@ -65,6 +65,28 @@ internal static class VguiScreenDraw
             Vector3.Max(Vector3.Max(corner, across), Vector3.Max(below, far)));
     }
 
+    /// <summary>
+    /// An attachment as `GetAttachment( n, origin, angles )` hands it on: through `MatrixAngles` (`mathlib_base.cpp:208-255`) and `AngleVectors`. Only a
+    /// left-handed one is changed by it, which a view model turned over by `cl_flipviewmodels` has: three angles hold no mirror image.
+    /// </summary>
+    /// <param name="at">The attachment.</param>
+    internal static ParticleControlPoint ThroughAngles(ParticleControlPoint at)
+    {
+        Vector3 level = Vector3.Cross(Vector3.UnitZ, at.Forward);
+
+        // Straight up or down, where the engine reads a yaw instead (`:244-253`), no watch is held.
+        if (level.Length() <= 0.001f)
+        {
+            return at;
+        }
+
+        level = Vector3.Normalize(level);
+        (float sine, float cosine) = MathF.SinCos(MathF.Atan2(-at.Right.Z, at.Up.Z));
+        Vector3 left = (level * cosine) + (Vector3.Cross(at.Forward, level) * sine);
+
+        return at with { Right = -left, Up = Vector3.Cross(at.Forward, left) };
+    }
+
     /// <summary>`IsBackfacing` (`:465-478`).</summary>
     /// <param name="at">The attachment.</param>
     /// <param name="eye">The view's origin.</param>
@@ -116,11 +138,12 @@ internal static class VguiScreenDraw
 
     /// <summary>
     /// `ProgressBar::Paint` (`ProgressBar.cpp:111-160`): bars of 8 every 12, 4 in from its top and foot. Its color is the `BrightControlText` of
-    /// `PDAControlPanelScheme.res`, which names no `ProgressBar.FgColor` (<see cref="VguiScheme"/>'s table); its background and its border are clear there.
+    /// `PDAControlPanelScheme.res`, which names no `ProgressBar.FgColor` (<see cref="VguiScheme"/>'s table); its background and its border are clear there, but the
+    /// border's inset, 2 from the left and 1 from the top, moves what is painted (`Panel::PaintTraverse`, `Panel.cpp:1208`).
     /// </summary>
     private static void BuildBars(float progress, Paper paper, Func<string, List<DetailSpriteVertex>> cornersFor)
     {
-        const int Gap = 4, Bar = 8, Inset = 4;
+        const int Gap = 4, Bar = 8, Inset = 4, BorderLeft = 2, BorderTop = 1;
         int drawn = (int)(BarWide / (Gap + Bar) * Math.Clamp(progress, 0f, 1f));
 
         if (drawn == 0)
@@ -132,7 +155,7 @@ internal static class VguiScreenDraw
 
         for (int each = 0; each < drawn; each++)
         {
-            float left = BarAt + Gap + (each * (Gap + Bar)), top = BarAt + Inset, foot = BarAt + BarTall - Inset;
+            float left = BarAt + BorderLeft + Gap + (each * (Gap + Bar)), top = BarAt + BorderTop + Inset, foot = top + BarTall - (2 * Inset);
 
             paper.Quad(into, [new(left, top), new(left + Bar, top), new(left + Bar, foot), new(left, foot)], BarColor);
         }
@@ -160,10 +183,20 @@ internal static class VguiScreenDraw
         Vector3 color = meter < 40f ? RedColor : meter < 100f ? YellowColor : GreenColor;
         List<DetailSpriteVertex> into = cornersFor(front);
 
-        foreach (VguiVertex corner in triangles[..(count * 3)])
+        // Its wedges are a square's, so on this one they reach past its edges, where the surface cuts them.
+        for (int each = 0; each < count; each++)
         {
-            into.Add(paper.Corner(new(BarAt + corner.X, BarAt + corner.Y), corner.S, corner.T, color));
+            List<VguiVertex> fan = VguiDrawList.Clip([.. triangles.Slice(each * 3, 3)], 0f, 0f, BarWide, BarTall);
+
+            for (int at = 1; at + 1 < fan.Count; at++)
+            {
+                into.Add(On(fan[0]));
+                into.Add(On(fan[at]));
+                into.Add(On(fan[at + 1]));
+            }
         }
+
+        DetailSpriteVertex On(VguiVertex corner) => paper.Corner(new(BarAt + corner.X, BarAt + corner.Y), corner.S, corner.T, color);
     }
 
     /// <summary>`m_PanelToWorld`: a panel's pixels in the world.</summary>

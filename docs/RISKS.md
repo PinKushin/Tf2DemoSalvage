@@ -48499,7 +48499,9 @@ made the commonest). Each is *read* as to where it is made and not further:
 **The watch** (branch `fix/b1318-watch-meter`): `ClientVguiScreen.Watch` is its face, by the view model as `GetControlPanelInfo` chooses it, and
 `ClientEntity.CloakMeter` what it shows; `VguiScreenDraw` draws a row of bars, or a pocket watch's pie over what is spent, among the view models
 (`RENDER_GROUP_VIEW_MODEL_TRANSLUCENT`). *Seen* in TF2, in a recording of a spy who walks cloaked: the bars are teal. I had read them white, the default of
-`GetSchemeColor`; the scheme seeds `ProgressBar.FgColor` from `BrightControlText` (`VguiScheme`'s table). Ours at the same tick has them in the same place, (57, 214, 213) where TF2's are (57, 217, 217). *Not seen beside TF2*: the three pocket watches.
+`GetSchemeColor`; the scheme seeds `ProgressBar.FgColor` from `BrightControlText` (`VguiScheme`'s table). Ours at the same tick has them in the same place, (57, 214, 213) where TF2's are (57, 217, 217). *Found in review*: the bars start by the border's inset further in, the pie is cut at the
+bar's edge, since its wedges are a square's, and a view model turned over by `cl_flipviewmodels` hands on three angles, which hold no mirror image
+(`VguiScreenDraw.ThroughAngles`). *Not seen beside TF2*: that, and the three pocket watches.
 Their pie is taken to have the color `OnTick` sets though its material states no `$vertexcolor`, as the HUD's pictures are. *Interpolated*: the panels' figures are
 TF2's `scripts/screens/pda_spy_invis*.res`, here in code.
 

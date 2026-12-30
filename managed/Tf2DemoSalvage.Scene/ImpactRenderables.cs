@@ -288,6 +288,8 @@ public sealed class ImpactRenderables
     {
         ArgumentNullException.ThrowIfNull(screen);
 
+        place = VguiScreenDraw.ThroughAngles(place);
+
         if (!VguiScreenDraw.FacesAway(place, eye))
         {
             _placement = null;
