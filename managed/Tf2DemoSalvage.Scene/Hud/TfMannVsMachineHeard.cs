@@ -22,6 +22,9 @@ public record struct TfMannVsMachineHeard
     /// <summary>The event of a wave that starts.</summary>
     internal const string BeginWave = "mvm_begin_wave";
 
+    // `m_pObjective`, by the level it is of; null for none.
+    private int? _level;
+
     // `m_nSpyMissionCount`.
     private int _spies;
 
@@ -89,6 +92,7 @@ public record struct TfMannVsMachineHeard
     public void Hear(SceneUserMessage message, SceneWave? wave, float curTime)
     {
         ArgumentNullException.ThrowIfNull(message);
+        On(wave);
 
         switch (message.Name)
         {
@@ -114,16 +118,31 @@ public record struct TfMannVsMachineHeard
         }
     }
 
-    /// <summary>Both panels go: a wave begins, or another level does (`m_pObjective != TFObjectiveResource()`, tf_hud_mann_vs_machine_victory.cpp:1844).</summary>
+    /// <summary>Both panels go with their level: `m_pObjective != TFObjectiveResource()` (tf_hud_mann_vs_machine_victory.cpp:1844).</summary>
+    /// <param name="wave">The wave; null for none.</param>
+    public void On(SceneWave? wave)
+    {
+        if (wave?.Level != _level)
+        {
+            _level = wave?.Level;
+            Close();
+        }
+    }
+
+    /// <summary>Both panels go: a wave begins.</summary>
     public void Close() => (Victory, Loss) = (null, null);
 
     /// <summary>The victory's own `OnTick`, which comes first and whether the status draws or not (:1790-1796).</summary>
     /// <param name="curTime">`gpGlobals->curtime`.</param>
-    public void Count(float curTime)
+    /// <param name="pace">
+    /// For who calls it more often than the panel's own signal, how far apart two ticks are: each stage ends with the first tick past its time, so another
+    /// pace would end them sooner.
+    /// </param>
+    public void Count(float curTime, float pace = 0f)
     {
         if (Victory is { } count)
         {
-            count.Tick(curTime);
+            count.Tick(curTime, pace);
             Victory = count;
         }
     }
@@ -160,9 +179,6 @@ public record struct TfVictoryCount
 {
     /// <summary>`CREDITS_COLLECTED_TIME`, `CREDITS_MISSED_TIME`, `CREDITS_BONUS_TIME`, `SHORT_TIME` three times, `RATING_LABEL_TIME` and `RATING_SCORE_TIME` (:27-41).</summary>
     private static readonly float[] Times = [2f, 1f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f];
-
-    /// <summary>A little under a tenth of a second, which two times as `float`s can be apart by less than.</summary>
-    private const float Step = 0.095f;
 
     /// <summary>`RATING_LABEL`, before which each stage counts a number.</summary>
     private const int RatingLabel = 6;
@@ -203,10 +219,10 @@ public record struct TfVictoryCount
 
     /// <summary>`OnTick` (:166).</summary>
     /// <param name="curTime">`gpGlobals->curtime`.</param>
-    internal void Tick(float curTime)
+    /// <param name="pace">See <see cref="TfMannVsMachineHeard.Count"/>.</param>
+    internal void Tick(float curTime, float pace)
     {
-        // As often as the panel's own signal, a tenth of a second: each stage ends with the first step past its time, so another pace would end them sooner.
-        if (_stage >= Times.Length || curTime - _previous < Step)
+        if (_stage >= Times.Length || curTime - _previous <= pace)
         {
             return;
         }

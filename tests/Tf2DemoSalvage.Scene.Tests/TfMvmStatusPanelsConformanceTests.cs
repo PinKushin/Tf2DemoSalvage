@@ -275,6 +275,14 @@ public sealed class TfMvmStatusPanelsConformanceTests
 
         status.FindChildByName("WaveCompleteSummaryPanel")!.Visible.ShouldBeTrue();
         Bosses(status, shown).Bars[0].FindChildByName("ProgressBar")!.Wide.ShouldBe(78);
+
+        // The panel of a mission won too, which TF2 hides for good (tf_hud_mann_vs_machine_victory.cpp:1826).
+        status.HandleUserMessage(new SceneUserMessage(1, 60, new byte[] { 0, 20 }) { Name = SceneUserMessage.MvmVictory }, shown);
+        viewport.SetState(shown with { CurTime = 102f });
+        status.OnTick();
+        VguiLayout.SolveTraverse(viewport, viewport.Context!, forceApplySchemeSettings: true);
+        status.OnTick();
+        status.FindChildByName("VictoryPanelContainer")!.Visible.ShouldBeTrue();
     }
 
     private static TfMvmBossStatusPanel Bosses(TfHudMannVsMachineStatus status, HudState state)
@@ -400,8 +408,7 @@ public sealed class TfMvmStatusPanelsConformanceTests
         status.HandleUserMessage(new SceneUserMessage(1, 60, new byte[] { 0, 20 }) { Name = SceneUserMessage.MvmVictory }, over with { CurTime = 120f });
         At(122f);
         panel.Visible.ShouldBeTrue();
-        viewport.SetState(over with { Wave = null });
-        status.OnTick();
+        over = over with { Wave = over.Wave with { Level = 1 } };
         At(123f);
         panel.Visible.ShouldBeFalse();
 

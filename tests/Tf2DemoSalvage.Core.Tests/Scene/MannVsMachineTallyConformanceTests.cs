@@ -131,6 +131,20 @@ public sealed class MannVsMachineTallyConformanceTests
             new("p", UserId: 100 + entity, SteamId: "a", EntityIndex: entity, IsBot: account == 0, IsSourceTv: false) { FriendsId = account };
     }
 
+    /// <summary>Another level has an objective resource of its own, so its wave is not the last one's, alike as the two may be.</summary>
+    [Test]
+    public void Clear_ForAnotherLevel_MakesItsWaveAnother()
+    {
+        MannVsMachineTally tally = new();
+        EntityState resource = Resource(damage: 0).Table.OfClass("CTFPlayerResource").Single();
+        SceneWave first = SceneWave.Read(resource, null, tally: tally).ShouldNotBeNull();
+        SceneWave.Read(resource, first, tally: tally).ShouldBeSameAs(first, "the control");
+
+        tally.Clear();
+
+        SceneWave.Read(resource, first, tally: tally).ShouldNotBeNull().Level.ShouldBe(first.Level + 1);
+    }
+
     /// <summary>The lost wave's message, of no body, reaches the HUD.</summary>
     [Test]
     public void HudMessageOf_ALostWave_IsKeptByItsName() =>

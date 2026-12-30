@@ -89,7 +89,8 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
         LoadControlSettings("resource/UI/HudMannVsMachineStatus.res", context);
         _spectating = false;
 
-        // **Ours**: the engine hides the summary for good (:1672) as the scheme loads again; the next tick here shows it on.
+        // **Ours**: as the scheme loads again the engine hides the summary (:1672) and the victory (tf_hud_mann_vs_machine_victory.cpp:1826) for good; the next
+        // tick here shows them on.
         _summary.Visible = false;
         _victory.Visible = _loss.Visible = false;
 
@@ -144,8 +145,7 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     {
         if (HudViewport.Of(this) is not { State: { Rules.MannVsMachine: true, Wave: { } wave } state } viewport)
         {
-            // Another level.
-            _heard.Close();
+            _heard.On(null);
             return;
         }
 
@@ -154,6 +154,7 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
         _team = state.Team;
 
         // The victory's ticks before the test (:1790-1796).
+        _heard.On(wave);
         _heard.Count(state.CurTime);
 
         if (!Visible)

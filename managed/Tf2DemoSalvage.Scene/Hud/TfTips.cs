@@ -42,7 +42,7 @@ public sealed class TfTips(UniformRandomStream random, float hoursPlayed = 0f)
     private bool _inited;
 
     /// <summary>`GetNextClassTip( iClass )` (:143).</summary>
-    /// <param name="playerClass">`m_Shared.GetDesiredPlayerClassIndex()`; outside 1–9 a random tip of any class.</param>
+    /// <param name="playerClass">`m_Shared.GetDesiredPlayerClassIndex()`; outside 1–10 a random tip of any class.</param>
     /// <param name="arena">`TFGameRules()->IsInArenaMode()`.</param>
     /// <param name="localize">`g_pVGuiLocalize->Find`, the `#` stripped.</param>
     /// <param name="lookupBinding">`engine->Key_LookupBinding`, or null for none bound.</param>

@@ -149,6 +149,38 @@ public sealed class TfMannVsMachineHeardConformanceTests
         heard.Loss.ShouldBeNull();
     }
 
+    /// <summary>Both panels go with their level (tf_hud_mann_vs_machine_victory.cpp:1844), another of Mann vs. Machine's as well as one with no wave.</summary>
+    [TestCase(1, true)]
+    [TestCase(2, false)]
+    [TestCase(null, false)]
+    public void On_ALevel_KeepsWhatIsOfItAlone(int? level, bool kept)
+    {
+        TfMannVsMachineHeard heard = default;
+        HudState state = State(Stats, 100f);
+        SceneWave wave = state.Wave! with { Level = 1 };
+        heard.Hear(Message(SceneUserMessage.MvmVictory, 0, 20), wave, 100f);
+        heard.Tick(state with { CurTime = 102f, Wave = wave });
+        heard.Hear(Message(SceneUserMessage.MvmWaveFailed), wave, 102f);
+
+        heard.On(level is { } now ? wave with { Level = now, Count = 1 } : null);
+
+        (heard.Victory is not null, heard.Loss is not null).ShouldBe((kept, kept));
+    }
+
+    /// <summary>The panel steps at each of its ticks, however little of the recording went by: played at half speed too.</summary>
+    [Test]
+    public void Count_AtHalfSpeed_StepsAtEachTick()
+    {
+        TfMannVsMachineHeard heard = default;
+        HudState state = State(new SceneWaveStats(7, new SceneWaveCredits(1000, 1000, 0), default, default, 0), 100f);
+        heard.Hear(Message(SceneUserMessage.MvmVictory, 0, 20), state.Wave, 100f);
+        heard.Tick(state with { CurTime = 102f });
+
+        heard.Count(102.05f);
+
+        heard.Victory?.Shown(0).ShouldNotBeNull().ShouldBeInRange(24, 25);
+    }
+
     /// <summary>
     /// A mission won (tf_hud_mann_vs_machine_victory.cpp:166-215): after the splash's second, what was collected in two seconds, missed in one, the bonus
     /// and the three of what was spent in half a one each, then "Rating" and its letter; of the stats as they were as it opened.
@@ -181,15 +213,15 @@ public sealed class TfMannVsMachineHeardConformanceTests
 
         for (int tick = 1; tick * 0.01f <= after; tick++)
         {
-            Step(ref host, state with { CurTime = 100f + (tick * 0.01f), Wave = tick > 120 ? state.Wave with { Stats = default, Spending = default } : state.Wave });
+            Step(ref host, state with { CurTime = 100f + (tick * 0.01f), Wave = tick > 120 ? state.Wave with { Stats = default, Spending = default } : state.Wave }, pace: 0.095f);
         }
 
         ((host.Victory?.Shown(0) ?? 0) - (heard.Victory?.Shown(0) ?? 0)).ShouldBeInRange(-60, 60, "within a step");
         (host.Victory?.Shown(5), host.Victory?.Rating).ShouldBe((heard.Victory?.Shown(5), rating));
 
-        static void Step(ref TfMannVsMachineHeard stepped, HudState now)
+        static void Step(ref TfMannVsMachineHeard stepped, HudState now, float pace = 0f)
         {
-            stepped.Count(now.CurTime);
+            stepped.Count(now.CurTime, pace);
             stepped.Tick(now);
         }
 

@@ -85,6 +85,9 @@ internal sealed class MannVsMachineTally
     // `m_teamActiveUpgrades`.
     private readonly Dictionary<uint, int> _active = [];
 
+    /// <summary>Which of the recording's levels this is: each has an objective resource of its own, which panels tell it by (tf_hud_mann_vs_machine_victory.cpp:1844).</summary>
+    public int Level { get; private set; }
+
     /// <summary>`m_aPlayerScoreStats[ playerIndex ]`.</summary>
     /// <param name="slot">The player.</param>
     /// <returns>His totals of the waves over.</returns>
@@ -119,6 +122,7 @@ internal sealed class MannVsMachineTally
     /// <summary>A new level: both entities are made anew.</summary>
     public void Clear()
     {
+        Level++;
         _before.Clear();
         ResetSpending();
     }
