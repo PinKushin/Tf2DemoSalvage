@@ -94,6 +94,27 @@ public sealed class IdTargetsTests
         state.WeaponPickupTraceHit.ShouldBe(Other, "EyePosition() + vecForward * TF_WEAPON_PICKUP_RANGE");
     }
 
+    /// <summary>
+    /// `IsLineOfSightClear` (basecombatcharacter_shared.cpp:719) is `MASK_VISIBLE`: solid, movable and opaque; glass, a grate, a player and what is
+    /// opaque without being drawn are seen through (B1228). The wall is all behind x = 0.
+    /// </summary>
+    [TestCase(0x1, SurfaceProperties.None, false)]
+    [TestCase(0x1, SurfaceProperties.NoDraw, false)]
+    [TestCase(0x80, SurfaceProperties.None, false)]
+    [TestCase(0x80, SurfaceProperties.NoDraw, true)]
+    [TestCase(0x2, SurfaceProperties.None, true)]
+    [TestCase(0x8, SurfaceProperties.None, true)]
+    public void WithOver_TheLivingRecorder_SeesPastWhatIsNotOpaque(int contents, SurfaceProperties side, bool seen)
+    {
+        FreeCamera before = new() { Origin = (50f, 0f, 64f), Angles = (0f, 180f, 0f) };
+
+        HudState state = new Looking().With(Living, Pov, [Player(Local, 50f, Red), Player(Other, 20f)], RoomTracesTests.Level(contents, side), before);
+
+        System.Func<System.Numerics.Vector3, bool> sees = state.InSight.ShouldNotBeNull();
+        sees(new System.Numerics.Vector3(-50f, 0f, 64f)).ShouldBe(seen);
+        sees(new System.Numerics.Vector3(10f, 0f, 64f)).ShouldBeTrue("this side of it");
+    }
+
     [Test]
     public void WithOver_ADeadPlayerInTheWay_IsLookedThrough()
     {

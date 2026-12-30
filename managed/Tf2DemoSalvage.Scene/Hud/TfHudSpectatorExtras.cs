@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// </code>
 /// Each one in the list has his outline switched on (<c>SetClientSideGlowEnabled</c>, <see cref="Glowing"/>), named or not.
 /// *Not kept*: a building destroyed stays in TF2's list, and its name is written over whatever takes its slot; buildings that overlap are
-/// painted by kind and not by age; a sapper has no name here.
+/// painted by kind and not by age.
 /// </remarks>
 public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVguiTickSignal
 {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 
 using Microsoft.Extensions.Logging;
@@ -183,6 +184,24 @@ public sealed record MapLevel(
     /// (`bspflags.h:113-114`): the `0x4081` the light cache's traces pass (`engine.dll` `0x1801b9570`, `0x1801b8e20`).
     /// </summary>
     public const int MaskOpaque = BspLeafTree.MaskOpaque;
+
+    /// <summary>`MASK_VISIBLE` (`bspflags.h:122`): the same with `CONTENTS_IGNORE_NODRAW_OPAQUE`.</summary>
+    public const int MaskVisible = BspLeafTree.MaskVisible;
+
+    /// <summary>
+    /// `UTIL_TraceLine` with one of those masks: the fraction, 1 when clear. Neither has `CONTENTS_MONSTER`, so no model that is an entity stops
+    /// it, nor `CONTENTS_WINDOW`, without which `StandardFilterRules` passes what is `IsTransparent()` (`util_shared.cpp:241-271`,
+    /// `c_baseentity.cpp:1819-1827`). *Not carried*: a brush of a translucent material in the normal mode.
+    /// </summary>
+    /// <param name="doors">The brush entities, or null.</param>
+    /// <param name="mask">The contents that stop it.</param>
+    /// <returns>The trace between two points.</returns>
+    public Func<Vector3, Vector3, float> SightTrace(SolidBrushEntities? doors, int mask)
+    {
+        IReadOnlyList<SolidBrush> standing = [.. (doors?.Standing ?? []).Where(static brush => brush.RenderMode == Core.Scene.RenderModes.Normal)];
+
+        return (from, to) => Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), (0f, 0f, 0f), mask, standing).Fraction;
+    }
 
     /// <summary>Whether a world-only trace strikes sky before anything else.</summary>
     /// <param name="from">Where the trace starts.</param>

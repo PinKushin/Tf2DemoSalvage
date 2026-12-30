@@ -27,7 +27,8 @@ public readonly record struct GlowObject(int Entity, Vector3 Color, float Alpha 
 /// here as soon as he takes the flag or a disguise; and of two objects on one thing the later slot's color wins there, the spectator's here.
 /// The two draw flags of an object are left out: every way of drawing with either marks the whole shape in the stencil (:176-250), so the outline
 /// is the same.
-/// *Not kept* (B1228): a dropped weapon's (tf_dropped_weapon.cpp:416), the Mannpower and coach's (c_tf_player.cpp:11357-11371), and what
+/// A dropped weapon's is <see cref="TfTargetId.DroppedWeaponGlows"/>', which knows what the local player can take.
+/// *Not kept* (B1228): the Mannpower and coach's (c_tf_player.cpp:11357-11371), and what
 /// `ForcedMaterialOverride` loses while an ÜberCharged player is among those outlined (c_tf_player.cpp:8446-8463); a brush model's, should a map's
 /// `tf_glow` or train be one.
 /// Mann vs. Machine's money makes none: nothing sets `m_bShouldGlowForLocalPlayer` (c_entity_currencypack.cpp:16).
@@ -96,7 +97,9 @@ public static class GlowObjects
     /// <param name="state">The frame, as the HUD reads it.</param>
     /// <param name="table">What the client holds of each entity.</param>
     /// <param name="isDormant">Whether an entity is out of the client's view.</param>
-    /// <param name="spectated">Those `CTFHudSpectatorExtras` switched on (<see cref="TfHudSpectatorExtras.Glowing"/>).</param>
+    /// <param name="spectated">
+    /// Those the HUD finds: `CTFHudSpectatorExtras`' (<see cref="TfHudSpectatorExtras.Glowing"/>) and the dropped weapons.
+    /// </param>
     /// <param name="into">The list, cleared first; an entity is in it once.</param>
     /// <param name="cart">The cart of a train's watcher in a demo older than `m_hGlowEnt` (<see cref="PayloadCarts"/>); null for none.</param>
     public static void Into(
@@ -180,7 +183,7 @@ public static class GlowObjects
             return OfPlayer(state, player);
         }
 
-        return OfTeam(entity.ClassName is PlayerClass or "CTFTankBoss" || SceneBuilding.IsBuilding(entity.ClassName) ? TeamOf(entity) : SceneTeams.Unassigned);
+        return OfTeam(entity.ClassName is PlayerClass or "CTFTankBoss" or SceneBuilding.SapperClass || SceneBuilding.IsBuilding(entity.ClassName) ? TeamOf(entity) : SceneTeams.Unassigned);
     }
 
     /// <summary>`RecvProxy_IntToColor32`: red in the top byte, the alpha in the lowest.</summary>
