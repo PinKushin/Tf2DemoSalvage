@@ -370,6 +370,10 @@ public readonly record struct MapBump(MapTexture Texture, bool IsSelfShadowing, 
 /// never clears (<c>lightmappedgeneric_dx9_helper.cpp:142-152</c>): its draw binds <c>$bumpmap</c> to sampler 4 whether or
 /// not one loaded (<c>:814-818</c>), so with none named, or under <c>mat_bumpmap 0</c>, it reads the error texture (B720).
 /// </param>
+/// <param name="MaskAlone">
+/// There is no reflection here, only a mask whose alpha lights the surface (<paramref name="SelfIllumFromMaskAlpha"/>): the
+/// shader asks for <c>$envmapmask</c> and not for <c>$envmap</c> (<c>vertexlitgeneric_dx9_helper.cpp:466-472</c>, <c>:812</c>; B1255).
+/// </param>
 /// <remarks>
 /// **Three, because the switches change which <c>InitParams</c> ran and what it left** (B720 remainder). TF2 reloads every
 /// material on a change of either (<c>materialsystem.dll</c> <c>FUN_180018fd0</c> calls <c>ReloadMaterials( NULL )</c>,
@@ -399,7 +403,8 @@ public readonly record struct MapEnvmapShading(
     bool MaskAtItsOwnCoordinate = false,
     bool SelfIllumFromMaskAlpha = false,
     int UndefinedBySwitches = 0,
-    bool LightmappedNormalMapAlpha = false);
+    bool LightmappedNormalMapAlpha = false,
+    bool MaskAlone = false);
 
 /// <summary>A skin material's reflection as <c>DrawVertexLitGeneric_DX9_Internal</c> draws it instead (B720).</summary>
 /// <param name="Tint"><c>$envmaptint</c> converted gamma to linear, as the generic path sends it (<c>:1096</c>).</param>
@@ -555,8 +560,8 @@ public readonly record struct MapPlacedCubemap(
 /// <param name="Cubemap">The baked reflection this material names, or null.</param>
 /// <param name="LocalReflection">
 /// How to shade the map's own cubemap, for a material that asks for the literal <c>env_cubemap</c>
-/// and so has no cubemap of its own. Null for every other material, including one that reflects
-/// nothing — the two are distinguished because they draw differently.
+/// and so has no cubemap of its own; or a mask that lights a material reflecting nothing
+/// (<see cref="MapEnvmapShading.MaskAlone"/>). Null for every other material.
 /// </param>
 /// <param name="Phong">The specular highlight this material asks for, or null.</param>
 /// <param name="LightWarp">The authored lighting ramp, or null for a linear falloff.</param>
@@ -1546,7 +1551,7 @@ public sealed class MapAssets
     public IReadOnlyList<MapCubemap?> Cubemaps { get; private set; }
 
     /// <summary>
-    /// How each material shades the map's own cubemap, null for those that do not ask for it.
+    /// How each material shades the map's own cubemap, or is lit by its mask alone (<see cref="MapEnvmapShading.MaskAlone"/>); null for the rest.
     /// </summary>
     /// <remarks>
     /// **The model half of <c>$envmap</c>, and it is a different question from
@@ -2497,7 +2502,7 @@ public sealed class MapAssets
         // points included — silently reflected nothing, and no number said so.
         assets.LogInformation(
             "{Message}",
-            $"{table.LocalReflections.Count(shading => shading is not null)} materials reflect the " +
+            $"{table.LocalReflections.Count(shading => shading is { MaskAlone: false })} materials reflect the " +
             "map's own cubemap, chosen per draw by position");
 
         // **Measured for the same reason, and this is the number that says the entity path works.**
@@ -4374,8 +4379,20 @@ public sealed class MapAssets
             //
             // **Unless the params pass undefined it at the default settings** (B720): a skin material runs the generic one
             // too, unless `$basemapalphaphongmask 1` (`SkinParamsRan`), and `InitSkin_DX9` then loads no cube.
-            return material.WantsMapCubemap && !EnvmapUndefined(bumpMapOn: true, phongOn: true) && !DrawsNoEnvmap() ? Shading() : null;
+            if (material.WantsMapCubemap && !EnvmapUndefined(bumpMapOn: true, phongOn: true) && !DrawsNoEnvmap())
+            {
+                return Shading();
+            }
+
+            // **A mask may light a surface that reflects nothing** (B1255): `SELFILLUM_ENVMAPMASK_ALPHA` asks for the mask alone
+            // (`vertexlitgeneric_dx9_helper.cpp:812`). A cube the material names itself comes with its own shading, which goes first.
+            return LitByItsMask() ? Shading() with { MaskAlone = true } : null;
         }
+
+        // `GetFloatValue() != 0.0` on a parameter VertexLitGeneric declares (`vertexlitgeneric_dx9.cpp:39`, `:191`) and UnlitGeneric, which runs
+        // the same helper, has as -1 (`unlitgeneric_dx9.cpp:122`).
+        bool LitByItsMask() =>
+            VertexLitGeneric() && EnvMapMaskSampled(phongOn: true) && material.Number("$selfillum_envmapmask_alpha", 0f) != 0f;
 
         // **LightmappedGeneric_Decal has no envmap** (B720 part 5 review): it declares no parameter of its own
         // (`lightmappedgeneric_decal.cpp:21-22`), so `$envmap` is no shader param, and `DrawDecal` binds the base and the
@@ -4409,9 +4426,7 @@ public sealed class MapAssets
                 // coordinate, exact while neither `$basetexturetransform` nor `$envmapmasktransform` moves it (0 shipped do).
                 MaskAtItsOwnCoordinate: Lightmapped() && EnvMapMaskSampled(phongOn: true) && material.Value("$basetexture2") is null,
 
-                // `GetFloatValue() != 0.0` on a parameter only the model shader declares (`vertexlitgeneric_dx9.cpp:39`).
-                SelfIllumFromMaskAlpha: ModelShader() && EnvMapMaskSampled(phongOn: true) &&
-                    material.Number("$selfillum_envmapmask_alpha", 0f) != 0f,
+                SelfIllumFromMaskAlpha: LitByItsMask(),
 
                 // A skin material's other settings are its generic reflections above; any other model material's are these.
                 UndefinedBySwitches: material.SkinEnvMapMask is null ? MaterialSwitches.MarksOf(EnvmapUndefined) : 0,

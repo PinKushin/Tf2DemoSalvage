@@ -116,7 +116,7 @@ public sealed class EnvMapUndefinedCensusProbe : IProbe
                 NullLogger.Instance, name, noMap, game.Archives, 16, report: false,
                 model: material.Shader.StartsWith("VertexLitGeneric", StringComparison.OrdinalIgnoreCase));
 
-            if ((resolved.Cubemap?.Shading ?? resolved.LocalReflection) is { } shading)
+            if ((resolved.Cubemap?.Shading ?? resolved.LocalReflection) is { MaskAlone: false } shading)
             {
                 row.Reflecting++;
 
