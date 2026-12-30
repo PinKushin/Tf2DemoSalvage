@@ -48382,6 +48382,11 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1296 — the scheduled mutation run finds no test and mutates nothing (2026-12-29) — OPEN
+
+*Measured* on GitHub: the Core and command-line jobs of `mutation.yml` have ended in failure since 2026-12-24 (run 52536784541: `TestDiscoverer: Test discovery has been aborted!`, `Number of tests found: 0`). `test.yml` runs the same tests, so they can be found there; *not known* is what differs, Stryker's own test host or the runtime it starts.
+The runs before 2026-12-24 back to 2026-11-12 read as cancelled in the list, so when it last mutated anything is not known either. The upload's "no files were found" is the second failure, not the cause. A newer Stryker (5.2.0) is out. To try first: the discovery log (`--verbosity trace --log-to-file`) of one ad hoc run.
+
 ## B1295 — the corn of `cp_granary` is drawn near black (2026-12-29) — CLOSED 2026-12-29, no fault: TF2 draws it so
 
 *Seen* side by side with TF2 (Direct3D 9, frag-video settings) from the same place: as black, as speckled, the same shape. As it was filed:
