@@ -56,7 +56,7 @@ public sealed class TfHudKothTimeStatus : VguiEditablePanel, IHudElement
             && !state.Rules.WaitingForPlayers
             && state.HasLocalPlayer
             && state.ObserverMode != ObserverModes.FreezeCam
-            && !HudVisibility.IsHidden(state, HiddenBits);
+            && HudVisibility.ShouldDraw(state, this);
 
         if (draw != Visible && ShouldUseMatchHud(state))
         {

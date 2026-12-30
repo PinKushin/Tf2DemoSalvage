@@ -14,7 +14,7 @@ public sealed class TfHudScoreboardTests
     {
         VguiSectionedListPanel list = new(null, "RedPlayerList");
 
-        TfClientScoreBoardDialog.InitPlayerList(list);
+        new TfClientScoreBoardDialog(null).InitPlayerList(list);
 
         list.ItemCount.ShouldBe(0);
 

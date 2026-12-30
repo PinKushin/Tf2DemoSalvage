@@ -285,9 +285,11 @@ internal static partial class ClientReads
     /// valid, whether or not the slot has a positioned entity this tick (`tf_clientscoreboard.cpp:1284-1286`);
     /// null when there is no resource entity, which costs no allocation.
     /// </summary>
-    private static List<SceneScoreboardPlayer>? ScoreboardPlayers(EntityStateTable entities)
+    /// <param name="entities">The entities received so far.</param>
+    /// <param name="tally">`m_aPlayerScoreStats`, in Mann vs. Machine; null elsewhere, where no wave has ended.</param>
+    private static List<SceneScoreboardPlayer>? ScoreboardPlayers(EntityStateTable entities, MannVsMachineTally? tally)
     {
-        if (entities.OfClass(ResourceClass).FirstOrDefault() is not { } resource)
+        if (ResourceOf(entities) is not { } resource)
         {
             return null;
         }
@@ -308,7 +310,7 @@ internal static partial class ClientReads
             {
                 Connected = connected,
                 Valid = valid,
-                Team = resource.Integer(ResourceKey.Team[slot]),
+                Team = TeamOf(resource, slot, mannVsMachine: tally is not null),
                 Alive = resource.Integer(ResourceKey.Alive[slot]) is > 0,
                 Score = resource.Integer(ResourceKey.Score[slot]) ?? 0,
                 TotalScore = resource.Integer(ResourceKey.TotalScore[slot]) ?? 0,
@@ -322,11 +324,50 @@ internal static partial class ClientReads
                 BuybackCredits = resource.Integer(ResourceKey.BuybackCredits[slot]) ?? 0,
                 ChargeLevel = resource.Integer(ResourceKey.ChargeLevel[slot]) ?? 0,
                 PlayerClassWhenKilled = resource.Integer(ResourceKey.PlayerClassWhenKilled[slot]) ?? 0,
+                ArenaSpectator = resource.Integer(ResourceKey.ArenaSpectator[slot]) is > 0,
+                Stats = ScoreStats(resource, slot).Plus(tally?.Before(slot) ?? default),
             });
         }
 
         return players;
     }
+
+    /// <summary>`C_TF_PlayerResource::GetTeam` (c_tf_playerresource.cpp:86): in Mann vs. Machine whoever has no team yet is one of the defenders.</summary>
+    private static int? TeamOf(EntityState resource, int slot, bool mannVsMachine)
+    {
+        int? team = resource.Integer(ResourceKey.Team[slot]);
+
+        return mannVsMachine && (team ?? 0) == SceneTeams.Unassigned ? SceneTeams.Red : team;
+    }
+
+    /// <summary>`g_TF_PR`.</summary>
+    /// <param name="entities">The entities received so far; null before any.</param>
+    /// <returns>The player resource, or null for none.</returns>
+    internal static EntityState? ResourceOf(EntityStateTable? entities) => entities?.OfClass(ResourceClass).FirstOrDefault();
+
+    /// <summary>`GetArrayValue` of each array a scoreboard sums, for every slot that is connected or valid (c_tf_playerresource.cpp:121).</summary>
+    /// <param name="resource">The player resource.</param>
+    /// <returns>Them, as sent.</returns>
+    internal static IEnumerable<(int Slot, SceneScoreStats Stats)> ScoreStats(EntityState resource)
+    {
+        for (int slot = 1; slot <= MaxPlayerSlots; slot++)
+        {
+            if (resource.Integer(ResourceKey.Connected[slot]) is > 0 || resource.Integer(ResourceKey.Valid[slot]) is > 0)
+            {
+                yield return (slot, ScoreStats(resource, slot));
+            }
+        }
+    }
+
+    private static SceneScoreStats ScoreStats(EntityState resource, int slot) => new(
+        resource.Integer(ResourceKey.Damage[slot]) ?? 0,
+        resource.Integer(ResourceKey.DamageAssist[slot]) ?? 0,
+        resource.Integer(ResourceKey.DamageBoss[slot]) ?? 0,
+        resource.Integer(ResourceKey.Healing[slot]) ?? 0,
+        resource.Integer(ResourceKey.HealingAssist[slot]) ?? 0,
+        resource.Integer(ResourceKey.DamageBlocked[slot]) ?? 0,
+        resource.Integer(ResourceKey.CurrencyCollected[slot]) ?? 0,
+        resource.Integer(ResourceKey.BonusPoints[slot]) ?? 0);
 
     private static readonly string[] TeamProperties = EntityState.TeamProperties;
 
@@ -436,10 +477,12 @@ internal static partial class ClientReads
     /// <param name="modelPath">A model index's path.</param>
     /// <param name="materials">The names the objective resource's icons are interned in.</param>
     /// <param name="now">The frame's time, in seconds.</param>
+    /// <param name="tally">What the client counts of Mann vs. Machine's waves.</param>
+    /// <param name="account">The local player's Steam account; 0 for none.</param>
     /// <returns>The frame.</returns>
     internal static HostFrame ReadFrame(
         int tick, EntityStateTable entities, HostFrame? last, int? recorderTeam,
-        Func<int, bool> isDormant, Func<int, string?> modelPath, NameTable materials, float now)
+        Func<int, bool> isDormant, Func<int, string?> modelPath, NameTable materials, float now, MannVsMachineTally tally, uint account)
     {
             // **The round, from the game rules entity there is exactly one of.** `m_iRoundState`
             // is declared in `DT_TeamplayRoundBasedRules` and reaches `CTFGameRulesProxy` through
@@ -501,7 +544,7 @@ internal static partial class ClientReads
 
             return new HostFrame(
                 tick, recorderTeam, roundState, rules, entities.PacketTick > 0 ? entities.PacketTick : null,
-                RoundTimers(entities), Buildings(entities), Teams(entities), ScoreboardPlayers(entities),
+                RoundTimers(entities), Buildings(entities), Teams(entities), ScoreboardPlayers(entities, rules.MannVsMachine ? tally : null),
                 IdEntities(entities, modelPath),
                 SceneObjectives.Read(entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Objectives, materials, now, recorderTeam),
                 SceneFlags.Read(entities, last?.Flags, isDormant),
@@ -511,7 +554,7 @@ internal static partial class ClientReads
                 Wave = rules.MannVsMachine
                     ? SceneWave.Read(
                         entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Wave, entities.OfClass("CMannVsMachineStats").FirstOrDefault(),
-                        SceneWave.BossesOf(entities, entities.OfClass(ResourceClass).FirstOrDefault(), last?.Wave, isDormant))
+                        SceneWave.BossesOf(entities, ResourceOf(entities), last?.Wave, isDormant), tally, account)
                     : null,
             };
     }

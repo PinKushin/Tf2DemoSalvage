@@ -56,7 +56,7 @@ public sealed class SceneBuildingTests
             Int("DT_BaseEntity", "moveparent", 55 | (1 << EntityState.EdictBitCount)));
 
         IReadOnlyList<SceneBuilding> buildings =
-            ClientReads.ReadFrame(1, table, null, null, static _ => false, static _ => null, new NameTable(), 0f).Buildings.ShouldNotBeNull();
+            ClientReads.ReadFrame(1, table, null, null, static _ => false, static _ => null, new NameTable(), 0f, new MannVsMachineTally(), 0).Buildings.ShouldNotBeNull();
 
         buildings.Select(static building => (building.EntityIndex, building.ObjectType, building.Health, building.Hangs)).ShouldBe([(55, 2, 0, false), (56, 3, 60, true)]);
     }
