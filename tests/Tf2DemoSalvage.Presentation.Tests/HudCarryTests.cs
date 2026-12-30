@@ -274,6 +274,7 @@ public sealed class HudCarryTests
         byte[] demo = PovDemo(
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol, 300,
+                new NetTickMessage(300, 0, 0),
                 events,
                 new GameEventMessage(1, TfWinPanel.Opens, new Dictionary<string, object?> { ["winning_team"] = (byte)2, ["round_complete"] = (byte)1, ["red_score"] = (short)3 })),
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1600, events, new GameEventMessage(2, "teamplay_round_start", new Dictionary<string, object?> { ["full_reset"] = true })),
@@ -294,7 +295,10 @@ public sealed class HudCarryTests
         (opened.Tick, opened.GetInt("winning_team")).ShouldBe((300, 2));
         Carry(sought).WinPanel.ShouldNotBeNull().Tick.ShouldBe(300);
 
-        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        string rows = string.Concat(
+            from row in (string[])["Player1", "Player2", "Player3"] from part in (string[])["Name", "Class", "Score"] select Block(row + part, "CExLabel"));
+        string grounds = Block("BlueScoreBG", "EditablePanel") + Block("RedScoreBG", "EditablePanel");
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost($"R {{ {Block("TeamScoresPanel", "EditablePanel", grounds)} {Block("WinPanelBGBorder", "EditablePanel")} {rows} }}");
         VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
         List<string> said = [];
         hud.Viewport.SoundEmitter = said.Add;
@@ -326,6 +330,39 @@ public sealed class HudCarryTests
         }
 
         hud.ObjectiveStatus.Visible.ShouldBeTrue("the next round has its points again");
+
+        // Inside the two seconds the sound is to come, once; from there to where no panel is, or on past them with the event in the HUD's reach, not at all.
+        Landed(330, 3f).ShouldBe((true, 1));
+        Land(330);
+        Landed(1840, 3f).ShouldBe((false, 0));
+        Land(330);
+        Landed(1500, 3f).ShouldBe((true, 0));
+
+        static string Block(string name, string control, string inside = "") =>
+            $"\"{name}\" {{ \"ControlName\" \"{control}\" \"fieldName\" \"{name}\" \"visible\" \"1\" {inside} }} ";
+
+        (bool Up, int Sounds) Landed(int tick, float later)
+        {
+            HudState at = Land(tick);
+
+            for (int frame = 0; frame < 2; frame++)
+            {
+                host.BeginFrame(640, 480);
+                hud.Frame(at with { CurTime = at.CurTime + later });
+            }
+
+            return (hud.WinPanel.Visible, said.Count);
+        }
+
+        HudState Land(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            said.Clear();
+            HudState at = state with { CurTime = sought.Host.CurTime };
+            host.BeginFrame(640, 480);
+            hud.Frame(at, HudEventFeed.ResolveFrame(tick < 1600 ? [opened] : [], string.Empty), reset: true);
+            return at;
+        }
     }
 
     private static HudCarry Carry(DemoPlayback playback) => playback.Host.Hud.ShouldBeOfType<HudCarry>();

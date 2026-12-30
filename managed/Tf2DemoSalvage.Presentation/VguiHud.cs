@@ -521,10 +521,7 @@ public sealed class VguiHud
             CurrencyStatus.SeekReset();
 
             // It stands longer than the HUD's reach, so what opened it is carried.
-            foreach (HudGameEvent won in HudEventFeed.ResolveFrame(carry?.WinPanel is { } opened ? [opened] : [], string.Empty))
-            {
-                WinPanel.Restore(won, state);
-            }
+            WinPanel.Restore(carry?.WinPanel is { } opened ? HudEventFeed.ResolveFrame([opened], string.Empty)[0] : null, state);
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
             {
@@ -640,7 +637,8 @@ public sealed class VguiHud
                 DamageAccount.HandleGameEvent(fired, heard);
             }
 
-            if (TfWinPanel.ListensFor.Contains(fired.Event.Name))
+            // What the carry stands on has heard a landing's events already: again, the score's sound would come late.
+            if (TfWinPanel.ListensFor.Contains(fired.Event.Name) && !(reset && CarryBefore is not null))
             {
                 WinPanel.HandleGameEvent(fired, heard);
             }

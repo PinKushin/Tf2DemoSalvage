@@ -52,6 +52,28 @@ public sealed class TfWinPanelConformanceTests
         (panel.DialogVariable("WinningTeamLabel"), panel.DialogVariable("TopPlayersLabel")).ShouldBe((wins, best));
     }
 
+    /// <summary>A tournament's stalemate has no team to name (:281).</summary>
+    [Test]
+    public void HandleGameEvent_ATournamentsStalemate_NamesNoTeam()
+    {
+        (TfWinPanel panel, HudState state) = Built(("mp_tournament", "1"), ("mp_tournament_redteamname", "Cats"));
+        panel.HandleGameEvent(Told(("winning_team", 0), ("winreason", 5), ("round_complete", 1)), state);
+        (panel.DialogVariable("WinningTeamLabel"), panel.DialogVariable("TopPlayersLabel")).ShouldBe(("stalemate", "top players"));
+    }
+
+    /// <summary>A HUD file without a ground (:182-190) or a label of the three best (:556) keeps the panel down; one without the kill streak's does not (:600).</summary>
+    [TestCase("WinPanelBGBorder", false)]
+    [TestCase("BlueScoreBG", false)]
+    [TestCase("RedScoreBG", false)]
+    [TestCase("Player3Class", false)]
+    [TestCase("KillStreakPlayer1Class", true)]
+    public void HandleGameEvent_AFileWithoutAPart_KeepsItDown(string without, bool shows)
+    {
+        (TfWinPanel panel, HudState state) = Built(Viewport(without));
+        panel.HandleGameEvent(Told(("winning_team", Red), ("winreason", 1), ("round_complete", 1)), state);
+        panel.ShouldDraw(state).ShouldBe(shows);
+    }
+
     /// <summary>How, by the reason (:298-422).</summary>
     [TestCase(1, 0, "points RED")]
     [TestCase(2, 0, "dead RED")]
@@ -124,6 +146,7 @@ public sealed class TfWinPanelConformanceTests
     [TestCase(1, true, 0, "", "")]
     public void HandleGameEvent_TheDetails_AreWhatIsLeftOrWhoTookIt(int reason, bool complete, int remaining, string cappers, string details)
     {
+        System.ArgumentNullException.ThrowIfNull(cappers);
         (TfWinPanel panel, HudState state) = Built();
 
         // Each capper is a character of his entity's number. The case has digits: the runner leaves out one whose name has a control character.
@@ -150,6 +173,11 @@ public sealed class TfWinPanelConformanceTests
         said.ShouldBe(["Hud.EndRoundScored"]);
         scores.Visible.ShouldBeTrue();
 
+        // The same score as before, as after a stalemate, has nothing to count up.
+        panel.HandleGameEvent(Told(("winning_team", 0), ("round_complete", 1), ("red_score_prev", 2), ("red_score", 2)), state);
+        Think(20f).ShouldBe("0 2");
+        said.Count.ShouldBe(1);
+
         panel.HandleGameEvent(Told(("winning_team", Red), ("round_complete", 0), ("red_score_prev", 1), ("red_score", 2)), state);
         scores.Visible.ShouldBeFalse();
 
@@ -159,6 +187,27 @@ public sealed class TfWinPanelConformanceTests
             panel.Think();
             return $"{scores.DialogVariable("blueteamscore")} {scores.DialogVariable("redteamscore")}";
         }
+    }
+
+    /// <summary>A seek away inside the two seconds, to no panel or to an earlier one, leaves no score due: the next panel with nothing to count up is silent (D270).</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Restore_AwayFromAScoreThatIsDue_ForgetsIt(bool toAnEarlierPanel)
+    {
+        (TfWinPanel panel, HudState state) = Built();
+        HudViewport viewport = HudViewport.Of(panel)!;
+        viewport.SoundEmitter = static name => throw new System.InvalidOperationException(name);
+        HudGameEvent same = Told(("winning_team", 0), ("round_complete", 1), ("red_score_prev", 2), ("red_score", 2));
+
+        panel.Restore(Told(("winning_team", Red), ("round_complete", 1), ("red_score", 3)), state);
+        panel.ShouldDraw(state).ShouldBeTrue();
+        panel.Restore(toAnEarlierPanel ? same : null, state);
+        panel.ShouldDraw(state).ShouldBe(toAnEarlierPanel);
+        panel.HandleGameEvent(same, state);
+
+        viewport.SetState(state with { CurTime = 20f });
+        panel.Think();
+        ((VguiEditablePanel)panel.FindChildByName("TeamScoresPanel")!).DialogVariable("redteamscore").ShouldBe("2");
     }
 
     /// <summary>The best of the round by name, class and points in their team's color, no row for no points; and the longest kill streak (:490-658).</summary>
@@ -176,6 +225,10 @@ public sealed class TfWinPanelConformanceTests
         Row("Player2").ShouldBe("Bob medic 4 (153, 204, 255, 255)");
         Row("Player3").ShouldBeNull();
         Row("KillStreakPlayer1").ShouldBe("Bob medic 7 (153, 204, 255, 255)");
+
+        // One who has left is "unconnected", of no team and no class, in the spectators' color (c_tf_playerresource.cpp:59).
+        panel.HandleGameEvent(Told(("winning_team", Red), ("round_complete", 1), ("player_1", 9), ("player_1_points", 3)), state);
+        Row("Player1").ShouldBe("unconnected  3 (245, 229, 196, 255)");
 
         string? Row(string row)
         {
@@ -199,7 +252,7 @@ public sealed class TfWinPanelConformanceTests
         panel.HandleGameEvent(Told(("winning_team", Red), ("round_complete", 1)), state);
         (panel.ShouldDraw(state), viewport.IsRenderGroupLocked("mid")).ShouldBe((true, true));
 
-        if (ends.Length > 0)
+        if (!string.IsNullOrEmpty(ends))
         {
             TfWinPanel.ListensFor.ShouldContain(ends);
             panel.HandleGameEvent(Told() with { Event = new SceneGameEvent(0, ends, new Dictionary<string, object?>(), Roster) { Read = 0 } }, state);
@@ -237,9 +290,10 @@ public sealed class TfWinPanelConformanceTests
         new SceneGameEvent(0, TfWinPanel.Opens, fields.ToDictionary(static field => field.Name, static object? (field) => field.Value), Roster) { Read = 0 },
         10f, [new ScenePlayer(1, 0f, 0f, 0f, Red, 125, 1), new ScenePlayer(2, 0f, 0f, 0f, Blu, 150, 5)], 1, default, string.Empty, 0);
 
-    private static (TfWinPanel Panel, HudState State) Built(params (string Name, string Value)[] conVars)
+    private static (TfWinPanel Panel, HudState State) Built(params (string Name, string Value)[] conVars) => Built(Viewport(), conVars);
+
+    private static (TfWinPanel Panel, HudState State) Built(HudViewport viewport, params (string Name, string Value)[] conVars)
     {
-        HudViewport viewport = Viewport();
         TfWinPanel panel = new(viewport);
         VguiLayout.SolveTraverse(viewport, viewport.Context!, forceApplySchemeSettings: true);
         HudState state = new HudState(InGame: true, HasLocalPlayer: true, HideHud: 0, Health: 100, Alive: true, CurTime: 10f, LocalIndex: 1) with
@@ -250,11 +304,11 @@ public sealed class TfWinPanelConformanceTests
         return (panel, state);
     }
 
-    private static HudViewport Viewport()
+    private static HudViewport Viewport(string without = "")
     {
         string scores = Block("BlueScoreBG", "EditablePanel") + Block("RedScoreBG", "EditablePanel");
         string rows = string.Concat(
-            ((string[])["Player1", "Player2", "Player3", "KillStreakPlayer1"]).Select(static row => Block(row + "Name", "CExLabel") + Block(row + "Class", "CExLabel") + Block(row + "Score", "CExLabel")));
+            ((string[])["Player1", "Player2", "Player3", "KillStreakPlayer1"]).Select(row => Block(row + "Name", "CExLabel") + Block(row + "Class", "CExLabel") + Block(row + "Score", "CExLabel")));
         byte[] file = Encoding.UTF8.GetBytes($"R {{ {Block("TeamScoresPanel", "EditablePanel", scores)} {Block("WinPanelBGBorder", "EditablePanel")} {rows} }}");
         string borders = string.Concat(
             ((string[])["TFFatLineBorder", "TFFatLineBorderBlueBG", "TFFatLineBorderRedBG", "TFFatLineBorderRedBGMoreOpaque"]).Select(static name => $"\"{name}\" {{ \"bordertype\" \"scalable_image\" \"image\" \"{name}\" }} "));
@@ -270,8 +324,8 @@ public sealed class TfWinPanelConformanceTests
             },
         };
 
-        static string Block(string name, string control, string inside = "") =>
-            $"\"{name}\" {{ \"ControlName\" \"{control}\" \"fieldName\" \"{name}\" \"wide\" \"100\" \"tall\" \"20\" \"visible\" \"1\" {inside} }} ";
+        string Block(string name, string control, string inside = "") =>
+            name == without ? string.Empty : $"\"{name}\" {{ \"ControlName\" \"{control}\" \"fieldName\" \"{name}\" \"wide\" \"100\" \"tall\" \"20\" \"visible\" \"1\" {inside} }} ";
     }
 
     private static readonly Dictionary<string, string> Words = new(System.StringComparer.OrdinalIgnoreCase)

@@ -114,34 +114,50 @@ public sealed class TfWinPanel : VguiEditablePanel, IHudElement
         LoadControlSettings("resource/UI/WinPanel.res", context);
         InvalidateLayout(layoutNow: false, reloadScheme: true, context);
 
+        foreach (string label in (string[])["WinningTeamLabel", "AdvancingTeamLabel", "WinReasonLabel", "DetailsLabel"])
+        {
+            SetDialogVariable(label, string.Empty);
+        }
+
+        // A HUD file without one of the three grounds (:182-190), or without a label of the best (:556), leaves it as it was, up or not.
+        if (FindChildByName("WinPanelBGBorder") is not VguiEditablePanel ground ||
+            FindChildByName("BlueScoreBG", recurseDown: true) is not VguiEditablePanel blue ||
+            FindChildByName("RedScoreBG", recurseDown: true) is not VguiEditablePanel red)
+        {
+            return;
+        }
+
         Round round = Round.Of(fired, state, Find);
-        ShowWinner(fired, state, round, context);
+        ShowWinner(fired, state, round, context, (ground, blue, red));
         SetDialogVariable("WinReasonLabel", Reason(state, round));
         SetDialogVariable("DetailsLabel", Details(fired, round));
         ShowScores(fired, round);
-        ShowBest(fired);
+
+        if (!ShowBest(fired))
+        {
+            return;
+        }
+
         ShowKillStreak(fired);
         ShowTeams(state);
         _shows = true;
     }
 
     /// <summary>The ground's color and whose victory it is (:172-296).</summary>
-    private void ShowWinner(HudGameEvent fired, HudState state, Round round, VguiContext context)
+    private void ShowWinner(HudGameEvent fired, HudState state, Round round, VguiContext context, (VguiPanel All, VguiPanel Blue, VguiPanel Red) grounds)
     {
         // A competitive match's last is on a more opaque ground (:139-146).
         string opaque = fired.Event.GetInt("game_over") != 0 && state.Rules.IsMatchTypeCompetitive ? "MoreOpaque" : string.Empty;
         string blue = "TFFatLineBorderBlueBG" + opaque, red = "TFFatLineBorderRedBG" + opaque;
 
-        SetBorder(FindChildByName("BlueScoreBG", recurseDown: true), blue);
-        SetBorder(FindChildByName("RedScoreBG", recurseDown: true), red);
-        SetBorder(
-            FindChildByName("WinPanelBGBorder"),
-            round.Winner switch
-            {
-                SceneTeams.Blu => blue,
-                SceneTeams.Red => red,
-                _ => "TFFatLineBorder",
-            });
+        grounds.Blue.Border = context.Borders.Get(blue);
+        grounds.Red.Border = context.Borders.Get(red);
+        grounds.All.Border = context.Borders.Get(round.Winner switch
+        {
+            SceneTeams.Blu => blue,
+            SceneTeams.Red => red,
+            _ => "TFFatLineBorder",
+        });
 
         (string label, string best) = round.Winner switch
         {
@@ -158,14 +174,6 @@ public sealed class TfWinPanel : VguiEditablePanel, IHudElement
         SetDialogVariable("TopPlayersLabel", best);
         SetDialogVariable("WinningTeamLabel", round.Complete ? label : string.Empty);
         SetDialogVariable("AdvancingTeamLabel", round.Complete ? string.Empty : label);
-
-        void SetBorder(VguiPanel? panel, string border)
-        {
-            if (panel is not null)
-            {
-                panel.Border = context.Borders.Get(border);
-            }
-        }
     }
 
     /// <summary>`WinReasonLabel` (:298-422).</summary>
@@ -247,11 +255,24 @@ public sealed class TfWinPanel : VguiEditablePanel, IHudElement
         }
     }
 
-    /// <summary>A seek to where it is up (D270): as it was opened, and with the score counted up already where that is past, without the sound.</summary>
-    /// <param name="fired">The event that opened it.</param>
+    /// <summary>
+    /// A seek (D270): down where none is up, else as it was opened, and with the score counted up already where that is past, without the sound.
+    /// </summary>
+    /// <param name="fired">The event that opened the one that is up, or null.</param>
     /// <param name="state">The game state where the seek lands.</param>
-    public void Restore(HudGameEvent fired, HudState state)
+    /// <remarks>
+    /// The engine's `Reset` (:72) keeps the time the score is due, which there never goes back. *Interpolated*: the ConVars, the teams' names and roles
+    /// and the rules are those of the landing, where playing has the event's.
+    /// </remarks>
+    public void Restore(HudGameEvent? fired, HudState state)
     {
+        (_shows, _scoresAt) = (false, 0f);
+
+        if (fired is null)
+        {
+            return;
+        }
+
         HandleGameEvent(fired, state);
 
         if (_scoresAt > 0f && state.CurTime > _scoresAt)
@@ -267,8 +288,8 @@ public sealed class TfWinPanel : VguiEditablePanel, IHudElement
         _scoresAt = 0f;
     }
 
-    /// <summary>The three who scored most (:490-585).</summary>
-    private void ShowBest(HudGameEvent fired)
+    /// <summary>The three who scored most (:490-585); false where the file has no label for one.</summary>
+    private bool ShowBest(HudGameEvent fired)
     {
         for (int place = 1; place <= 3; place++)
         {
@@ -280,46 +301,54 @@ public sealed class TfWinPanel : VguiEditablePanel, IHudElement
                 avatar.Visible = points > 0;
             }
 
-            ShowPlayer(fired, row, fired.Event.GetInt(slot), points);
+            if (!ShowPlayer(fired, row, fired.Event.GetInt(slot), points))
+            {
+                return false;
+            }
         }
+
+        return true;
     }
 
-    /// <summary>The longest kill streak (:587-658).</summary>
+    /// <summary>The longest kill streak (:587-658), whose missing labels keep nothing down (:600).</summary>
     private void ShowKillStreak(HudGameEvent fired)
     {
         int count = fired.Event.GetInt("killstreak_player_1_count");
 
-        if (count > 0 && FindChildByName("KillStreakPlayer1Avatar") is { } avatar)
+        if (ShowPlayer(fired, "KillStreakPlayer1", fired.Event.GetInt("killstreak_player_1"), count) && count > 0 &&
+            FindChildByName("KillStreakPlayer1Avatar") is { } avatar)
         {
             avatar.Visible = true;
         }
-
-        ShowPlayer(fired, "KillStreakPlayer1", fired.Event.GetInt("killstreak_player_1"), count);
     }
 
-    private void ShowPlayer(HudGameEvent fired, string row, int player, int score)
+    private bool ShowPlayer(HudGameEvent fired, string row, int player, int score)
     {
+        VguiLabel?[] labels = [.. ((string[])["Name", "Class", "Score"]).Select(part => FindChildByName(row + part) as VguiLabel)];
+
+        if (labels.Contains(null))
+        {
+            return false;
+        }
+
         string[] texts =
         [
             fired.PlayerName(player), Find(TfTargetId.ClassNames[Math.Clamp(fired.Player(player)?.PlayerClass ?? 0, 0, TfTargetId.ClassNames.Length - 1)]) ?? string.Empty,
             score.ToString(CultureInfo.InvariantCulture),
         ];
 
-        foreach ((string part, string text) in ((string[])["Name", "Class", "Score"]).Zip(texts))
+        foreach ((VguiLabel label, string text) in labels.OfType<VguiLabel>().Zip(texts))
         {
-            if (FindChildByName(row + part) is not VguiLabel label)
-            {
-                continue;
-            }
-
             if (score > 0)
             {
-                label.FgColor = TfHudMatchStatus.TeamColor(fired.Team(player));
+                label.FgColor = TfHudVoiceStatus.TeamColor(fired.Team(player));
                 label.SetText(text, null);
             }
 
             label.Visible = score > 0;
         }
+
+        return true;
     }
 
     /// <summary>`UpdateTeamInfo` (:671): with premade parties their leaders stand in the names' places.</summary>

@@ -313,7 +313,14 @@ public sealed class VguiHudTests
     }
 
     /// <summary>A host whose `ClientScheme.res` exists and is empty, and which holds no other file: the HUD runs on defaults.</summary>
+    /// <param name="winPanel">What `WinPanel.res` says; null for no such file.</param>
     /// <returns>The host.</returns>
-    internal static VguiSurfaceHost EmptySchemeHost() =>
-        new(path => path == "resource/ClientScheme.res" ? [] : null, _ => null, new FpsPanelTests.SolidGdi(), _ => (0, 0));
+    internal static VguiSurfaceHost EmptySchemeHost(string? winPanel = null) => new(
+        path => path switch
+        {
+            "resource/ClientScheme.res" => [],
+            "resource/UI/WinPanel.res" when winPanel is not null => System.Text.Encoding.UTF8.GetBytes(winPanel),
+            _ => null,
+        },
+        _ => null, new FpsPanelTests.SolidGdi(), _ => (0, 0));
 }
