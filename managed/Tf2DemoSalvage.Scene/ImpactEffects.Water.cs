@@ -10,12 +10,6 @@ namespace Tf2DemoSalvage.Scene;
 /// <content>What a corpse throws up as it falls into water: `FX_GunshotSplash` and `FX_WaterRipple` (`fx_water.cpp:83-249`; B1074).</content>
 public static partial class ImpactEffects
 {
-    /// <summary>The drops and the gouts of a splash.</summary>
-    public const string SplashDrops = "effects/splash2";
-
-    /// <summary>A ripple.</summary>
-    public const string Ripple = "effects/splashwake1";
-
     /// <summary>What each splash sounds as, from the world.</summary>
     public const string SplashSound = "Physics.WaterSplash";
 
@@ -63,13 +57,13 @@ public static partial class ImpactEffects
         ArgumentNullException.ThrowIfNull(water);
         ArgumentNullException.ThrowIfNull(random);
 
-        Draw draw = new(random);
+        EffectDraw draw = new(random);
         ImpactEffect effect = new();
         Vector3 at = new(sent.Origin.X, sent.Origin.Y, sent.Origin.Z);
 
         if (ripple)
         {
-            (Vector3 color, float luminosity) = SplashLight(light(at + new Vector3(0f, 0f, 4f)));
+            (Vector3 color, float luminosity) = BlastEffects.SplashLighting(light(at + new Vector3(0f, 0f, 4f)));
             WaterRipple(effect, at, sent.Scale / 8f, color, 1.5f, luminosity, water, draw);
             return effect;
         }
@@ -110,7 +104,7 @@ public static partial class ImpactEffects
             return null;
         }
 
-        Draw draw = new(random);
+        EffectDraw draw = new(random);
         ImpactEffect effect = new();
 
         if (splash.Hard)
@@ -123,7 +117,7 @@ public static partial class ImpactEffects
             return effect;
         }
 
-        (Vector3 color, float luminosity) = SplashLight(light(splash.Center + (splash.Normal * 8f)));
+        (Vector3 color, float luminosity) = BlastEffects.SplashLighting(light(splash.Center + (splash.Normal * 8f)));
         WaterRipple(effect, splash.Center, 1.5f, color, 1.5f, luminosity, water, draw);
 
         for (int index = 0; index < Scene.BodySplash.HardSplashes - 1; index++)
@@ -135,24 +129,12 @@ public static partial class ImpactEffects
         return effect;
     }
 
-    /// <summary>`FX_GetSplashLighting` (`fx_water.h`): a quarter of the light's tint in white, and how bright it is, by four and at least 0.25.</summary>
-    /// <param name="light">The light there.</param>
-    /// <returns>Both.</returns>
-    internal static (Vector3 Color, float Luminosity) SplashLight(Vector3 light)
-    {
-        float luminosity = Math.Clamp(((light.X * 0.30f) + (light.Y * 0.59f) + (light.Z * 0.11f)) * 4f, 0.25f, 1f);
-        Vector3 tint = light == Vector3.Zero ? Vector3.Zero : light / MathF.Max(light.X, MathF.Max(light.Y, light.Z));
-
-        return ((tint * 0.25f) + new Vector3(0.75f), luminosity);
-    }
-
-    /// <summary>`FX_GunshotSplash`: sixteen drops, eight gouts that end as they fall under again, and a ripple.</summary>
+    /// <summary>`FX_GunshotSplash`: sixteen drops, a gout of eight (<see cref="BlastEffects.Gout"/>) and a ripple.</summary>
     private static void GunshotSplash(
-        ImpactEffect effect, Vector3 origin, Vector3 normal, float size, Func<Vector3, Vector3> light, Func<Vector3, Vector3, BspTrace> water, Draw draw)
+        ImpactEffect effect, Vector3 origin, Vector3 normal, float size, Func<Vector3, Vector3> light, Func<Vector3, Vector3, BspTrace> water, EffectDraw draw)
     {
-        (Vector3 color, float luminosity) = SplashLight(light(origin + (normal * size)));
+        (Vector3 color, float luminosity) = BlastEffects.SplashLighting(light(origin + (normal * size)));
         float scale = MathF.Min(size / 8f, 4f);
-        byte seen = (byte)(luminosity * 255f);
 
         ImpactEmitter drops = new(ImpactEmitterKind.Trail)
         {
@@ -168,49 +150,23 @@ public static partial class ImpactEffects
             Vector3 velocity = way * draw.Float(50f * scale * 3f, 100f * scale * 3f);
             velocity.Z += draw.Float(32f, 64f) * scale;
 
-            drops.Particles.Add(new ImpactParticle(SplashDrops, at, velocity, die)
+            drops.Particles.Add(new ImpactParticle(BlastEffects.Drop, at, velocity, die)
             {
                 Width = draw.Float(1f, 3f),
                 Length = draw.Float(0.025f, 0.05f),
                 Colour = Ramp(color, draw.Float(0.75f, 1.25f)),
-                StartAlpha = seen,
+                TrailAlpha = (byte)(luminosity * 255f),
             });
         }
 
         effect.Emitters.Add(drops);
-
-        ImpactEmitter gouts = new(ImpactEmitterKind.Splash)
-        {
-            ClipHeight = origin.Z, SortOrigin = origin, FixedBox = true, Mins = origin - new Vector3(32f), Maxs = origin + new Vector3(32f),
-        };
-
-        for (int index = 0; index < 8; index++)
-        {
-            // `RemapValClamped( i, 7, 0, 1, 0.5 )`, and the same from 255 to 32: the first is the fastest, the smallest and the faintest.
-            float slowness = index / 7f;
-            Vector3 way = Normalized(draw.Spread(0.2f) + (normal * draw.Float(4f, 6f)));
-            (byte R, byte G, byte B) tinted = Ramp(color, draw.Float(0.75f, 1.25f));
-            byte start = (byte)(24f * scale * (0.5f + (0.5f * slowness)));
-
-            gouts.Particles.Add(new ImpactParticle(SplashDrops, origin, way * (50f * scale * (8 - index)), 2f)
-            {
-                Colour = tinted,
-                StartSize = start,
-                EndSize = (byte)Math.Min(255, start * 2),
-                StartAlpha = (byte)((32f + (223f * slowness)) * luminosity),
-                EndAlpha = 0,
-                Roll = draw.Int(0, 360),
-                RollDelta = draw.Float(-4f, 4f),
-            });
-        }
-
-        effect.Emitters.Add(gouts);
+        effect.Emitters.Add(BlastEffects.Gout(origin, normal, (color, luminosity), scale, 8, 32f, draw));
         WaterRipple(effect, origin, scale, color, 1.5f, luminosity, water, draw);
     }
 
     /// <summary>`FX_WaterRipple`: a ring on the water between eight inches over a place and 64 under it, if there is any.</summary>
     private static void WaterRipple(
-        ImpactEffect effect, Vector3 origin, float scale, Vector3 color, float life, float alpha, Func<Vector3, Vector3, BspTrace> water, Draw draw)
+        ImpactEffect effect, Vector3 origin, float scale, Vector3 color, float life, float alpha, Func<Vector3, Vector3, BspTrace> water, EffectDraw draw)
     {
         BspTrace hit = water(origin + new Vector3(0f, 0f, 8f), origin - new Vector3(0f, 0f, 64f));
 
@@ -223,9 +179,9 @@ public static partial class ImpactEffects
         Vector3 at = origin + new Vector3(0f, 0f, 8f - (72f * hit.Fraction)) + (normal * 0.5f);
         float yaw = draw.Float(0f, 360f);
 
-        effect.Quads.Add(new ImpactQuad(Ripple, at, normal, (16f * scale, 128f * scale), (alpha, 0f), life, yaw)
+        effect.Quads.Add(new ImpactQuad(BlastEffects.Ring, at, normal, (16f * scale, 128f * scale), (alpha, 0f), life, yaw)
         {
-            Turn = draw.Float(-16f, 16f),
+            YawDelta = draw.Float(-16f, 16f),
             Color = color,
             ScaleBias = 0.7f,
             AlphaBias = 0.25f,

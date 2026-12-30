@@ -48384,13 +48384,13 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
-## B1302 — nothing floats in water or is slowed by it (2026-12-30) — FIXED, not compared with TF2 on screen
+## B1302 — nothing floats in water or is slowed by it (2026-12-30) — FIXED
 
 *Read*, while B1074 was built: vphysics gives each water volume a fluid controller, which lifts and slows whatever of the client's own bodies is in it: corpses, gibs, thrown props. Here none had one, so in water each fell as in air.
 
 **What was built**: a map's `fluid` blocks (`MapSurfaceTable.Fluids`), the phantom object behind one (`IvpPhantom`), and its buoyancy (`IvpFluid`), each as IVP holds and steps it. How it works, and the
 run beside `vphysics.dll`: `docs/findings/51`, "Water". *Left out, each by what is read*: a ball in water, which TF2's client never makes; the current, which `vbsp` always writes as zero; virtual terrain as a
-phantom. *Not looked at*: a corpse in a map's water beside TF2 itself. The loose body's splash as it falls in is the rest of B1074.
+phantom. *Seen* beside TF2 with the splash of B1074: a medic's corpse goes under in 2fort's moat, comes up and floats in both.
 
 ## B1266 — a capture point's hologram pulses, where TF2's shines all along (2026-12-30) — FIXED (branch `fix/b1266-model-proxies`)
 
@@ -52140,13 +52140,13 @@ apart at both moments; a dead soldier's ammo box (`b1008hat`, local, ticks 370 a
 
 *Not carried*: the two temp entities, which nothing here reads at all.
 
-## B1074 — a loose body splashes in no water, and an `env_explosion` in it has its dry effect (2026-12-27) — OPEN, gated parts merge (D278): a weapon's blast in water FIXED (branch `fix/b1074-water-blast`), an `env_explosion` FIXED (branch `fix/b1074-explosion`)
+## B1074 — a loose body splashes in no water, and an `env_explosion` in it has its dry effect (2026-12-27) — FIXED: a weapon's blast in water (branch `fix/b1074-water-blast`), an `env_explosion` (branch `fix/b1074-explosion`), what falls into water (branch `fix/b1074-splash`)
 
 *Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket, the recorder and a watcher's ears the water of the map and of its brush entities. Two more of the client's own questions have no answer here:
 - an explosion in water takes its script's water effect (`bIsWater`, `tf_fx_explosions.cpp:73`): *fixed* 2026-12-28, asked by the host as the blast fires (`SceneExplosion.InWater`), of water and not of slime
   (`StepOver_AnExplosionInWater_IsItsWeaponsWaterEffect`). *Seen* beside TF2 the same day on a demo made for it (`b1074water`, the Original into 2fort's water, five blasts): the first begins, turns and fades in the same frames, its mean color
   within a few steps of TF2's all the way (233, 170, 46 against 222, 175, 47 in its third frame, 121, 102, 95 against 124, 104, 94 in its last). `CTEExplosion`, a map's `env_explosion`, has its own (`c_te_explosion.cpp:257`): *fixed* 2026-12-30, below;
-- a loose body the client simulates splashes as it falls in, and asks there whether it is slime (`physics.cpp:844`).
+- a loose body the client simulates splashes as it falls in, and asks there whether it is slime (`physics.cpp:844`): *fixed* 2026-12-30, at the end.
 
 Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Ruled out*: `PhysicsCheckWaterTransition` (`physics_main_shared.cpp:1559`), which plays a sound as a thing enters or leaves water. Its callers are
 `PhysicsToss` (:1694) and `PhysicsCustom` (`physics_main_client.cpp:182`) of an entity that simulates itself; the projectiles the client makes are temporary entities (`CTempEnts`), which move by their own `Frame` and never call it.
@@ -52158,6 +52158,15 @@ Which way it is thrown is found as it fires, from the solid world, its static pr
 *Seen* beside TF2 the same day, from `frag-max.cfg` in both. On `koth_bagel_event`, the map's own cauldron made to explode thirteen times: the same fire at the same size and color, gone after the same five frames at 30 a second. In the moat of `ctf_2fort`, three made for it: the same column, ring and drops; the mean gray over it goes from 90 to 143 and back in 59 frames in TF2, from 93 to 138 and back in 59 here. *Not seen*: the bubbles, which need more than 128 units of water; a breakable's or a crow's; and the flash by itself, which both films have too faintly to tell. *Not listened to*: the sounds.
 *Interpolated*: every draw, as for an impact; and the surface is found by asking places, not by a trace. *Not carried*: a monitor's view of the flash. A server's spark shower comes as sparks of its own.
 Tests: `BlastFeedConformanceTests`, `BlastEffectsConformanceTests`, `StepOver_AMapsExplosion_BurnsInTheMapsLightAndGoes`, `BuildOver_AMapsExplosion_FlashesOverTheView`, `Frame_AMapsExplosion_SoundsByTheWaterOverIt`.
+
+**What falls into water** (2026-12-30, after B1302 gave it water to fall into) is two things. *The client's own dead*: `CCollisionEvent::FluidStartTouch` and `PhysicsSplash` (`game/client/physics.cpp:765-950`),
+in `BodySplashes`: a corpse's first limb, and after half a second each that comes in until two are over; over 150 inches a second five splashes, all in the middle, since the four points its code makes for the corners are not handed on; slower, rings at the
+corners. A gib is no ragdoll and makes none. *What the server saw*, a dropped weapon or an ammo box, comes as a `watersplash` or a `waterripple` (`game/server/physics_fx.cpp:40-235`), which nothing here answered. Both are drawn in `ImpactEffects.Water.cs`
+(`fx_water.cpp:83-249`), on the emitters of a blast in water, and each splash sounds.
+*Seen* beside TF2 the same day, `frag-max.cfg` in both, on a demo made for it (a medic killed over 2fort's moat): the gun, the box and the corpse each throw up the same column of foam with its drops, then rings of the same size; the corpse goes under, comes up and splashes
+again in both. TF2's lies flat on the water some 280 ticks after the death, ours hangs in it by the head until later: *measured*, `vphysics.dll` handed this same corpse (`vphysics-drop corpse b1074splash.dem 100 720`) has it as ours does,
+its root within four inches all the way and every limb within six at the end, so it is the tumble that parted them and not the water. *Not seen*: slime, which has splashes of its own (`slime_splash_01` to `_03`). *Not listened to*: the sounds. *Not carried*: `cl_show_splashes 0`. Tests: `BodySplashConformanceTests`,
+`StepOver_ASplashTheServerSent_ThrowsUpItsDropsAndGouts`, `Frame_ASplashTheServerSent_SoundsOnceFromTheWorld`.
 
 ## B1073 — the Dr. Grordbort weapons do not spark in their owner's hands (2026-12-27) — FIXED
 

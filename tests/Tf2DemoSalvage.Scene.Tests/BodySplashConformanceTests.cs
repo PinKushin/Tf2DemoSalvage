@@ -117,18 +117,6 @@ public sealed class BodySplashConformanceTests
         world.TakeFluidTouches().ShouldBeEmpty("each is told of once");
     }
 
-    /// <summary>`FX_GetSplashLighting`: a quarter of the light's tint in white; four times as bright, between a quarter and one.</summary>
-    [Test]
-    public void SplashLight_OfALight_IsMostlyWhiteAndNeverDark()
-    {
-        (Vector3 color, float luminosity) = ImpactEffects.SplashLight(new Vector3(0.2f, 0.1f, 0f));
-        Near(color, new Vector3(1f, 0.875f, 0.75f));
-        luminosity.ShouldBe(4f * ((0.2f * 0.3f) + (0.1f * 0.59f)), 1e-5f);
-
-        ImpactEffects.SplashLight(Vector3.Zero).ShouldBe((new Vector3(0.75f), 0.25f));
-        ImpactEffects.SplashLight(Vector3.One).Luminosity.ShouldBe(1f);
-    }
-
     /// <summary>Over 150 inches a second: five splashes in the middle, each of sixteen drops, eight gouts and a ring on the water.</summary>
     [Test]
     public void BodySplash_AHardOne_IsFiveSplashesInTheMiddle()
@@ -181,36 +169,29 @@ public sealed class BodySplashConformanceTests
     public void BodySplash_InSlime_IsNone() =>
         ImpactEffects.BodySplash(Splash(500f) with { Slime = true }, static _ => Vector3.One, Still, Middle).ShouldBeNull();
 
-    /// <summary>`CSplashParticle`: a gout slows and falls, and is gone once it is all under the water it came from.</summary>
+    /// <summary>What the server sends: straight up from where it says, of the size it says; a ripple is an eighth of it.</summary>
     [Test]
-    public void Step_AGout_FallsBackAndEndsUnderTheWater()
+    public void SentSplash_OfAScale_IsASplashOrARingOfIt()
     {
-        ImpactEmitter gouts = new(ImpactEmitterKind.Splash) { ClipHeight = -180f };
-        gouts.Particles.Add(new ImpactParticle(ImpactEffects.SplashDrops, new Vector3(0f, 0f, -180f), new Vector3(0f, 0f, 100f), 2f)
-        {
-            StartSize = 10, EndSize = 20, StartAlpha = 255, RollDelta = 4f,
-        });
+        SceneEffectDispatch sent = default(SceneEffectDispatch) with { Origin = (100f, -50f, -180f), Scale = 16f };
 
-        gouts.Step(0.015f, static (_, _) => default, Middle);
+        ImpactEffect splash = ImpactEffects.SentSplash(sent, ripple: false, static _ => Vector3.One, Still, Middle).ShouldNotBeNull();
+        splash.Emitters.Select(static emitter => emitter.Particles.Count).ShouldBe([16, 8]);
+        Near(splash.Emitters[1].Particles[0].Velocity, new Vector3(0f, 0f, 800f));
+        splash.Quads.ShouldHaveSingleItem().Scale.ShouldBe((32f, 256f));
 
-        ImpactParticle after = gouts.Particles.ShouldHaveSingleItem();
-        float speed = (100f * MathF.Exp(MathF.Log(0.0001f) * 0.015f / 3f)) - 12f;
-        after.Velocity.Z.ShouldBe(speed, 1e-3f);
-        after.Position.Z.ShouldBe(-180f + (speed * 0.015f), 1e-3f);
-        after.RollDelta.ShouldBe(4f * (1f - (4f * 0.015f)), 1e-4f);
+        ImpactEffect ring = ImpactEffects.SentSplash(sent, ripple: true, static _ => Vector3.One, Still, Middle).ShouldNotBeNull();
+        ring.Emitters.ShouldBeEmpty();
+        ring.Quads.ShouldHaveSingleItem().Scale.ShouldBe((32f, 256f));
 
-        int ticks = 1;
-        float lowest = 0f;
-        while (gouts.Particles.Count > 0)
-        {
-            lowest = gouts.Particles[0].Position.Z;
-            gouts.Step(0.015f, static (_, _) => default, Middle);
-            ticks++;
-        }
-
-        ticks.ShouldBeLessThan(40, "well before its two seconds");
-        lowest.ShouldBeInRange(-200f, -180f);
+        ImpactEffects.SentSplash(sent with { Flags = ImpactEffects.InSlime }, ripple: false, static _ => Vector3.One, Still, Middle).ShouldBeNull();
     }
+
+    /// <summary>`fx_water.cpp:384-395`.</summary>
+    [TestCase(1.9f, "slime_splash_01")]
+    [TestCase(2f, "slime_splash_02")]
+    [TestCase(4f, "slime_splash_03")]
+    public void SlimeSplash_OfAScale_IsItsSystem(float scale, string system) => ImpactEffects.SlimeSplash(scale).ShouldBe(system);
 
     private const float SyntheticInterval = 0.015f;
 

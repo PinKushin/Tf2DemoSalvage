@@ -136,7 +136,7 @@ public sealed class ClientFrameSoundsEffectTests
 
         SceneSound heard = SoundsOf(host).Made.ShouldHaveSingleItem();
         heard.WaveDraw.ShouldNotBeNull().Script.ShouldBe(ImpactEffects.SplashSound);
-        (heard.X, heard.EntityIndex).ShouldBe((500f, ExplosionSounds.FromWorld));
+        (heard.OriginX, heard.EntityIndex).ShouldBe((500f, ExplosionSounds.FromWorld));
     }
 
     /// <summary>A shooter at the origin firing along +x at a man 300 units off.</summary>
