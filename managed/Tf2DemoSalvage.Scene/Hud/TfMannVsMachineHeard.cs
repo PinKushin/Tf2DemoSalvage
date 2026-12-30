@@ -17,7 +17,10 @@ public record struct TfMannVsMachineHeard
     /// <summary>`TF_MVM_ANNOUNCEMENT_WAVE_COMPLETE`.</summary>
     private const int WaveComplete = 0;
 
-    private const string MissionUpdate = "mvm_mission_update", BeginWave = "mvm_begin_wave";
+    private const string MissionUpdate = "mvm_mission_update";
+
+    /// <summary>The event of a wave that starts.</summary>
+    internal const string BeginWave = "mvm_begin_wave";
 
     // `m_nSpyMissionCount`.
     private int _spies;
@@ -59,7 +62,7 @@ public record struct TfMannVsMachineHeard
         if (fired.Name == BeginWave)
         {
             _spies = 0;
-            Victory = null;
+            Close();
             return null;
         }
 
@@ -111,17 +114,25 @@ public record struct TfMannVsMachineHeard
         }
     }
 
-    /// <summary>What `OnTick` steps (:1786): the victory's count, the summary, the end of the lost wave's panel, and that of the splash, which the victory's panel follows.</summary>
+    /// <summary>Both panels go: a wave begins, or another level does (`m_pObjective != TFObjectiveResource()`, tf_hud_mann_vs_machine_victory.cpp:1844).</summary>
+    public void Close() => (Victory, Loss) = (null, null);
+
+    /// <summary>The victory's own `OnTick`, which comes first and whether the status draws or not (:1790-1796).</summary>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    public void Count(float curTime)
+    {
+        if (Victory is { } count)
+        {
+            count.Tick(curTime);
+            Victory = count;
+        }
+    }
+
+    /// <summary>What the rest of `OnTick` steps (:1786): the summary, the end of the lost wave's panel, and that of the splash, which the victory's panel follows.</summary>
     /// <param name="state">The game state.</param>
     /// <returns>Whether the summary has just told of a respec.</returns>
     public bool Tick(HudState state)
     {
-        if (Victory is { } count)
-        {
-            count.Tick(state.CurTime);
-            Victory = count;
-        }
-
         TfWaveSummary summary = Summary;
         bool respec = summary.Tick(state);
         Summary = summary;
@@ -149,6 +160,9 @@ public record struct TfVictoryCount
 {
     /// <summary>`CREDITS_COLLECTED_TIME`, `CREDITS_MISSED_TIME`, `CREDITS_BONUS_TIME`, `SHORT_TIME` three times, `RATING_LABEL_TIME` and `RATING_SCORE_TIME` (:27-41).</summary>
     private static readonly float[] Times = [2f, 1f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f];
+
+    /// <summary>A little under a tenth of a second, which two times as `float`s can be apart by less than.</summary>
+    private const float Step = 0.095f;
 
     /// <summary>`RATING_LABEL`, before which each stage counts a number.</summary>
     private const int RatingLabel = 6;
@@ -191,7 +205,8 @@ public record struct TfVictoryCount
     /// <param name="curTime">`gpGlobals->curtime`.</param>
     internal void Tick(float curTime)
     {
-        if (_stage >= Times.Length)
+        // As often as the panel's own signal, a tenth of a second: each stage ends with the first step past its time, so another pace would end them sooner.
+        if (_stage >= Times.Length || curTime - _previous < Step)
         {
             return;
         }

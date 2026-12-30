@@ -93,7 +93,7 @@ internal sealed class MannVsMachineTally
     /// <summary>What the recorder spent, and what everyone did.</summary>
     /// <param name="account">His account; 0 for none.</param>
     /// <param name="wave">`m_iCurrentWaveIdx`.</param>
-    /// <param name="present">The accounts of those who are here (`GetPlayerBySteamID`); null for nobody.</param>
+    /// <param name="present">The accounts of those who are here, each once (<see cref="ClientReads.AccountsHere"/>); null for nobody.</param>
     /// <returns>It.</returns>
     public SceneWaveSpending Spending(uint account, int wave, IEnumerable<uint>? present = null)
     {
@@ -102,7 +102,6 @@ internal sealed class MannVsMachineTally
 
         foreach (uint player in present ?? [])
         {
-            // A bot's is 0, of which none is told.
             team = team.Plus(_current.GetValueOrDefault(player)).Plus(_allPrevious.GetValueOrDefault(player));
             active += _active.GetValueOrDefault(player);
         }

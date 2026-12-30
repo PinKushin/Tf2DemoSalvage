@@ -342,14 +342,19 @@ public sealed class TfMvmStatusPanelsConformanceTests
         ((VguiImagePanel)hints.FindChildByName("HintImage2")!).ImageName.ShouldBe(Picture(second.ShouldNotBeNull()));
         status.ZPos.ShouldBe(TfHudMannVsMachineStatus.InFront, "a popup is over all of the HUD");
 
+        // Another HUD's file, read while it is up.
+        status.ZPos = 7;
+        status.OnTick();
+        status.ZPos.ShouldBe(TfHudMannVsMachineStatus.InFront);
+
         ((HudViewport)status.Parent).SetState(lost with { Wave = lost.Wave with { BetweenWaves = false } });
         status.OnTick();
-        (panel.Visible, status.ZPos).ShouldBe((false, 0));
+        (panel.Visible, status.ZPos).ShouldBe((false, 7));
 
         // In the class menu's order, as the hints are.
         static string Picture(string hint) => hint is "hint 0" or ""
             ? string.Empty
-            : "class_sel_sm_" + new[] { "", "scout", "soldier", "pyro", "demo", "heavy", "engineer", "medic", "sniper", "spy" }[hint[^1] - '0'] + "_inactive";
+            : "class_sel_sm_" + new[] { "", "scout", "soldier", "pyro", "demo", "heavy", "engineer", "medic", "sniper", "spy", "random" }[int.Parse(hint[5..], System.Globalization.CultureInfo.InvariantCulture)] + "_inactive";
     }
 
     /// <summary>A mission won (tf_hud_mann_vs_machine_victory.cpp:166-420): after the splash the map and the mission, and the credits, with a sound at each tick that counts.</summary>
@@ -389,6 +394,15 @@ public sealed class TfMvmStatusPanelsConformanceTests
         // Ours: its player has closed it once he plays on.
         status.HandleGameEvent(new SceneGameEvent(1, "mvm_begin_wave", new Dictionary<string, object?>(), new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 1 }, over);
         At(120f);
+        panel.Visible.ShouldBeFalse();
+
+        // Another level closes it too (tf_hud_mann_vs_machine_victory.cpp:1844).
+        status.HandleUserMessage(new SceneUserMessage(1, 60, new byte[] { 0, 20 }) { Name = SceneUserMessage.MvmVictory }, over with { CurTime = 120f });
+        At(122f);
+        panel.Visible.ShouldBeTrue();
+        viewport.SetState(over with { Wave = null });
+        status.OnTick();
+        At(123f);
         panel.Visible.ShouldBeFalse();
 
         void At(float now)
@@ -493,7 +507,7 @@ public sealed class TfMvmStatusPanelsConformanceTests
                 "TF_PVE_WaveCountFail" => "Wave %s1 Failed",
                 "TF_PVE_MissionSummaryDefault" => "Mission: %s1",
                 "TF_PVE_CreditRating" => "Rating:",
-                _ when token.StartsWith("Tip_MvM_", System.StringComparison.Ordinal) && !token.EndsWith("_Count", System.StringComparison.Ordinal) => "hint " + token[8],
+                _ when token.StartsWith("Tip_MvM_", System.StringComparison.Ordinal) && !token.EndsWith("_Count", System.StringComparison.Ordinal) => "hint " + token.Split('_')[2],
                 _ => null,
             },
         };

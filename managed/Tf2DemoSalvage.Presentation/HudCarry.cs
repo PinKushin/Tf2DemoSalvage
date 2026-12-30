@@ -176,9 +176,15 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
 
         HearMessages(host.HudHeard.Messages, state, ref mannVsMachine);
 
-        if (state.Rules.MannVsMachine)
+        if (state is { Rules.MannVsMachine: true, Wave: not null })
         {
+            mannVsMachine.Count(state.CurTime);
             mannVsMachine.Tick(state);
+        }
+        else
+        {
+            // Another level.
+            mannVsMachine.Close();
         }
 
         MannVsMachine = mannVsMachine;

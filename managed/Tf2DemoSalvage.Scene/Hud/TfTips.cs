@@ -24,13 +24,13 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// carries over from every earlier map, demo and class menu the watcher saw, and moves only while the spectator bar is
 /// up. This one starts at 0 with the HUD that owns it, and also advances on the refresh this port adds after a seek back
 /// — so a tip is the right walk from a fresh start, not the tip TF2 showed. *Not ported:* the Captain Canteen parts, which
-/// nothing in TF2 shows (`bShowCaptainCanteen` is false, tf_hud_mann_vs_machine_loss.cpp:204).
+/// nothing in TF2 shows (`bShowCaptainCanteen` is false, tf_hud_mann_vs_machine_loss.cpp:203).
 /// </remarks>
 public sealed class TfTips(UniformRandomStream random, float hoursPlayed = 0f)
 {
-    // `TF_FIRST_NORMAL_CLASS`, `TF_LAST_NORMAL_CLASS` (tf_shareddefs.h).
+    // `TF_FIRST_NORMAL_CLASS`, `TF_LAST_NORMAL_CLASS` (tf_shareddefs.h:198-199): **the last is the civilian**, ten, who has tips in Mann vs. Machine alone.
     private const int FirstClass = 1;
-    private const int LastClass = 9;
+    private const int LastClass = 10;
 
     /// <summary>"The chance is very high for the first 20 hours of play since newbies get picked on a lot." (:103-110)</summary>
     private const float NewPlayerHours = 20f;
@@ -87,7 +87,7 @@ public sealed class TfTips(UniformRandomStream random, float hoursPlayed = 0f)
     /// <param name="localize">`g_pVGuiLocalize->Find`, the `#` stripped.</param>
     /// <param name="lookupBinding">`engine->Key_LookupBinding`, or null for none bound.</param>
     /// <returns>The class, and the tip with its keys bound.</returns>
-    /// <remarks>**TF2's own, kept**: the class after the eighth is none (`% TF_LAST_NORMAL_CLASS`), which has no tip and no picture.</remarks>
+    /// <remarks>**TF2's own, kept**: the class after the ninth is none (`% TF_LAST_NORMAL_CLASS`), which has no tip and no picture. The tenth's are for everyone.</remarks>
     internal static (int Class, string Tip) MvmTip(
         UniformRandomStream random, int previous, Func<string, string?>? localize, Func<string, string?>? lookupBinding)
     {
@@ -126,11 +126,11 @@ public sealed class TfTips(UniformRandomStream random, float hoursPlayed = 0f)
         _inited = resolved;
     }
 
-    /// <summary>`Tip_%d_Count` by class, 1 to 9.</summary>
+    /// <summary>`Tip_%d_Count` by class, 1 to 10.</summary>
     private static readonly string[] CountTokens =
     [
         string.Empty, "Tip_1_Count", "Tip_2_Count", "Tip_3_Count", "Tip_4_Count", "Tip_5_Count", "Tip_6_Count", "Tip_7_Count",
-        "Tip_8_Count", "Tip_9_Count",
+        "Tip_8_Count", "Tip_9_Count", "Tip_10_Count",
     ];
 
     /// <summary>`GetRandomTip` (:99): the abuse tip by chance (:112), else one tip drawn over every class's (:119).</summary>

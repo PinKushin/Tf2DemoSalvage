@@ -30,16 +30,16 @@ internal static class TfMvmMissionName
 /// <summary>`CMvMWaveLossPanel` (tf_hud_mann_vs_machine_loss.cpp): what a lost wave leaves the team with, and two hints, B1235.</summary>
 /// <param name="parent">The status.</param>
 /// <remarks>
-/// It closes as the next wave starts. A player closes it sooner with its button, which no recording has, so here it stands on as in TF2's own playback until
-/// its watcher presses it. *Interpolated*: which hints TF2 drew, from its one stream of random numbers; here the message's tick draws them, so a moment seen
+/// It closes as the next wave starts. A player closes it sooner with its button, which no recording has, so here it stands on; in TF2's own playback the
+/// watcher can press it, and here the buttons are pictures. *Interpolated*: which hints TF2 drew, from its one stream of random numbers; here the message's tick draws them, so a moment seen
 /// again has the same.
 /// </remarks>
 public sealed class TfMvmWaveLossPanel(VguiPanel parent) : VguiEditablePanel(parent, "WaveLossPanel")
 {
     /// <summary>
-    /// `g_pszInactiveClassPortraits` (:16-29), in the order of the class menu and not of the classes' numbers; `Tip_MvM_2` is a Soldier's too, so they go together.
+    /// `g_pszInactiveClassPortraits` (:14-27), in the order of the class menu and not of the classes' numbers; `Tip_MvM_2` is a Soldier's too, so they go together.
     /// </summary>
-    private static readonly string[] Portraits = [string.Empty, .. (string[])["scout", "soldier", "pyro", "demo", "heavy", "engineer", "medic", "sniper", "spy"]];
+    private static readonly string[] Portraits = [string.Empty, "scout", "soldier", "pyro", "demo", "heavy", "engineer", "medic", "sniper", "spy", "random"];
 
     private int? _hinted;
 

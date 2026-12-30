@@ -20,7 +20,7 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     /// <summary>Its layer while one of its popups is up: over every element, whose own are of the `.res`.</summary>
     internal const int InFront = 10_000;
 
-    private bool _raised;
+    // The `.res`' own, while it is raised.
     private int _layer;
 
     // `m_bSpecPanelVisible`, and the team last seen, whose change is `localplayer_changeteam`.
@@ -102,6 +102,14 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     /// <param name="state">The game state.</param>
     public void HandleGameEvent(SceneGameEvent fired, HudState state)
     {
+        ArgumentNullException.ThrowIfNull(fired);
+
+        // Ours, so whether it draws or not, as the host has it for a seek.
+        if (fired.Name == TfMannVsMachineHeard.BeginWave)
+        {
+            _heard.Close();
+        }
+
         if (!ShouldDraw(state) || _heard.Hear(fired) is not { } line)
         {
             return;
@@ -136,12 +144,17 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     {
         if (HudViewport.Of(this) is not { State: { Rules.MannVsMachine: true, Wave: { } wave } state } viewport)
         {
+            // Another level.
+            _heard.Close();
             return;
         }
 
         // `localplayer_changeteam` (:1761), which is dropped while the panel does not draw (:1689); until it or the bar's coming the `.res` places it.
         bool changedTeam = _team is { } was && was != state.Team;
         _team = state.Team;
+
+        // The victory's ticks before the test (:1790-1796).
+        _heard.Count(state.CurTime);
 
         if (!Visible)
         {
@@ -165,9 +178,8 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
 
         // `MakePopup` and `MoveToFront`: either is over all of the HUD, the server's message of this panel's own among it.
         bool raised = _loss.Visible || _victory.Visible;
-        _layer = _raised ? _layer : ZPos;
+        _layer = ZPos == InFront ? _layer : ZPos;
         ZPos = raised ? InFront : _layer;
-        _raised = raised;
         _loss.ZPos = _victory.ZPos = InFront;
 
         // `if ( g_pSpectatorGUI && … )` (:1804): under the spectator's bar while that is shown, else at the top.

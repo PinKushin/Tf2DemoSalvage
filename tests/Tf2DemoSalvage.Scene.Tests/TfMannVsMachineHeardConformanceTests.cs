@@ -158,7 +158,7 @@ public sealed class TfMannVsMachineHeardConformanceTests
     [TestCase(3.6f, "900 ~ - - - -", false, null)]
     [TestCase(4.4f, "900 100 ~ - - -", false, null)]
     [TestCase(4.9f, "900 100 50 ~ - -", false, null)]
-    [TestCase(6.7f, "900 100 50 700 20 5", true, null)]
+    [TestCase(6.5f, "900 100 50 700 20 5", true, null)]
     [TestCase(8.0f, "900 100 50 700 20 5", true, "B")]
     [TestCase(60f, "900 100 50 700 20 5", true, "B")]
     public void Tick_AfterAMissionWon_CountsItsCreditsUp(float after, string numbers, bool rated, string? rating)
@@ -172,7 +172,25 @@ public sealed class TfMannVsMachineHeardConformanceTests
         for (int tick = 1; tick * 0.1f <= after; tick++)
         {
             // What the server resets while it is up changes nothing.
-            heard.Tick(state with { CurTime = 100f + (tick * 0.1f), Wave = tick > 12 ? state.Wave with { Stats = default, Spending = default } : state.Wave });
+            Step(ref heard, state with { CurTime = 100f + (tick * 0.1f), Wave = tick > 12 ? state.Wave with { Stats = default, Spending = default } : state.Wave });
+        }
+
+        // The host steps it with every tick of the demo, for a seek, and comes to the same (D270).
+        TfMannVsMachineHeard host = default;
+        host.Hear(Message(SceneUserMessage.MvmVictory, 0, 20), state.Wave, 100f);
+
+        for (int tick = 1; tick * 0.01f <= after; tick++)
+        {
+            Step(ref host, state with { CurTime = 100f + (tick * 0.01f), Wave = tick > 120 ? state.Wave with { Stats = default, Spending = default } : state.Wave });
+        }
+
+        ((host.Victory?.Shown(0) ?? 0) - (heard.Victory?.Shown(0) ?? 0)).ShouldBeInRange(-60, 60, "within a step");
+        (host.Victory?.Shown(5), host.Victory?.Rating).ShouldBe((heard.Victory?.Shown(5), rating));
+
+        static void Step(ref TfMannVsMachineHeard stepped, HudState now)
+        {
+            stepped.Count(now.CurTime);
+            stepped.Tick(now);
         }
 
         TfVictoryCount count = heard.Victory ?? default;

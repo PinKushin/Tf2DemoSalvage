@@ -347,6 +347,28 @@ internal static partial class ClientReads
         return mannVsMachine && (team ?? 0) == SceneTeams.Unassigned ? SceneTeams.Red : team;
     }
 
+    /// <summary>
+    /// The accounts `GetPlayerBySteamID` finds, each once: of those the player resource has as connected, since <paramref name="roster"/> keeps whoever left
+    /// until another takes his slot. A bot has none.
+    /// </summary>
+    /// <param name="resource">`g_PR`; null for none.</param>
+    /// <param name="roster">`userinfo` as read so far; null for nobody.</param>
+    /// <returns>Them.</returns>
+    internal static HashSet<uint> AccountsHere(EntityState? resource, IReadOnlyDictionary<int, PlayerInfo>? roster)
+    {
+        HashSet<uint> here = [];
+
+        for (int slot = 1; resource is not null && roster is not null && slot <= MaxPlayerSlots; slot++)
+        {
+            if (roster.TryGetValue(slot, out PlayerInfo player) && player.FriendsId != 0 && resource.Integer(ResourceKey.Connected[slot]) is > 0)
+            {
+                here.Add(player.FriendsId);
+            }
+        }
+
+        return here;
+    }
+
     /// <summary>`g_TF_PR`.</summary>
     /// <param name="entities">The entities received so far; null before any.</param>
     /// <returns>The player resource, or null for none.</returns>
@@ -566,7 +588,7 @@ internal static partial class ClientReads
                 Wave = rules.MannVsMachine
                     ? SceneWave.Read(
                         entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Wave, entities.OfClass("CMannVsMachineStats").FirstOrDefault(),
-                        SceneWave.BossesOf(entities, ResourceOf(entities), last?.Wave, isDormant), tally, account, roster?.Values.Select(static player => player.FriendsId))
+                        SceneWave.BossesOf(entities, ResourceOf(entities), last?.Wave, isDormant), tally, account, AccountsHere(ResourceOf(entities), roster))
                     : null,
             };
     }

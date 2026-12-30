@@ -116,6 +116,26 @@ public sealed class MannVsMachineTallyConformanceTests
         tally.Spending(Theirs, 1).Current.ShouldBe(default);
     }
 
+    /// <summary>Those here are whom the resource has as connected, each once: `userinfo` keeps one who left (4), and a bot (5) has no account.</summary>
+    [Test]
+    public void AccountsHere_AfterOneLeft_AreTheOthers()
+    {
+        EntityWorld world = new();
+        world.Add("CTFPlayerResource", 1, 1, Int("m_bConnected.003", 1), Int("m_bConnected.004", 0), Int("m_bConnected.005", 1), Int("m_bConnected.006", 1));
+        Dictionary<int, PlayerInfo> roster = new() { [3] = Player(3, Mine), [4] = Player(4, Theirs), [5] = Player(5, 0), [6] = Player(6, Mine) };
+
+        ClientReads.AccountsHere(ClientReads.ResourceOf(world.Table), roster).ShouldBe([Mine]);
+        ClientReads.AccountsHere(null, roster).ShouldBeEmpty();
+
+        static PlayerInfo Player(int entity, uint account) =>
+            new("p", UserId: 100 + entity, SteamId: "a", EntityIndex: entity, IsBot: account == 0, IsSourceTv: false) { FriendsId = account };
+    }
+
+    /// <summary>The lost wave's message, of no body, reaches the HUD.</summary>
+    [Test]
+    public void HudMessageOf_ALostWave_IsKeptByItsName() =>
+        ClientReads.HudMessageOf(Of(SceneUserMessage.MvmWaveFailed), 7).ShouldNotBeNull().Name.ShouldBe("MVMWaveFailed");
+
     /// <summary>Before the server's stats are there, no message counts (`if ( !g_pMVMStats ) return`).</summary>
     [Test]
     public void Hear_WithNoStats_IsNothing()
