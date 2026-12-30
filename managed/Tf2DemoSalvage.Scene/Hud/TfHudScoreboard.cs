@@ -204,14 +204,27 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
     /// <summary>The "ping" cell (:1398-1451): a bot's own picture or word, or one of four by how long it takes.</summary>
     private static string PingOf(SceneScoreboardPlayer player, bool bot, bool asText)
     {
-        if (asText)
+        if (!bot && player.Ping < 1)
         {
-            return bot ? "#TF_Scoreboard_Bot" : player.Ping < 1 ? string.Empty : Text(player.Ping);
+            return asText ? string.Empty : "0";
         }
 
-        int picture = bot ? (player.Team == TeamRed ? 4 : 5) : player.Ping switch { < 125 => 0, < 200 => 1, < 275 => 2, _ => 3 };
+        if (asText)
+        {
+            return bot ? "#TF_Scoreboard_Bot" : Text(player.Ping);
+        }
 
-        return Text(!bot && player.Ping < 1 ? 0 : ImagePing + picture + (player.Alive ? 0 : PingPictures));
+        int picture = (bot, player.Team, player.Ping) switch
+        {
+            (true, TeamRed, _) => 4,
+            (true, _, _) => 5,
+            (_, _, < 125) => 0,
+            (_, _, < 200) => 1,
+            (_, _, < 275) => 2,
+            _ => 3,
+        };
+
+        return Text(ImagePing + picture + (player.Alive ? 0 : PingPictures));
     }
 
     /// <summary>The "class" cell (:1468-1505): a dead recorder's is the class he will be next, unless that is left to chance.</summary>
@@ -221,9 +234,12 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
             ? state.DesiredPlayerClass
             : player.PlayerClass ?? 0;
 
-        return player.Connected && playerClass is >= 1 and <= Classes
-            ? (state.ConVars.GetBool("tf_scoreboard_alt_class_icons") ? ImageClassAlternate : ImageClass) + playerClass - 1 + (alive ? 0 : Classes)
-            : 0;
+        if (!player.Connected || playerClass is < 1 or > Classes)
+        {
+            return 0;
+        }
+
+        return (state.ConVars.GetBool("tf_scoreboard_alt_class_icons") ? ImageClassAlternate : ImageClass) + playerClass - 1 + (alive ? 0 : Classes);
     }
 
     /// <summary>The "nemesis" cell (:1507-1519), of the recorder's enemies alone: who dominates him, or else whom he dominates.</summary>
@@ -234,9 +250,14 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
             return 0;
         }
 
-        int picture = local.IsDominatedBy(index) ? ImageNemesis : local.Dominates(index) ? ImageDominated : 0;
+        int dead = alive ? 0 : 1;
 
-        return picture != 0 && !alive ? picture + 1 : picture;
+        if (local.IsDominatedBy(index))
+        {
+            return ImageNemesis + dead;
+        }
+
+        return local.Dominates(index) ? ImageDominated + dead : 0;
     }
 
     /// <summary>`AreEnemyTeams` (:1067).</summary>
@@ -392,7 +413,8 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
         PlayerListRed.ClearItems();
 
         // SourceTV's own client is a spectator, and a coach is of his student's team.
-        int localTeam = state.IsHltv ? SceneTeams.Spectator : (state.Coaching ? state.Player(state.Student)?.Team : null) ?? state.Team;
+        int? student = state.Coaching ? state.Player(state.Student)?.Team : null;
+        int localTeam = state.IsHltv ? SceneTeams.Spectator : student ?? state.Team;
 
         foreach (SceneScoreboardPlayer player in state.ScoreboardPlayers ?? [])
         {
@@ -418,6 +440,9 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
             int resourceDead = player.Alive ? 0 : 1;
             ScenePlayer? entity = state.Player(player.EntityIndex);
 
+            // `pTFPlayer->GetActiveTFWeapon()` (:1382). Of one this frame does not have, as a dormant one, TF2 still holds the weapon.
+            int streak = entity is { ActiveWeapon: null } ? 0 : player.KillStreak;
+
             // What the class, the nemesis and the row's color go by, a feigning spy dead among them (:1453-1465).
             bool alive = TfTeamStatusPlayerPanel.LifeState(state, entity, player.PlayerClass ?? 0, player.Alive).Alive;
             bool enemy = AreEnemies(player.Team, localTeam) || localTeam == SceneTeams.Unassigned;
@@ -435,8 +460,8 @@ public sealed partial class TfClientScoreBoardDialog : VguiEditablePanel
                 ["ping"] = PingOf(player, state.IsFakePlayer(player.EntityIndex), _pingAsText),
                 ["class"] = Text(enemy ? 0 : ClassPicture(state, player, alive)),
                 ["medal"] = "0",
-                ["killstreak"] = player.KillStreak != 0 ? Text(player.KillStreak) : string.Empty,
-                ["killstreak_image"] = Text(player.KillStreak != 0 ? ImageStreak + resourceDead : 0),
+                ["killstreak"] = streak != 0 ? Text(streak) : string.Empty,
+                ["killstreak_image"] = Text(streak != 0 ? ImageStreak + resourceDead : 0),
                 ["dominating"] = Text(dominations > 0 ? ImageDominations + dominations - 1 + (resourceDead * DominationPictures) : 0),
                 ["nemesis"] = Text(enemy ? NemesisPicture(state, player.EntityIndex, alive) : 0),
             };

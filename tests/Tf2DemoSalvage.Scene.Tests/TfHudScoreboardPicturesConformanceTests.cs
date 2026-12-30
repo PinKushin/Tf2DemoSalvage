@@ -90,6 +90,69 @@ public sealed class TfHudScoreboardPicturesConformanceTests
         Picture(State(Player(3, Red) with { Alive = alive }) with { Players = [recorder] }, "nemesis").ShouldBeNull("he is no enemy");
     }
 
+    /// <summary>A feigning spy's class and color are a dead man's, his ping still a living one's (:1398-1465, :1541).</summary>
+    [Test]
+    public void Update_AFeigningSpy_IsDeadByHisClassAndColor()
+    {
+        PlayerConditions feigning = new(1 << 13, 0, 0, 0, 0);
+        HudState state = State(Player(2, Red) with { PlayerClass = 8, Ping = 20 }) with
+        {
+            Players = [new ScenePlayer(2, 0f, 0f, 0f, Team: Red, Health: 100, PlayerClass: 8) { Conditions = feigning }],
+        };
+
+        (Picture(state, "class"), Picture(state, "ping")).ShouldBe(("leaderboard_class_spy_d", "scoreboard_ping_low"));
+        Row(state).List.GetItemFgColor(0).ShouldBe(((byte)135, (byte)83, (byte)83, (byte)255));
+        Picture(state with { Players = null }, "class").ShouldBe("leaderboard_class_spy", "the control");
+    }
+
+    /// <summary>No class of one not connected (:1471), nor for a watcher of no team (:1468); a coach sees his student's (:1276-1280).</summary>
+    [Test]
+    public void Update_WhoMaySeeAClass_IsWhomTf2Lets()
+    {
+        SceneScoreboardPlayer mate = Player(2, Red) with { PlayerClass = 1 };
+
+        Picture(State(mate with { Connected = false }), "class").ShouldBeNull();
+        Picture(State(mate) with { Team = SceneTeams.Unassigned }, "class").ShouldBeNull();
+        Picture(State(mate) with { Team = Blue, Coaching = true, Student = 2, Players = [new ScenePlayer(2, 0f, 0f, 0f, Team: Red, Health: 100, PlayerClass: 1)] }, "class")
+            .ShouldBe("leaderboard_class_scout");
+    }
+
+    /// <summary>A streak is told only of one with a weapon in hand (:1382).</summary>
+    [TestCase(null, null)]
+    [TestCase(30, "scoreboard_streak")]
+    public void Update_AStreak_NeedsAWeapon(int? weapon, string? picture)
+    {
+        HudState state = State(Player(3, Blue) with { KillStreak = 5 }) with
+        {
+            Players = [new ScenePlayer(3, 0f, 0f, 0f, Team: Blue, Health: 100, PlayerClass: 1, ActiveWeapon: weapon)],
+        };
+
+        Picture(state, "killstreak_image").ShouldBe(picture);
+    }
+
+    /// <summary>`cc_scoreboard_convar_changed` (:71-79): the columns are made anew while the board stands, and back.</summary>
+    [Test]
+    public void Update_PingAsTextTurnedOnAndOff_FollowsAtOnce()
+    {
+        TfClientScoreBoardDialog board = TfHudScoreboardTests.Localized();
+        HudState state = State(Player(3, Blue) with { Ping = 199 });
+        HudState words = state with { ConVars = new HudConVars(null, static name => name == "tf_scoreboard_ping_as_text" ? "1" : null) };
+
+        board.ApplySchemeSettings(HudViewport.Of(board)!.Context!);
+
+        string[] cells = [.. new[] { state, words, state }.Select(each =>
+        {
+            board.UpdatePlayerList(each);
+
+            // Each frame's rows have numbers of their own.
+            return Enumerable.Range(0, 3).Select(board.PlayerListBlue.GetItemData).Single(static row => row is not null)!["ping"];
+        })];
+
+        cells[1].ShouldBe("199");
+        cells[0].ShouldBe(cells[2]);
+        board.PlayerListBlue.ImageList[int.Parse(cells[0], System.Globalization.CultureInfo.InvariantCulture)].Material.ShouldEndWith("ping_med");
+    }
+
     private static SceneScoreboardPlayer Player(int index, int team) => new(index) { Connected = true, Valid = true, Team = team, Alive = true };
 
     private static HudState State(SceneScoreboardPlayer player) => new(true, true, 0, 100, true, Team: Red, LocalIndex: 1, ScoreboardPlayers: [player]);
