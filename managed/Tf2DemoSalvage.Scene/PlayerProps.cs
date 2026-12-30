@@ -294,6 +294,12 @@ public static class PlayerProps
     {
         ArgumentNullException.ThrowIfNull(appearance);
 
+        return player.IsPlaying && player.Drawn ? ModelOf(player, appearance) : null;
+    }
+
+    /// <summary>The model `ValidateModelIndex` gives a player, drawn or not; null when the install cannot say.</summary>
+    private static string? ModelOf(ScenePlayer player, IPlayerAppearance appearance)
+    {
         // **The class we DRAW them as, which is not always the class they are.**
         // `C_TFPlayer::ValidateModelIndex` (`c_tf_player.cpp:8998`) takes the model from
         // `GetPlayerClassData( GetDisguiseClass() )` when a spy is disguised and we are on the other
@@ -302,7 +308,7 @@ public static class PlayerProps
         // 'appearance.ModelOf(playerClass)' without 'Disguise.VisibleClass' having matched,
         // leaving 'playerClass' unassigned (CS0165), and Safe Mode then drops every mutation in
         // this method — B410.
-        if (!player.IsPlaying || !player.Drawn || Disguise.VisibleClass(player) is not { } playerClass ||
+        if (Disguise.VisibleClass(player) is not { } playerClass ||
             appearance.ModelOf(playerClass) is not { } classModel)
         {
             return null;
@@ -408,9 +414,6 @@ public static class PlayerProps
 
             // Stryker restore all
 
-            // `GetRenderOrigin` adds the custom model's offset whenever he has one (`c_tf_player.cpp:10697-10703`).
-            (float X, float Y, float Z) offset = player.CustomModel is null ? default : player.CustomModelOffset ?? default;
-
             // **What their equipment does to them, before anything else writes a body number**
             // (B352). This is `RecalculatePlayerBodygroups`' own starting point — the field is
             // cleared and rebuilt from the items — so the mask below composes onto it.
@@ -426,36 +429,12 @@ public static class PlayerProps
                 equipped = bodygroups.SetBodygroup(model, bodygroups.FindBodygroup(model, group), value, equipped);
             }
 
-            into.Add(new SceneProp(
-                player.EntityIndex,
-                model,
-                SceneModelKind.Studio,
-                new ScenePose
+            SceneProp held = Standing(player, model, host);
+
+            into.Add(held with
+            {
+                Pose = held.Pose with
                 {
-                    X = player.X + offset.X,
-                    Y = player.Y + offset.Y,
-                    Z = player.Z + offset.Z,
-
-                    // `m_angRender`: zero pitch and roll but for a custom model's set rotation (B765).
-                    Pitch = host?.RenderAngles.Pitch ?? 0f,
-                    Yaw = host?.Yaw ?? player.Yaw,
-                    Roll = host?.RenderAngles.Roll ?? 0f,
-                    Sequence = host?.Sequence ?? 0,
-                    Cycle = host?.Cycle ?? 0f,
-                    PoseParameters = host?.PoseParameters ?? [],
-                    Layers = host?.Layers ?? [],
-                    HostBones = host?.Bones,
-                    // `m_flModelScale`: a giant's, or a shrunk player's (B972).
-                    Scale = player.ModelScale ?? 1f,
-
-                    // **Carried through, because this pose is built field by field** (B312). A
-                    // value with no assignment here is one the renderer never sees whatever the
-                    // demo decoded — the failure `docs/memory/output-level-assertion-or-it-is-not-done.md#a-moves-regressions-are-wiring`
-                    // records, where three fields shipped lost with the suite green.
-                    HeadScale = HeadScaleOf(player),
-                    TorsoScale = player.TorsoScale,
-                    HandScale = player.HandScale,
-
                     // **RED is skin 0 and BLU is skin 1**, which is the game's own convention:
                     // `m_nSkin = ( team == TF_TEAM_RED ) ? 0 : 1`. Without it every player draws in
                     // the model's first family, which is red — both teams in red.
@@ -499,13 +478,68 @@ public static class PlayerProps
                             equipped)
                         : equipped,
                 },
-
-                // **His hull** (B69), which a fast-cull item's origin is the centre of (`c_baseanimating.cpp:5989-5993`).
-                Collision: PlayerHull.Collision(player.Flags, player.ModelScale ?? 1f),
-
-                // A newcomer in the player's slot is a new C_TFPlayer, with none of the last one's state (B727).
-                SerialNumber: player.SerialNumber));
+            });
         }
+    }
+
+    /// <summary>
+    /// A player as the client holds him whether or not he is drawn, for what hangs from him or asks where a point of him is (B1259):
+    /// his place, his model and his pose, and nothing of how he is painted.
+    /// </summary>
+    /// <param name="player">The player.</param>
+    /// <param name="appearance">What the installed game says he looks like.</param>
+    /// <returns>His prop; one with no model where the install cannot say it, which has a place and no bones.</returns>
+    public static SceneProp Held(ScenePlayer player, IPlayerAppearance appearance)
+    {
+        ArgumentNullException.ThrowIfNull(appearance);
+
+        string? model = ModelOf(player, appearance);
+
+        return Standing(player, model, model is null ? null : player.HostPose?.On(model));
+    }
+
+    /// <summary>A player's place and pose, unpainted.</summary>
+    private static SceneProp Standing(ScenePlayer player, string? model, HostPlayerPose? host)
+    {
+        // `GetRenderOrigin` adds the custom model's offset whenever he has one (`c_tf_player.cpp:10697-10703`).
+        (float X, float Y, float Z) offset = player.CustomModel is null ? default : player.CustomModelOffset ?? default;
+
+        return new SceneProp(
+            player.EntityIndex,
+            model ?? string.Empty,
+            model is null ? SceneModelKind.Unknown : SceneModelKind.Studio,
+            new ScenePose
+            {
+                X = player.X + offset.X,
+                Y = player.Y + offset.Y,
+                Z = player.Z + offset.Z,
+
+                // `m_angRender`: zero pitch and roll but for a custom model's set rotation (B765).
+                Pitch = host?.RenderAngles.Pitch ?? 0f,
+                Yaw = host?.Yaw ?? player.Yaw,
+                Roll = host?.RenderAngles.Roll ?? 0f,
+                Sequence = host?.Sequence ?? 0,
+                Cycle = host?.Cycle ?? 0f,
+                PoseParameters = host?.PoseParameters ?? [],
+                Layers = host?.Layers ?? [],
+                HostBones = host?.Bones,
+                // `m_flModelScale`: a giant's, or a shrunk player's (B972).
+                Scale = player.ModelScale ?? 1f,
+
+                // **Carried through, because this pose is built field by field** (B312). A
+                // value with no assignment here is one the renderer never sees whatever the
+                // demo decoded — the failure `docs/memory/output-level-assertion-or-it-is-not-done.md#a-moves-regressions-are-wiring`
+                // records, where three fields shipped lost with the suite green.
+                HeadScale = HeadScaleOf(player),
+                TorsoScale = player.TorsoScale,
+                HandScale = player.HandScale,
+            },
+
+            // **His hull** (B69), which a fast-cull item's origin is the centre of (`c_baseanimating.cpp:5989-5993`).
+            Collision: PlayerHull.Collision(player.Flags, player.ModelScale ?? 1f),
+
+            // A newcomer in the player's slot is a new C_TFPlayer, with none of the last one's state (B727).
+            SerialNumber: player.SerialNumber);
     }
 
     /// <summary>The active weapon's `GetPlayerPoseParamList` for a holder: the host's anim state asks it (D283 step 6).</summary>

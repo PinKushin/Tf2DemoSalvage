@@ -776,7 +776,7 @@ public sealed class EffectEntities
                 : null;
         }
 
-        if (attachment > 0 && _models.AttachmentPosition(named.Index, attachment) is { } at)
+        if (attachment > 0 && _models.AttachmentPositionOnDemand(named.Index, attachment) is { } at)
         {
             return new RopeEndPoint(new Vector3(at.X, at.Y, at.Z), forward);
         }
@@ -923,7 +923,7 @@ public sealed class EffectEntities
             return null;
         }
 
-        if (_models.AttachmentPosition(named.Index, attachment) is { } at)
+        if (_models.AttachmentPositionOnDemand(named.Index, attachment) is { } at)
         {
             return new Vector3(at.X, at.Y, at.Z);
         }
@@ -993,7 +993,7 @@ public sealed class EffectEntities
 
         if (!hitboxes)
         {
-            if (_models.AttachmentPosition(named.Index, attachment) is { } at)
+            if (_models.AttachmentPositionOnDemand(named.Index, attachment) is { } at)
             {
                 return new Vector3(at.X, at.Y, at.Z);
             }

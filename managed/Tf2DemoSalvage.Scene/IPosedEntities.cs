@@ -29,6 +29,15 @@ public interface IPosedEntities
     /// <returns>The position, or null when the entity is not posed or its model has no such attachment.</returns>
     public (float X, float Y, float Z)? AttachmentPosition(int entity, int number);
 
+    /// <summary>
+    /// The same, and of an entity no pass posed too, whose bones are set up as it is asked: `GetAttachment` does not ask whether it is
+    /// drawn, nor whether it is dormant (`c_baseanimating.cpp:2088-2134`; B1259).
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="number">The attachment's number; 0 is none.</param>
+    /// <returns>The position, or null when the client does not hold the entity or its model has no such attachment.</returns>
+    public (float X, float Y, float Z)? AttachmentPositionOnDemand(int entity, int number);
+
     /// <summary>An attachment by its one-based number, as a control point with the attachment's own axes.</summary>
     /// <param name="entity">The entity.</param>
     /// <param name="number">The attachment's number.</param>
@@ -115,7 +124,7 @@ public interface IPosedEntities
     /// <param name="entity">The entity.</param>
     /// <param name="number">The beam's attachment number, which picks the hitbox.</param>
     /// <param name="viewer">The view origin.</param>
-    /// <returns>The point, or null when the entity is not posed.</returns>
+    /// <returns>The point, or null when the client does not hold the entity or it has no such box; one no pass posed is set up as it is asked (B1259).</returns>
     public Vector3? HitboxPointNearest(int entity, int number, Vector3 viewer);
 
     /// <summary>The views the last world pass collated by — what a beam is culled by as the entities were; null before one.</summary>
