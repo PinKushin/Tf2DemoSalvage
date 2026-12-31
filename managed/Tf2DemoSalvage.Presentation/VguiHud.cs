@@ -725,7 +725,7 @@ public sealed class VguiHud
         // **Each with the ConVars its own tick read** (B839): a frame that played several ticks ran the console before
         // each, and `CL_ReadPackets` fires a tick's events straight after that tick's run, so a later tick's set is not
         // heard yet. The frame's own ConVars are put back after each.
-        TellTimersOfRules(state);
+        TellTimersOfRules(state, reset);
         SayCaptureWarnings(state, reset);
 
         foreach (HudGameEvent fired in events ?? [])
@@ -1130,7 +1130,7 @@ public sealed class VguiHud
     /// `CTeamplayRoundBasedRules::OnDataChanged` (teamplayroundbased_gamerules.cpp:3735-3747): the client fires `teamplay_update_timer`
     /// itself as the rules come, and as setup, overtime or the wait for players begins or ends. No demo carries it (B1333).
     /// </summary>
-    private void TellTimersOfRules(HudState state)
+    private void TellTimersOfRules(HudState state, bool reset)
     {
         (bool, bool, bool)? rules = state.Rules.Present ? (state.Rules.WaitingForPlayers, state.Rules.Overtime, state.Rules.Setup) : null;
 
@@ -1139,7 +1139,8 @@ public sealed class VguiHud
             return;
         }
 
-        bool overtimeBegins = state.Rules.Overtime && _timerRules?.Overtime != true;
+        // Not where a jump lands: it began before.
+        bool overtimeBegins = !reset && state.Rules.Overtime && _timerRules?.Overtime != true;
         _timerRules = rules;
 
         if (rules is not null)
@@ -1160,14 +1161,14 @@ public sealed class VguiHud
     /// <summary>The announcer's warnings that a point is being taken, which the client's objective resource plays (c_tf_objective_resource.cpp:136, c_team_objectiveresource.cpp:417, B1337).</summary>
     private void SayCaptureWarnings(HudState state, bool reset)
     {
-        (int count, string? sound) = state.Objectives?.Warned ?? default;
+        IReadOnlyList<string>? warnings = state.Objectives?.Warnings;
 
-        if (!reset && _captureWarnings is { } heard && count > heard && !string.IsNullOrEmpty(sound))
+        for (int index = reset ? int.MaxValue : _captureWarnings ?? int.MaxValue; index < warnings?.Count; index++)
         {
-            Viewport.SoundEmitter?.Invoke(sound);
+            Viewport.SoundEmitter?.Invoke(warnings[index]);
         }
 
-        _captureWarnings = state.Objectives is null ? null : count;
+        _captureWarnings = warnings?.Count;
     }
 
     /// <summary>`CTFGameRules::HandleOvertimeBegin` (tf_gamerules.cpp:18541): the announcer, which the client plays itself (B1334).</summary>

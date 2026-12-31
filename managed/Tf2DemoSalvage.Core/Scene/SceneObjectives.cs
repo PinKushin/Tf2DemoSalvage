@@ -189,7 +189,10 @@ public sealed record SceneObjectives(
     private const int WarnNormal = 0;
     private const int WarnFinalCap = 1;
 
-    // `RESOURCE_THINK_TIME` (c_team_objectiveresource.cpp:16), and `mp_capdeteriorate_time`, which no player can set.
+    private static readonly Dictionary<int, string> NoNames = [];
+
+    // `RESOURCE_THINK_TIME` (c_team_objectiveresource.cpp:16), and `mp_capdeteriorate_time`, which is for Valve's own builds
+    // (`FCVAR_DEVELOPMENTONLY`, teamplayroundbased_gamerules.cpp:201), so no server sets it either.
     private const float ThinkTime = 0.1f;
     private const float DeteriorateTime = 90f;
 
@@ -211,11 +214,14 @@ public sealed record SceneObjectives(
     /// </summary>
     public int UpdateCapHudParity { get; init; }
 
-    /// <summary>`SetNextClientThink`'s time while a capture has time left; the engine's think does nothing without one.</summary>
+    /// <summary>`SetNextClientThink`'s time while a capture has time left. The engine thinks on without one, to no effect, so here it stops until there is one.</summary>
     public float? NextThink { get; init; }
 
-    /// <summary>How many warnings of a capture the client has given the local player, and the last one's sound: heard as the count goes up (B1337).</summary>
-    public (int Count, string? Sound) Warned { get; init; }
+    /// <summary>
+    /// The sound of every warning of a capture the client has given the local player, in order: heard as they are added (B1337). A copy at each one,
+    /// of which a match has a few hundred at most.
+    /// </summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 
     /// <summary>`CTFGameRules::TeamMayCapturePoint` (tf_gamerules.cpp:16769). `tf_caplinear` is on, its default.</summary>
     /// <param name="rules">The game rules.</param>
@@ -298,7 +304,7 @@ public sealed record SceneObjectives(
         other is not null
         && UpdateCapHudParity == other.UpdateCapHudParity
         && NextThink.Equals(other.NextThink)
-        && Warned == other.Warned
+        && Warnings.Count == other.Warnings.Count
         && PlayingMiniRounds == other.PlayingMiniRounds
         && BaseRed == other.BaseRed
         && BaseBlue == other.BaseBlue
@@ -346,7 +352,7 @@ public sealed record SceneObjectives(
 
         int count = Math.Clamp(resource.Integer(Table + "m_iNumControlPoints") ?? 0, 0, MaxControlPoints);
         SceneControlPoint[] points = new SceneControlPoint[count];
-        (int Count, string? Sound) warned = last?.Warned ?? default;
+        IReadOnlyList<string> warnings = last?.Warnings ?? [];
         float? nextThink = last?.NextThink;
 
         for (int index = 0; index < count; index++)
@@ -396,7 +402,7 @@ public sealed record SceneObjectives(
 
                 if (before is { } was && WarnsOfStart(was, read, localTeam))
                 {
-                    warned = (warned.Count + 1, was.Owner != 0 ? "Announcer.ControlPointContested" : "Announcer.ControlPointContested_Neutral");
+                    warnings = [.. warnings, was.Owner != 0 ? "Announcer.ControlPointContested" : "Announcer.ControlPointContested_Neutral"];
                 }
             }
 
@@ -427,25 +433,23 @@ public sealed record SceneObjectives(
         if (now >= nextThink)
         {
             // The rules ask of the points as this think finds them; it changes no owner.
-            SceneObjectives asked = new(points, layout, new Dictionary<int, string>(), miniRounds, baseRed, baseBlue);
+            SceneObjectives asked = new(points, layout, NoNames, miniRounds, baseRed, baseBlue);
 
             for (int index = 0; index < count; index++)
             {
-                points[index] = asked.Think(index, now, localTeam, rules, roundState, ref warned);
+                points[index] = asked.Think(index, now, localTeam, rules, roundState, ref warnings);
             }
 
             nextThink = now + ThinkTime;
         }
 
-        if (Array.TrueForAll(points, static point => point.CapTimeLeft == 0f))
-        {
-            nextThink = null;
-        }
+        // The engine thinks on for good (:463); a share the server sends to a capture that was wiped has to be counted too.
+        nextThink = Array.TrueForAll(points, static point => point.CapTimeLeft == 0f) ? null : nextThink ?? (now + ThinkTime);
 
         // The table's size too: a name that arrives after its point would otherwise never be read.
         if (last is not null
             && last.NextThink.Equals(nextThink)
-            && last.Warned == warned
+            && last.Warnings.Count == warnings.Count
             && last.UpdateCapHudParity == parity
             && last.PlayingMiniRounds == miniRounds
             && last.BaseRed == baseRed
@@ -471,7 +475,7 @@ public sealed record SceneObjectives(
             }
         }
 
-        return new SceneObjectives(points, layout, names, miniRounds, baseRed, baseBlue) { MaterialCount = materials.Count, CustomPositionX = customX, CustomPositionY = customY, Track = track, UpdateCapHudParity = parity, NextThink = nextThink, Warned = warned };
+        return new SceneObjectives(points, layout, names, miniRounds, baseRed, baseBlue) { MaterialCount = materials.Count, CustomPositionX = customX, CustomPositionY = customY, Track = track, UpdateCapHudParity = parity, NextThink = nextThink, Warnings = warnings };
     }
 
     /// <summary>
@@ -503,7 +507,8 @@ public sealed record SceneObjectives(
             };
         }
 
-        if (read.Owner != was.Owner && read.Owner == was.CappingTeam)
+        // The capping team comes before the owner in the table (:86, :89), so the owner's proxy finds the new one.
+        if (read.Owner != was.Owner && read.Owner == read.CappingTeam)
         {
             next = next with { CapTimeLeft = 0f, CapLastThink = 0f };
         }
@@ -511,8 +516,8 @@ public sealed record SceneObjectives(
         return SameBits(read.LazyCapPercent, was.LazyCapPercent) ? next : next with { CapTimeLeft = read.LazyCapPercent * read.CapTime[read.CappingTeam] };
     }
 
-    /// <summary>`ClientThink` (c_team_objectiveresource.cpp:373-464) for one point. `mp_capstyle` is 1, its default, which no player can set.</summary>
-    private SceneControlPoint Think(int index, float now, int? localTeam, SceneGameRules rules, int? roundState, ref (int Count, string? Sound) warned)
+    /// <summary>`ClientThink` (c_team_objectiveresource.cpp:373-464) for one point. `mp_capstyle` is 1, its default, which no server can set (:198).</summary>
+    private SceneControlPoint Think(int index, float now, int? localTeam, SceneGameRules rules, int? roundState, ref IReadOnlyList<string> warnings)
     {
         SceneControlPoint point = Points[index];
 
@@ -543,7 +548,8 @@ public sealed record SceneObjectives(
             if (!point.WarnedOnFinalCap && point.CappingTeam != 0 && localTeam is { } team && team != point.CappingTeam
                 && point.WarnLevel == WarnFinalCap && now > point.LastCapWarning + 5f)
             {
-                warned = (warned.Count + 1, point.WarnSound);
+                // A map that names none has `EmitSound( "" )`, which is silence.
+                warnings = string.IsNullOrEmpty(point.WarnSound) ? warnings : [.. warnings, point.WarnSound];
                 point = point with { WarnedOnFinalCap = true, LastCapWarning = now };
             }
 

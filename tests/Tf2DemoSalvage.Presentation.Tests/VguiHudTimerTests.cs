@@ -32,20 +32,23 @@ public sealed class VguiHudTimerTests
         List<string> said = [];
         hud.Viewport.SoundEmitter = said.Add;
 
-        Seen(3);
-        Seen(4);
-        Seen(4);
-        said.ShouldBe(["Announcer.ControlPointContested"]);
-        Seen(9, reset: true);
-        said.Count.ShouldBe(1);
+        Seen(["a"]);
+        said.ShouldBeEmpty("given before the first frame");
+        Seen(["a", "b", "c"]);
+        said.ShouldBe(["b", "c"], "two in one frame are both heard");
+        Seen(["a", "b", "c"]);
+        Seen(["a", "b", "c", "d", "e"], reset: true);
+        said.Count.ShouldBe(2);
+        Seen(["a", "b", "c", "d", "e", "f"]);
+        said.ShouldBe(["b", "c", "f"]);
 
-        void Seen(int count, bool reset = false)
+        void Seen(string[] warnings, bool reset = false)
         {
             host.BeginFrame(640, 480);
             hud.Frame(
                 new HudState(true, true, 0, 100, true, 100, 150, 1f, 2, LocalIndex: 1)
                 {
-                    Objectives = new SceneObjectives([], string.Empty, new Dictionary<int, string>()) { Warned = (count, "Announcer.ControlPointContested") },
+                    Objectives = new SceneObjectives([], string.Empty, new Dictionary<int, string>()) { Warnings = warnings },
                 },
                 reset: reset);
         }
@@ -81,7 +84,12 @@ public sealed class VguiHudTimerTests
         said.ShouldBe(["Game.Overtime", "Game.Overtime"]);
         VguiHud.ListensFor.ShouldContain("overtime_nag");
 
-        (bool Waiting, bool Setup, bool Overtime) Shown(SceneGameRules rules, HudGameEvent? fired = null)
+        // A jump out of it and one back into it: the label is there, and nobody says that it begins.
+        Shown(new SceneGameRules(false, 0, false), reset: true).Overtime.ShouldBeFalse();
+        Shown(new SceneGameRules(false, 0, false) { Overtime = true }, reset: true).Overtime.ShouldBeTrue();
+        said.Count.ShouldBe(2);
+
+        (bool Waiting, bool Setup, bool Overtime) Shown(SceneGameRules rules, HudGameEvent? fired = null, bool reset = false)
         {
             for (int frame = 0; frame < 3; frame++)
             {
@@ -92,7 +100,7 @@ public sealed class VguiHudTimerTests
                     ServerTime = time,
                     Rules = rules with { Present = true, TimerToShowInHud = 42 },
                     RoundTimers = [new SceneRoundTimer(42) { EndTime = 300f, MaxLength = 600, Length = 600, State = SceneRoundTimer.StateNormal, ShowInHud = true, ShowTimeRemaining = true }],
-                }, frame == 0 && fired is { } told ? [told] : []);
+                }, frame == 0 && fired is { } told ? [told] : [], reset: reset && frame == 0);
             }
 
             TfHudTimeStatus panel = hud.MatchStatus.TimePanel;

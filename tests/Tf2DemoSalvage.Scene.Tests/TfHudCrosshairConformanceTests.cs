@@ -229,7 +229,7 @@ public sealed class TfHudCrosshairConformanceTests
         (TfHudCrosshair crosshair, _) = Painted(watching);
 
         crosshair.Crosshair!.TextureFile.ShouldBe(file);
-        crosshair.ShouldDraw(watching with { Players = [watching.Players![0] with { WeaponClass = "CTFWeaponPDA_Spy" }] }).ShouldBeFalse("his tool has none");
+        crosshair.ShouldDraw(watching with { Players = [watching.Players[0] with { WeaponClass = "CTFWeaponPDA_Spy" }] }).ShouldBeFalse("his tool has none");
     }
 
     private static HudState Alive(string weapon) =>

@@ -48642,7 +48642,7 @@ does not carry.
 
 ## B1337 — the announcer never warns that a point is being taken (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
 
-*Read*: `C_TFObjectiveResource::SetCappingTeam` (c_tf_objective_resource.cpp:136-158) plays `Announcer.ControlPointContested`, or `…_Neutral` for a point nobody owns, as a team other than the local player's begins on a point whose warning level is normal; and `ClientThink` (c_team_objectiveresource.cpp:398-424) plays the map's own `m_iszWarnSound` as the last point is taken, at most every five seconds. On SourceTV the local player is a spectator, so both teams' captures are told. Payload maps say never. No version had either. `SceneObjectives.Warned` counts them with the capture they come from (B1336). Tests: `SceneObjectivesCaptureConformanceTests`, `Frame_ACaptureWarningIsGiven_IsHeardOnce`.
+*Read*: `C_TFObjectiveResource::SetCappingTeam` (c_tf_objective_resource.cpp:136-158) plays `Announcer.ControlPointContested`, or `…_Neutral` for a point nobody owns, as a team other than the local player's begins on a point whose warning level is normal; and `ClientThink` (c_team_objectiveresource.cpp:398-424) plays the map's own `m_iszWarnSound` as the last point is taken, at most every five seconds. On SourceTV the local player is a spectator, so both teams' captures are told. Payload maps say never. No version had either. `SceneObjectives.Warnings` lists them with the capture they come from (B1336). Tests: `SceneObjectivesCaptureConformanceTests`, `Frame_ACaptureWarningIsGiven_IsHeardOnce`.
 
 ## B1336 — a capture's progress stands still and jumps every three seconds (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
 

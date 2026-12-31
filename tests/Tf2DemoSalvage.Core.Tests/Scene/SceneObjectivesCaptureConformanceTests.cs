@@ -20,10 +20,13 @@ public sealed class SceneObjectivesCaptureConformanceTests
 
     private float _now;
     private SceneObjectives? _last;
+    private int? _team;
+    private string _warnSound = string.Empty;
 
     [SetUp]
     public void Begin()
     {
+        (_team, _warnSound) = (2, "Map.Warn");
         _now = 8f;
         _last = null;
         After(0f, new Point());
@@ -71,6 +74,34 @@ public sealed class SceneObjectivesCaptureConformanceTests
     }
 
     [Test]
+    public void Read_NobodyOnAPointThatTakesNoCountOfPlayers_GoesBackAsFastAsItWasTaken()
+    {
+        After(1f, Taken(1) with { Lazy = 0.5f, Scales = false });
+
+        After(1f, new Point { Capping = 3, Lazy = 0.5f, Scales = false }).CapTimeLeft.ShouldBe(12f, 1e-4f);
+    }
+
+    /// <summary>TF2 thinks on for good (:463), so what the server sends of a capture that was wiped counts again, from the last think that had one.</summary>
+    [Test]
+    public void Read_AShareArrivesAfterAWipe_CountsAgain()
+    {
+        Point left = Taken(0) with { InZone = 0, Lazy = 0.5f };
+
+        After(1f, Taken(1) with { Lazy = 0.5f });
+        After(1f, left with { Locked = true }).CapTimeLeft.ShouldBe(0f, "the control: wiped");
+        _last!.NextThink.ShouldBeNull();
+        After(1f, left with { Lazy = 0.4f }).CapTimeLeft.ShouldBe(8.8f, 1e-4f);
+        After(1f, left with { Lazy = 0.4f }).CapTimeLeft.ShouldBe(8.8f + (22f / 90f * 2f), 1e-4f);
+    }
+
+    /// <summary>In arena the client allows a capture five seconds before the server does, once the round is on (tf_gamerules.cpp:16796).</summary>
+    [TestCase(7, 15f, true)]
+    [TestCase(7, 14.9f, false)]
+    [TestCase(4, 30f, false)]
+    public void TeamMayCapturePoint_InArena_IsFromFiveSecondsBefore(int roundState, float now, bool may) =>
+        _last!.TeamMayCapturePoint(new SceneGameRules { GameType = SceneGameRules.GameTypeArena, CapturePointEnableTime = 20f }, roundState, now, 3, 0).ShouldBe(may);
+
+    [Test]
     public void Read_TheOtherTeamAloneOnThePoint_TakesItBackAsFastAsItWasTaken()
     {
         After(1f, Taken(1) with { Lazy = 0.5f });
@@ -94,27 +125,47 @@ public sealed class SceneObjectivesCaptureConformanceTests
         _last!.NextThink.ShouldBeNull();
     }
 
+    /// <summary>`SetOwningTeam` (:306) asks of the capping team as the same packet left it: the owner's own has nothing left to take, another's has all.</summary>
+    [TestCase(3, 0f)]
+    [TestCase(2, 22f)]
+    public void Read_ThePointIsTakenAndTheSamePacketNamesACapper_AsksOfTheNewOne(int capping, float left)
+    {
+        After(1f, Taken(1));
+
+        After(1f, new Point { Owner = 3, Capping = capping, InZone = capping }).CapTimeLeft.ShouldBe(left);
+    }
+
     [Test]
     public void Read_AnotherTeamBeginsToCapture_WarnsOnce()
     {
-        _last!.Warned.ShouldBe((0, null));
+        _last!.Warnings.ShouldBeEmpty();
         After(1f, Taken(1));
-        _last.Warned.ShouldBe((1, Neutral));
+        _last.Warnings.ShouldBe([Neutral]);
         After(1f, Taken(2));
-        _last.Warned.ShouldBe((1, Neutral));
+        _last.Warnings.ShouldBe([Neutral]);
+    }
+
+    /// <summary>One who watches SourceTV is on neither team, so he hears of both; without a local player nobody is told.</summary>
+    [TestCase(1, 1)]
+    [TestCase(null, 0)]
+    public void Read_ACaptureBegins_WarnsWhoeverIsNotOnThatTeam(int? team, int count)
+    {
+        _team = team;
+        After(1f, Taken(1));
+        _last!.Warnings.Count.ShouldBe(count);
     }
 
     /// <summary>Our own point has the other sound; our own team's capture, a point that never warns, and the last point's own way have none at the start.</summary>
-    [TestCase(2, 3, 0, 1, "Announcer.ControlPointContested")]
-    [TestCase(0, 2, 0, 0, null)]
-    [TestCase(2, 3, 2, 0, null)]
-    [TestCase(2, 3, 1, 0, null)]
-    public void Read_ACaptureBegins_WarnsByOwnerAndLevel(int owner, int capping, int level, int count, string? sound)
+    [TestCase(2, 3, 0, "Announcer.ControlPointContested")]
+    [TestCase(0, 2, 0, null)]
+    [TestCase(2, 3, 2, null)]
+    [TestCase(2, 3, 1, null)]
+    public void Read_ACaptureBegins_WarnsByOwnerAndLevel(int owner, int capping, int level, string? sound)
     {
         After(1f, new Point { Owner = owner, Level = level });
         After(1f, new Point { Owner = owner, Level = level, Capping = capping, InZone = capping, Blue = capping == 3 ? 1 : 0, Red = capping == 2 ? 1 : 0 });
 
-        _last!.Warned.ShouldBe((count, sound));
+        _last!.Warnings.ShouldBe(sound is null ? [] : [sound]);
     }
 
     /// <summary>The last point's sound is the map's own, as the first think finds it being taken, and at most every five seconds.</summary>
@@ -126,16 +177,23 @@ public sealed class SceneObjectivesCaptureConformanceTests
 
         After(1f, idle);
         After(1f, final);
-        _last!.Warned.Count.ShouldBe(0);
+        _last!.Warnings.ShouldBeEmpty();
         After(0.2f, final);
-        _last.Warned.ShouldBe((1, "Map.Warn"));
+        _last.Warnings.ShouldBe(["Map.Warn"]);
 
         After(1f, idle);
         After(1f, final);
         After(0.2f, final);
-        _last.Warned.Count.ShouldBe(1, "too soon after the last");
+        _last.Warnings.Count.ShouldBe(1, "too soon after the last");
+        _warnSound = string.Empty;
         After(5f, final);
-        _last.Warned.Count.ShouldBe(2);
+        _last.Warnings.Count.ShouldBe(1, "a map that names no sound is silent");
+        _last.Points[0].WarnedOnFinalCap.ShouldBeTrue();
+        _warnSound = "Map.Warn";
+        After(1f, idle);
+        After(1f, final);
+        After(5f, final);
+        _last.Warnings.Count.ShouldBe(2);
     }
 
     private static Point Taken(int players) => new() { Capping = 3, InZone = 3, Blue = players };
@@ -159,9 +217,9 @@ public sealed class SceneObjectivesCaptureConformanceTests
             Float("m_flLazyCapPerc.000", point.Lazy),
             Float("m_flTeamCapTime.016", 22f),
             Float("m_flTeamCapTime.024", 22f),
-            (Table + "m_iszWarnSound", PropertyValue.FromArray(new List<PropertyValue> { PropertyValue.FromString("Map.Warn") })));
+            (Table + "m_iszWarnSound", PropertyValue.FromArray(new List<PropertyValue> { PropertyValue.FromString(_warnSound) })));
 
-        _last = SceneObjectives.Read(resource, _last, new NameTable(), _now, localTeam: 2, rules, roundState: 4);
+        _last = SceneObjectives.Read(resource, _last, new NameTable(), _now, _team, rules, roundState: 4);
 
         return _last!.Points[0];
     }
