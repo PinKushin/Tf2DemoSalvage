@@ -589,7 +589,8 @@ pwsh -NoProfile -File "$here/reap-dotnet.ps1" -SkipBuildServers || echo "reap-do
 # beta.75's own run, 2026-12-27 (eb5b5ae64): core, scene, audio, presentation, content and rendering set to what it counted.
 # beta.76's own run, 2026-12-28 (4fc4ae326): all twelve set to what it counted.
 # beta.77's own runs, 2026-12-29 (612972a8c) and 2026-12-30 (e0ca1ebd7): the same.
-run Tf2DemoSalvage.Core.Tests     core     5556
+# beta.78's own run, 2026-12-30 (106581a0b): the same.
+run Tf2DemoSalvage.Core.Tests     core     5615
 
 # Raised to 74: UndeclaredHeaderReportingTests, six cases covering each clause of the CLI's
 # "did the header state a length" check plus the finalised-header control.
@@ -1170,7 +1171,7 @@ run Tf2DemoSalvage.Animation.Tests animation 5532
 # 736 -> 737 on 2026-09-12: DemoModelsTests, a loose .phy too short for its header costs BreakPiecesOf its gib
 # list instead of escaping its catch (B405) — the output-level case beside Content's two, with a well-formed
 # .phy in the same folder as the control that the folder is read at all.
-run Tf2DemoSalvage.Scene.Tests    scene    8230
+run Tf2DemoSalvage.Scene.Tests    scene    8364
 # Raised 28 -> 68 on 2026-08-22: RiffConformance (8), SoundScriptConformance (9),
 # SoundScriptCatalogConformance (10), SoundScriptProbe (1) moved in from Content.Tests, and
 # SoundAttenuationConformance (7) from Core.Tests — 40 in total, against -33 and -7 there. Sound
@@ -1342,7 +1343,7 @@ run Tf2DemoSalvage.Audio.Tests    audio    1158
 # assertion that had the defect written down as an expectation.
 # 2996 -> 2997 on 2026-12-27: a first frame with a switched lamp on rebuilds the one face it lights (B514).
 # 3016 -> 3019 on 2026-12-27: mat_filterlightmaps by a key, a shot's setting at its declared default, a config's toggle (B1084's review).
-run Tf2DemoSalvage.Presentation.Tests presentation 3241
+run Tf2DemoSalvage.Presentation.Tests presentation 3251
 # Raised from 606 on 2026-08-21: OverlayLumpConformanceTests adds five (the overlay lump's packed
 # field, each constant compared against Valve's own #define) and OverlayRenderOrderProbe one.
 # 613: SoundFormatProbe, [Explicit], which measured the shipped audio formats before a decoder existed.
@@ -2008,7 +2009,7 @@ run Tf2DemoSalvage.Corpus.Tests   corpus     249
 # 2095 -> 2097 on 2026-12-27: a lightmap's border, as packed and as lit again (B1084).
 # 2097 -> 2104 on 2026-12-27: seven AlphaTestReferenceRenderTests, the 0.7 a cut-out without a reference takes (B514).
 # 2104 -> 2111 on 2026-12-27: six LightmapFilterRenderTests and an atlas too high for one texture (B1084's review).
-run Tf2DemoSalvage.Rendering.Tests rendering 2347
+run Tf2DemoSalvage.Rendering.Tests rendering 2349
 # 101 -> 103 on 2026-08-29: LaunchOptionWiringTests (B223, D118). Two tests, and they cost about
 # seventeen seconds EACH, because each builds a real MainForm and loads a corpus demo — which reads
 # cp_badlands.bsp when Team Fortress 2 is installed. That is the most expensive pair in this file
