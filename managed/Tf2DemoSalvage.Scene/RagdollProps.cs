@@ -1045,6 +1045,11 @@ public static class RagdollProps
         corpse.FadeTime > 5f && corpse.DamageCustom is Decapitation or BarbarianSwing or DecapitationBoss
             or HeadshotDecapitation or MerasmusDecapitation;
 
+    /// <summary>Whether it turns to gold with the sound of it (<c>c_tf_player.cpp:730</c>): the flag, or an old demo's golden wrench.</summary>
+    /// <param name="corpse">The corpse.</param>
+    /// <returns>Whether it does.</returns>
+    public static bool TurnsToGold(SceneRagdoll corpse) => corpse.Gold || corpse.DamageCustom == DamageCustoms.GoldWrench;
+
     /// <summary>
     /// <c>C_TFRagdoll::IsHeadSmash</c> (<c>c_tf_player.cpp:1313-1316</c>): <c>cl_ragdoll_fade_time</c> above 5 and the
     /// Engineer's guitar smash.

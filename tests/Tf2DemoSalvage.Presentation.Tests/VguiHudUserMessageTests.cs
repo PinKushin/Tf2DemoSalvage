@@ -49,9 +49,10 @@ public sealed class VguiHudUserMessageTests
     }
 
     /// <summary>`RDTeamPointsChanged` becomes `rd_team_points_changed` on the client (clientmode_tf.cpp:2373, B1332): the team's bar blinks, and for a steal the other's reserve.</summary>
-    [TestCase(0, 0f)]
-    [TestCase(3, 7f)]
-    public void Frame_RobotDestructionsPointsChange_BlinksTheBars(int method, float escrow)
+    [TestCase(3, 0, 7f, 0f, 0f, 0f)]
+    [TestCase(3, 3, 7f, 0f, 0f, 7f)]
+    [TestCase(2, 3, 0f, 7f, 7f, 0f)]
+    public void Frame_RobotDestructionsPointsChange_BlinksTheBars(int team, int method, float blue, float red, float blueEscrow, float redEscrow)
     {
         VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
         VguiHud hud = new(host, new EntityModelSet());
@@ -64,10 +65,25 @@ public sealed class VguiHudUserMessageTests
         hud.Frame(state);
 
         host.BeginFrame(640, 480);
-        hud.Frame(state, userMessages: [new SceneUserMessage(10, 51, new byte[] { 5, 0, 3, (byte)method }) { Name = SceneUserMessage.RobotPointsChanged }]);
+        hud.Frame(state, userMessages: [new SceneUserMessage(10, 51, new byte[] { 5, 0, (byte)team, (byte)method }) { Name = SceneUserMessage.RobotPointsChanged }]);
 
         TfHudRobotDestruction panel = hud.ObjectiveStatus.RobotDestruction.ShouldNotBeNull();
-        (panel.BlueProgressBar.LastScoreTime, panel.RedProgressBar.LastScoreTime, panel.RedProgressBarEscrow.LastScoreTime).ShouldBe((7f, 0f, escrow));
+        (panel.BlueProgressBar.LastScoreTime, panel.RedProgressBar.LastScoreTime, panel.BlueProgressBarEscrow.LastScoreTime, panel.RedProgressBarEscrow.LastScoreTime)
+            .ShouldBe((blue, red, blueEscrow, redEscrow));
+
+        // A jump back to before it: the bar does not stand bright until the clock comes by again.
+        host.BeginFrame(640, 480);
+        hud.Frame(state with { CurTime = 3f, ServerTime = 3f }, reset: true);
+        new[] { panel.BlueProgressBar, panel.RedProgressBar, panel.BlueProgressBarEscrow, panel.RedProgressBarEscrow }.ShouldAllBe(static bar => bar.LastScoreTime == 0f);
+    }
+
+    /// <summary>The points are a signed short, the lower byte first, and then the team and the method (clientmode_tf.cpp:2375-2377).</summary>
+    [Test]
+    public void RobotPointsChanged_OfPointsLost_AreNegative()
+    {
+        SceneGameEvent changed = VguiHud.RobotPointsChanged(10, [0xFE, 0xFF, 2, 3]);
+
+        (changed.Tick, changed.Name, changed.GetInt("points"), changed.GetInt("team"), changed.GetInt("method")).ShouldBe((10, "rd_team_points_changed", -2, 2, 3));
     }
 
     /// <summary>`teamplay_broadcast_audio` (B1314) reaches the chat, which has the client mode's events, and is heard.</summary>
@@ -136,6 +152,14 @@ public sealed class VguiHudUserMessageTests
             hud.Frame(state, [other], reset: true);
             hud.DamageAccount.Items.Count.ShouldBe(1, other.Event.Name);
         }
+
+        // No demo carries the bonus points as an event: the client makes it of this message (clientmode_tf.cpp:2335, B1335).
+        host.BeginFrame(640, 480);
+        hud.Frame(state, userMessages: [new SceneUserMessage(10, 52, new byte[] { 20, 1, 2 }) { Name = SceneUserMessage.PlayerBonusPoints }], reset: true);
+        hud.DamageAccount.Items.Count.ShouldBe(1, "bonus points by message");
+        host.BeginFrame(640, 480);
+        hud.Frame(state, userMessages: [new SceneUserMessage(10, 52, new byte[] { 20, 2, 1 }) { Name = SceneUserMessage.PlayerBonusPoints }], reset: true);
+        hud.DamageAccount.Items.Count.ShouldBe(0, "the control: another player's");
 
         // What the host's events are sifted by on their way here (`HudEventFeed.ResolveFrame`).
         VguiHud.ListensFor.IsSupersetOf(["player_hurt", "npc_hurt", "player_healed", "player_bonuspoints", "building_healed", "player_healonhit"]).ShouldBeTrue();

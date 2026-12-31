@@ -453,7 +453,7 @@ internal static partial class ClientReads
 
     /// <summary>
     /// A user message the HUD keeps (<see cref="SceneUserMessage"/>): the chat's, bodies kept, since the HUD needs what
-    /// `CBaseHudChat::MsgFunc_SayText2` reads, colour codes and all; and `PlayerPickupWeapon` and Mann vs. Machine's, by their registered names.
+    /// `CBaseHudChat::MsgFunc_SayText2` reads, colour codes and all; and the others the HUD hears, by their registered names.
     /// </summary>
     /// <param name="message">The message read.</param>
     /// <param name="tick">The tick of the packet that carried it.</param>
@@ -469,7 +469,7 @@ internal static partial class ClientReads
                 SceneUserMessage.MvmWaveFailed or SceneUserMessage.MvmServerKickTimeUpdate or SceneUserMessage.VoiceSubtitle or
                 SceneUserMessage.HudArenaNotify or SceneUserMessage.HudNotify or SceneUserMessage.HudNotifyCustom or
                 SceneUserMessage.HudMsg or SceneUserMessage.ResetHud or SceneUserMessage.HintText or SceneUserMessage.KeyHintText or
-                SceneUserMessage.ShowMenu or SceneUserMessage.RobotPointsChanged
+                SceneUserMessage.ShowMenu or SceneUserMessage.RobotPointsChanged or SceneUserMessage.PlayerBonusPoints
         } named => new SceneUserMessage(tick, named.UserMessageType, named.Body) { Name = named.Name },
         _ => null,
     };
@@ -590,7 +590,7 @@ internal static partial class ClientReads
                 tick, recorderTeam, roundState, rules, entities.PacketTick > 0 ? entities.PacketTick : null,
                 RoundTimers(entities), Buildings(entities), Teams(entities), ScoreboardPlayers(entities, rules.MannVsMachine ? tally : null),
                 IdEntities(entities, modelPath),
-                SceneObjectives.Read(entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Objectives, materials, now, recorderTeam),
+                SceneObjectives.Read(entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Objectives, materials, now, recorderTeam, rules, roundState),
                 SceneFlags.Read(entities, last?.Flags, isDormant),
                 ScenePasstime.Read(entities, last?.Passtime),
                 SceneRobotDestruction.Read(entities, last?.RobotDestruction, isDormant))

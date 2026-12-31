@@ -153,6 +153,8 @@ public sealed class MannVsMachineTallyConformanceTests
     /// <summary>What the server tells the recorder in the middle of his screen is kept by its name (tf_usermessages.cpp:50-51, B1309).</summary>
     [TestCase("HudNotify")]
     [TestCase("HudNotifyCustom")]
+    [TestCase("RDTeamPointsChanged")]
+    [TestCase("PlayerBonusPoints")]
     public void HudMessageOf_ANotice_IsKeptByItsName(string name) => ClientReads.HudMessageOf(Of(name), 7).ShouldNotBeNull().Name.ShouldBe(name);
 
     /// <summary>Before the server's stats are there, no message counts (`if ( !g_pMVMStats ) return`).</summary>

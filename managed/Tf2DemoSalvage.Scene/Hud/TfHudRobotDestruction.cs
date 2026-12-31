@@ -417,6 +417,15 @@ public sealed class TfRobotDestructionProgressPanel : VguiImagePanel, IVguiTickS
     /// <param name="curTime">`gpGlobals->curtime`.</param>
     public void Blink(float curTime) => LastScoreTime = curTime;
 
+    /// <summary>A seek's landing (D270, above Valve): no time of the moment left stands, which a jump back would find ahead of its clock.</summary>
+    public void SeekReset()
+    {
+        LastScoreTime = 0f;
+        EndProgress = CurrentProgress;
+        _ticking = false;
+        _tick.Remove();
+    }
+
     /// <summary>`FireGameEvent` (:1213) for `teamplay_round_start`: emptied at once.</summary>
     public void RoundStart()
     {
@@ -516,7 +525,7 @@ public sealed class TfHudRobotDestruction : VguiEditablePanel, IVguiTickSignal
 
     /// <summary>The events the panel and its bars listen for (:303-306, :1115).</summary>
     public static IReadOnlySet<string> ListensFor { get; } =
-        new HashSet<string>(StringComparer.Ordinal) { "rd_rules_state_changed", "flagstatus_update", "rd_team_points_changed", "teamplay_round_start" };
+        new HashSet<string>(StringComparer.Ordinal) { "flagstatus_update", "rd_team_points_changed", "teamplay_round_start" };
 
     /// <summary>`m_vecRedRobots`, highest group first.</summary>
     public IReadOnlyList<TfRobotIndicator> RedRobots => _redRobots;
@@ -704,6 +713,15 @@ public sealed class TfHudRobotDestruction : VguiEditablePanel, IVguiTickSignal
     /// <summary>`Reset` (:533).</summary>
     public void Reset() => HudViewport.Of(this)?.Animations.StartAnimationSequence("FlagOutlineHide");
 
+    /// <summary>A seek's landing (D270, above Valve): each bar's.</summary>
+    public void SeekReset()
+    {
+        foreach (TfRobotDestructionProgressPanel bar in Bars())
+        {
+            bar.SeekReset();
+        }
+    }
+
     /// <summary>`OnTick` (:560), every 50 ms on the viewport's list, hidden or not.</summary>
     public void OnTick()
     {
@@ -737,7 +755,9 @@ public sealed class TfHudRobotDestruction : VguiEditablePanel, IVguiTickSignal
             return;
         }
 
-        // `rd_rules_state_changed`, which each group makes on the client as it comes, goes, or is out of sight (tf_logic_robot_destruction.cpp:282, :517, :529, B1332).
+        // For `rd_rules_state_changed` (:1049), which each group fires on the client as it comes, goes, or is out of sight
+        // (tf_logic_robot_destruction.cpp:282, :517, :529, B1332): the groups compared at the panel's tick, up to 50 ms later.
+        // A group being deleted is still listed when TF2 reloads, so its hidden indicator holds a place there and none here.
         if (_playingRd && !logic.Groups.Select(Identity).SequenceEqual(_shownGroups))
         {
             UpdateRobotElements();
@@ -795,9 +815,6 @@ public sealed class TfHudRobotDestruction : VguiEditablePanel, IVguiTickSignal
 
         switch (e.Name)
         {
-            case "rd_rules_state_changed":
-                UpdateRobotElements();
-                break;
             case "flagstatus_update":
             {
                 IReadOnlyList<SceneFlag> flags = state.CaptureFlags?.Flags ?? [];

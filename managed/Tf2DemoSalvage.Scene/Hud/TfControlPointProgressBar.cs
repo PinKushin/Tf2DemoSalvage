@@ -93,7 +93,7 @@ public sealed class TfControlPointProgressBar(VguiPanel parent) : VguiEditablePa
                 bar.Visible = true;
 
                 // `GetCPCapPercentage`: the share of the capture done.
-                bar.SetProgress(Math.Clamp(1f - point.LazyCapPercent, 0f, 1f));
+                bar.SetProgress(Math.Clamp(point.CapPercent, 0f, 1f));
             }
 
             SetChildVisible(_blocked, false);
@@ -244,14 +244,7 @@ public sealed class TfControlPointProgressBar(VguiPanel parent) : VguiEditablePa
     }
 
     /// <summary>`CapIsBlocked` (c_team_objectiveresource.cpp:356): a capture under way with none of its team on the point.</summary>
-    /// <remarks>
-    /// `m_flCapTimeLeft` is `m_flLazyCapPerc * m_flTeamCapTime` (:216), the share left, and `SetCappingTeam` zeroes it for the
-    /// owner or no team (:326-333).
-    /// </remarks>
-    internal static bool CapIsBlocked(SceneControlPoint point) =>
-        point.CappingTeam > 1 && point.CappingTeam != point.Owner
-        && point.LazyCapPercent * point.CapTime[point.CappingTeam] > 0f
-        && point.TeamMembers[point.CappingTeam] == 0;
+    internal static bool CapIsBlocked(SceneControlPoint point) => point.CapTimeLeft != 0f && point.TeamMembers[point.CappingTeam] == 0;
 
     private static void SetChildVisible(VguiPanel? child, bool visible)
     {

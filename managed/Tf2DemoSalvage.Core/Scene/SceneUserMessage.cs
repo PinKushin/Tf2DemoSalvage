@@ -27,6 +27,9 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
     /// <summary>`RDTeamPointsChanged`, which the client turns into `rd_team_points_changed`: how many points, a team and a way, a short and two bytes (clientmode_tf.cpp:2373), B1332.</summary>
     public const string RobotPointsChanged = "RDTeamPointsChanged";
 
+    /// <summary>`PlayerBonusPoints`, which the client turns into `player_bonuspoints`: the points, who earned them and over what, a byte each (clientmode_tf.cpp:2335), B1335.</summary>
+    public const string PlayerBonusPoints = "PlayerBonusPoints";
+
     /// <summary>`VoiceSubtitle`: a player, a voice menu and its line, a byte each (`multiplay_gamerules.cpp:1780-1784`), B1307.</summary>
     public const string VoiceSubtitle = "VoiceSubtitle";
 

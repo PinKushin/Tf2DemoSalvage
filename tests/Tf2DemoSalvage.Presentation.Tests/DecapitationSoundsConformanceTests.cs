@@ -46,6 +46,23 @@ public sealed class DecapitationSoundsConformanceTests
             .ShouldBeEmpty();
     }
 
+    /// <summary>What `CreateTFRagdoll` sounds first, in its order (`c_tf_player.cpp:730-740`, `:934-939`), and none of it on one in pieces (B1338).</summary>
+    [Test]
+    public void For_ACorpseOfGoldIceOrShocked_EmitsEachInTheEnginesOrder()
+    {
+        Dictionary<string, SoundScriptEntry> scripts = DecapitationSounds.Precached.ToDictionary(
+            static name => name, static name => new SoundScriptEntry(name, 1, new SoundRange(1f, 1f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), [name + ".wav"]));
+        SceneRagdoll plain = Corpse(null) with { BuiltTick = 302 };
+
+        Of(plain with { Gold = true, Ice = true, Electrocuted = true, DamageCustom = 20 })
+            .ShouldBe(["Saxxy.TurnGold", "Icicle.TurnToIce", "TFPlayer.MedicChargedDeath", "TFPlayer.Decapitated"]);
+        Of(plain with { DamageCustom = 35 }).ShouldBe(["Saxxy.TurnGold"], "an old demo's golden wrench");
+        Of(plain).ShouldBeEmpty();
+        Of(plain with { Gold = true, Gib = true }).ShouldBeEmpty();
+
+        IEnumerable<string?> Of(SceneRagdoll corpse) => DecapitationSounds.For([corpse], scripts).Select(static sound => sound.Script);
+    }
+
     /// <summary>The corpses before `from` were sounded in the frames that built them.</summary>
     [Test]
     public void For_CorpsesAlreadySounded_AreNotSoundedAgain()
