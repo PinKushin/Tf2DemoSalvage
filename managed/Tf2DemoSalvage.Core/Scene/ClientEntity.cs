@@ -536,7 +536,9 @@ public sealed class ClientEntity
             {
                 Sequence = Sequence,
                 Cycle = Cycle[0],
-                PoseParameters = PoseParameters[..Math.Min(pose.PoseParameters.Count, MaxPoseParameters)],
+                // The server's count, but for a boss, whose client sets more than it was sent.
+                PoseParameters = PoseParameters[..Math.Min((Boss is null ? null : Model?.PoseParameters.Count) ?? pose.PoseParameters.Count, MaxPoseParameters)],
+                Skin = Boss?.Skin ?? pose.Skin,
                 BoneControllers = EncodedControllers[..Math.Min(pose.BoneControllers.Count, MaxBoneControllers)],
                 PlaybackRate = PlaybackRate,
                 BarrelAngle = barrel,
@@ -1414,6 +1416,9 @@ public sealed class ClientEntity
 
     /// <summary>A dispenser's beams; null for anything else (B1308).</summary>
     public ClientDispenser? Dispenser { get; internal set; }
+
+    /// <summary>What a Halloween boss's class adds; null for anything else (B1343).</summary>
+    public ClientBoss? Boss { get; internal set; }
 
     /// <summary>A sentry gun's laser and shield; null for anything else (B1310).</summary>
     public ClientSentry? Sentry { get; internal set; }

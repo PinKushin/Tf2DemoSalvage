@@ -103,6 +103,9 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>`Create`'s `vecOriginOffset` for one that follows an entity's origin, of which only a height is used (B1097).</summary>
     public float Raised { get; init; }
 
+    /// <summary>The same for one that follows an attachment, of which only what is along its forward is used (`particle_property.cpp:620-623`, B1343).</summary>
+    public float Ahead { get; init; }
+
     /// <summary>Whether it is a flamethrower's flame, drawn along the points of the manager at <see cref="Entity"/> while that one holds it.</summary>
     public bool Flame { get; init; }
 
@@ -304,6 +307,7 @@ public sealed class EffectDispatchFeed
     /// <param name="color">`SetControlPoint( 1, … )`, or null for none.</param>
     /// <param name="pointsRaised"><see cref="SceneEffectDispatch.PointsRaised"/>.</param>
     /// <param name="laser"><see cref="SceneEffectDispatch.Laser"/>.</param>
+    /// <param name="ahead"><see cref="SceneEffectDispatch.Ahead"/>.</param>
     /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
     internal int Create(
         int entity,
@@ -326,7 +330,8 @@ public sealed class EffectDispatchFeed
         float raised = 0f,
         (float X, float Y, float Z)? color = null,
         float pointsRaised = 0f,
-        (float X, float Y, float Z)? laser = null)
+        (float X, float Y, float Z)? laser = null,
+        float ahead = 0f)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0,
@@ -347,6 +352,7 @@ public sealed class EffectDispatchFeed
             InEyesOf = inEyesOf,
             EyeGlow = eyeGlow,
             Raised = raised,
+            Ahead = ahead,
             Laser = laser,
         });
         int index = _created.Count - 1;

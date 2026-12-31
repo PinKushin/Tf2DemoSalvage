@@ -735,7 +735,7 @@ public sealed class PlayerAnimState
     private static float Sign(float x) => x < 0f ? -1f : 1f;
 
     /// <summary>`C_BaseAnimating::SetPoseParameter( hdr, index, value )` (`c_baseanimating.cpp:5849-5865`).</summary>
-    private static void SetPoseParameter(ClientEntity player, ModelFacts model, int index, float value)
+    internal static void SetPoseParameter(ClientEntity player, ModelFacts model, int index, float value)
     {
         if (index < 0 || index >= model.PoseParameters.Count || index >= player.PoseParameters.Length)
         {
@@ -760,7 +760,7 @@ public sealed class PlayerAnimState
     }
 
     /// <summary>`C_BaseAnimating::LookupPoseParameter` (`c_baseanimating.cpp:5825-5840`): −1 when the model lacks it.</summary>
-    private static int LookupPoseParameter(ModelFacts model, string name)
+    internal static int LookupPoseParameter(ModelFacts model, string name)
     {
         IReadOnlyList<ModelPoseParameter> parameters = model.PoseParameters;
         for (int i = 0; i < parameters.Count; i++)

@@ -40,6 +40,12 @@ public sealed partial class ClientEntityList
                 PlayerFireEvent(entity, fired.Id, curtime);
             }
 
+            if (entity.Boss is { KeepsEvents: true } boss)
+            {
+                boss.FireEvent(this, entity, fired.Id);
+                continue;
+            }
+
             BodygroupEvent(entity, fired);
             ParticleEvent(entity, fired);
         }
