@@ -2198,9 +2198,11 @@ internal static class SyntheticPlayer
     /// </summary>
     /// <param name="levelAt200">When given, a delta at tick 200 sets the weapon's `m_iEntityLevel` to it, and nothing else.</param>
     /// <param name="sourceTv">Whether SourceTV recorded it.</param>
+    /// <param name="resource">Whether there is a player resource, which has him connected.</param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoWithItemEffectMeterFields(int? levelAt200 = null, bool sourceTv = true)
+    public static byte[] DemoWithItemEffectMeterFields(int? levelAt200 = null, bool sourceTv = true, bool resource = false)
     {
+        const int MeterResourceClassId = 2;
         const int ItemClassId = 1;
         DemoSchema baseline = Schema(OriginTable.NonLocal);
         List<SendTable> tables = [];
@@ -2301,7 +2303,16 @@ internal static class SyntheticPlayer
         // tf_weapon_flamethrower.cpp:206: SendPropInt( SENDINFO( m_iWeaponState ), 4, SPROP_UNSIGNED | SPROP_CHANGES_OFTEN ).
         tables.Add(new SendTable("DT_WeaponFlameThrower", NeedsDecoder: true, [UnsignedInt("m_iWeaponState", bits: 4)]));
 
-        DemoSchema schema = new(tables, [.. baseline.ServerClasses, new ServerClass(ItemClassId, "CTFKnife", "DT_TestItem")]);
+        List<ServerClass> classes = [.. baseline.ServerClasses, new ServerClass(ItemClassId, "CTFKnife", "DT_TestItem")];
+
+        if (resource)
+        {
+            tables.Add(ArrayTable("m_bConnected"));
+            tables.Add(new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_bConnected", "m_bConnected")]));
+            classes.Add(new ServerClass(MeterResourceClassId, "CTFPlayerResource", "DT_TFPlayerResource"));
+        }
+
+        DemoSchema schema = new(tables, classes);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 
         Dictionary<string, PropertyValue> player = new()
@@ -2361,6 +2372,11 @@ internal static class SyntheticPlayer
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
             }),
         ];
+
+        if (resource)
+        {
+            entities.Add(Entity(decoder, MeterResourceClassId, 40, new Dictionary<string, PropertyValue> { ["m_bConnected.001"] = PropertyValue.FromInt(1) }));
+        }
 
         byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
         List<Core.Container.DemoCommand> commands =

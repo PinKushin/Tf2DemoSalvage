@@ -189,7 +189,10 @@ public sealed class HudEventFeed
                 ?? throw new ArgumentException($"`{fired.Name}` at tick {fired.Tick} was read by no host and carries no world.", nameof(events));
 
             resolved.Add(new HudGameEvent(
-                fired, world.CurTime, world.Players, world.LocalPlayer, world.Rules, $"maps/{mapName}.bsp", fired.Vision ?? 0));
+                fired, world.CurTime, world.Players, world.LocalPlayer, world.Rules, $"maps/{mapName}.bsp", fired.Vision ?? 0)
+            {
+                Resource = world.Resource, Teams = world.Teams,
+            });
         }
 
         return resolved;

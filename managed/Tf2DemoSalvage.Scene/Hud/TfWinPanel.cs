@@ -322,6 +322,10 @@ public sealed class TfWinPanel : VguiEditablePanel, IHudElement
         }
     }
 
+    /// <summary>`g_aPlayerClassNames[ g_TF_PR->GetPlayerClass( iPlayerIndex ) ]`, as a label shows it.</summary>
+    internal static string ClassOf(HudGameEvent fired, int player, Func<string, string?> find) =>
+        find(TfTargetId.ClassNames[Math.Clamp(fired.PlayerClass(player), 0,TfTargetId.ClassNames.Length - 1)]) ?? string.Empty;
+
     private bool ShowPlayer(HudGameEvent fired, string row, int player, int score)
     {
         VguiLabel?[] labels = [.. ((string[])["Name", "Class", "Score"]).Select(part => FindChildByName(row + part) as VguiLabel)];
@@ -333,8 +337,7 @@ public sealed class TfWinPanel : VguiEditablePanel, IHudElement
 
         string[] texts =
         [
-            fired.PlayerName(player), Find(TfTargetId.ClassNames[Math.Clamp(fired.Player(player)?.PlayerClass ?? 0, 0, TfTargetId.ClassNames.Length - 1)]) ?? string.Empty,
-            score.ToString(CultureInfo.InvariantCulture),
+            fired.PlayerName(player), ClassOf(fired, player, Find), score.ToString(CultureInfo.InvariantCulture),
         ];
 
         foreach ((VguiLabel label, string text) in labels.OfType<VguiLabel>().Zip(texts))

@@ -30,6 +30,33 @@ public sealed class TfHudChatConformanceTests
         Painted(chat).ShouldBe([("Blue", "10 20 30 255"), (" :  hi", "40 50 60 255")]);
     }
 
+    /// <summary>One the recorder never was near has his team's color too: the chat asks `g_PR` (tf_hud_chat.cpp:320, B1321).</summary>
+    [Test]
+    public void SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor()
+    {
+        TfHudChat chat = Built();
+        HudState state = State();
+
+        chat.HandleUserMessage(
+            SayText2(2, true, "TF_Chat_All", "Blue", "hi"),
+            state with { Players = [state.Players![0]], ScoreboardPlayers = [new SceneScoreboardPlayer(2) { Connected = true, Team = 3 }] });
+
+        Painted(chat)[0].ShouldBe(("Blue", "10 20 30 255"));
+    }
+
+    /// <summary>A win panel hides all of "mid", and the chat is of that group on an Xbox 360 only (tf_hud_chat.cpp:176-178, seen in TF2, B1324).</summary>
+    [Test]
+    public void ShouldDraw_UnderAWinPanel_Stays()
+    {
+        TfHudChat chat = Built();
+        HudViewport viewport = HudViewport.Of(chat).ShouldNotBeNull();
+
+        viewport.HideRenderGroup("mid", true);
+        HudVisibility.ShouldDraw(State(), chat).ShouldBeTrue();
+        viewport.HideRenderGroup("global", true);
+        HudVisibility.ShouldDraw(State(), chat).ShouldBeFalse("the control");
+    }
+
     /// <summary>`scripts/voicecommands.txt` as the game ships it, cut to two menus.</summary>
     private const string VoiceMenus = """
         "voicemenus"

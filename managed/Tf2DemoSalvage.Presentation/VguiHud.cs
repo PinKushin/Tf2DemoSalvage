@@ -81,10 +81,12 @@ public sealed class VguiHud
         DemomanPipes = new TfHudDemomanPipes(Viewport);
         EngineerBuildings = new TfHudEngineerBuildings(Viewport);
         SpyBuildings = new TfHudSpyBuildings(Viewport);
-        Account = new TfHudAccountPanel(Viewport);
+        Account =new TfHudAccountPanel(Viewport);
         DemomanCharge = new TfHudDemomanChargeMeter(Viewport);
         BowCharge = new TfHudBowChargeMeter(Viewport);
         DisguiseStatus = new TfDisguiseStatus(Viewport);
+        ArenaPlayerCount = new TfHudArenaPlayerCount(Viewport);
+        ArenaNotification = new TfHudArenaNotification(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
@@ -101,6 +103,9 @@ public sealed class VguiHud
         // `CBaseViewport::CreateDefaultPanels` (baseviewport.cpp:236): the scoreboard, the info panel, then `specgui`.
         SpectatorGui = new TfSpectatorGui(Viewport, ObjectiveStatus);
         ItemEffectMeters = new TfItemEffectMeterManager(Viewport);
+
+        // A viewport panel too, last for its `MoveToFront` as it opens (tf_hud_arena_winpanel.cpp:400).
+        ArenaWinPanel = new TfArenaWinPanel(Viewport);
         MannVsMachineStatus.SpectatorGui = SpectatorGui;
     }
 
@@ -143,6 +148,15 @@ public sealed class VguiHud
     /// <summary>`CTFWinPanel` (B1309).</summary>
     public TfWinPanel WinPanel { get; }
 
+    /// <summary>`CTFArenaWinPanel` (B1309).</summary>
+    public TfArenaWinPanel ArenaWinPanel { get; }
+
+    /// <summary>`CHudArenaPlayerCount` (B1309).</summary>
+    public TfHudArenaPlayerCount ArenaPlayerCount { get; }
+
+    /// <summary>`CHudArenaNotification` (B1309).</summary>
+    public TfHudArenaNotification ArenaNotification { get; }
+
     /// <summary>`g_ItemEffectMeterManager`.</summary>
     public TfItemEffectMeterManager ItemEffectMeters { get; }
 
@@ -179,7 +193,7 @@ public sealed class VguiHud
             .. TfHudDeathNotice.ListensFor, .. TfHudTimeStatus.ListensFor, .. TfHudChat.ListensFor, .. TfHudMatchStatus.ListensFor,
             .. TfHudPlayerClass.ListensFor, .. TfItemEffectMeterManager.ListensFor, .. TfHudPasstimeBallStatus.ListensFor,
             .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
-            .. TfWinPanel.ListensFor,
+            .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts,
         ],
         StringComparer.Ordinal);
 
@@ -541,6 +555,8 @@ public sealed class VguiHud
 
             // It stands longer than the HUD's reach, so what opened it is carried.
             WinPanel.Restore(carry?.WinPanel is { } opened ? HudEventFeed.ResolveFrame([opened], string.Empty)[0] : null, state);
+            ArenaWinPanel.Restore(carry?.ArenaWinPanel is { } arena ? HudEventFeed.ResolveFrame([arena], string.Empty)[0] : null, state);
+            ArenaNotification.Reset();
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
             {
@@ -662,6 +678,16 @@ public sealed class VguiHud
                 WinPanel.HandleGameEvent(fired, heard);
             }
 
+            if (TfArenaWinPanel.ListensFor.Contains(fired.Event.Name) && !(reset && CarryBefore is not null))
+            {
+                ArenaWinPanel.HandleGameEvent(fired, heard);
+            }
+
+            if (fired.Event.Name == TfHudArenaNotification.RoundStarts)
+            {
+                ArenaNotification.StartRound(heard);
+            }
+
             HeardNow(state);
         }
 
@@ -732,6 +758,10 @@ public sealed class VguiHud
             {
                 DamageIndicator.HandleUserMessage(message, heard);
             }
+            else if (message.Name == Core.Scene.SceneUserMessage.HudArenaNotify)
+            {
+                ArenaNotification.HandleUserMessage(message, heard);
+            }
             else if (message.Name is not null and not Core.Scene.SceneUserMessage.VoiceSubtitle)
             {
                 MannVsMachineStatus.HandleUserMessage(message, heard);
@@ -748,7 +778,7 @@ public sealed class VguiHud
         // from `SimulateEntities` at `FRAME_RENDER_START` (cdll_client_int.cpp:2005, :2207, :2279) — which `SCR_UpdateScreen`
         // (0x1800e8b40, an earlier build's; 0x1800e9d40 in PE 0x6AC41507) raises in `_Host_RunFrame_Render` (0x1801a5d30,
         // the earlier build's), after the packets.
-        ItemEffectMeters.ScoreboardVisible = Scoreboard.Visible;
+        ItemEffectMeters.ScoreboardVisible = ArenaWinPanel.ScoreboardVisible = Scoreboard.Visible;
         ItemEffectMeters.Update(local);
 
         // `CTFClientScoreBoardDialog::ShowPanel`/`OnTick` (tf_clientscoreboard.cpp:400, :939-951): shown or hidden

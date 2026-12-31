@@ -98,4 +98,11 @@ public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<s
 /// <param name="Players">`UTIL_PlayerByIndex` over the client's entities as they stand.</param>
 /// <param name="Rules">The game rules as they stand.</param>
 /// <param name="LocalPlayer">`GetLocalPlayerIndex()`: the recording slot plus one, or 0 before `svc_ServerInfo`.</param>
-public sealed record EventWorld(float CurTime, IReadOnlyList<ScenePlayer> Players, SceneGameRules Rules, int LocalPlayer);
+public sealed record EventWorld(float CurTime, IReadOnlyList<ScenePlayer> Players, SceneGameRules Rules, int LocalPlayer)
+{
+    /// <summary>`g_PR` as it stands, which knows of everyone, those too whom the client never was near and has no entity of (B1321); null for none.</summary>
+    public IReadOnlyList<SceneScoreboardPlayer>? Resource { get; init; }
+
+    /// <summary>`GetGlobalTeam` as they stand; null for none.</summary>
+    public IReadOnlyList<SceneTeam>? Teams { get; init; }
+}

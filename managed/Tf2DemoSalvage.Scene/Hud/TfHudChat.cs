@@ -91,8 +91,8 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
     /// <inheritdoc/>
     public int HiddenBits => HudVisibility.HideChat;
 
-    /// <summary>"global", then `RegisterForRenderGroup( "mid" )` (tf_hud_chat.cpp:177).</summary>
-    public IReadOnlyList<string> RenderGroups { get; } = ["global", "mid"];
+    /// <summary>"global" alone: its `RegisterForRenderGroup( "mid" )` (tf_hud_chat.cpp:176-178) is for the Xbox 360, and on a PC the chat stays under a win panel (B1324).</summary>
+    public IReadOnlyList<string> RenderGroups { get; } = ["global"];
 
     /// <summary>35, "less than statpanel" (tf_hud_chat.h:87).</summary>
     public int RenderGroupPriority => 35;
@@ -569,7 +569,8 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
         return nameChange ? ChatFilterNameChange : ChatFilterNone;
     }
 
-    private static int TeamOf(HudState state, int index) => state.Player(index)?.Team ?? 0;
+    /// <summary>`g_PR->GetTeam`, of those too whom the recorder never was near (B1321).</summary>
+    private static int TeamOf(HudState state, int index) => HudGameEvent.TeamOf(state.ScoreboardPlayers, state.Player(index), index, state.Rules);
 
     private VguiScheme? Scheme() => (_scheme ?? HudViewport.Of(this)?.Context)?.Scheme;
 

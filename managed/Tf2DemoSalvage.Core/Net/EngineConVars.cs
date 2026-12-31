@@ -461,6 +461,12 @@ public static class EngineConVars
         new("tf_rd_points_per_approach", "5", Replicated: true, Cheat: false), // tf_logic_robot_destruction.cpp:57
         new("tf_rd_min_points_to_steal", "25", Replicated: true, Cheat: false), // tf_logic_robot_destruction.cpp:58
 
+        // What arena's panels say and how long they stand (B1309): teamplayroundbased_gamerules.cpp:214, :216, :217 and :234.
+        new("tf_arena_preround_time", "10", Replicated: true, Cheat: false, Min: 5f, Max: 15f),
+        new("tf_arena_max_streak", "3", Replicated: true, Cheat: false),
+        new("tf_arena_use_queue", "1", Replicated: true, Cheat: false),
+        new("mp_bonusroundtime", "15", Replicated: true, Cheat: false, Min: 5f, Max: 15f),
+
         // src/game/shared/tf/tf_gamerules.cpp:782-783, which C_TFTeam::UpdateTeamName shows in a tournament.
         new("mp_tournament_redteamname", "RED", Replicated: true, Cheat: false),
         new("mp_tournament_blueteamname", "BLU", Replicated: true, Cheat: false),
