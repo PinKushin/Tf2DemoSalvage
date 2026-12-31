@@ -34,11 +34,13 @@ public abstract class TfHintPanel : VguiPanel, IHudElement
 
     /// <summary>A seek: none until it is heard of again, and none that still goes out.</summary>
     /// <param name="shows">The animation that shows it.</param>
-    private protected void SeekReset(string shows)
+    /// <param name="hides">The one that takes it away.</param>
+    private protected void SeekReset(string shows, string hides)
     {
         if (HudViewport.Of(this) is { } viewport)
         {
             viewport.Animations.StopAnimationSequence(viewport, shows);
+            viewport.Animations.StopAnimationSequence(viewport, hides);
         }
 
         DropLabels();
@@ -116,7 +118,7 @@ public sealed class TfHudHintDisplay : TfHintPanel
     /// <summary>A seek: none until it is heard of again.</summary>
     public void SeekReset()
     {
-        SeekReset("HintMessageShow");
+        SeekReset("HintMessageShow", "HintMessageHide");
         SetAnimationValue("HintSize", 0f);
         _again = true;
     }
@@ -258,7 +260,7 @@ public sealed class TfHudHintKeyDisplay : TfHintPanel
     /// <summary>A seek: none until it is heard of again.</summary>
     public void SeekReset()
     {
-        SeekReset("KeyHintMessageShow");
+        SeekReset("KeyHintMessageShow", "KeyHintMessageHide");
         Reset();
     }
 

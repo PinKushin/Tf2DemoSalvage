@@ -63,7 +63,7 @@ public abstract class TfHudBuilderMenu : VguiEditablePanel, IHudElement
         return draws;
     }
 
-    /// <summary>A seek: it opens again where it lands, with the costs and the look of there.</summary>
+    /// <summary>A seek: it opens again, with the costs and the look of where the HUD's reach begins, and not of an earlier moment he took the tool out.</summary>
     public void SeekReset()
     {
         _open = false;
@@ -350,7 +350,7 @@ public sealed class TfHudMenuEngyDestroy(HudViewport parent) : TfHudEngineerMenu
 /// <summary>`CHudMenuSpyDisguise` (tf_hud_menu_spy_disguise.cpp): the nine classes a Spy can go as.</summary>
 /// <remarks>
 /// The other team's nine once he has taken the kit out by a key, which `spy_pda_reset` tells (<see cref="ClientEntityList.DisguiseMenuTeam"/>); before that, as where
-/// the server put it in his hand, RED's, as the layout has it. *Seen* both in TF2. *Not here*: the key that turns them over, which a demo has not.
+/// the server put it in his hand, RED's. *Seen* both in TF2. *Not here*: the key that turns them over, which a demo has not.
 /// </remarks>
 public sealed class TfHudMenuSpyDisguise : TfHudBuilderMenu
 {
@@ -432,15 +432,12 @@ public sealed class TfHudMenuSpyDisguise : TfHudBuilderMenu
     }
 
     /// <inheritdoc/>
-    /// <remarks>`FireGameEvent( "spy_pda_reset" )` (:607).</remarks>
+    /// <remarks>`FireGameEvent( "spy_pda_reset" )` (:607), and until then RED's, which `m_iShowingTeam` begins with (:73).</remarks>
     private protected override void Update(HudState state)
     {
-        if (state.DisguiseMenuTeam is { } team)
+        for (int at = 0; at < _items.Count; at++)
         {
-            for (int at = 0; at < _items.Count; at++)
-            {
-                _items[at].Panel.Visible = at % Teams.Length == (team == SceneTeams.Blu ? 1 : 0);
-            }
+            _items[at].Panel.Visible = at % Teams.Length == (state.DisguiseMenuTeam == SceneTeams.Blu ? 1 : 0);
         }
     }
 }

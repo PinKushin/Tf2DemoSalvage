@@ -208,7 +208,7 @@ public readonly record struct HudState(
     /// <summary>The menus of the local Engineer's or Spy's tools that are open; none while no weapon is in his hand (B1309).</summary>
     public Core.Scene.BuilderMenus BuilderMenus { get; init; }
 
-    /// <summary>As whose classes the Spy's menu offers, `ClientEntityList.DisguiseMenuTeam`; null for as its layout has it (B1309).</summary>
+    /// <summary>As whose classes the Spy's menu offers, `ClientEntityList.DisguiseMenuTeam`; null for RED's (B1309).</summary>
     public int? DisguiseMenuTeam { get; init; }
 
     /// <summary>The local Engineer's or Spy's `m_aObjects`, in its order (`DemoHost.LocalObjects`); null for another, and where the demo has none (B1309).</summary>

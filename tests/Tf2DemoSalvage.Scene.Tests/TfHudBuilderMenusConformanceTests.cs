@@ -63,6 +63,17 @@ public sealed class TfHudBuilderMenusConformanceTests
         string.Join(' ', Costs(menu)).ShouldBe(costs);
     }
 
+    /// <summary>A cheat's free buildings are free before what an item takes off (tf_shareddefs.cpp:1561, tf_player_shared.cpp:11533).</summary>
+    [Test]
+    public void Build_FreeWithAMiniSentry_CostsLessThanNothing()
+    {
+        HudViewport viewport = Viewport();
+        viewport.PlayerAttribute = static (_, name, plain) => name == "wrench_builds_minisentry" ? 1f : plain;
+        TfHudMenuEngyBuild menu = Shown(new TfHudMenuEngyBuild(viewport), viewport);
+        menu.ShouldDraw(With(Holding(BuilderMenus.Build), "tf_cheapobjects", "1"));
+        string.Join(' ', Costs(menu)).ShouldBe("-30 0 0 0");
+    }
+
     /// <summary>Where upgrades let him have a second sentry the first's place stays open until he has it (tf_player_shared.cpp:11356-11396).</summary>
     [TestCase(1f, false, "active_item_1")]
     [TestCase(1f, true, "already_built_item_1")]
@@ -110,6 +121,12 @@ public sealed class TfHudBuilderMenusConformanceTests
         _read.ShouldContain("resource/UI/build_menu/tele_exit_cant_afford.res");
         _read.ShouldNotContain(static name => name.Contains("pipboy", StringComparison.Ordinal));
         menu.FindChildByName("Divider").ShouldNotBeNull();
+
+        // `BUILDMENU_PIPBOY` is 1, and any other number the plain one (:172).
+        viewport.PlayerAttribute = (_, name, plain) => name == "set_custom_buildmenu" ? (worn ? 1f : 2f) : plain;
+        menu.ShouldDraw(State());
+        menu.ShouldDraw(Holding(BuilderMenus.Build));
+        _read.ShouldNotContain(static name => name.Contains("pipboy", StringComparison.Ordinal));
         worn = true;
         menu.ShouldDraw(State());
         menu.ShouldDraw(Holding(BuilderMenus.Build));
@@ -144,6 +161,10 @@ public sealed class TfHudBuilderMenusConformanceTests
         menu.ShouldDraw(state).ShouldBeTrue();
         menu.Children.Where(static panel => panel.Visible && panel.Name.StartsWith("class_item", StringComparison.Ordinal)).Select(static panel => panel.Name)
             .ShouldBe(Enumerable.Range(1, 9).Select(at => $"class_item_{side}_{at}"));
+
+        // A seek to before it has RED's again.
+        menu.ShouldDraw(state with { DisguiseMenuTeam = null }).ShouldBeTrue();
+        (menu.FindChildByName("class_item_red_1")!.Visible, menu.FindChildByName("class_item_blue_1")!.Visible).ShouldBe((true, false));
         menu.SeekReset();
         viewport.IsRenderGroupLocked("mid").ShouldBeFalse();
         menu.ShouldDraw(state).ShouldBeTrue();

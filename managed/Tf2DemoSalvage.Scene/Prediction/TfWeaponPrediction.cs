@@ -263,7 +263,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
         }
 
-        // `CTFWeaponPDA_Spy::Deploy` (`tf_weapon_pda.cpp:316-329`): `spy_pda_reset`, at which the menu shows the other team's nine (B1309).
+        // `CTFWeaponPDA_Spy::Deploy` (`tf_weapon_pda.cpp:316-329`): `spy_pda_reset`, at which the menu shows the other team's nine (B1309). As the holster above,
+        // it asks nothing of what may refuse the switch (`Weapon_CanSwitchTo`).
         if (switches && firstTime && list.Get(usercmd.WeaponSelect)?.Item?.ClassName == "CTFWeaponPDA_Spy")
         {
             list.DisguiseMenuTeam = player.Team == SceneTeams.Red ? SceneTeams.Blu : SceneTeams.Red;

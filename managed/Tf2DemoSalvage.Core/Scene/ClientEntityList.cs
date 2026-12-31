@@ -159,7 +159,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>
     /// `m_iShowingTeam` of the Spy's menu once `spy_pda_reset` has set it, as whose nine classes it shows (tf_hud_menu_spy_disguise.cpp:607-625); null until then,
-    /// when it is as its layout has it. The client fires it as his own prediction takes the tool out (tf_weapon_pda.cpp:316-329): by a key of his and by nothing else.
+    /// when it shows RED's. The client fires it as his own prediction takes the tool out by a command of his (tf_weapon_pda.cpp:316-329), and not where the server does.
     /// </summary>
     public int? DisguiseMenuTeam { get; set; }
 
