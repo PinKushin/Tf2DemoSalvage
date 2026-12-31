@@ -86,15 +86,23 @@ public sealed class VguiHud
         BowCharge = new TfHudBowChargeMeter(Viewport);
         DisguiseStatus = new TfDisguiseStatus(Viewport);
         ArenaPlayerCount = new TfHudArenaPlayerCount(Viewport);
+        StopWatch = new TfHudStopWatch(Viewport);
+        Stalemate = new TfHudStalemate(Viewport);
+        BossHealth = new TfHudBossHealthMeter(Viewport);
         ArenaNotification = new TfHudArenaNotification(Viewport);
         ArenaClassLayout = new TfHudArenaClassLayout(Viewport);
+        ArenaVs = new TfHudArenaVsPanel(Viewport);
         Notifications = new TfHudNotificationPanel(Viewport);
+        Message = new TfHudMessage(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFWinPanel, 1 )` (tf_hud_winpanel.cpp:34).
         WinPanel = new TfWinPanel(Viewport);
+
+        // `DECLARE_HUDELEMENT_DEPTH( CTFWaitingForPlayersPanel, 1 )` (tf_hud_waitingforplayers_panel.cpp:46).
+        WaitingForPlayers = new TfWaitingForPlayersPanel(Viewport);
 
         // `CTFClientScoreBoardDialog` is a viewport panel added by `CBaseViewport::CreatePanelByName`, not a
         // `CHudElement` — `ShowPanel( PANEL_SCOREBOARD, ... )` drives its visibility directly rather than
@@ -153,6 +161,24 @@ public sealed class VguiHud
     /// <summary>`CTFArenaWinPanel` (B1309).</summary>
     public TfArenaWinPanel ArenaWinPanel { get; }
 
+    /// <summary>`CHudMessage` (B1309).</summary>
+    public TfHudMessage Message { get; }
+
+    /// <summary>`CHudStalemate` (B1309).</summary>
+    public TfHudStalemate Stalemate { get; }
+
+    /// <summary>`CHudArenaVsPanel` (B1309).</summary>
+    public TfHudArenaVsPanel ArenaVs { get; }
+
+    /// <summary>`CTFWaitingForPlayersPanel` (B1309).</summary>
+    public TfWaitingForPlayersPanel WaitingForPlayers { get; }
+
+    /// <summary>`CHudBossHealthMeter` (B1309).</summary>
+    public TfHudBossHealthMeter BossHealth { get; }
+
+    /// <summary>`CHudStopWatch` (B1309).</summary>
+    public TfHudStopWatch StopWatch { get; }
+
     /// <summary>`CHudArenaPlayerCount` (B1309).</summary>
     public TfHudArenaPlayerCount ArenaPlayerCount { get; }
 
@@ -201,7 +227,7 @@ public sealed class VguiHud
             .. TfHudDeathNotice.ListensFor, .. TfHudTimeStatus.ListensFor, .. TfHudChat.ListensFor, .. TfHudMatchStatus.ListensFor,
             .. TfHudPlayerClass.ListensFor, .. TfItemEffectMeterManager.ListensFor, .. TfHudPasstimeBallStatus.ListensFor,
             .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
-            .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts,
+            .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts, TfHudStalemate.Opens, TfHudArenaVsPanel.Shows, .. TfWaitingForPlayersPanel.ListensFor,
             .. TfHudCrosshair.ListensFor, .. TfHudFlagObjectives.ListensFor, .. TfHudRobotDestruction.ListensFor,
         ],
         StringComparer.Ordinal);
@@ -410,6 +436,7 @@ public sealed class VguiHud
         KothTimeStatus.BluePanel.Reset(state.CurTime);
         KothTimeStatus.RedPanel.Reset(state.CurTime);
         ObjectiveStatus.Passtime.BallStatus.Reset();
+        Message.Slots.Take(null);
         ResetSeekToo(state);
         Viewport.Animations.RunAllAnimationsToCompletion();
     }
@@ -504,6 +531,8 @@ public sealed class VguiHud
             ResetHud(state);
         }
 
+        bool wordsCarried = false;
+
         if (reset)
         {
             Viewport.ShiftClocks(curTimeStep, realTimeBefore, state.TickTime ?? state.RealTime);
@@ -565,8 +594,14 @@ public sealed class VguiHud
             // It stands longer than the HUD's reach, so what opened it is carried.
             WinPanel.Restore(carry?.WinPanel is { } opened ? HudEventFeed.ResolveFrame([opened], string.Empty)[0] : null, state);
             ArenaWinPanel.Restore(carry?.ArenaWinPanel is { } arena ? HudEventFeed.ResolveFrame([arena], string.Empty)[0] : null, state);
+            Stalemate.Show(carry?.Stalemate, state);
+            WaitingForPlayers.HandleGameEvent(carry?.Waiting);
+            ArenaVs.Reset();
             ArenaNotification.Reset();
             Notifications.Restore(carry?.Notice, state);
+            Message.Slots.Take(carry?.Words);
+            wordsCarried = carry is not null;
+            Chat.CenterPrint?.Invoke(null, 0f);
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
             {
@@ -620,6 +655,7 @@ public sealed class VguiHud
                 MatchStatus.TimePanel.HandleGameEvent(fired);
                 KothTimeStatus.BluePanel.HandleGameEvent(fired);
                 KothTimeStatus.RedPanel.HandleGameEvent(fired);
+                StopWatch.TimePanel.HandleGameEvent(fired);
             }
 
             if (TfHudChat.ListensFor.Contains(fired.Event.Name))
@@ -691,6 +727,21 @@ public sealed class VguiHud
             if (TfArenaWinPanel.ListensFor.Contains(fired.Event.Name) && !(reset && CarryBefore is not null))
             {
                 ArenaWinPanel.HandleGameEvent(fired, heard);
+            }
+
+            if (fired.Event.Name == TfHudStalemate.Opens)
+            {
+                Stalemate.Show((fired.Event.GetInt("reason"), fired.CurTime), heard);
+            }
+
+            if (fired.Event.Name == TfHudArenaVsPanel.Shows)
+            {
+                ArenaVs.HandleGameEvent(fired.Event, heard with { CurTime = fired.CurTime });
+            }
+
+            if (TfWaitingForPlayersPanel.ListensFor.Contains(fired.Event.Name))
+            {
+                WaitingForPlayers.HandleGameEvent(fired.Event.Name);
             }
 
             if (fired.Event.Name == TfHudArenaNotification.RoundStarts)
@@ -775,6 +826,14 @@ public sealed class VguiHud
             else if (message.Name is Core.Scene.SceneUserMessage.HudNotify or Core.Scene.SceneUserMessage.HudNotifyCustom)
             {
                 Notifications.HandleUserMessage(message, heard);
+            }
+            else if (message.Name == Core.Scene.SceneUserMessage.HudMsg)
+            {
+                // The carry stands on this tick, so it has heard this tick's.
+                if (!wordsCarried)
+                {
+                    Message.HandleUserMessage(message, heard);
+                }
             }
             else if (message.Name is not null and not Core.Scene.SceneUserMessage.VoiceSubtitle)
             {

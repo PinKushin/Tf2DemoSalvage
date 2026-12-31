@@ -215,7 +215,7 @@ public sealed class VguiHudTests
         VguiPanel[] level = [.. System.Linq.Enumerable.Where(hud.Viewport.Children, static child => child.ZPos == 0 && child is not VguiAnimationController)];
 
         (level[0], level[1]).ShouldBe((hud.Scope, hud.ScopeCharge));
-        System.Linq.Enumerable.TakeLast(System.Linq.Enumerable.Where(level, static panel => panel is IHudElement), 2).ShouldBe([hud.FreezePanel, hud.WinPanel]);
+        System.Linq.Enumerable.TakeLast(System.Linq.Enumerable.Where(level, static panel => panel is IHudElement), 3).ShouldBe([hud.FreezePanel, hud.WinPanel, hud.WaitingForPlayers]);
         level.Length.ShouldBeGreaterThan(10, "the control: the rest are there");
     }
 

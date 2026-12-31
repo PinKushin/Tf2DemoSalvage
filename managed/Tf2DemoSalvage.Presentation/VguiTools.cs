@@ -25,8 +25,12 @@ public sealed class VguiTools
     public VguiTools(VguiSurfaceHost host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        CenterPrint = new TfCenterPrint(_root);
         Fps = new FpsPanel(_root);
     }
+
+    /// <summary>`internalCenterPrint`, made before the frame-rate panel (vgui_int.cpp:204-209).</summary>
+    public TfCenterPrint CenterPrint { get; }
 
     /// <summary>`CFPSPanel`.</summary>
     public FpsPanel Fps { get; }

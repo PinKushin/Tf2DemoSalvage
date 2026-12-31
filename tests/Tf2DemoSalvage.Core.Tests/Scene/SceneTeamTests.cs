@@ -37,13 +37,18 @@ public sealed class SceneTeamTests
     public void ReadFrame_AStopwatchsRound_HasItsRolesAndItsTimer()
     {
         EntityStateTable table = new(EntityBaselines.None);
-        Put(table, 5, 1, "CTFTeam", ("DT_Team", "m_iTeamNum", 3), ("DT_TFTeam", "m_iRole", 2));
-        Put(table, 6, 2, "CTFGameRulesProxy", ("DT_TFGameRules", "m_bStopWatchWinner", 1));
+        Put(table, 5, 1, "CTFTeam", ("DT_Team", "m_iTeamNum", 3), ("DT_TFTeam", "m_iRole", 2), ("DT_TFTeam", "m_hLeader", (5 << 11) | 4));
+        Put(table, 6, 2, "CTFGameRulesProxy", ("DT_TFGameRules", "m_bStopWatchWinner", 1), ("DT_TFGameRules", "m_nStopWatchState", 2));
         Put(table, 7, 3, "CTFObjectiveResource", ("DT_BaseTeamObjectiveResource", "m_iStopWatchTimer", 70));
+        Put(table, 8, 4, "CMonsterResource", ("DT_MonsterResource", "m_iBossHealthPercentageByte", 51), ("DT_MonsterResource", "m_iBossState", 1));
 
         HostFrame frame = ClientReads.ReadFrame(1, table, null, null, static _ => false, static _ => null, new NameTable(), 0f, new MannVsMachineTally(), 0);
-        frame.Teams.ShouldNotBeNull().ShouldHaveSingleItem().Role.ShouldBe(2);
-        (frame.Rules.StopWatchWinner, frame.Rules.StopWatchTimer).ShouldBe((true, 70));
+        SceneTeam team = frame.Teams.ShouldNotBeNull().ShouldHaveSingleItem();
+        (team.Role, team.Leader).ShouldBe((2, 4));
+        new SceneTeam(3) { Leader = 4 }.ShouldNotBe(new SceneTeam(3));
+        new SceneTeam(3) { FlagCaptures = 1 }.ShouldNotBe(new SceneTeam(3));
+        (frame.Rules.StopWatchWinner, frame.Rules.StopWatchTimer, frame.Rules.StopWatchState).ShouldBe((true, 70, 2));
+        (frame.Rules.BossHealth, frame.Rules.BossState).ShouldBe((0.2f, 1), "a Halloween boss's, of the same frame");
         new SceneTeam(3) { Role = 2 }.ShouldNotBe(new SceneTeam(3));
 
         static void Put(EntityStateTable table, int index, int classId, string className, params (string Table, string Name, int Value)[] values)

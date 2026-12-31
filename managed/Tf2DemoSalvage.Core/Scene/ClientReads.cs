@@ -275,6 +275,7 @@ internal static partial class ClientReads
                 RoundsWon = team.Integer("DT_Team.m_iRoundsWon") ?? 0,
                 FlagCaptures = team.Integer("DT_TFTeam.m_nFlagCaptures") ?? 0,
                 Role = team.Integer("DT_TFTeam.m_iRole") ?? 0,
+                Leader = EntityState.Slot(team.Integer("DT_TFTeam.m_hLeader")),
                 Name = team.Text("DT_Team.m_szTeamname") ?? string.Empty,
                 Players = team.TeamPlayers(),
             });
@@ -466,7 +467,8 @@ internal static partial class ClientReads
         {
             Name: SceneUserMessage.PlayerPickupWeapon or SceneUserMessage.MvmAnnouncement or SceneUserMessage.MvmVictory or
                 SceneUserMessage.MvmWaveFailed or SceneUserMessage.MvmServerKickTimeUpdate or SceneUserMessage.VoiceSubtitle or
-                SceneUserMessage.HudArenaNotify or SceneUserMessage.HudNotify or SceneUserMessage.HudNotifyCustom
+                SceneUserMessage.HudArenaNotify or SceneUserMessage.HudNotify or SceneUserMessage.HudNotifyCustom or
+                SceneUserMessage.HudMsg
         } named => new SceneUserMessage(tick, named.UserMessageType, named.Body) { Name = named.Name },
         _ => null,
     };
@@ -524,6 +526,7 @@ internal static partial class ClientReads
             // does not.
             EntityState? gameRules = entities.OfClass(GameRulesClass).FirstOrDefault();
             int? roundState = gameRules?.Integer(RoundStateProperty);
+            EntityState? boss = entities.OfClass("CMonsterResource").FirstOrDefault();
             SceneGameRules rules = new(
                 gameRules?.Integer(MannVsMachineProperty) is > 0,
                 gameRules?.Integer(HalloweenScenarioProperty) ?? 0,
@@ -535,6 +538,9 @@ internal static partial class ClientReads
                 Setup = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInSetup") is > 0,
                 StopWatch = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bStopWatch") is > 0,
                 StopWatchWinner = gameRules?.Integer("DT_TFGameRules.m_bStopWatchWinner") is > 0,
+                BossHealth = (boss?.Integer("DT_MonsterResource.m_iBossHealthPercentageByte") ?? 0) / 255f,
+                BossState = boss?.Integer("DT_MonsterResource.m_iBossState") ?? 0,
+                StopWatchState = gameRules?.Integer("DT_TFGameRules.m_nStopWatchState") ?? 0,
                 StopWatchTimer = entities.OfClass(ObjectiveResourceClass).FirstOrDefault()?.Integer("DT_BaseTeamObjectiveResource.m_iStopWatchTimer") ?? 0,
                 GameType = gameRules?.Integer("DT_TFGameRules.m_nGameType") ?? 0,
                 HudType = gameRules?.Integer("DT_TFGameRules.m_nHudType") ?? 0,

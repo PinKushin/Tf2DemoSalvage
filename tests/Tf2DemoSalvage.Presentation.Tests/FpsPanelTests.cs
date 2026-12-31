@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
@@ -73,6 +74,35 @@ public sealed class FpsPanelTests
         tools.Fps.X.ShouldBe(200 - FpsPanel.PanelWidth);
     }
 
+    /// <summary>
+    /// `CCenterStringLabel` (vgui_centerstringpanel.cpp:110-218, B1309): over the whole width, in the middle of the 0.3 of the height about 0.35 of it, until its
+    /// time is out; and it is there with the frame rate off.
+    /// </summary>
+    [Test]
+    public void CenterPrint_ALineOfTheServers_StandsAboveTheMiddleForItsTime()
+    {
+        Rig tools = Tools();
+        Draw(9f).ShouldBeEmpty();
+        tools.CenterPrint.Print("ab", 15f);
+
+        VguiDrawList list = tools.Draw(Wide, Tall, 0.4, Frame, FpsMeter.Hidden, default, null);
+        tools.CenterPrint.Visible.ShouldBeFalse("nobody asked yet");
+        list.Quads.ShouldBeEmpty();
+
+        Draw(14.9f).Select(static quad => quad.X0).ShouldBe([(Wide / 2f) - 6f, Wide / 2f]);
+        (tools.CenterPrint.Y, tools.CenterPrint.Tall).ShouldBe(((int)((Tall * 0.35) - ((int)(Tall * 0.3) / 2)), (int)(Tall * 0.3)));
+        Draw(15f).ShouldBeEmpty();
+        tools.CenterPrint.Print("ab", 25f);
+        tools.CenterPrint.Print(null, 0f);
+        Draw(16f).ShouldBeEmpty();
+
+        IReadOnlyList<VguiQuad> Draw(float now)
+        {
+            tools.CenterPrint.Think(now);
+            return tools.Draw(Wide, Tall, 0.4, Frame, FpsMeter.Hidden, default, null).Quads;
+        }
+    }
+
     private static PositionReadout Somewhere => new(PositionReadout.View, (1802f, -679f, 373f), (0f, 90f, 0f), default, default, 0f);
 
     /// <summary>Past the first frame (which the meter never draws) and past the first tick.</summary>
@@ -104,6 +134,7 @@ public sealed class FpsPanelTests
             {
                 Fonts
                 {
+                    "Trebuchet24" { "1" { "name" "Trebuchet MS" "tall" "24" "weight" "900" } }
                     "DefaultFixedOutline" { "1" { "name" "Lucida Console" "tall" "10" "weight" "0" "outline" "1" } }
                 }
             }
@@ -118,6 +149,8 @@ public sealed class FpsPanelTests
     private sealed class Rig(VguiSurfaceHost host, VguiTools tools)
     {
         public FpsPanel Fps => tools.Fps;
+
+        public TfCenterPrint CenterPrint => tools.CenterPrint;
 
         public VguiDrawList Draw(int wide, int tall, double realtime, double frameSeconds, int mode, PositionReadout position, string? mapName)
         {

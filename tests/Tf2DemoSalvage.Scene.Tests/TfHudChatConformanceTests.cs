@@ -183,9 +183,15 @@ public sealed class TfHudChatConformanceTests
     {
         TfHudChat chat = Built();
 
-        chat.HandleUserMessage(Message(SceneUserMessage.TextMsg, [4], "centre", string.Empty, string.Empty, string.Empty, string.Empty), State());
+        List<(string? Text, float Until)> printed = [];
+        chat.CenterPrint = (text, until) => printed.Add((text, until));
+        HudState state = State() with { CurTime = 10f };
+
+        chat.HandleUserMessage(Message(SceneUserMessage.TextMsg, [4], "#game_joined", "Blue\n", string.Empty, string.Empty, string.Empty), state);
+        chat.HandleUserMessage(Message(SceneUserMessage.TextMsg, [2], "for the console", string.Empty, string.Empty, string.Empty, string.Empty), state);
 
         chat.History.Text.ShouldBe(string.Empty);
+        printed.ShouldBe([("Blue joined", 15f)]);
     }
 
     [Test]

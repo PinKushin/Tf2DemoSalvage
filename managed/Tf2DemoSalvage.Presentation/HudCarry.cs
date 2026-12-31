@@ -82,8 +82,23 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     /// <summary>The same of arena's (<see cref="TfArenaWinPanel"/>, B1309).</summary>
     public SceneGameEvent? ArenaWinPanel { get; private set; }
 
+    /// <summary>
+    /// Why the last sudden death began and when, told of for 15 seconds (<see cref="TfHudStalemate"/>, B1309). One who joins, or whose recording begins, in the middle
+    /// of it is told by his own client, as the rules are made (teamplayroundbased_gamerules.cpp:3749-3760).
+    /// </summary>
+    public (int Reason, float At)? Stalemate { get; private set; }
+
+    /// <summary>The name of the last event of waiting for players, which lasts as long as nobody comes (<see cref="TfWaitingForPlayersPanel"/>, B1309).</summary>
+    public string? Waiting { get; private set; }
+
+    /// <summary>Whether the rules have been made.</summary>
+    private bool _ruled;
+
     /// <summary>The last notice the server sent the recorder, and when: one stands for 20 seconds, longer than the HUD's reach (<see cref="TfHudNotificationPanel"/>, B1309).</summary>
     public (SceneUserMessage Message, float At)? Notice { get; private set; }
+
+    /// <summary>What a server's words on the screen have up: a line stands for as long as it likes (<see cref="TfHudMessage"/>, B1309).</summary>
+    public HudMessageSlots Words { get; } = new();
 
     /// <summary>
     /// What Mann vs. Machine's status holds of what it heard (B1235): a wave's summary stands for 16 seconds, longer than the HUD's reach, and the server's
@@ -146,6 +161,12 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         HudState state = HudStates.WithoutPlayers(host);
         TfMannVsMachineHeard mannVsMachine = MannVsMachine;
 
+        if (!_ruled && state.Rules.Present)
+        {
+            _ruled = true;
+            Stalemate = state.RoundState == HudState.RoundStateStalemate ? (0, state.CurTime) : null;
+        }
+
         // What earlier frames heard is still held for the HUD's reach.
         int fresh = events.Count;
 
@@ -171,6 +192,9 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
                 WinPanel = events[at].Name == TfWinPanel.Opens ? events[at] : null;
             }
 
+            Waiting = TfWaitingForPlayersPanel.ListensFor.Contains(events[at].Name) ? events[at].Name : Waiting;
+            Stalemate = events[at].Name == TfHudStalemate.Opens ? (events[at].GetInt("reason"), events[at].World?.CurTime ?? state.CurTime) : Stalemate;
+
             if (TfArenaWinPanel.ListensFor.Contains(events[at].Name))
             {
                 ArenaWinPanel = events[at].Name == TfArenaWinPanel.Opens ? events[at] : null;
@@ -188,6 +212,7 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         }
 
         HearMessages(host.HudHeard.Messages, state, ref mannVsMachine);
+        Words.Step(state.CurTime);
 
         // Only Mann vs. Machine's rules have a wave (`ClientReads.ReadFrame`).
         mannVsMachine.On(state.Wave);
@@ -231,6 +256,10 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
             if (messages[at].Name is SceneUserMessage.HudNotify or SceneUserMessage.HudNotifyCustom)
             {
                 Notice = (messages[at], state.CurTime);
+            }
+            else if (messages[at].Name is SceneUserMessage.HudMsg)
+            {
+                Words.Hear(messages[at].Body.Span, state.CurTime);
             }
 
             mannVsMachine.Hear(messages[at], state.Wave, state.CurTime);

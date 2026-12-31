@@ -51,6 +51,9 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
     /// <summary>`HudNotifyCustom`: a map's text, an icon's name and a team's number (tf_gamerules.cpp:18675), B1309.</summary>
     public const string HudNotifyCustom = "HudNotifyCustom";
 
+    /// <summary>`HudMsg`: words a server or a map writes on the screen, with where, in what colors and for how long (util.cpp's `UTIL_HudMessage`), B1309.</summary>
+    public const string HudMsg = "HudMsg";
+
     /// <summary>What a `Damage` says; null for any other.</summary>
     public SceneDamage? Damage { get; init; }
 

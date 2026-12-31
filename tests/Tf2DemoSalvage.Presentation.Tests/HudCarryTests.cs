@@ -392,6 +392,112 @@ public sealed class HudCarryTests
     }
 
     /// <summary>
+    /// A sudden death is carried likewise (B1309): up at 1200 for one told of at 300, gone at 1400 and not there before; and a HUD that plays on hears of it. That the
+    /// server waits for players, told of at 300 too, is up at 1400 still, for nothing ended it.
+    /// </summary>
+    [Test]
+    public void Stalemate_AHostLandedByASeek_IsTheOnePlayingThereHasUp()
+    {
+        using DemoPlayback sought = Playback(PovDemo(
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 300, new NetTickMessage(300, 0, 0),
+                new GameEventListMessage(
+                [
+                    new GameEventDefinition(1, TfHudStalemate.Opens, [new("reason", GameEventValueType.Byte)]), new GameEventDefinition(2, "teamplay_waiting_begins", []),
+                ]),
+                new GameEventMessage(1, TfHudStalemate.Opens, new Dictionary<string, object?> { ["reason"] = (byte)1 }),
+                new GameEventMessage(2, "teamplay_waiting_begins", new Dictionary<string, object?>())),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900)));
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
+
+        (Landed(1200), Landed(1400), Landed(200)).ShouldBe((true, false, false));
+        VguiHud.ListensFor.ShouldContain(TfHudStalemate.Opens);
+
+        Landed(310).ShouldBeTrue();
+        SceneGameEvent told = sought.Host.HudHeard.Events.Single(static fired => fired.Name == TfHudStalemate.Opens);
+        Landed(200).ShouldBeFalse();
+        hud.WaitingForPlayers.Visible.ShouldBeFalse();
+        Landed(1400).ShouldBeFalse();
+        hud.WaitingForPlayers.Visible.ShouldBeTrue();
+        told = told with { World = told.World! with { CurTime = sought.Host.CurTime } };
+        Frame(HudEventFeed.ResolveFrame([told, told with { Name = "teamplay_waiting_ends" }], string.Empty), reset: false);
+        Frame(null, reset: false);
+        (hud.Stalemate.Visible, hud.WaitingForPlayers.Visible).ShouldBe((true, false));
+        VguiHud.ListensFor.IsSupersetOf(TfWaitingForPlayersPanel.ListensFor).ShouldBeTrue();
+
+        bool Landed(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            Frame(null, reset: true);
+            return hud.Stalemate.Visible;
+        }
+
+        void Frame(IReadOnlyList<HudGameEvent>? fired, bool reset)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(new HudState(true, true, 0, 100, true, 100, 150, sought.Host.CurTime, 2, LocalIndex: 1), fired, reset);
+        }
+    }
+
+    /// <summary>
+    /// A recording that begins in the middle of a sudden death is told of it by its own client, as of one who joined then (teamplayroundbased_gamerules.cpp:3749-3760);
+    /// one that begins in another state is not.
+    /// </summary>
+    /// <param name="round">The state of the round as the recording begins.</param>
+    /// <param name="told">Whether it is told.</param>
+    [TestCase(HudState.RoundStateStalemate, true)]
+    [TestCase(HudState.RoundStateRunning, false)]
+    public void Stalemate_ARecordingThatBeginsInOne_IsToldAtOnce(int round, bool told)
+    {
+        using DemoPlayback played = Playback(SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, (round, 0, -1), alwaysLoser: false, new SyntheticPlayer.GestureSnapshot(100, 0f, 0), new SyntheticPlayer.GestureSnapshot(101, 0f, 0)));
+        played.AdvanceTo(100, jumped: false).ShouldBeTrue();
+        float at = played.Host.CurTime;
+        played.AdvanceTo(101, jumped: false).ShouldBeTrue();
+
+        Carry(played).Stalemate.ShouldBe(told ? (0, at) : null);
+    }
+
+    /// <summary>
+    /// A server's words on the screen are carried likewise (B1309): said at 300 for 20 seconds, they are up at 1500 and once alone at 300 itself, whose own message the
+    /// carry has heard; not at 1700 nor before; and a HUD that plays on hears them. The line in the middle of the screen goes with a seek.
+    /// </summary>
+    [Test]
+    public void Words_AHostLandedByASeek_AreTheOnesPlayingThereHasUp()
+    {
+        byte[] body = [0, .. new byte[25], .. BitConverter.GetBytes(20f), .. BitConverter.GetBytes(0f), (byte)'a', 0];
+        using DemoPlayback sought = Playback(PovDemo(
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 300, new NetTickMessage(300, 0, 0), new UserMessage(21, SceneUserMessage.HudMsg, body.Length * 8, Body: body)),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900)));
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
+        int cleared = 0;
+        hud.Chat.CenterPrint = (text, _) => cleared += text is null ? 1 : 0;
+
+        (Landed(1700), Landed(1500), Landed(300), Landed(200)).ShouldBe((0, 1, 1, 0));
+        cleared.ShouldBe(4);
+        Frame(reset: false);
+        hud.Message.Slots.Up.Count().ShouldBe(1);
+
+        int Landed(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            Frame(reset: true, tick == 300);
+            hud.Message.Visible.ShouldBe(hud.Message.Slots.Any);
+            return hud.Message.Slots.Up.Count();
+        }
+
+        void Frame(bool reset, bool told = true)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(
+                new HudState(true, true, 0, 100, true, 100, 150, sought.Host.CurTime, 2, LocalIndex: 1), reset: reset,
+                userMessages: told ? [new SceneUserMessage(300, 27, body) { Name = SceneUserMessage.HudMsg }] : []);
+        }
+    }
+
+    /// <summary>
     /// Arena's panel is carried likewise (B1309): a HUD landed at 700, six seconds after the round, has it up with its sides changed and without a sound, one
     /// at 1840 has none; and a HUD that plays on hears what arena's own message and event say.
     /// </summary>
