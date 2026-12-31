@@ -1421,6 +1421,35 @@ public sealed class BurstEffectsStepTests
         }
     }
 
+    /// <summary>B1310: a Short Circuit's beam ends each frame where its line did, moved with who holds it (`tf_weapon_mechanical_arm.cpp:396-402`).</summary>
+    [Test]
+    public void StepOver_AShortCircuitsBeam_EndsWhereItsLineDid()
+    {
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true) { LocalPlayer = Soldier, ShotLines = static _ => static (_, _, _) => (new Vector3(100f, 0f, 0f), false) };
+        ClientEntity him = entities.Create(Soldier);
+        him.PlayerLocal = him.PlayerLocal with { Buttons = 1 };
+        (him.IsPlayer, him.ActiveWeapon) = (true, Scout);
+        ClientEntity arm = entities.Create(Scout);
+        (arm.WeaponOwner, arm.Held) = (Soldier, ClientHeldEffects.For("CTFMechanicalArm"));
+        arm.Held!.DataChanged(entities, arm, 1f);
+        feeds.Dispatches.Create(Scout, "rocketjump_smoke", 4, 2, 100, whoeverWatches: true, laser: default((float, float, float)));
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Numbered[(Scout, 2)] = ParticleControlPoint.Unoriented(new Vector3(0f, 0f, 30f));
+
+        End(100).ShouldBe(new Vector3(100f, 0f, 0f));
+        him.Origin[1] += 7f;
+        End(101).ShouldBe(new Vector3(100f, 7f, 0f));
+
+        Vector3 End(int tick)
+        {
+            entities.PerformThinkFunctions(1f);
+            bursts.StepOver(Frame(Timeline(), tick) with { Effects = feeds, Entities = entities }, World());
+
+            return bursts.Bursts.ShouldHaveSingleItem().Points.ShouldNotBeNull().Single(static one => one.Point == 1).At.At;
+        }
+    }
+
     /// <summary>
     /// B1102: a robot's eye has its color at control point 1 (`c_tf_player.cpp:10636`), and one put out is gone with its particles
     /// (`StopParticlesNamed( …, bForceRemoveInstantly )`, `particle_property.cpp:373-383`), where one that is stopped lives them out.

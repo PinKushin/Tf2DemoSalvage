@@ -215,6 +215,9 @@ public sealed partial class WeaponPacketsConformanceTests
             Update((Weapons, "m_hExtraWearable", Worn | (Serial << 11)));
         }
 
+        /// <summary>An update of the weapon that says nothing of its effects.</summary>
+        public void Tell() => Update((Weapons, "m_nKillComboCount", 0));
+
         public void Leave() => Apply(new DecodedEntity(Weapon, 2, Serial, EntityUpdateType.Leave, []));
 
         private void Apply(params DecodedEntity[] entities)

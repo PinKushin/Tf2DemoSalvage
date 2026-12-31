@@ -3072,10 +3072,11 @@ public sealed class BurstEffects
                 colors[0] = (colors[0].Point, ParticleControlPoint.Unoriented(new Vector3(eyes.X, eyes.Y, eyes.Z)));
             }
 
-            // `C_ObjectSentrygun::ClientThink` moves the end of the beam it holds (B1310).
-            if (dispatch.Laser is not null && stopped is null && asked.Colours is { } beam && _frame.Entities?.Get(dispatch.Entity)?.Sentry is { } sentry)
+            // `C_ObjectSentrygun::ClientThink` moves the end of the beam it holds, and a Short Circuit's follows who holds it (B1310).
+            if (dispatch.Laser is not null && stopped is null && asked.Colours is { } beam && _frame.Entities?.Get(dispatch.Entity) is { } shines &&
+                (shines.Sentry?.LaserEnd ?? shines.Held?.BeamEnd) is { } end)
             {
-                beam[0] = (beam[0].Point, ParticleControlPoint.Unoriented(sentry.LaserEnd));
+                beam[0] = (beam[0].Point, ParticleControlPoint.Unoriented(end));
             }
 
             AddParticleEffect(walk.Keys + index, dispatch, names, systems, stopped, asked);

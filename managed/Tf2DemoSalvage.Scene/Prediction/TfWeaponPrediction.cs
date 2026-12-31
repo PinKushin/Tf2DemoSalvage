@@ -655,9 +655,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 || (_flame && OnWeapon("mod_flamethrower_spinup_time", 0f) > 0f)
                 // `ubercharge_ammo` makes the syringe gun's ammo the medigun's charge (`tf_weapon_syringegun.cpp:83-122`).
                 || (_className == "CTFSyringeGun" && OnWeapon("ubercharge_ammo", 0f) > 0f)
-                // A flare gun's lit `m_flChargeBeginTime`, received and not predicted (`tf_weapon_flaregun.cpp:28-35`), stops
-                // its attack and its frame stops the charge (`:115-142`, `:248-276`). Only the Manmelter's secondary lights it.
-                || (_className is "CTFFlareGun" or "CTFFlareGun_Revenge" && _chargeBegan > 0f)
                 // The Gas Passer's `CanAttack` asks for a full secondary item charge meter (`tf_weapon_jar_gas.cpp:278-290`),
                 // which the prediction does not hold; only an attack asks it.
                 || (_className == "CTFJarGas" && (_buttons.Buttons & (InAttack | InAttack2)) != 0)
@@ -733,6 +730,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 else if (_grenade && !_refused)
                 {
                     GrenadePostFrame();
+                }
+                else if (_className is "CTFFlareGun" or "CTFFlareGun_Revenge" && _chargeBegan > 0f && !_refused && (_buttons.Buttons & InAttack2) == 0)
+                {
+                    // `CTFFlareGun::ItemPostFrame` after the base's (`tf_weapon_flaregun.cpp:248-266`). While it pulls, `ChargePostFrame` puts out a
+                    // friend, which is the server's to tell.
+                    _chargeBegan = 0f;
+                    _viewModelSends.Add(() => _weapon.Held?.Pull(_list, _weapon, on: false));
                 }
             }
 
@@ -1069,6 +1073,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
                     else if (_sent.NextSecondaryAttack <= _now && CanAttack())
                     {
+                        // "so they have some kind of visual feedback that something happened" (`:295-299`).
+                        if (_firstTime)
+                        {
+                            _viewModelSends.Add(() => _list.CreateFollowing(_weapon, HitscanTracers.SniperFizzle, "muzzle"));
+                        }
+
                         SendWeaponAnim("ACT_VM_PRIMARYATTACK");
                         _sent.NextPrimaryAttack = _sent.NextSecondaryAttack = _now + MechanicalArmShockDelay;
                     }
@@ -1275,6 +1285,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         // `CTFRevolver::PrimaryAttack` after the shot (`tf_weapon_revolver.cpp:143-155`): `last_shot_crits`, which no
                         // shipped item has, adds or removes `TF_COND_CRITBOOSTED` by the clip.
                         Refuse();
+                    }
+                    else if (_className is "CTFFlareGun" or "CTFFlareGun_Revenge" && _chargeBegan > 0f)
+                    {
+                        // `CTFFlareGun::PrimaryAttack` returns while a Manmelter pulls (`tf_weapon_flaregun.cpp:122-123`).
                     }
                     else if (UnderWater && _className is "CTFFlareGun" or "CTFFlareGun_Revenge")
                     {
@@ -1560,7 +1574,18 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
                     return;
                 case "CTFFlareGun_Revenge":
-                    Refuse();
+                    // `tf_weapon_flaregun.cpp:494-516`: it pulls until he lets go.
+                    if (_sent.NextSecondaryAttack <= _now)
+                    {
+                        if (_chargeBegan is 0f)
+                        {
+                            _chargeBegan = _now;
+                            _viewModelSends.Add(() => _weapon.Held?.Pull(_list, _weapon, on: true));
+                        }
+
+                        _sent.NextSecondaryAttack = _now + NextSecondaryAttackDelay;
+                    }
+
                     return;
                 default:
                     if (!_local.InAttack2 && DoClassSpecialSkill())
@@ -1609,7 +1634,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             if (!CanAttack())
             {
-                _sent.DetonateTime = 0f;
+                ResetDetonateTime();
                 return;
             }
 
@@ -1624,6 +1649,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 SendWeaponAnim("ACT_VM_PULLBACK");
                 Charge(stops: false);
             }
+            else
+            {
+                _viewModelSends.Add(() => _weapon.Held?.LightFuse(_list, _weapon, lit: true));
+            }
+        }
+
+        /// <summary>`ResetDetonateTime` (`tf_weapon_grenadelauncher.cpp:549-556`).</summary>
+        private void ResetDetonateTime()
+        {
+            _sent.DetonateTime = 0f;
+            _viewModelSends.Add(() => _weapon.Held?.LightFuse(_list, _weapon, lit: false));
         }
 
         /// <summary>
@@ -1843,7 +1879,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 _sent.ReloadMode = ReloadStart;
             }
 
-            _sent.DetonateTime = 0f;
+            ResetDetonateTime();
             Charge(stops: true);
             UpgradedShootSound();
         }

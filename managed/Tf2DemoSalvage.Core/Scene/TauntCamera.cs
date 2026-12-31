@@ -616,7 +616,7 @@ public sealed class TauntCamera
         maximum < minimum ? maximum : MathF.Min(MathF.Max(value, minimum), maximum);
 
     /// <summary>`AngleVectors`: `AngleMatrix`'s columns, its second the left.</summary>
-    private static (Vector3 Forward, Vector3 Right, Vector3 Up) AngleVectors(float pitch, float yaw, float roll)
+    internal static (Vector3 Forward, Vector3 Right, Vector3 Up) AngleVectors(float pitch, float yaw, float roll)
     {
         Span<float> m = stackalloc float[ValveMatrix.Length];
         ValveMatrix.AngleMatrix(pitch, yaw, roll, m);

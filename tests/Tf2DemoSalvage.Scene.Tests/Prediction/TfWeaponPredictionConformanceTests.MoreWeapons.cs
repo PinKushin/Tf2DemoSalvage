@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Text;
@@ -675,6 +676,90 @@ public sealed partial class TfWeaponPredictionConformanceTests
         prediction.Run(list, Command(13f, InAttack), firstTime: true);
         (weapon.ChargedShot, weapon.ChargeEffect).ShouldBe((false, 1));
     }
+
+    /// <summary>
+    /// The Manmelter's pull (`tf_weapon_flaregun.cpp:494-516`, `:248-266`, `:122-123`): attack2 begins it once and holds it, a command run again too; it does
+    /// not shoot meanwhile; let go, it ends, and he shoots.
+    /// </summary>
+    [Test]
+    public void Run_AManmeltersAttack2_PullsUntilItIsLetGo()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFFlareGun_Revenge", reloadsSingly: false, clip: 1);
+        (player.IsPlayer, player.PlayerClass) = (true, 7);
+        weapon.Weapon = weapon.Weapon with { Energy = 20f };
+        weapon.Held = ClientHeldEffects.For("CTFFlareGun_Revenge");
+        TfWeaponPrediction prediction = Prediction();
+        (string?, bool)[] pulls = [("drg_manmelter_vacuum", false), ("drg_manmelter_vacuum", false)];
+
+        prediction.Run(list, Command(10f, InAttack2), firstTime: true);
+        (weapon.ChargeBegan, weapon.Weapon.NextSecondaryAttack).ShouldBe((10f, 10.5f));
+        Effects(list).ShouldBe(pulls);
+
+        weapon.Weapon = weapon.Weapon with { NextSecondaryAttack = 0f };
+        prediction.Run(list, Command(10f, InAttack2), firstTime: false);
+        prediction.Run(list, Command(11f, InAttack | InAttack2), firstTime: true);
+        // The press alone sets it to now (`basecombatweapon_shared.cpp:1782-1785`); a shot would make it two seconds more.
+        (weapon.ChargeBegan, weapon.Weapon.NextPrimaryAttack).ShouldBe((10f, 11f));
+        Effects(list).ShouldBe(pulls);
+
+        prediction.Run(list, Command(12f, 0), firstTime: true);
+        weapon.ChargeBegan.ShouldBe(0f);
+        Effects(list).ShouldBe([.. pulls.Select(static pull => pull with { Item2 = true })]);
+
+        prediction.Run(list, Command(13f, InAttack), firstTime: true);
+        weapon.Weapon.NextPrimaryAttack.ShouldBe(15f);
+    }
+
+    /// <summary>
+    /// The Loose Cannon's fuse (`tf_weapon_grenadelauncher.cpp:182-214`): lit by one press, shown from the next command he holds it; out as the ball goes,
+    /// and as he may not attack.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Run_ALooseCannonHeld_ShowsItsFuseUntilItIsOut(bool cloaks)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFCannon", reloadsSingly: true, clip: 4);
+        weapon.Held = ClientHeldEffects.For("CTFCannon");
+        TfWeaponPrediction prediction = new(Scripts(), OwnAttribute(player, "grenade_launcher_mortar_mode", 1f), items: null);
+
+        prediction.Run(list, Command(10f, InAttack), firstTime: true);
+        Effects(list).ShouldBeEmpty("the press alone");
+
+        prediction.Run(list, Command(10.1f, InAttack), firstTime: true);
+        prediction.Run(list, Command(10.1f, InAttack), firstTime: false);
+        Effects(list).ShouldBe([
+            ("loose_cannon_sparks", false), ("loose_cannon_sparks", false), ("loose_cannon_buildup_smoke3", false), ("loose_cannon_buildup_smoke3", false),
+        ]);
+
+        player.Conditions = cloaks ? new PlayerConditions(1 << PlayerConditions.Stealthed, 0, 0, 0, 0) : default;
+        prediction.Run(list, Command(10.2f, cloaks ? InAttack : 0), firstTime: true);
+
+        Effects(list).Count.ShouldBe(4);
+        Effects(list).ShouldAllBe(static made => made.Stopped);
+        weapon.Weapon.Clip1.ShouldBe(cloaks ? 4 : 3);
+    }
+
+    /// <summary>The Short Circuit's orb fizzles at the muzzle, "some kind of visual feedback" (`tf_weapon_mechanical_arm.cpp:295-299`), and its shock does not.</summary>
+    [TestCase(InAttack2, true, 1)]
+    [TestCase(InAttack2, false, 0)]
+    [TestCase(InAttack, true, 0)]
+    public void Run_AShortCircuitsOrb_FizzlesAtTheMuzzle(int buttons, bool firstTime, int fizzles)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFMechanicalArm", reloadsSingly: false, clip: -1, ammo: 0);
+        player.PlayerClass = ClassEngineer;
+        AmmoCounts counts = default;
+        counts[TfWeaponData.AmmoMetal] = 200;
+        player.PlayerNetworked = player.PlayerNetworked with { Ammo = counts };
+        weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = TfWeaponData.AmmoMetal };
+        weapon.Model = new ModelFacts([], StaticProp: false, SequenceLoops: null) { LookupAttachment = static name => name == "muzzle" ? 1 : 0 };
+
+        Prediction().Run(list, Command(10f, buttons), firstTime);
+
+        Effects(list).Count(static made => made.System == HitscanTracers.SniperFizzle).ShouldBe(fizzles);
+    }
+
+    private static List<(string? System, bool Stopped)> Effects(ClientEntityList list) =>
+        [.. list.Particles.Created.Zip(list.Particles.CreatedStops, static (made, stopped) => (made.System, stopped is not null))];
 
     /// <summary>
     /// `Holster` on his client (`tf_weapon_compound_bow.cpp:370-384`, `tf_weapon_sniperrifle.cpp:1981-1986`, `tf_weapon_particle_cannon.cpp:97-122`): the arrow
