@@ -270,6 +270,29 @@ public sealed class TfHudRobotDestructionConformanceTests
         }
     }
 
+    /// <remarks>
+    /// `ReinitializeEverything` (:360) deletes the panels the constructor made and makes them again under the same names. The
+    /// build group holds `PHandle`s, which a deleted panel leaves null (BuildGroup.cpp:1254), so the layout reaches the new
+    /// ones (B1347).
+    /// </remarks>
+    [Test]
+    public void ApplySchemeSettings_WithTheLogicsLayout_PlacesTheScoreBarMadeAnew()
+    {
+        const string Layout = """
+            "Layout" { "ScoreContainer" { "xpos" "10" "ypos" "20" "wide" "400" "tall" "120"
+                "ProgressBarContainer" { "wide" "300" "tall" "60" } } }
+            """;
+        HudViewport viewport = new() { Wide = 640, Tall = 480, Context = Context() with { Read = _ => System.Text.Encoding.UTF8.GetBytes(Layout) } };
+        TfHudRobotDestruction panel = new(viewport, "ObjectiveStatusRobotDestruction") { Proportional = false };
+        HudState state = Playing() with { RobotDestruction = new SceneRobotDestruction(false, 300, 0, 0, 0, 0, 0f, 0f, 45f, "a.res", 0f, []) };
+
+        viewport.SetState(state);
+        panel.Tick(state);
+
+        VguiPanel score = panel.FindChildByName("ScoreContainer").ShouldNotBeNull();
+        (score.X, score.Y, score.Wide, score.Tall, panel.ProgressBarsContainer.Wide, panel.ProgressBarsContainer.Tall).ShouldBe((10, 20, 400, 120, 300, 60));
+    }
+
     /// <remarks>`SetProgress` (:1139) puts the bar on the tick list, which steps it every frame by `curtime`.</remarks>
     [Test]
     public void OnTick_BarAfterSetProgress_ApproachesByServerTime()

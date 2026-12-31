@@ -320,8 +320,19 @@ public class VguiPanel
     /// <summary>`SetAutoResize`'s offsets: pinned X and Y, unpinned X and Y.</summary>
     public (int PinnedX, int PinnedY, int UnpinnedX, int UnpinnedY) AutoResizeOffsets { get; private set; }
 
-    /// <summary>`Panel::_buildGroup`: the group this panel is registered in, which `EditablePanel::OnChildAdded` sets.</summary>
-    internal VguiBuildGroup? BuildGroup { get; set; }
+    /// <summary>Whether `delete` ran on this panel: a `PHandle` to it, as every build group holds, is null (BuildGroup.cpp:1254).</summary>
+    internal bool Deleted { get; private set; }
+
+    /// <summary>`~Panel`: this panel and its children deleted.</summary>
+    internal void MarkDeleted()
+    {
+        Deleted = true;
+
+        foreach (VguiPanel child in _children)
+        {
+            child.MarkDeleted();
+        }
+    }
 
     /// <summary>`SetParent`: moves the panel, inherits the parent's proportionality, and joins its build group.</summary>
     /// <param name="parent">The new parent, or null.</param>

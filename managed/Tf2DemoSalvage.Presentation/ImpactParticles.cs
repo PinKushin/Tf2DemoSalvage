@@ -230,6 +230,7 @@ public sealed class ImpactParticles
         _smokeCells.Clear();
         _steamLight.Clear();
         _snowfall.Clear();
+        _passtime.Clear();
         _snowedTo = null;
     }
 
@@ -344,7 +345,11 @@ public sealed class ImpactParticles
         StepSplashes(frame.Tick);
         StepDissolves(frame.Tick);
         StepSnow();
+        _passtime.Step(frame, map?.Level);
     }
+
+    /// <summary>Pass Time's marks (B1349).</summary>
+    private readonly PasstimeMarks _passtime = new();
 
     /// <summary>The impact effects' quads added to the frame's particle batches, one per material.</summary>
     /// <param name="batches">The frame's particle batches so far.</param>
@@ -603,6 +608,16 @@ public sealed class ImpactParticles
                 {
                     into.Add(text, entity.AbsOrigin, entity.AbsAngles, right, up, _frame.Host.CurTime, entities.ClientConVars, sees, place);
                 }
+                else if (entity is { IsFlagReturnIcon: true, IsDormant: false })
+                {
+                    if (FlagOf(_frame.Host, entity) is { } flag)
+                    {
+                        (float x, float y, float z) = entity.AbsOrigin;
+
+                        into.Add(
+                            flag, _frame.Host.Frame?.RoundState, new Vector3(x, y, z), right, up, _frame.Host.CurTime, entities.ClientConVars, sees, place);
+                    }
+                }
                 else if (entity.SmokeVolume is { } volume)
                 {
                     (float x, float y, float z) = entity.AbsOrigin;
@@ -613,11 +628,29 @@ public sealed class ImpactParticles
         }
 
         into.Add(_snowfall.Effect, eye, forward, right, up, sees, place, clientEffects, singletons);
+        into.Add(_passtime.Effect, eye, forward, right, up, sees, place, clientEffects, singletons);
 
         if (clientEffects)
         {
             AddTracerLines(into, eye, forward, halfWidth);
         }
+    }
+
+    /// <summary>`dynamic_cast&lt; CCaptureFlag * &gt;( GetOwnerEntity() )` of a ring over a dropped flag (B1351).</summary>
+    private static SceneFlag? FlagOf(DemoHost host, ClientEntity ring)
+    {
+        if (host.OwnerEntityOf(ring.Index) is { } owner && host.Frame?.Flags is { } known)
+        {
+            foreach (SceneFlag flag in known.Flags)
+            {
+                if (flag.EntityIndex == owner)
+                {
+                    return flag;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Each smoke volume's cells, by its entity and when that was made: the map's, so worked out once (B990).</summary>

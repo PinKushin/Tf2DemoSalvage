@@ -66,7 +66,7 @@ public readonly record struct BspStaticProp(
 /// </summary>
 /// <remarks>
 /// **These are why a correctly decoded map still has holes in it.** A displacement painted with
-/// <c>tools/toolsinvisibledisplacement</c> is collision-only terrain the engine never draws, and
+/// <c>tools/toolsinvisibledisplacement</c> is terrain to walk on whose texture is clear, and
 /// what a player actually sees standing there is a static prop placed on top of it — the small rock
 /// at cp_process mid being the case that named this. Skipping the tool material without drawing the
 /// props leaves exactly that shape of hole, which is what the fuzzy black patches were.

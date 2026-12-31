@@ -90,6 +90,28 @@ public sealed class TfFloatingHealthIconConformanceTests
         0f, 0f, 0f, 1f,
     ];
 
+    /// <remarks>
+    /// `IsHealthBarVisible` is true for a robot destruction robot of either team (tf_robot_destruction_robot.h:295), and
+    /// `IsValidIDTarget` still answers false for it, so it has a health bar and no name: 0 + 82 + 10 − 30 up is clip y 0.62, HUD y 91 (B1348).
+    /// </remarks>
+    [TestCase(2)]
+    [TestCase(3)]
+    public void Think_ARobotUnderTheCrosshair_ShowsItsHealthAndNoName(int team)
+    {
+        (TfMainTargetId id, HudViewport viewport) = Built();
+        HudState state = Playing(realTime: 0f) with
+        {
+            IdTarget = 70,
+            IdEntities = [new SceneIdEntity(70, SceneIdEntityKind.Robot) { Team = team, Health = 75, MaxHealth = 300, HealthBarHeight = -30f, Position = (0f, 0f, 0f) }],
+        };
+
+        viewport.Think(state);
+        viewport.Think(state with { RealTime = 0.1f, CurTime = 1.1f });
+
+        TfFloatingHealthIcon icon = (TfFloatingHealthIcon)viewport.FindChildByName("HealthIcon")!;
+        (icon.Visible, icon.TargetHealth.HealthImage.Health, icon.X, icon.Y, id.Visible).ShouldBe((true, 0.25f, 256, 91 - 128, false));
+    }
+
     private static HudState Playing(float realTime) =>
         new(true, true, 0, 100, true, CurTime: realTime + 1f, RealTime: realTime, Team: 2, ObserverMode: ObserverModes.None, LocalIndex: 1,
             PlayerClass: 3, IdTarget: 2, WorldToScreen: WorldToScreen,

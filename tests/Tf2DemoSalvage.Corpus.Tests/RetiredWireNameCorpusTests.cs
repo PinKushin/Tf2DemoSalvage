@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Schema;
@@ -27,7 +29,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// "what did the 2007 client's own schema declare", and a synthetic fixture cannot answer it — it
 /// would only restate what the fixture's author believed. Only these files know.
 /// </remarks>
-public sealed class RetiredWireNameCorpusTests
+public sealed partial class RetiredWireNameCorpusTests
 {
     /// <summary>The property, and the table the era clients declare it in.</summary>
     private const string Property = "m_flModelWidthScale";
@@ -87,6 +89,88 @@ public sealed class RetiredWireNameCorpusTests
                 $"{name} is 2013 or later and its client had stopped sending {Property}");
         }
     }
+
+    /// <summary>Names today's TF2 no longer sends, each beside the one that took its place where the code asks for it.</summary>
+    private static readonly string[] OldClientsOnly =
+    [
+        "DT_TFPlayer.m_flLastDamageTime", // c_tf_player.cpp:3804, "Renamed"
+        "DT_ObjectSentrygun.m_bShielded",
+        "DT_TFWeaponBottle.m_bBroken",
+        "DT_BaseCombatCharacter.m_iTeamNum",
+        "DT_TFPlayerScoringDataExclusive.m_iHealth",
+        "DT_TFPlayerShared.m_bAirDash", // today `m_iAirDash`
+        "DT_TFRagdoll.m_iPlayerIndex", // today `m_hPlayer`
+    ];
+
+    /// <summary>
+    /// Every `"DT_x.m_y"` written in the source is declared so by today's TF2, but for the old clients' own. `SendTableConformanceTests` asks it of the
+    /// decoder's list alone, and `m_bMultipleTrains`, asked of the wrong table elsewhere, was false in every payload race (B1354).
+    /// </summary>
+    [Test]
+    public void Source_EveryWireName_IsInTodaysSchema()
+    {
+        DirectoryInfo root = new(TestContext.CurrentContext.TestDirectory);
+
+        while (!File.Exists(Path.Combine(root.FullName, "Tf2DemoSalvage.slnx")))
+        {
+            root = root.Parent ?? throw new InvalidOperationException("no repository root above the test directory");
+        }
+
+        // An array's or a vector's own elements are named after it: `m_vecVelocity` for `m_vecVelocity[0]`.
+        HashSet<string> declared =
+        [
+            .. SchemaOf("tf2-live-build11138802-spec-pov-cp_granary").Tables
+                .SelectMany(table => table.Properties.Select(property => $"{table.Name}.{property.Name.Split('[')[0]}")),
+        ];
+
+        // And a struct's own name, onto which its members' are put: `m_fog` for `m_fog.enable`.
+        declared.UnionWith([.. declared.Select(static name => string.Join('.', name.Split('.')[..^1]))]);
+
+        string separator = Path.DirectorySeparatorChar.ToString();
+        string[] named =
+        [
+            .. Directory.EnumerateFiles(Path.Combine(root.FullName, "managed"), "*.cs", SearchOption.AllDirectories)
+                .Where(path => !path.Contains($"{separator}bin{separator}", StringComparison.Ordinal) && !path.Contains($"{separator}obj{separator}", StringComparison.Ordinal))
+                .SelectMany(path => NamesIn(File.ReadAllText(path), declared))
+                .Distinct(StringComparer.Ordinal),
+        ];
+
+        named.Length.ShouldBeGreaterThan(450, "the control: the names are found");
+        named.Where(name => !declared.Contains(name)).ShouldBe(OldClientsOnly, ignoreOrder: true);
+    }
+
+    /// <summary>
+    /// The names written whole, and those put onto a constant of the same file, `$"{Table}.m_x"` or `Table + ".m_x"`; with two constants of one name, the
+    /// one that has the property. *Not seen*: a table that is a parameter or another file's.
+    /// </summary>
+    private static IEnumerable<string> NamesIn(string source, HashSet<string> declared)
+    {
+        foreach (Match whole in WireName().Matches(source))
+        {
+            yield return whole.Groups[1].Value;
+        }
+
+        ILookup<string, string> tables = TableConstant().Matches(source).ToLookup(static one => one.Groups[1].Value, static one => one.Groups[2].Value);
+
+        foreach (Match built in BuiltName().Matches(source))
+        {
+            string[] names = [.. tables[built.Groups["table"].Value].Select(table => $"{table}.{built.Groups["name"].Value}")];
+
+            if (names.Length > 0)
+            {
+                yield return names.FirstOrDefault(declared.Contains) ?? names[0];
+            }
+        }
+    }
+
+    [GeneratedRegex(@"""(DT_\w+\.m_[\w.]+)")]
+    private static partial Regex WireName();
+
+    [GeneratedRegex(@"\b(\w+) = ""(DT_\w+)""")]
+    private static partial Regex TableConstant();
+
+    [GeneratedRegex(@"(?:\$""\{(?<table>\w+)\}|\b(?<table>\w+) \+ "")\.(?<name>m_[\w.]+)")]
+    private static partial Regex BuiltName();
 
     /// <summary>Whether a demo's own schema puts a property in <see cref="Table"/>.</summary>
     private static bool Declares(DemoSchema schema, string property) =>

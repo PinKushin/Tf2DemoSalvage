@@ -94,8 +94,12 @@ public sealed class HudProbe : IProbe
         // Two frames: a panel's scheme pass runs children first, so what a parent's `.res` sets reaches them on the next.
         host.BeginFrame(1920, 1080);
         hud.Frame(state, events, reset: true, messages);
-        host.BeginFrame(1920, 1080);
-        hud.Frame(state with { CurTime = state.CurTime + 0.1f });
+        // More after those: a panel that loads its layout on its own tick is laid out at the frame after.
+        for (int frame = 1; frame <= 5; frame++)
+        {
+            host.BeginFrame(1920, 1080);
+            hud.Frame(state with { CurTime = state.CurTime + (0.1f * frame), RealTime = state.RealTime + (0.1f * frame) });
+        }
 
         output.WriteLine($"animation sequences: {hud.Viewport.Animations.SequenceCount}, running: {hud.Viewport.Animations.ActiveAnimationCount}");
         output.WriteLine($"icons: {hud.Viewport.Icons?.Count ?? 0}; death notices: {hud.DeathNotice.Notices.Count}");

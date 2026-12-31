@@ -216,7 +216,8 @@ internal static partial class ClientReads
 
     /// <summary>
     /// Every dropped weapon and revive marker — the entities whose `IsVisibleToTargetID` can answer true
-    /// (tf_dropped_weapon.cpp:473, tf_revive.h:58); null when there is none, which costs no allocation.
+    /// (tf_dropped_weapon.cpp:473, tf_revive.h:58) — and every robot, whose `IsHealthBarVisible` does
+    /// (tf_robot_destruction_robot.h:295); null when there is none, which costs no allocation.
     /// </summary>
     private static List<SceneIdEntity>? IdEntities(EntityStateTable entities, Func<int, string?> modelPath)
     {
@@ -244,6 +245,18 @@ internal static partial class ClientReads
                 Health = marker.Integer("DT_TFReviveMarker.m_iHealth") ?? 0,
                 MaxHealth = marker.Integer("DT_TFReviveMarker.m_iMaxHealth") ?? 0,
                 OwnerEntityIndex = EntityState.Slot(marker.Integer("DT_TFReviveMarker.m_hOwner")),
+            });
+        }
+
+        foreach (EntityState robot in entities.OfClass("CTFRobotDestruction_Robot"))
+        {
+            (found ??= []).Add(IdEntity(robot, SceneIdEntityKind.Robot) with
+            {
+                Health = robot.Integer("DT_TFRobotDestruction_Robot.m_iHealth") ?? 0,
+                MaxHealth = robot.Integer("DT_TFRobotDestruction_Robot.m_iMaxHealth") ?? 0,
+
+                // `g_RobotData[ m_eType ]`.
+                HealthBarHeight = robot.Integer("DT_TFRobotDestruction_Robot.m_eType") switch { 1 => -30f, 2 => -10f, _ => -35f },
             });
         }
 
@@ -575,7 +588,8 @@ internal static partial class ClientReads
                 WaitingForTrainingContinue = gameRules?.Integer("DT_TFGameRules.m_bIsWaitingForTrainingContinue") is > 0,
                 PlayingRobotDestruction = gameRules?.Integer("DT_TFGameRules.m_bPlayingRobotDestructionMode") is > 0,
                 PlayersInHell = gameRules?.Integer("DT_TFGameRules.m_bHelltowerPlayersInHell") is > 0,
-                MultipleTrains = gameRules?.Integer("DT_TFGameRules.m_bMultipleTrains") is > 0,
+                MultipleTrains = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bMultipleTrains") is > 0,
+                PlayingSpecialDelivery = gameRules?.Integer("DT_TFGameRules.m_bPlayingSpecialDeliveryMode") is > 0,
                 CapturePointEnableTime = gameRules?.Number("DT_TFGameRules.m_flCapturePointEnableTime") ?? 0f,
                 ForceUpgrades = gameRules?.Integer("DT_TFGameRules.m_nForceUpgrades") ?? 0,
                 TruceActive = gameRules?.Integer("DT_TFGameRules.m_bTruceActive") is > 0,

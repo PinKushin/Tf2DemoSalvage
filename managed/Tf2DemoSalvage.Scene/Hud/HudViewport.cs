@@ -1122,8 +1122,7 @@ public sealed class HudViewport : VguiEditablePanel
 
     /// <summary>
     /// `delete p`: `~Panel` deletes its children first, and each reaches `CVGui::FreePanel` (vgui2.dll `0x18001a650`), which
-    /// calls vtable +0x98, `RemoveTickSignal`; the panel leaves the build group it is registered in (`_buildGroup`) and its
-    /// parent.
+    /// calls vtable +0x98, `RemoveTickSignal`; the panel leaves its parent, and every build group's handle to it is null.
     /// </summary>
     /// <param name="panel">The panel.</param>
     public static void DeletePanel(VguiPanel panel)
@@ -1135,7 +1134,7 @@ public sealed class HudViewport : VguiEditablePanel
             viewport.RemoveTickSignals(panel);
         }
 
-        panel.BuildGroup?.PanelRemoved(panel);
+        panel.MarkDeleted();
         panel.SetParent(null);
     }
 

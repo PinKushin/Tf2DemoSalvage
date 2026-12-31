@@ -1400,7 +1400,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
                 // **The HUD's scheme and layout too, behind the same barrier** (B941): `CHud::Init` loads its icons and lays
                 // its elements out at the client DLL's load (hud.cpp:395-475), so TF2's first frame loads no HUD texture.
-                _effects.LoadHud(new HudConVars(null, name => hudConVars.GetValueOrDefault(name)), (_loaded?.Assets?.ParticleSystemsByName, _loaded?.Assets?.ParticleMaterials));
+                _effects.LoadHud(new HudConVars(null, name => hudConVars.GetValueOrDefault(name)), (_loaded?.Assets?.ParticleSystemsByName, _loaded?.Assets?.ParticleMaterials), _loaded?.Pak);
 
                 return (drawn, said);
             }, _shutdown).ConfigureAwait(false);

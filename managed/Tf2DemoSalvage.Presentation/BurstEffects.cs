@@ -3329,8 +3329,8 @@ public sealed class BurstEffects
     }
 
     /// <summary>Where an entity with no model, so never posed, stands: its `GetAbsOrigin()` and the axes of its `GetAbsAngles()`.</summary>
-    private static ParticleControlPoint StandsAt(ClientEntity entity) =>
-        Turned(default(SceneEffectDispatch) with { Origin = entity.AbsOrigin, Angles = entity.AbsAngles });
+    private ParticleControlPoint StandsAt(ClientEntity entity) =>
+        Turned(default(SceneEffectDispatch) with { Origin = HeldPlace.OriginOf(_models, entity), Angles = entity.AbsAngles });
 
     /// <summary>The same of a piece in the client's physics.</summary>
     private static ParticleControlPoint StandsAt(SceneProp piece) => Turned(default(SceneEffectDispatch) with

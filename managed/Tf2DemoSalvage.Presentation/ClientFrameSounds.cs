@@ -365,7 +365,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             }
             else if (own.Script is { } script)
             {
-                Emit(host, own.FromWeapon ? weapon : shooter, script, fromAttachment: false, at, own.Phase);
+                Emit(host, own.FromWeapon ? weapon : shooter, script, fromAttachment: false, at, own.Phase, own.Changed);
             }
             else if (!own.FromWeapon)
             {
@@ -677,14 +677,21 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     }
 
     private void Emit(
-        DemoHost host, ClientEntity entity, string script, bool fromAttachment, ClientSoundWorld at, ClientSoundPhase phase = ClientSoundPhase.Simulate)
+        DemoHost host,
+        ClientEntity entity,
+        string script,
+        bool fromAttachment,
+        ClientSoundWorld at,
+        ClientSoundPhase phase = ClientSoundPhase.Simulate,
+        (float Volume, int Pitch)? changed = null)
     {
         // `GetAbsOrigin()`. ponytail: a parented entity's is its root parent's, whose offset and turn are not applied; the
         // channel follows the entity wherever the drawn scene has it.
         if (EntitySounds.Emit(
                 host.PlaybackTick, entity.Index, Modified(host, entity, script, at), RootOf(entity).LocalOrigin, at.Scripts, emitted: true, phase) is { } sound)
         {
-            Keep(sound with { FromAttachment = fromAttachment });
+            sound = sound with { FromAttachment = fromAttachment };
+            Keep(changed is { } to ? sound with { Volume = to.Volume, Pitch = to.Pitch } : sound);
         }
     }
 

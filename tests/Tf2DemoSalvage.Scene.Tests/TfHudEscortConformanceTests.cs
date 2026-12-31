@@ -283,6 +283,15 @@ public sealed class TfHudEscortConformanceTests
     public void EscortVisible_ByGameAndHudType_FollowsSetVisiblePanels(int gameType, int hudType, bool visible) =>
         TfHudObjectiveStatus.EscortVisible(new SceneGameRules(false, 0, false) { GameType = gameType, HudType = hudType }).ShouldBe(visible);
 
+    /// <remarks>tf_hud_objectivestatus.cpp:281-291.</remarks>
+    [TestCase(false, 0, false, false)]
+    [TestCase(true, 0, false, true)]
+    [TestCase(true, 4, false, true)]
+    [TestCase(true, 4, true, false)]
+    [TestCase(true, 0, true, true)]
+    public void TracksVisible_WithSeveralTrains_ButNotInHelltowersHell(bool trains, int scenario, bool hell, bool visible) =>
+        TfHudObjectiveStatus.TracksVisible(new SceneGameRules(false, scenario, false) { MultipleTrains = trains, PlayersInHell = hell }).ShouldBe(visible);
+
     [Test]
     public void EscortVisible_OnAHybridCtfCpMap_IsHidden() =>
         TfHudObjectiveStatus.EscortVisible(new SceneGameRules(false, 0, false) { GameType = 3, PlayingHybridCtfCp = true }).ShouldBeFalse();

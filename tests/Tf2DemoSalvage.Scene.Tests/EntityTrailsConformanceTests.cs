@@ -230,9 +230,44 @@ public sealed class EntityTrailsConformanceTests
     }
 
     /// <remarks>
-    /// **A clock that runs backwards is a seek, and the ring starts again** — the viewer's rule (see
-    /// <see cref="EntityTrails"/>): the engine's demo player never runs a trail's clock backwards, so its points are
-    /// always within a lifetime of now.
+    /// **Another material leaves the ring as it is**: Pass Time's ball changes its trail's with whose it is
+    /// (`tf_passtime_ball.cpp:261-265`), and only the constructor empties one (`SpriteTrail.cpp:118-124`, B1349).
+    /// </remarks>
+    [Test]
+    public void Build_ATrailOfAnotherMaterial_KeepsItsPoints()
+    {
+        EntityTrails trails = new();
+        const string Other = "passtime/passtime_balltrail_blu.vmt";
+        Dictionary<string, EngineSprite> sprites = Sprites(loaded: true);
+        sprites[Other] = sprites[Material];
+
+        Frame(trails, 10f, 0f);
+        Frame(trails, 10.25f, 100f);
+
+        SceneProp next = Prop(300f, Ball(), (255, 255, 255), 255, RenderModes.TransAlpha) with { ModelPath = Other };
+
+        Corners(trails.Build([next], Camera, sprites, prop => Position(prop), 10.5f)).Count.ShouldBe(18);
+    }
+
+    /// <remarks>
+    /// **A demo's clock steps back a little after its recorder's hitch**, and the trail of before is still there: two points of
+    /// before it, the one of now and the head (B1349).
+    /// </remarks>
+    [Test]
+    public void Build_AClockThatSteppedBackALittle_KeepsWhatWasBeforeIt()
+    {
+        EntityTrails trails = new();
+
+        Frame(trails, 10f, 0f);
+        Frame(trails, 10.25f, 100f);
+        Frame(trails, 10.5f, 200f);
+
+        Corners(Frame(trails, 10.4f, 300f)).Count.ShouldBe(18);
+    }
+
+    /// <remarks>
+    /// **A clock that runs back a long way is a seek, and none of the ring's points were there yet** — the viewer's rule (see
+    /// <see cref="EntityTrails"/>). One that steps back a little, as a recording's own does, keeps those that were (B1349).
     /// </remarks>
     [Test]
     public void Build_AClockThatRanBackwards_StartsTheRingAgain()

@@ -43,6 +43,19 @@ public sealed class PakFileTests
         pak.ReadFile("materials/custom/a.vmt").ShouldBe(content);
     }
 
+    /// <summary>`V_RemoveDotSlashes` on an open: a panel's picture is asked for as `vgui/../hud/x` (B1350). One that climbs out finds nothing.</summary>
+    [TestCase("materials/vgui/../hud/a.vmt", true)]
+    [TestCase("materials\\vgui\\..\\hud\\a.vmt", true)]
+    [TestCase("../materials/hud/a.vmt", false)]
+    public void ReadFile_APathWithDots_IsFoundWhereItLeads(string path, bool found)
+    {
+        byte[] content = [1, 2, 3];
+        PakFile pak = PakFile.Read(Zip(CompressionLevel.NoCompression, ("materials/hud/a.vmt", content)));
+
+        pak.ReadFile(path).ShouldBe(found ? content : null);
+        pak.Contains(path).ShouldBe(found);
+    }
+
     [Test]
     public void Read_ADeflatedEntry_IsDecompressed()
     {

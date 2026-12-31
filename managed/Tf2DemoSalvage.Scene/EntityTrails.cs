@@ -19,9 +19,9 @@ namespace Tf2DemoSalvage.Scene;
 /// the way <c>m_vecSteps</c> does, and a trail's shape depends on the frames it was sampled at — as TF2's does.
 ///
 /// **Two rules are the viewer's, not the engine's, and both exist because a demo here can be seeked.** A trail not
-/// offered in a frame is forgotten, which is what deleting the entity does in the engine; and a trail whose clock went
-/// backwards, or jumped further than its lifetime, starts empty. The engine never sees either: its demo player only
-/// plays forwards, one frame at a time, so every point it holds was sampled within a lifetime of now. Without the
+/// offered in a frame is forgotten, which is what deleting the entity does in the engine; and a trail whose clock
+/// jumped further than its lifetime starts empty, and one whose clock went backwards loses what it sampled later. The
+/// engine never seeks: every point it holds was sampled within a lifetime of now. Without the
 /// second rule a forward seek would draw one frame of a strip fading from the old place to the new.
 ///
 /// **A material the particle pass cannot draw is skipped, counted, and still sampled.** It draws <c>Sprite</c>,
@@ -258,21 +258,31 @@ public sealed class EntityTrails
         trail.Bounds = (min, max);
     }
 
-    /// <summary>This entity's ring, new when it was not offered last frame, changed material, or its clock jumped.</summary>
+    /// <summary>This entity's ring, new when it was not offered last frame or its clock jumped.</summary>
+    /// <remarks>Never for another material: only the constructor empties it (`SpriteTrail.cpp:118-124`), and the ball of Pass Time changes its trail's with whose it is (`tf_passtime_ball.cpp:261-265`, B1349).</remarks>
     private Trail TrailFor(SceneProp prop, SceneSpriteTrail parameters, float currentTime)
     {
         // A new serial is a new `CSpriteTrail`, with a cleared ring (B727).
-        if (!_trails.TryGetValue(prop.EntityIndex, out Trail? trail) ||
-            trail.SerialNumber != prop.SerialNumber ||
-            !string.Equals(trail.ModelPath, prop.ModelPath, StringComparison.Ordinal))
+        if (!_trails.TryGetValue(prop.EntityIndex, out Trail? trail) || trail.SerialNumber != prop.SerialNumber)
         {
-            trail = new Trail(prop.ModelPath, prop.SerialNumber);
+            trail = new Trail(prop.SerialNumber);
             _trails[prop.EntityIndex] = trail;
         }
-        else if (currentTime < trail.LastTime || currentTime - trail.LastTime > parameters.LifeTime)
+        else if (currentTime - trail.LastTime > parameters.LifeTime)
         {
-            // A seek: see the remarks. Every point the old ring held is either in the future or dead.
+            // A seek: see the remarks. Every point the old ring held is dead.
             trail.Clear();
+        }
+        else if (currentTime < trail.LastTime)
+        {
+            // Backwards: a seek, a demo played backwards, or the step back a demo's clock itself takes after its recorder's hitch
+            // (measured on `b1347pt1.dem`: 0.09 s at tick 2686). What was sampled later than now goes, the rest was so then too.
+            while (trail.StepCount > 0 && trail.Point(trail.StepCount - 1).DieTime - parameters.LifeTime > currentTime)
+            {
+                --trail.StepCount;
+            }
+
+            trail.UpdateTime = 0f;
         }
 
         trail.LastTime = currentTime;
@@ -508,13 +518,10 @@ public sealed class EntityTrails
     private readonly record struct TrailPoint(Vector3 Position, float DieTime, float TexCoord, float WidthVariance);
 
     /// <summary>One trail's ring — <c>m_vecSteps</c>, <c>m_nFirstStep</c>, <c>m_nStepCount</c> and <c>m_flUpdateTime</c>.</summary>
-    /// <param name="modelPath">The material the ring was sampled for.</param>
     /// <param name="serialNumber">Which entity in the slot it belongs to.</param>
-    private sealed class Trail(string modelPath, int serialNumber)
+    private sealed class Trail(int serialNumber)
     {
         private readonly TrailPoint[] _steps = new TrailPoint[MaximumPoints];
-
-        public string ModelPath { get; } = modelPath;
 
         public int SerialNumber { get; } = serialNumber;
 

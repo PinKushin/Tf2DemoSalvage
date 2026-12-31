@@ -237,18 +237,35 @@ public sealed partial class TfHudDeathNoticeConformanceTests
         feed.Paint(surface, Context(surface, Files()));
 
         // No font: text is zero wide, so the line is the margins (2 × XRES(10) = 20) and the icon (96 wide, 32 tall, scaled
-        // to 16 − YRES(2) = 14 → 42 wide). Right-justified in 200: x 138 to 200, y YRES(16) + 1 = 17 to 16 + 16 − 1 = 31.
+        // to 16 − YRES(2) = 14 → 42 wide). Right-justified in 200: x 138 to 200, y YRES(2) + 1 = 3 to 2 + 16 − 1 = 17.
         string polygon = surface.Calls.Single(call => call.StartsWith("polygon ", System.StringComparison.Ordinal));
         string[] corners = polygon["polygon ".Length..].Split(' ');
 
         // The corner radius is 3: the top-left arc runs from (x0, y0 + 3) to (x0 + 3, y0), the top-right from (x1 − 3, y0).
         corners.Length.ShouldBe(40);
-        corners[0].ShouldBe("138,20");
-        corners[9].ShouldBe("141,17");
-        corners[10].ShouldBe("197,17");
-        corners[19].ShouldBe("200,20");
+        corners[0].ShouldBe("138,6");
+        corners[9].ShouldBe("141,3");
+        corners[10].ShouldBe("197,3");
+        corners[19].ShouldBe("200,6");
         // The icon after the margin, 42 × 14, centred in the 16-tall line: (16 − 14) / 2 below its top.
-        surface.SubRects.ShouldContain(rect => rect.StartsWith("148 17 190 31", System.StringComparison.Ordinal));
+        surface.SubRects.ShouldContain(rect => rect.StartsWith("148 3 190 17", System.StringComparison.Ordinal));
+    }
+
+    /// <summary>`TFViewport::GetDeathMessageStartHeight` (tf_viewport.cpp:397-412, B1353): under the spectator's bar while its panel is shown.</summary>
+    [TestCase(true, "141,36")]
+    [TestCase(false, "141,3")]
+    public void Paint_BesideTheSpectatorsPanel_HangsUnderItsBar(bool shown, string corner)
+    {
+        TfHudDeathNotice feed = Feed();
+        TextRecorder surface = new();
+        TfSpectatorGui gui = new(new HudViewport()) { Visible = shown };
+        gui.TopBar.Tall = 33;
+        feed.SpectatorGui = gui;
+
+        feed.HandleGameEvent(Death(attacker: 12, victim: 14, weapon: "scattergun"));
+        feed.Paint(surface, Context(surface, Files()));
+
+        surface.Calls.Single(static call => call.StartsWith("polygon ", System.StringComparison.Ordinal)).Split(' ')[10].ShouldBe(corner);
     }
 
     [Test]

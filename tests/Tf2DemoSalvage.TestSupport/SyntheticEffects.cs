@@ -202,6 +202,14 @@ internal static class SyntheticEffects
             ]),
             new(ClientWorldText.Table, NeedsDecoder: true,
                 [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Text("m_szText"), Int("m_bRainbow")]),
+
+            // A dropped flag and the ring over it, which it owns (B1351).
+            new("DT_CaptureFlag", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Float("m_flResetTime"), Float("m_flMaxResetTime")]),
+            new("DT_CaptureFlagReturnIcon", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin")]),
+
+            // Pass Time's logic and its ball (B1349).
+            new("DT_TFPasstimeLogic", NeedsDecoder: true, [Int("m_hBall")]),
+            new("DT_PasstimeBall", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Int("m_hCarrier")]),
             new(ColorCorrectionFeed.Table, NeedsDecoder: true,
             [
                 Vector("m_vecOrigin"), Float("m_MinFalloff"), Float("m_MaxFalloff"), Float("m_flCurWeight"), Text("m_netlookupFilename"),
@@ -292,6 +300,10 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 18 + EffectTables.Length, ClientVguiScreen.ClassName, "DT_VGuiScreen"),
                 new ServerClass(players.ServerClasses.Count + 19 + EffectTables.Length, WatchClass, "DT_TFScattergun"),
                 new ServerClass(players.ServerClasses.Count + 20 + EffectTables.Length, TankClass, "DT_ObjectDispenser"),
+                new ServerClass(players.ServerClasses.Count + 21 + EffectTables.Length, "CCaptureFlag", "DT_CaptureFlag"),
+                new ServerClass(players.ServerClasses.Count + 22 + EffectTables.Length, "CCaptureFlagReturnIcon", "DT_CaptureFlagReturnIcon"),
+                new ServerClass(players.ServerClasses.Count + 23 + EffectTables.Length, "CTFPasstimeLogic", "DT_TFPasstimeLogic"),
+                new ServerClass(players.ServerClasses.Count + 24 + EffectTables.Length, "CPasstimeBall", "DT_PasstimeBall"),
             ]);
     }
 

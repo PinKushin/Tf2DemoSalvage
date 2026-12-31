@@ -266,6 +266,9 @@ public sealed class TfHudDeathNotice : VguiPanel, IHudElement
         DeclareAnimationVar("LocalPlayerColor", VguiPanelVarType.Color, "65 65 65 255");
     }
 
+    /// <summary>`g_pSpectatorGUI`, whose bar the feed hangs under; null for none.</summary>
+    public TfSpectatorGui? SpectatorGui { get; set; }
+
     /// <summary>`hud_deathnotice_time.GetFloat()` (hud_basedeathnotice.cpp:31).</summary>
     private float NoticeTime => HudViewport.ConVarsOf(this).GetFloat("hud_deathnotice_time");
 
@@ -523,7 +526,10 @@ public sealed class TfHudDeathNotice : VguiPanel, IHudElement
 
         RetireExpiredDeathNotices(HudViewport.Of(this)?.State.CurTime ?? 0f);
 
-        int yStart = YRes(16);
+        // `TFViewport::GetDeathMessageStartHeight` (tf_viewport.cpp:397), under the spectator's bar while its panel is shown (B1353).
+        HudState? state = HudViewport.Of(this)?.State;
+        bool defender = state is { Rules.MannVsMachine: true, Team: SceneTeams.Red };
+        int yStart = YRes(2) + (SpectatorGui is { Visible: true } bar ? bar.GetTopBarHeight(defender) : 0);
         VguiFontAmalgam? font = GetFont("TextFont");
 
         if (font is not null)

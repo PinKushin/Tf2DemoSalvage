@@ -2926,6 +2926,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Materials blended with what is behind them, drawn last and sorted.</summary>
     private readonly HashSet<int> _translucent = [];
 
+    /// <summary>Those of <see cref="_translucent"/> whose draw leaves the picture as it is (<see cref="MapTexture.IsClear"/>), so it is left out (B1352).</summary>
+    private readonly HashSet<int> _clear = [];
+
     /// <summary>Alpha-tested materials (<c>$alphatest</c>, <c>IsAlphaTested()</c>), which a shadow caster draws by their texture's alpha.</summary>
     private readonly HashSet<int> _alphaTested = [];
 
@@ -4699,6 +4702,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             else if (texture is { IsTranslucent: true })
             {
                 _translucent.Add(index);
+
+                // Neither a second picture nor a proxy could give it any alpha.
+                if (texture.Value.IsClear && !(index < assets.BlendTextures.Count && assets.BlendTextures[index] is not null) &&
+                    !(index < assets.Proxies.Count && assets.Proxies[index].Count > 0))
+                {
+                    _clear.Add(index);
+                }
             }
 
             if (texture is { IsTranslucent: true, IsOpaqueAtFullAlpha: true })
@@ -9064,6 +9074,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
+        if (_clear.Contains(batch.MaterialIndex))
+        {
+            QueueSurfaceWireframe(batch);
+            return;
+        }
+
         if (batch.MaterialIndex >= _textures.Count ||
             _textures[batch.MaterialIndex].Handle is null)
         {
@@ -9446,6 +9462,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _opaqueAtFullAlpha.Clear();
         _alphaDriven.Clear();
         _translucent.Clear();
+        _clear.Clear();
         _alphaTested.Clear();
         _lightmapped.Clear();
         _eyeRefracts.Clear();

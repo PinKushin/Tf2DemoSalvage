@@ -95,13 +95,10 @@ public sealed class MapWorldTests
     }
 
     [Test]
-    public void Build_InvisibleDisplacement_IsDroppedButToolsBlackIsKept()
+    public void Build_ToolMaterialsWithNoFlag_AreKept()
     {
-        // **518 of cp_process_final's 578 displacement faces are painted with
-        // tools/toolsinvisibledisplacement**, which the engine never draws. Its VMT declares
-        // LightmappedGeneric and its texinfo carries no nodraw flag, so nothing but the path
-        // identifies it - and drawn, its black texture covers exactly the areas that should be
-        // grass.
+        // `tools/toolsinvisibledisplacement` is a translucent surface whose texture is clear. Left out by its name, as it was, the view never reached it and
+        // no overlay on it was drawn: pd_watergate's "FREE BEER!", and 98 marks on 20 of TF2's maps (B1352).
         BspMaterial[] materials =
         [
             new("tools/toolsinvisibledisplacement", (0f, 0f, 0f), 32, 32),
@@ -120,14 +117,10 @@ public sealed class MapWorldTests
             LightmapAtlas.Pack([]),
             null);
 
-        // **toolsblack is kept, and that is the point of this test now.** It shares the tools/
-        // path and is an ordinary drawn surface - 80 visible faces with no flags on
-        // cp_process_final, covering 4.8 million square units. Dropping it with its siblings left
-        // holes that read as dark blobs.
-        world.Batches.Count.ShouldBe(2, "only the invisible displacement should be dropped");
-        world.Batches.ShouldNotContain(batch => batch.MaterialIndex == 0);
-        world.Batches.ShouldContain(batch => batch.MaterialIndex == 1);
-        world.Batches.ShouldContain(batch => batch.MaterialIndex == 2);
+        // **toolsblack is an ordinary drawn surface** - 80 visible faces with no flags on cp_process_final, covering 4.8 million square units. Dropping
+        // it left holes that read as dark blobs.
+        world.Batches.Select(static batch => batch.MaterialIndex).ShouldBe([0, 1, 2], ignoreOrder: true);
+        world.FaceSpans.Select(static span => span.Face).ShouldBe([0, 1, 2], ignoreOrder: true);
     }
 
     [Test]

@@ -104,6 +104,13 @@ server's hints and menus stand where TF2 has them. Where one names a key, it is 
 `tf_simple_disguise_menu 1` gives the disguises TF2's shorter keys. The card that says what the team has to do is left out on a map you have played more
 than fifteen times yourself, by the count TF2 keeps in `tf/media/viewed.res`.
 
+**Marks in the world.** Over a dropped flag, briefcase or bottle hangs the ring that empties until it goes home. Pass Time has its marks round the ball,
+over teammates behind walls and where a throw will land. In a demo a Medic recorded, a sign round the middle of the screen points to whoever calls for him
+out of his sight.
+
+**Game modes.** The objective panels follow the mode, as in TF2: capture the flag, control points, payload and payload race, arena, Pass Time, Special
+Delivery, Robot Destruction, Player Destruction, Versus Saxton Hale and Mann vs. Machine.
+
 **The chat.** Beside what players say it tells who joins and leaves, changes team, finds an item or earns an achievement, and which server settings
 change. TF2's `cl_chatfilters` picks among them, and the voice menu's lines ("(Voice) name: MEDIC!") stand there too.
 

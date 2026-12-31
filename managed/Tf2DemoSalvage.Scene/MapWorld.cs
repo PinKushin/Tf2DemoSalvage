@@ -309,18 +309,9 @@ public static class MapWorldBuilder
                 continue;
             }
 
-            // **Tool materials, by name, because the flags do not catch them all.** 518 of
-            // cp_process_final's 578 displacement faces are painted with
-            // tools/toolsinvisibledisplacement - collision-only terrain the engine never draws.
-            // Its VMT is LightmappedGeneric, so no surface flag and no shader check identifies it,
-            // and its texture is black: drawn, it is a black blob over exactly the areas that
-            // should be grass.
-            if (IsToolMaterial(surface.MaterialIndex, materials))
-            {
-                Drop("tool-material", surface.MaterialIndex);
-
-                continue;
-            }
+            // **No material is left out by its name.** `tools/toolsinvisibledisplacement` was, and with it every overlay on it (B1352): it is a
+            // translucent surface like any other, whose texture is one texel of alpha 0, and what is marked on it is drawn with it. `tools/toolsblack`
+            // is drawn too, the void behind a window or under a grate.
 
             // Per vertex rather than per material, because a batch spans many faces and each one
             // has its own lightmap size. Valve carries the same number as a vertex attribute.
@@ -927,47 +918,6 @@ public static class MapWorldBuilder
             TangentZ: tangent.Z,
             TangentW: tangent.W,
             FaceEdge: faceEdge));
-    }
-
-    /// <summary>
-    /// Whether a material is one the engine never draws, and cannot be told from its flags.
-    /// </summary>
-    /// <remarks>
-    /// **Exactly one material needs this, and the blanket rule it replaces was hiding a real
-    /// surface.** Matching every path under <c>tools/</c> looked safe and was not: measured on
-    /// cp_process_final,
-    ///
-    /// <code>
-    ///   TOOLSINVISIBLEDISPLACEMENT  518 faces, 518 visible, flags Translucent
-    ///   TOOLSSKYBOX                 361 faces,   0 visible, flags Sky, NoLight
-    ///   TOOLSTRIGGER                318 faces, all of brush models, flags Trigger, NoLight
-    ///   TOOLSBLACK                   80 faces,  80 visible, flags None
-    /// </code>
-    ///
-    /// Sky carries a flag the visibility check excludes, and a trigger is no part of the world (B1099), so this was
-    /// never needed for either. <c>toolsblack</c> carries NO flags because it is an ordinary drawn
-    /// surface — mappers use it for the void behind a window, under a grate, inside a vent, and
-    /// the engine draws it as black. Skipping it left 4.8 million square units of the map unpainted,
-    /// showing the background through, which read as dark blobs and survived four separate
-    /// explanations about lighting.
-    ///
-    /// So only <c>toolsinvisibledisplacement</c> is matched by name — the one material that is
-    /// genuinely never drawn and carries nothing to say so. It is collision-only terrain laid under
-    /// what the player actually sees, which is a static prop.
-    ///
-    /// **The lesson is in the shape of the mistake**: a rule written from a category ("tool
-    /// materials are not drawn") rather than from the data, which was right about the case that
-    /// prompted it and wrong about a sibling nobody checked.
-    /// </remarks>
-    private static bool IsToolMaterial(int materialIndex, IReadOnlyList<BspMaterial> materials)
-    {
-        if (materialIndex < 0 || materialIndex >= materials.Count)
-        {
-            return false;
-        }
-
-        return materials[materialIndex].Name.Contains(
-            "toolsinvisibledisplacement", StringComparison.OrdinalIgnoreCase);
     }
 
     // **`CategoryColour` moved to `WorldRenderer` on 2026-08-27** (B219). The colours are unchanged

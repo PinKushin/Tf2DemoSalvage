@@ -430,7 +430,7 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
 
         bool spectator = state.Team == TeamSpectator;
         bool valid = false;
-        bool healthBarVisible = ShouldHealthBarBeVisible(state, local, player);
+        bool healthBarVisible = ShouldHealthBarBeVisible(state, local, index);
         bool show = healthBarVisible;
 
         if (player is { } target)
@@ -497,7 +497,7 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
             if (_floatingHealthIcon is null && !spectator && (!spy || healthBarVisible) && !DrawHealthIcon(state) && Parent is { } viewport)
             {
                 _floatingHealthIcon = new TfFloatingHealthIcon(
-                    viewport, index, player is { IsMiniBoss: true }, (now, target) => now.Player(now.LocalIndex) is { } me && ShouldHealthBarBeVisible(now, me, target), state.TickTime ?? state.RealTime);
+                    viewport, index, player is { IsMiniBoss: true }, now => now.Player(now.LocalIndex) is { } me && ShouldHealthBarBeVisible(now, me, index), state.TickTime ?? state.RealTime);
             }
         }
         else if (building is not null && (inSameTeam || spy))
@@ -517,15 +517,18 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
     }
 
     /// <summary>`ShouldHealthBarBeVisible` (:78): whether the floating health bar would follow this target.</summary>
-    private bool ShouldHealthBarBeVisible(HudState state, ScenePlayer local, ScenePlayer? target)
+    private bool ShouldHealthBarBeVisible(HudState state, ScenePlayer local, int index)
     {
         if (DisableFloatingHealth)
         {
             return false;
         }
 
-        // `IsHealthBarVisible`: a building's is the base's false; a player's is `IsMiniBoss()` (c_tf_player.cpp:10731).
-        if (target is { IsMiniBoss: true })
+        ScenePlayer? target = state.Player(index);
+
+        // `IsHealthBarVisible`: a building's is the base's false; a player's is `IsMiniBoss()` (c_tf_player.cpp:10731); a robot
+        // destruction robot's is true (tf_robot_destruction_robot.h:295).
+        if (target is { IsMiniBoss: true } || state.IdEntity(index) is { Kind: SceneIdEntityKind.Robot })
         {
             return true;
         }

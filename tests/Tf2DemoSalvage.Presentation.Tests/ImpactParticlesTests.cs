@@ -317,6 +317,85 @@ public sealed class ImpactParticlesTests
         drawn.ShouldBe(shown ? expected : []);
     }
 
+    /// <summary>The ring over a dropped flag through a frame's own path (B1351): where its own entity is, of the flag that owns it, by the host's time.</summary>
+    [Test]
+    public void WithOver_AMapWithADroppedFlag_DrawsItsRing()
+    {
+        DemoMoments played = Timeline(
+            [
+                new(
+                    50,
+                    SceneFlags.FlagClass,
+                    new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                    {
+                        ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(3),
+                        ["DT_CaptureFlag.m_flResetTime"] = PropertyValue.FromFloat(60f),
+                        ["DT_CaptureFlag.m_flMaxResetTime"] = PropertyValue.FromFloat(60f),
+                    }),
+                new(
+                    51,
+                    "CCaptureFlagReturnIcon",
+                    new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                    {
+                        ["DT_CaptureFlagReturnIcon.m_vecOrigin"] = PropertyValue.FromVector(500f, 0f, 64f),
+                        ["DT_BaseEntity.m_hOwnerEntity"] = PropertyValue.FromInt(50 | (50 << 11)),
+                    }),
+            ],
+            [],
+            Effect(600, "CTETFBlood"));
+        (ImpactParticles impacts, _) = Presenter();
+        ImpactMap map = new Map().Data();
+        DemoHost host = new Hosted.Walk(Hosted.DemoOf(played)!).To(400);
+        ImpactFrame frame = Frame(played, 400) with { Host = host };
+
+        impacts.StepOver(frame, map);
+        List<DetailSpriteVertex> drawn = Quads(impacts.WithOver([], frame, map));
+
+        host.CurTime.ShouldBeLessThan(7.5f, "the control: the first eighth is not over");
+        drawn.Count.ShouldBe(6 + (8 * 3));
+        drawn.Select(static corner => (corner.Red, corner.Blue)).Distinct().ShouldBe([(0f, 1f)]);
+        drawn.ShouldAllBe(static corner => Math.Abs(corner.X - 500f) <= 20f && Math.Abs(corner.Z - 64f) <= 20f);
+    }
+
+    /// <summary>
+    /// The mark round Pass Time's ball through a frame's own path (B1349): its two quads where the ball is, or where the one who has it is, gone with the
+    /// ball's `EF_NODRAW` while nobody has it.
+    /// </summary>
+    [TestCase(false, 0, 500f)]
+    [TestCase(false, 0x020, null)]
+    [TestCase(true, 0x020, 800f)]
+    public void WithOver_APasstimeBall_IsMarkedWhereItIs(bool carried, int effects, float? x)
+    {
+        const int Logic = 50, Ball = 51, Carrier = 2;
+        DemoMoments played = Timeline(
+            [
+                new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2)),
+                new(Carrier, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(800f, 0f, 0f, 2)),
+                new(Logic, "CTFPasstimeLogic", new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_hBall"] = PropertyValue.FromInt(Ball | (Ball << 11)) }),
+                new(
+                    Ball,
+                    "CPasstimeBall",
+                    new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                    {
+                        ["DT_PasstimeBall.m_vecOrigin"] = PropertyValue.FromVector(500f, 0f, 64f),
+                        ["DT_BaseEntity.m_fEffects"] = PropertyValue.FromInt(effects),
+                        ["m_hCarrier"] = PropertyValue.FromInt(carried ? Carrier | (Carrier << 11) : (1 << 21) - 1),
+                    }),
+            ],
+            [],
+            Effect(600, "CTETFBlood"));
+        (ImpactParticles impacts, _) = Presenter();
+        ImpactMap map = new Map().Data();
+        ImpactFrame frame = Frame(played, 400) with { Host = new Hosted.Walk(Hosted.DemoOf(played)!).To(400) };
+
+        impacts.StepOver(frame, map);
+        List<DetailSpriteVertex> drawn = Quads(impacts.WithOver([], frame, map));
+
+        drawn.Count.ShouldBe(x is null ? 0 : 2 * 6);
+        drawn.ShouldAllBe(corner => Math.Abs(corner.X - x!.Value) < 400f);
+        (drawn.Count == 0 ? null : (float?)MathF.Round(drawn.Average(static corner => corner.X))).ShouldBe(x);
+    }
+
     /// <summary>The map is asked for a jet's light once, again when the jet samples again, and again with another map.</summary>
     [Test]
     public void LightOf_AJet_IsAskedOnceForWhatItSampled()

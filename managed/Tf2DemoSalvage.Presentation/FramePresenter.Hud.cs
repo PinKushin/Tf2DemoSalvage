@@ -458,7 +458,7 @@ public sealed partial class FramePresenter
         }
 
         host.Shutdown();
-        (_vguiHost, _vguiHud, _vguiTools) = (null, null, null);
+        (_vguiHost, _vguiHud, _vguiTools, _vguiLoads) = (null, null, null, null);
         (_hudScripts, _hudHooks, _vguiResolverDevice) = (null, null, null);
         _hudDrawn = false;
         _hudApproximate = true;
@@ -482,17 +482,17 @@ public sealed partial class FramePresenter
         // One decode per sheet: the load-time size query keeps the texture and the renderer's first draw takes it (B595 part 6).
         // All of the files this HUD was made from: one chosen while a seek runs waits, and this one draws on until then.
         GameArchives? files = _hudFiles;
-        VguiMaterialLoads<MapTexture> loads = _vguiLoads ?? new VguiMaterialLoads<MapTexture>(ResolveVguiMaterial, () => _hudFiles);
+        VguiMaterialLoads<MapTexture> loads = _vguiLoads ?? new VguiMaterialLoads<MapTexture>(ResolveVguiMaterial, () => _mapFiles);
         VguiSurfaceHost host = _vguiHost ?? new VguiSurfaceHost(
-            path => files?.Read(path),
+            path => files is null ? null : HudFile(path, _mapFiles, files.Read),
             path => files?.FullPathOnDisk(path),
             window.Gdi,
             new VguiTextureSizes(
                 material => loads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
-                () => files).Size)
+                () => files is null ? null : _mapFiles).Size)
         {
             Materials = files is null ? null : new Scene.Hud.VguiMaterials(
-                material => MapAssets.ReadVguiMaterial(material, NoPak, files), texture => MapAssets.TextureFrames(texture, NoPak, files)),
+                material => MapAssets.ReadVguiMaterial(material, _mapFiles, files), texture => MapAssets.TextureFrames(texture, _mapFiles, files)),
         };
         VguiHud hud = _vguiHud ?? new VguiHud(host, _models) { CarryBefore = CarryBefore, Spectating = window.Spectating };
 
@@ -508,11 +508,14 @@ public sealed partial class FramePresenter
     /// <param name="conVars">The watcher's ConVars, which `cl_hud_minmode` and the `.res` conditions read.</param>
     /// <param name="particles">The level just read's particle systems and materials by name, which a `.res` `ParticleEffects`
     /// entry resolves at layout; null for none.</param>
+    /// <param name="mapFiles">The level's own files; null for none.</param>
     /// <returns>Whether the scheme was loaded.</returns>
     public bool LoadHud(
         HudConVars conVars,
-        (IReadOnlyDictionary<string, ParticleSystem>? Systems, IReadOnlyDictionary<string, ParticleMaterial>? Materials) particles)
+        (IReadOnlyDictionary<string, ParticleSystem>? Systems, IReadOnlyDictionary<string, ParticleMaterial>? Materials) particles,
+        PakFile? mapFiles = null)
     {
+        UseMapFiles(mapFiles);
         (int wide, int tall) = (_overlay.ViewportWidth, _overlay.ViewportHeight);
 
         if (_window is not { } window || window.Game() is not { } game || wide <= 0 || tall <= 0)
@@ -619,6 +622,7 @@ public sealed partial class FramePresenter
             return null;
         }
 
+        UseMapFiles(_overlay.Loaded?.Pak);
         (_vguiLoads, _vguiHost, _vguiHud) = HudOf(window);
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
@@ -775,11 +779,39 @@ public sealed partial class FramePresenter
     /// <summary>A VGUI material's texture, from the install — `DrawSetTextureFile`.</summary>
     private MapTexture? ResolveVguiMaterial(string material) =>
         _hudFiles is { } archives
-            ? MapAssets.ResolveVguiMaterial(_renderLog, material, NoPak, archives, MaximumVguiTextureSize)
+            ? MapAssets.ResolveVguiMaterial(_renderLog, material, _mapFiles, archives, MaximumVguiTextureSize)
             : null;
 
-    /// <summary>The HUD's materials are the install's: no map's own files stand over them.</summary>
+    /// <summary>
+    /// The map's own files, mounted before the install's while it is the level (B1350). ponytail: a picture two maps pack under one name stays the
+    /// first one's on the graphics card until the viewer starts again.
+    /// </summary>
+    private PakFile _mapFiles = NoPak;
+
     private static readonly PakFile NoPak = PakFile.Read(ReadOnlyMemory<byte>.Empty);
+
+    private void UseMapFiles(PakFile? files)
+    {
+        files ??= NoPak;
+
+        if (!ReferenceEquals(files, _mapFiles))
+        {
+            _mapFiles = files;
+            _vguiHost?.Materials?.Forget();
+        }
+    }
+
+    /// <summary>
+    /// A file the HUD asks for. A map's own stand first for a panel's layout alone, `resource/UI/…`, which a panel may load again at any time, as
+    /// the objective's of player destruction does with the file its map names (tf_hud_robot_destruction_status.cpp:417). The schemes, the HUD's
+    /// layout, its animations and its icons are read as the client starts, before any map is there.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <param name="map">The map's files.</param>
+    /// <param name="game">The install's.</param>
+    /// <returns>Its bytes, or null.</returns>
+    internal static byte[]? HudFile(string path, PakFile map, Func<string, byte[]?> game) =>
+        path.Replace('\\', '/').StartsWith("resource/ui/", StringComparison.OrdinalIgnoreCase) ? map.AheadOf(game)(path) : game(path);
 
     /// <summary>The decode cap for VGUI textures, which are small and never want reducing.</summary>
     private const int MaximumVguiTextureSize = 4096;

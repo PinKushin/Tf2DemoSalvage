@@ -740,6 +740,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Building?.DataChanged(this, entity);
             entity.Dispenser?.DataChanged(this, entity);
             entity.Boss?.DataChanged(this, entity, created);
+            entity.Robot?.DataChanged(this, entity);
+            entity.RobotLogic?.DataChanged(this, curtime);
             entity.Sentry?.DataChanged(this, entity, curtime);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
@@ -1363,6 +1365,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             entity.Screen?.Think(this, entity, curtime);
             entity.Boss?.Think(this, entity, curtime, frameTime);
+            entity.RobotLogic?.Think(this, entity, curtime);
+            entity.PasstimeLogic?.Think(this, resolve ?? (static _ => null));
 
             // `C_Func_Dust::ClientThink`, always from its creation (`c_func_dust.cpp:164`, `:180-202`).
             entity.Dust?.Think(this, frameTime);

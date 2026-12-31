@@ -1423,6 +1423,21 @@ public sealed class ClientEntity
     /// <summary>What a Halloween boss's class adds; null for anything else (B1343).</summary>
     public ClientBoss? Boss { get; internal set; }
 
+    /// <summary>A robot destruction robot's fire; null for anything else (B1348).</summary>
+    public ClientRobot? Robot { get; internal set; }
+
+    /// <summary>The robot destruction logic's last beeps; null for anything else (B1348).</summary>
+    public ClientRobotLogic? RobotLogic { get; internal set; }
+
+    /// <summary>The Pass Time logic's beams; null for anything else (B1349).</summary>
+    public ClientPasstimeLogic? PasstimeLogic { get; internal set; }
+
+    /// <summary>Whether it is the `C_CaptureFlagReturnIcon` over a dropped flag, its owner; it draws whatever its effects say (`entity_capture_flag.h:165`, B1351).</summary>
+    public bool IsFlagReturnIcon { get; internal set; }
+
+    /// <summary>`m_hCarrier` of Pass Time's ball, a handle; null for anything else.</summary>
+    internal int? BallCarrier { get; set; }
+
     /// <summary>A sentry gun's laser and shield; null for anything else (B1310).</summary>
     public ClientSentry? Sentry { get; internal set; }
 

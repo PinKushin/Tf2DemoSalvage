@@ -159,7 +159,7 @@ public readonly record struct PlacedProp(PropShape Shape, PropTransform Transfor
 /// </summary>
 /// <remarks>
 /// **This is what fills the map's remaining holes.** A displacement painted with
-/// <c>tools/toolsinvisibledisplacement</c> is collision-only terrain the engine never draws, and
+/// <c>tools/toolsinvisibledisplacement</c> is terrain to walk on whose texture is clear, and
 /// what a player sees standing there is a prop on top of it — the rock at cp_process mid being the
 /// case that named the problem. Reading the placements was not enough; they have to be drawn.
 ///
