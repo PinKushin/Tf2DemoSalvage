@@ -587,7 +587,7 @@ public sealed class HudCarryTests
     {
         using DemoPlayback sought = Playback(SyntheticPlayer.DemoOfGestures(
             0.015f, team: 2, playerClass: 3, (HudState.RoundStateRunning, 0, -1), alwaysLoser: false,
-            [.. new[] { 100, 1000, 1300 }.Select(static tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, 0))]));
+            [.. new[] { 100, 101, 1000, 1300 }.Select(static tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, 0) { RecorderSlot = 0 })]));
         VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
         VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
 
