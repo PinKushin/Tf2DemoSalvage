@@ -21,7 +21,6 @@ public class VguiEditablePanel : VguiPanel
     {
         OwnGroup = new VguiBuildGroup(this);
         OwnGroup.PanelAdded(this);
-        BuildGroup = OwnGroup;
     }
 
     /// <inheritdoc/>
@@ -206,7 +205,6 @@ public class VguiEditablePanel : VguiPanel
             return;
         }
 
-        child.BuildGroup = OwnGroup;
         OwnGroup.PanelAdded(child);
     }
 }
@@ -236,15 +234,14 @@ public sealed class VguiBuildGroup(VguiEditablePanel parent)
         }
     }
 
-    /// <summary>`PanelRemoved`: a deleted panel leaves the group, so a later `.res` never finds it by name.</summary>
-    /// <param name="panel">The panel.</param>
-    internal void PanelRemoved(VguiPanel panel) => _panels.Remove(panel);
-
     /// <summary>`ApplySettings` (:1234): each block to the first registered panel of its name, else a new control.</summary>
     /// <param name="resource">The blocks.</param>
     /// <param name="context">The scheme and screen.</param>
     internal void ApplySettings(KeyValuesTree resource, VguiContext context)
     {
+        // `_panelDar` holds `PHandle`s: a deleted panel's is null and leaves the list (:1252-1259), whichever group it was in.
+        _panels.RemoveAll(panel => panel.Deleted);
+
         foreach (KeyValuesTree block in resource.Children)
         {
             // `GetDataType() != TYPE_NONE`: atomic keys are skipped.

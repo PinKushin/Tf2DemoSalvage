@@ -53,6 +53,12 @@ public readonly record struct OwnSound(int Weapon, string Slot, string? Script =
 
     /// <summary>Whether it is `StopSound( name )`, which ends the script's sounds from that entity.</summary>
     public bool Stops { get; init; }
+
+    /// <summary>
+    /// `SND_CHANGE_VOL | SND_CHANGE_PITCH` with what they set, in place of the script's (`SoundEmitterSystem.cpp:475-484`); null for the
+    /// script's. Played as a start, which such a one is where its last has ended: for a sound shorter than the time to its next.
+    /// </summary>
+    public (float Volume, int Pitch)? Changed { get; init; }
 }
 
 /// <summary>

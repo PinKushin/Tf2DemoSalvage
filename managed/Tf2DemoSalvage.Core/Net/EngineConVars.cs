@@ -462,6 +462,7 @@ public static class EngineConVars
         new("tf_rd_points_approach_interval", "0.1f", Replicated: true, Cheat: false), // tf_logic_robot_destruction.cpp:56
         new("tf_rd_points_per_approach", "5", Replicated: true, Cheat: false), // tf_logic_robot_destruction.cpp:57
         new("tf_rd_min_points_to_steal", "25", Replicated: true, Cheat: false), // tf_logic_robot_destruction.cpp:58
+        new("tf_rd_finale_beep_time", "10", Replicated: false, Cheat: false), // tf_logic_robot_destruction.cpp:61
 
         // What arena's panels say and how long they stand (B1309): teamplayroundbased_gamerules.cpp:214, :216, :217 and :234.
         new("tf_arena_preround_time", "10", Replicated: true, Cheat: false, Min: 5f, Max: 15f),

@@ -216,7 +216,8 @@ internal static partial class ClientReads
 
     /// <summary>
     /// Every dropped weapon and revive marker — the entities whose `IsVisibleToTargetID` can answer true
-    /// (tf_dropped_weapon.cpp:473, tf_revive.h:58); null when there is none, which costs no allocation.
+    /// (tf_dropped_weapon.cpp:473, tf_revive.h:58) — and every robot, whose `IsHealthBarVisible` does
+    /// (tf_robot_destruction_robot.h:295); null when there is none, which costs no allocation.
     /// </summary>
     private static List<SceneIdEntity>? IdEntities(EntityStateTable entities, Func<int, string?> modelPath)
     {
@@ -244,6 +245,18 @@ internal static partial class ClientReads
                 Health = marker.Integer("DT_TFReviveMarker.m_iHealth") ?? 0,
                 MaxHealth = marker.Integer("DT_TFReviveMarker.m_iMaxHealth") ?? 0,
                 OwnerEntityIndex = EntityState.Slot(marker.Integer("DT_TFReviveMarker.m_hOwner")),
+            });
+        }
+
+        foreach (EntityState robot in entities.OfClass("CTFRobotDestruction_Robot"))
+        {
+            (found ??= []).Add(IdEntity(robot, SceneIdEntityKind.Robot) with
+            {
+                Health = robot.Integer("DT_TFRobotDestruction_Robot.m_iHealth") ?? 0,
+                MaxHealth = robot.Integer("DT_TFRobotDestruction_Robot.m_iMaxHealth") ?? 0,
+
+                // `g_RobotData[ m_eType ]`.
+                HealthBarHeight = robot.Integer("DT_TFRobotDestruction_Robot.m_eType") switch { 1 => -30f, 2 => -10f, _ => -35f },
             });
         }
 

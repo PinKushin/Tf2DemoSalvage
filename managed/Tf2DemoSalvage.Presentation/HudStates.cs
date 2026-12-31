@@ -79,7 +79,7 @@ public static class HudStates
             Passtime = frame?.Passtime,
             RobotDestruction = frame?.RobotDestruction,
             Buildings = frame?.Buildings ?? [],
-            IdEntities = frame?.IdEntities ?? [],
+            IdEntities = IdEntitiesOf(frame?.IdEntities, host.Entities),
             ScoreboardPlayers = frame?.ScoreboardPlayers ?? [],
             Score = host.LocalScore,
             ArenaClassChanges = host.LocalArenaChanges,
@@ -101,6 +101,31 @@ public static class HudStates
             OwnObjects = host.Entities?.Get(host.LocalPlayer ?? 0)?.PlayerClass is Spy or Engineer ? host.LocalObjects() : null,
             ShieldEquipped = host.LocalShieldEquipped,
         };
+    }
+
+    /// <summary>The frame's, with a robot where it is drawn (`GetAbsOrigin()`), as it alone of them walks, and none that is out of sight.</summary>
+    private static IReadOnlyList<SceneIdEntity> IdEntitiesOf(IReadOnlyList<SceneIdEntity>? sent, ClientEntityList? drawn)
+    {
+        if (sent is null || drawn is null || sent.All(static one => one.Kind != SceneIdEntityKind.Robot))
+        {
+            return sent ?? [];
+        }
+
+        List<SceneIdEntity> placed = [];
+
+        foreach (SceneIdEntity one in sent)
+        {
+            if (one.Kind != SceneIdEntityKind.Robot)
+            {
+                placed.Add(one);
+            }
+            else if (drawn.Get(one.EntityIndex) is { IsDormant: false } robot)
+            {
+                placed.Add(one with { Position = robot.AbsOrigin });
+            }
+        }
+
+        return placed;
     }
 
     /// <summary>What the client holds of the weapon in the local player's hand.</summary>

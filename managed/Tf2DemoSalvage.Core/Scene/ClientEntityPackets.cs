@@ -233,6 +233,17 @@ public sealed class ClientEntityPackets(
                 entity.Building = SceneBuilding.IsBuilding(state.ClassName) ? new ClientBuilding() : null;
                 entity.Dispenser = ClientDispenser.Is(state.ClassName) ? new ClientDispenser() : null;
                 entity.Boss = ClientBoss.For(state.ClassName, clock.CurTime);
+                if (string.Equals(state.ClassName, "CBonusPack", StringComparison.Ordinal))
+                {
+                    // Its constructor's `SetCycle( RandomFloat() )` (`entity_bonuspack.cpp:45`). The engine's stream is in no
+                    // demo; one of the entity's own turns the same after a jump.
+                    Primitives.UniformRandomStream turn = new();
+                    turn.SetSeed((state.SerialNumber * 2048) + index);
+                    entity.Cycle[0] = turn.RandomFloat(0f, 1f);
+                }
+
+                entity.Robot = ClientRobot.For(state.ClassName);
+                entity.RobotLogic = ClientRobotLogic.For(state.ClassName);
                 entity.Sentry = state.ClassName == SceneBuilding.SentrygunClass ? new ClientSentry() : null;
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
@@ -550,6 +561,8 @@ public sealed class ClientEntityPackets(
         entity.Dispenser?.Receive(state, table, sent.HealingTargets);
         entity.Sentry?.Receive(state);
         entity.Boss?.Receive(state);
+        entity.Robot?.Receive(state);
+        entity.RobotLogic?.Receive(state);
 
         if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {

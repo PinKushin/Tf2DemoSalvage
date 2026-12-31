@@ -17,7 +17,7 @@ public sealed class TfFloatingHealthIcon : VguiEditablePanel
     // `VEC_HULL_MAX` z: TF's `g_TFViewVectors` hull (tf_gamerules.cpp), before `m_flModelScale`.
     private const float HullMaxZ = 82f;
 
-    private readonly Func<HudState, ScenePlayer?, bool> _healthBarVisible;
+    private readonly Func<HudState, bool> _healthBarVisible;
     private int _prevHealth = -1;
     private readonly VguiTickInterval _tick = new(50);
 
@@ -27,7 +27,7 @@ public sealed class TfFloatingHealthIcon : VguiEditablePanel
     /// <param name="miniBoss">Whether the target is a mini-boss, which draws as a building (:1426).</param>
     /// <param name="healthBarVisible">`ShouldHealthBarBeVisible( m_hEntity, pLocalTFPlayer )`.</param>
     /// <param name="realTime">Now: `AddTickSignal( GetVPanel(), 50 )` first fires 50 ms on.</param>
-    public TfFloatingHealthIcon(VguiPanel viewport, int entity, bool miniBoss, Func<HudState, ScenePlayer?, bool> healthBarVisible, float realTime)
+    public TfFloatingHealthIcon(VguiPanel viewport, int entity, bool miniBoss, Func<HudState, bool> healthBarVisible, float realTime)
         : base(viewport, "HealthIcon")
     {
         ArgumentNullException.ThrowIfNull(healthBarVisible);
@@ -93,15 +93,26 @@ public sealed class TfFloatingHealthIcon : VguiEditablePanel
     /// <returns>Whether the target could be placed.</returns>
     public bool CalculatePosition(HudState state)
     {
-        if (!state.HasLocalPlayer || state.Player(Entity) is not { } target || state.WorldToScreen is not { } matrix)
+        if (!state.HasLocalPlayer || state.WorldToScreen is not { } matrix)
         {
             return false;
         }
 
-        // `GetHealthBarHeightOffset()` is the base's 0 (c_baseentity.h:521).
-        // `VEC_HULL_MAX_SCALED`: the hull's top times `GetModelScale()` (tf_hud_target_id.cpp:1525).
-        float hullTop = HullMaxZ * (target.ModelScale ?? 1f);
-        (_, int x, int y) = HudSpace.GetVectorInHudSpace(matrix, (target.X, target.Y, target.Z + hullTop + 10f), ScreenWide(), ScreenTall());
+        // `VEC_HULL_MAX_SCALED`, a player's hull whatever it is over: its top times `GetModelScale()` (tf_hud_target_id.cpp:1525),
+        // and `GetHealthBarHeightOffset()`, the base's 0 but for a robot (c_baseentity.h:521).
+        (float X, float Y, float Z)? top = (state.Player(Entity), state.IdEntity(Entity)) switch
+        {
+            ({ } player, _) => (player.X, player.Y, player.Z + (HullMaxZ * (player.ModelScale ?? 1f))),
+            (_, { Position: { } at } robot) => (at.X, at.Y, at.Z + HullMaxZ + robot.HealthBarHeight),
+            _ => null,
+        };
+
+        if (top is not { } over)
+        {
+            return false;
+        }
+
+        (_, int x, int y) = HudSpace.GetVectorInHudSpace(matrix, (over.X, over.Y, over.Z + 10f), ScreenWide(), ScreenTall());
 
         (X, Y) = (x - (Wide / 2), y - Tall);
         return true;
@@ -123,14 +134,9 @@ public sealed class TfFloatingHealthIcon : VguiEditablePanel
     private void OnTick(HudState state)
     {
         ScenePlayer? target = state.Player(Entity);
+        SceneIdEntity? other = target is null ? state.IdEntity(Entity) : null;
 
-        if (!_healthBarVisible(state, target) || target is not { } player)
-        {
-            SetVisible(state, false);
-            return;
-        }
-
-        if (player.Conditions.IsStealthed)
+        if (!_healthBarVisible(state) || (target is null && other is null) || target is { Conditions.IsStealthed: true })
         {
             SetVisible(state, false);
             return;
@@ -138,11 +144,11 @@ public sealed class TfFloatingHealthIcon : VguiEditablePanel
 
         // "Defaults for all entities": `GetMaxHealth()` for both the max and the buffed max. Valve holds them in floats; every
         // one is a whole number of health, so ints compare them exactly.
-        int health = player.EntityHealth ?? 0;
-        int maxHealth = player.MaxHealth ?? 1;
-        int maxBuffedHealth = player.MaxHealth ?? 1;
+        int health = target?.EntityHealth ?? other?.Health ?? 0;
+        int maxHealth = target?.MaxHealth ?? other?.MaxHealth ?? 1;
+        int maxBuffedHealth = maxHealth;
 
-        if (player.Conditions.Has(PlayerConditions.Disguised) && player.IsEnemy)
+        if (target is { } player && player.Conditions.Has(PlayerConditions.Disguised) && player.IsEnemy)
         {
             int disguiseMax = HudViewport.Of(this)?.Scripts?.ClassMaxHealth(player.DisguiseClass ?? 0) ?? player.MaxHealth ?? 1;
 

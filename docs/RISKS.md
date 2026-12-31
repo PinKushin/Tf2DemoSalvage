@@ -48618,6 +48618,23 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1348 — robot destruction's robots do not burn and show no health, and its last seconds are silent (2026-12-31) — FIXED (branch `fix/b1347-game-modes`)
+
+*Seen* beside TF2's film of a recording made for it on `rd_asteroid` (`b1347rd3.dem`): from half its health down a robot burns, and here it did not. The rest is *read*, and nothing of ours named any of it:
+
+- **The robot** (tf_robot_destruction_robot.cpp:263-299): `sentrydamage_4` 50 above it while its health is at most half.
+- **Its health bar** (tf_robot_destruction_robot.h:295, tf_hud_target_id.cpp:78, :1525): over a robot of either team that the crosshair is on, 35, 30 or 10 lower than over a player by its kind, and no name.
+- **The end** (tf_logic_robot_destruction.cpp:1014-1055): once a team has its points, `RD.FinaleBeep` each second of the last `tf_rd_finale_beep_time` (10), louder and higher each time, and `Weapon_Grenade_Det_Pack.Timer` at the last. Player destruction has the same.
+- **The cores** (entity_bonuspack.cpp:45): each begins somewhere else in its turn.
+
+**Fixed** in `ClientRobot`, `ClientRobotLogic` and the target ID. *Looked at*: the fire. The wreck's pieces and the cores' flight already were as TF2's. **Not built, and not to be**: the lean and the jolt of `rd_robot_impact` in the client's own `CTFRobotDestruction_RobotAnimController`. `UpdateClientSideAnimation` runs only for an entity in the client's animation list (c_baseanimating.cpp:6368), which nothing puts a robot in; the server leans it and sends the pose. Tests: `ClientRobotDestructionConformanceTests`, `Think_ARobotUnderTheCrosshair_ShowsItsHealthAndNoName`.
+
+## B1347 — robot destruction's score bar is not there (2026-12-31) — FIXED (branch `fix/b1347-game-modes`)
+
+*Seen* beside TF2's film on `rd_asteroid`: the bar at the bottom with both scores was missing, and only the robots' icons over it and "Playing to: 300" stood there. `ReinitializeEverything` deletes the panels its constructor made and makes them again under the same names, and the layout file went to the deleted ones: a deleted panel left its build group by `BuildGroup`, which an `EditablePanel`'s constructor had set to the panel's own group, so it stayed in its parent's. TF2's group holds `PHandle`s, which a deleted panel leaves null wherever they are (BuildGroup.cpp:1252-1259). **Fixed:** `VguiPanel.Deleted`, which every group asks. Player destruction's panel is the same one. *Looked at*: the bar, as TF2's. **Why no test told of it**: those of the panel had an empty layout. Test: `ApplySchemeSettings_WithTheLogicsLayout_PlacesTheScoreBarMadeAnew`, red without it.
+
+The `hud` probe drew two frames, too few for a panel that loads its layout on its own tick; it draws six.
+
 ## B1346 — a light drawn over a warp at the same place is cut into triangles (2026-12-31) — FIXED (branch `fix/b1343-halloween-bosses`)
 
 *Seen* beside TF2's film as Monoculus goes (`eyeboss_tp_escape`): his ball of light had jagged pieces missing, other ones each frame, where TF2's is whole. Its warp (`effects/conc_warp`) is a card at the very same place, drawn before it, and writes its depth, in TF2 as well (refract_dx9_helper.cpp:97, :119). The two then have the same depth, so the later passes everywhere, if it is the same to the bit. TF2's is: `spritecard_vsxx.fxc:231-244` moves the corners of a card that faces the view in view space, where their z is their middle's. Ours made the corners in the world and transformed each, and rounding chose. Any effect with a warp in it can show it, the blasts among them. `DetailSpriteVertex.Middle` gives such a card one depth. *Looked at*: whole, as TF2's. Tests: `Render_ALightWhereAWarpWroteItsDepth_IsWhole`, red without it (1,141 and 783 pixels missing), `Build_ACard_HasItsMiddleOnlyInTheViewsPlane`.

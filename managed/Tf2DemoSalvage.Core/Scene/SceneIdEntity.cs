@@ -11,11 +11,14 @@ public readonly record struct SceneIdEntity(int EntityIndex, SceneIdEntityKind K
     /// <summary>`DT_BaseEntity.m_iTeamNum`.</summary>
     public int? Team { get; init; }
 
-    /// <summary>A revive marker's `m_iHealth`.</summary>
+    /// <summary>A revive marker's or a robot's `m_iHealth`.</summary>
     public int Health { get; init; }
 
-    /// <summary>A revive marker's `m_iMaxHealth`.</summary>
+    /// <summary>A revive marker's or a robot's `m_iMaxHealth`.</summary>
     public int MaxHealth { get; init; }
+
+    /// <summary>A robot's `GetHealthBarHeightOffset()`, by its `m_eType` (`tf_robot_destruction_robot.cpp:38-44`, `:258`).</summary>
+    public float HealthBarHeight { get; init; }
 
     /// <summary>A revive marker's `m_hOwner` slot: the dead player it revives.</summary>
     public int? OwnerEntityIndex { get; init; }
@@ -71,4 +74,7 @@ public enum SceneIdEntityKind
 
     /// <summary>`CTFReviveMarker`.</summary>
     ReviveMarker,
+
+    /// <summary>`CTFRobotDestruction_Robot`, named to nobody but with a health bar whoever looks at it (`IsHealthBarVisible`, B1348).</summary>
+    Robot,
 }
