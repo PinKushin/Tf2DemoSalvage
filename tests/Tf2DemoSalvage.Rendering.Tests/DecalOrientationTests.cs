@@ -106,7 +106,10 @@ public sealed class DecalOrientationTests
         ];
 
         BspSurface surface = new(
-            0, floor, 0, default, (0f, 0f, 1f), SurfaceProperties.None, -1);
+            0, floor, 0, default, (0f, 0f, 1f), SurfaceProperties.None, -1)
+        {
+            PlaneNormal = (0f, 0f, 1f),
+        };
 
         MapWorld world = MapWorldBuilder.Build(
             null,

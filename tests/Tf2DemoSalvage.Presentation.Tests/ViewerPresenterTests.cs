@@ -160,6 +160,23 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <summary>The client's list is given where a wrangled sentry's laser ends (B1310), without which its beam stays at the world's origin.</summary>
+    [Test]
+    public void LoadDemo_ADemo_GivesItsClientTheLasersEnds()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.AttachWindow(new Questions().Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("lasers", played: true)).Loaded.ShouldBeTrue();
+            loader.ShowMoment(200d);
+
+            loader.Client.ShouldNotBeNull().Playback.Host.Entities.ShouldNotBeNull().LaserEnds.ShouldBe(SentryLaser.EndsOf);
+        }
+    }
+
     [Test]
     public void LoadDemo_ADemoWithItsMap_HoldsTheDemoItsMapAndTheInstall()
     {

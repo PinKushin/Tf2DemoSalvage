@@ -54,6 +54,19 @@ public sealed class OverlayFragmentCoverageTests
     }
 
     /// <summary>
+    /// A mark stands a tenth of a unit out of its wall whichever side of its node the wall is on: a face with `side` set has a `Normal` turned into the wall,
+    /// and its mark stood behind it and was not seen (B1323). The word RED on <c>arena_lumberyard</c> is on such a wall.
+    /// </summary>
+    [TestCase(-1f)]
+    [TestCase(1f)]
+    public void OnFace_OnEitherSideOfItsNode_StandsOutOfTheWall(float normal)
+    {
+        BspSurface wall = Wall(fromX: 0f, toX: 400f, bottomZ: -128f, topZ: 128f) with { Normal = (0f, normal, 0f) };
+
+        OverlayFragments.OnFace(wall, Band()).SelectMany(static piece => piece).ShouldAllBe(static corner => MathF.Abs(corner.At.Y + 0.1f) < 0.0001f);
+    }
+
+    /// <summary>
     /// A wall at 45 degrees to the mark: the piece is put on it along the MARK's normal (`0x180114a60`), so it keeps the mark's own height and stands on the
     /// wall, and it goes round as the wall does, or the cull drops it.
     /// </summary>
@@ -69,7 +82,7 @@ public sealed class OverlayFragmentCoverageTests
                 new SurfaceVertex(400f, 400f, 128f, 0f, 0f, 0f, 0f),
                 new SurfaceVertex(0f, 0f, 128f, 0f, 0f, 0f, 0f),
             ],
-            Normal = (MathF.Sqrt(0.5f), -MathF.Sqrt(0.5f), 0f),
+            PlaneNormal = (MathF.Sqrt(0.5f), -MathF.Sqrt(0.5f), 0f),
         };
 
         List<List<OverlayCorner>> pieces = OverlayFragments.OnFace(slanted, Band());
@@ -422,7 +435,7 @@ public sealed class OverlayFragmentCoverageTests
         Wall(0f, 1f, 0f, 1f) with
         {
             Vertices = [.. corners.Select(static corner => new SurfaceVertex(corner.X, corner.Y, 0f, 0f, 0f, 0f, 0f))],
-            Normal = (0f, 0f, 1f),
+            PlaneNormal = (0f, 0f, 1f),
         };
 
     /// <summary>A rectangle of wall in the y = 0 plane, facing -Y.</summary>
@@ -440,7 +453,8 @@ public sealed class OverlayFragmentCoverageTests
             Lightmap: default,
             Normal: (0f, -1f, 0f),
             Flags: SurfaceProperties.None,
-            DisplacementIndex: -1);
+            DisplacementIndex: -1,
+            PlaneNormal: (0f, -1f, 0f));
 
     private static float Height(List<OverlayCorner> corners) =>
         corners.Max(static corner => corner.At.Z) - corners.Min(static corner => corner.At.Z);

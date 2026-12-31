@@ -24,6 +24,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// player_buyback, player_used_powerup_bottle                    unfiltered, each with a sound
 /// teamplay_broadcast_audio   the sound, to its team, to who watches one of it, or to everyone (255)
 /// player_death               the last of a team, in Mann vs. Machine and in matchmaking: the announcer
+/// arena_match_maxstreak      "Team %s1 reached %s2 wins! …"     unfiltered; `CHudArenaNotification`'s (tf_hud_arena_notification.cpp:118)
 /// </code>
 /// `player_changename` is TF's to refuse: "server sends a colorized text string for this" (`:673`).
 /// An older client said who left only while his entity was there still, "most of the time" not (`clientmode_shared.cpp:1039-1044`); this always does.
@@ -38,7 +39,8 @@ public sealed partial class TfHudChat
     private const string SourceTvChat = "hltv_chat";
 
     private const string Joined = "player_connect_client", Left = "player_disconnect", ChangedTeam = "player_team", CvarChanged = "server_cvar",
-        Achieved = "achievement_earned", Found = "item_found", BoughtBack = "player_buyback", UsedBottle = "player_used_powerup_bottle";
+        Achieved = "achievement_earned", Found = "item_found", BoughtBack = "player_buyback", UsedBottle = "player_used_powerup_bottle",
+        MaxStreak = "arena_match_maxstreak";
 
     /// <summary>What an older client listened for in its place; today's server sends it to nobody.</summary>
     private const string JoinedThen = "player_connect";
@@ -50,7 +52,7 @@ public sealed partial class TfHudChat
 
     /// <summary>The events that write a line.</summary>
     private static readonly HashSet<string> Printing =
-        new([SourceTvChat, Joined, JoinedThen, Left, ChangedTeam, CvarChanged, Achieved, Found, BoughtBack, UsedBottle], StringComparer.Ordinal);
+        new([SourceTvChat, Joined, JoinedThen, Left, ChangedTeam, CvarChanged, Achieved, Found, BoughtBack, UsedBottle, MaxStreak],StringComparer.Ordinal);
 
     /// <summary>The event `Init` listens for (`hltv_chat`), and those of the client's mode that are written or heard here.</summary>
     public static IReadOnlySet<string> ListensFor { get; } = new HashSet<string>([.. Printing, Broadcast, Died], StringComparer.Ordinal);
@@ -143,6 +145,12 @@ public sealed partial class TfHudChat
                 }
 
                 PlayToRecorder("MVM.PlayerUsedPowerup", state);
+                break;
+
+            case MaxStreak when (state.Teams ?? []).Any(team => team.TeamNumber == fired.GetInt("team")):
+                Write(
+                    0, ChatFilterNone, "#TF_Arena_MaxStreak", 100, state, TfTeamNames.Localized(fired.GetInt("team"), state, Find),
+                    Cut(fired.GetInt("streak").ToString(CultureInfo.InvariantCulture), 5));
                 break;
 
             case Broadcast when Reaches(fired.GetInt("team"), state):

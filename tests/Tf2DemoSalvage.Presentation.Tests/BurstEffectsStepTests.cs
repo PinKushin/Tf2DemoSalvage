@@ -55,7 +55,8 @@ public sealed class BurstEffectsStepTests
         ExplosionEffects.DefaultEffect, "bullet_tracer01_red", BloodEffects.Impact, BloodEffects.Spray, BloodEffects.SprayFar,
         "water_bulletsplash01", SentryMuzzleFlash.Level1, SentryMuzzleFlash.Level2, "rocketjump_smoke", "muzzle_scattergun",
         WeaponMuzzleFlashes.BackblastSystem, "test_finished", "blood_decap",
-        "burningplayer_corpse", "electrocuted_blue", "drg_fiery_death",
+        "burningplayer_corpse", "electrocuted_blue", "drg_fiery_death", "drg_bison_muzzleflash",
+        "drg_cow_muzzleflash_normal", "drg_cow_muzzleflash_charged",
     }.ToDictionary(
         static name => name,
         static name => new ParticleSystem(
@@ -84,6 +85,8 @@ public sealed class BurstEffectsStepTests
             {
                 "200" { "item_class" "tf_weapon_scattergun" }
                 "513" { "item_class" "tf_weapon_rocketlauncher" }
+                "441" { "item_class" "tf_weapon_particle_cannon" }
+                "442" { "item_class" "tf_weapon_raygun" }
                 "46" { "item_class" "tf_weapon_lunchbox_drink" }
                 "222" { "item_class" "tf_weapon_jar_milk" "visuals" { "custom_particlesystem" { "system" "test_milk" } } }
                 "812" { "item_class" "tf_weapon_cleaver" }
@@ -1388,6 +1391,37 @@ public sealed class BurstEffectsStepTests
     }
 
     /// <summary>
+    /// B1310: a wrangled sentry's beam ends each frame where its think put the end, its team's color at point 2 (`c_obj_sentrygun.cpp:285`, `:445`); without
+    /// the sentry it keeps what it had.
+    /// </summary>
+    [Test]
+    public void StepOver_AWrangledSentrysBeam_EndsWhereItsThinkPutIt()
+    {
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        entities.Create(1);
+        entities.Create(Scout).Builder = 1;
+        ClientEntity gun = entities.Get(Scout)!;
+        gun.Sentry = new ClientSentry { Sent = new SentrySent(Controlled: true, ShieldLevel: 0, UpgradeLevel: 1, Enemy: 1, AutoAim: null) };
+        gun.Model = new ModelFacts([], StaticProp: false, SequenceLoops: null) { LookupAttachment = static _ => 2, AttachmentCount = 2 };
+        gun.Sentry.DataChanged(entities, gun, 1f);
+        feeds.Dispatches.Create(Scout, "rocketjump_smoke", 4, 2, 100, whoeverWatches: true, laser: (255f, 0f, 0f));
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Numbered[(Scout, 2)] = ParticleControlPoint.Unoriented(new Vector3(0f, 0f, 30f));
+
+        Ends(0.02f, 100).ShouldBe([(1, new Vector3(50f, 0f, 0f)), (2, new Vector3(255f, 0f, 0f))]);
+        Ends(0.02f, 101).ShouldBe([(1, new Vector3(75f, 0f, 0f)), (2, new Vector3(255f, 0f, 0f))]);
+
+        IEnumerable<(int, Vector3)> Ends(float frameTime, int tick)
+        {
+            gun.Sentry.Think(entities, gun, frameTime, static handle => handle, static (_, _, _) => new Vector3(100f, 0f, 0f));
+            bursts.StepOver(Frame(Timeline(), tick) with { Effects = feeds, Entities = entities }, World());
+
+            return bursts.Bursts.ShouldHaveSingleItem().Points.ShouldNotBeNull().Select(static one => (one.Point, one.At.At));
+        }
+    }
+
+    /// <summary>
     /// B1102: a robot's eye has its color at control point 1 (`c_tf_player.cpp:10636`), and one put out is gone with its particles
     /// (`StopParticlesNamed( …, bForceRemoveInstantly )`, `particle_property.cpp:373-383`), where one that is stopped lives them out.
     /// </summary>
@@ -1669,6 +1703,42 @@ public sealed class BurstEffectsStepTests
         bursts.StepOver(Frame(whole, 100), World());
 
         bursts.Bursts.ShouldHaveSingleItem().ShouldBe(new ParticleBurst(WeaponFlashKeys, Systems["muzzle_scattergun"], muzzle, 100));
+    }
+
+    /// <summary>
+    /// A Righteous Bison names its flash in code and gives it its holder's two colors, `CUSTOM_COLOR_CP1` and `CP2` (`tf_weapon_raygun.cpp:132-135`, B1310),
+    /// whatever team the gun is of, here RED (`tf_weaponbase.cpp:6594-6619`).
+    /// </summary>
+    [TestCase(Soldier, 0.72f, 0.22f, 0.23f, 0.5f, 0.18f, 0.125f)]
+    [TestCase(Scout, 0.345f, 0.52f, 0.635f, 0.145f, 0.427f, 0.55f)]
+    public void StepOver_ABisonThatFired_FlashesItsOwnInItsHoldersColors(int owner, float r, float g, float b, float r2, float g2, float b2)
+    {
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+
+        models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
+        DemoMoments fired = Firing(item: 442, owner);
+        bursts.StepOver(Frame(fired, 100) with { Entities = Hosted.Host(fired).ShouldNotBeNull().Entities }, World());
+
+        ParticleBurst flash = bursts.Bursts.Where(static burst => burst.Key == WeaponFlashKeys).ShouldHaveSingleItem();
+        flash.Definition.ShouldBe(Systems["drg_bison_muzzleflash"]);
+        flash.Points.ShouldNotBeNull().Select(static point => (point.Point, point.At.At))
+            .ShouldBe([(9, new Vector3(r, g, b)), (10, new Vector3(r2, g2, b2))]);
+    }
+
+    /// <summary>A Cow Mangler's flash is by whether its holder's client says the shot was a charged one (<see cref="SceneMuzzleFlash.Charged"/>).</summary>
+    [TestCase(false, "drg_cow_muzzleflash_normal")]
+    [TestCase(true, "drg_cow_muzzleflash_charged")]
+    public void StepOver_ACowManglersFlash_IsByItsCharge(bool charged, string system)
+    {
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        MuzzleFlashFeed feed = new();
+        feed.Observe(Weapon, entering: false, isWeapon: true, parity: 0, item: 441, team: Red, tick: 99, owner: Soldier);
+        feed.Observe(Weapon, entering: false, isWeapon: true, parity: 1, item: 441, team: Red, tick: 100, owner: Soldier, charged);
+
+        models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
+        bursts.StepOver(Frame(Firing(item: 441), 100) with { MuzzleFlashes = feed }, World());
+
+        bursts.Bursts.Where(static burst => burst.Key == WeaponFlashKeys).ShouldHaveSingleItem().Definition.ShouldBe(Systems[system]);
     }
 
     /// <summary>

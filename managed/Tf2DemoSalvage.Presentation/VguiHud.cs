@@ -24,6 +24,9 @@ public sealed class VguiHud
     private readonly VguiSurfaceHost _host;
     private VguiContext? _context;
     private ScenePlayer? _lastLocal;
+
+    /// <summary>`m_iPreviousMetal`.</summary>
+    private int _lastMetal;
     private float _lastCurTime;
     private bool _minMode;
     private HudState? _thinkState;
@@ -78,6 +81,14 @@ public sealed class VguiHud
         DemomanPipes = new TfHudDemomanPipes(Viewport);
         EngineerBuildings = new TfHudEngineerBuildings(Viewport);
         SpyBuildings = new TfHudSpyBuildings(Viewport);
+        Account =new TfHudAccountPanel(Viewport);
+        DemomanCharge = new TfHudDemomanChargeMeter(Viewport);
+        BowCharge = new TfHudBowChargeMeter(Viewport);
+        DisguiseStatus = new TfDisguiseStatus(Viewport);
+        ArenaPlayerCount = new TfHudArenaPlayerCount(Viewport);
+        ArenaNotification = new TfHudArenaNotification(Viewport);
+        ArenaClassLayout = new TfHudArenaClassLayout(Viewport);
+        Notifications = new TfHudNotificationPanel(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
@@ -94,6 +105,9 @@ public sealed class VguiHud
         // `CBaseViewport::CreateDefaultPanels` (baseviewport.cpp:236): the scoreboard, the info panel, then `specgui`.
         SpectatorGui = new TfSpectatorGui(Viewport, ObjectiveStatus);
         ItemEffectMeters = new TfItemEffectMeterManager(Viewport);
+
+        // A viewport panel too, last for its `MoveToFront` as it opens (tf_hud_arena_winpanel.cpp:400).
+        ArenaWinPanel = new TfArenaWinPanel(Viewport);
         MannVsMachineStatus.SpectatorGui = SpectatorGui;
     }
 
@@ -121,8 +135,35 @@ public sealed class VguiHud
     /// <summary>`CHudBuildingStatusContainer_Spy` (B1309).</summary>
     public TfHudSpyBuildings SpyBuildings { get; }
 
+    /// <summary>`CHudAccountPanel` (B1309).</summary>
+    public TfHudAccountPanel Account { get; }
+
+    /// <summary>`CHudDemomanChargeMeter` (B1309).</summary>
+    public TfHudDemomanChargeMeter DemomanCharge { get; }
+
+    /// <summary>`CHudBowChargeMeter` (B1309).</summary>
+    public TfHudBowChargeMeter BowCharge { get; }
+
+    /// <summary>`CDisguiseStatus` (B1309).</summary>
+    public TfDisguiseStatus DisguiseStatus { get; }
+
     /// <summary>`CTFWinPanel` (B1309).</summary>
     public TfWinPanel WinPanel { get; }
+
+    /// <summary>`CTFArenaWinPanel` (B1309).</summary>
+    public TfArenaWinPanel ArenaWinPanel { get; }
+
+    /// <summary>`CHudArenaPlayerCount` (B1309).</summary>
+    public TfHudArenaPlayerCount ArenaPlayerCount { get; }
+
+    /// <summary>`CHudNotificationPanel` (B1309).</summary>
+    public TfHudNotificationPanel Notifications { get; }
+
+    /// <summary>`CHudArenaClassLayout` (B1309).</summary>
+    public TfHudArenaClassLayout ArenaClassLayout { get; }
+
+    /// <summary>`CHudArenaNotification` (B1309).</summary>
+    public TfHudArenaNotification ArenaNotification { get; }
 
     /// <summary>`g_ItemEffectMeterManager`.</summary>
     public TfItemEffectMeterManager ItemEffectMeters { get; }
@@ -160,7 +201,8 @@ public sealed class VguiHud
             .. TfHudDeathNotice.ListensFor, .. TfHudTimeStatus.ListensFor, .. TfHudChat.ListensFor, .. TfHudMatchStatus.ListensFor,
             .. TfHudPlayerClass.ListensFor, .. TfItemEffectMeterManager.ListensFor, .. TfHudPasstimeBallStatus.ListensFor,
             .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
-            .. TfWinPanel.ListensFor,
+            .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts,
+            .. TfHudCrosshair.ListensFor, .. TfHudFlagObjectives.ListensFor, .. TfHudRobotDestruction.ListensFor,
         ],
         StringComparer.Ordinal);
 
@@ -522,6 +564,9 @@ public sealed class VguiHud
 
             // It stands longer than the HUD's reach, so what opened it is carried.
             WinPanel.Restore(carry?.WinPanel is { } opened ? HudEventFeed.ResolveFrame([opened], string.Empty)[0] : null, state);
+            ArenaWinPanel.Restore(carry?.ArenaWinPanel is { } arena ? HudEventFeed.ResolveFrame([arena], string.Empty)[0] : null, state);
+            ArenaNotification.Reset();
+            Notifications.Restore(carry?.Notice, state);
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
             {
@@ -643,6 +688,16 @@ public sealed class VguiHud
                 WinPanel.HandleGameEvent(fired, heard);
             }
 
+            if (TfArenaWinPanel.ListensFor.Contains(fired.Event.Name) && !(reset && CarryBefore is not null))
+            {
+                ArenaWinPanel.HandleGameEvent(fired, heard);
+            }
+
+            if (fired.Event.Name == TfHudArenaNotification.RoundStarts)
+            {
+                ArenaNotification.StartRound(heard);
+            }
+
             HeardNow(state);
         }
 
@@ -663,7 +718,7 @@ public sealed class VguiHud
 
         // `localplayer_changedisguise` is fired client-side by `C_TFPlayer::OnDataChanged` (c_tf_player.cpp:4788-4797), so
         // no demo carries it: it is derived here from the local player's last and current state, before the think.
-        // **Interpolated:** once per frame rather than per packet, so two changes inside one frame fire once.
+        // Once a frame, as the engine: `ProcessOnDataChangedEvents` is `OnRenderStart`'s (cdll_client_int.cpp:2194), after all the frame's packets.
         ScenePlayer? local = state.HasLocalPlayer ? state.Player(state.LocalIndex) : null;
 
         if (!reset && _lastLocal is { } before && local is { } after
@@ -678,6 +733,21 @@ public sealed class VguiHud
                 state);
         }
 
+        // `player_account_changed` likewise (:4800-4814), the count of a player just made being 0.
+        int metal = local?.Ammo is { } ammo && ammo.Count > Scene.TfWeaponData.AmmoMetal ? ammo[Scene.TfWeaponData.AmmoMetal] : 0;
+
+        if (reset)
+        {
+            Account.SeekReset(metal);
+        }
+        else if (metal != _lastMetal)
+        {
+            Account.Change(
+                _lastMetal, metal,
+                new HudGameEvent(ClientEvent(0, "player_account_changed"), state.CurTime, state.Players ?? [], state.LocalIndex, state.Rules, string.Empty, 0), state);
+        }
+
+        _lastMetal = metal;
         _lastLocal = local;
 
         // `HOOK_HUD_MESSAGE`: the chat's user messages, as they are read.
@@ -698,6 +768,14 @@ public sealed class VguiHud
             {
                 DamageIndicator.HandleUserMessage(message, heard);
             }
+            else if (message.Name == Core.Scene.SceneUserMessage.HudArenaNotify)
+            {
+                ArenaNotification.HandleUserMessage(message, heard);
+            }
+            else if (message.Name is Core.Scene.SceneUserMessage.HudNotify or Core.Scene.SceneUserMessage.HudNotifyCustom)
+            {
+                Notifications.HandleUserMessage(message, heard);
+            }
             else if (message.Name is not null and not Core.Scene.SceneUserMessage.VoiceSubtitle)
             {
                 MannVsMachineStatus.HandleUserMessage(message, heard);
@@ -714,7 +792,7 @@ public sealed class VguiHud
         // from `SimulateEntities` at `FRAME_RENDER_START` (cdll_client_int.cpp:2005, :2207, :2279) — which `SCR_UpdateScreen`
         // (0x1800e8b40, an earlier build's; 0x1800e9d40 in PE 0x6AC41507) raises in `_Host_RunFrame_Render` (0x1801a5d30,
         // the earlier build's), after the packets.
-        ItemEffectMeters.ScoreboardVisible = Scoreboard.Visible;
+        ItemEffectMeters.ScoreboardVisible = ArenaWinPanel.ScoreboardVisible = Scoreboard.Visible;
         ItemEffectMeters.Update(local);
 
         // `CTFClientScoreBoardDialog::ShowPanel`/`OnTick` (tf_clientscoreboard.cpp:400, :939-951): shown or hidden

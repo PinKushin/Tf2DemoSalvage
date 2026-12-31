@@ -30,6 +30,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="Team">A player's team.</param>
 /// <param name="FreezeCam">Whether a player's observer mode is `OBS_MODE_FREEZECAM`.</param>
 /// <param name="ObserverTarget">A player's `m_hObserverTarget` as the wire carried it.</param>
+/// <param name="BottleActive">A Power Up Canteen's `m_bActive`; null for anything else.</param>
 public readonly record struct VisionEntity(
     int Slot,
     int Serial,
@@ -47,7 +48,8 @@ public readonly record struct VisionEntity(
     IReadOnlyList<int> MyWeapons,
     int Team,
     bool FreezeCam,
-    int? ObserverTarget)
+    int? ObserverTarget,
+    bool? BottleActive = null)
 {
     /// <summary>Structural: the build records an entity's facts only when they changed, and the lists are fresh each read.</summary>
     /// <param name="other">The other facts.</param>
@@ -60,7 +62,8 @@ public readonly record struct VisionEntity(
         && (Source.Own ?? []).SequenceEqual(other.Source.Own ?? [])
         && ActiveWeapon == other.ActiveWeapon && OnTarget == other.OnTarget
         && (MyWeapons ?? []).SequenceEqual(other.MyWeapons ?? [])
-        && Team == other.Team && FreezeCam == other.FreezeCam && ObserverTarget == other.ObserverTarget;
+        && Team == other.Team && FreezeCam == other.FreezeCam && ObserverTarget == other.ObserverTarget
+        && BottleActive == other.BottleActive;
 
     /// <inheritdoc />
     public override int GetHashCode() => HashCode.Combine(Slot, Serial, Parity, ActiveWeapon, WireState, Team, FreezeCam);
@@ -423,10 +426,30 @@ internal sealed class VisionStep(IModelFacts facts)
 
     /// <summary>
     /// `ReapplyProvision()`: `CTFWeaponBase`'s (`tf_weaponbase.cpp:5708-5740`), `CTFWearable`'s (`tf_item_wearable.cpp:709-720`),
-    /// the base `CEconEntity`'s (`econ_entity.cpp:285-307`).
+    /// the base `CEconEntity`'s (`econ_entity.cpp:285-307`), and after them `CTFPowerupBottle`'s (`tf_item_powerup_bottle.cpp:159-179`),
+    /// which provides while it is in use alone (B1269).
     /// </summary>
     /// <returns>`m_hOldProvidee` after it.</returns>
     private (int Slot, int Serial)? ReapplyProvision(VisionEntity item, (int Slot, int Serial)? oldProvidee)
+    {
+        (int Slot, int Serial)? providee = ReapplyOwnersProvision(item, oldProvidee);
+
+        if (item.BottleActive is { } active && Live(item.OwnerEntity) is { } owner)
+        {
+            if (!active)
+            {
+                RemoveProvider(owner.Slot, item.Slot);
+            }
+            else if (!Providers(owner.Slot).Contains(item.Slot))
+            {
+                AddProvider(owner.Slot, item.Slot);
+            }
+        }
+
+        return providee;
+    }
+
+    private (int Slot, int Serial)? ReapplyOwnersProvision(VisionEntity item, (int Slot, int Serial)? oldProvidee)
     {
         if (item.Disguise)
         {
@@ -458,18 +481,23 @@ internal sealed class VisionStep(IModelFacts facts)
 
         if (providee is { } added)
         {
-            // `AddProvider`: `m_Providers.AddToTail( pProvider )`.
-            if (!_providers.TryGetValue(added.Slot, out List<int>? list))
-            {
-                _providers[added.Slot] = list = [];
-            }
-
-            list.Add(item.Slot);
-            ProvisionsAdded++;
-            ClearOptInCache(added.Slot);
+            AddProvider(added.Slot, item.Slot);
         }
 
         return providee;
+    }
+
+    /// <summary>`AddProvider`: `m_Providers.AddToTail( pProvider )`.</summary>
+    private void AddProvider(int providee, int item)
+    {
+        if (!_providers.TryGetValue(providee, out List<int>? list))
+        {
+            _providers[providee] = list = [];
+        }
+
+        list.Add(item);
+        ProvisionsAdded++;
+        ClearOptInCache(providee);
     }
 
     /// <summary>`RemoveProvider`: `m_Providers.FindAndFastRemove( pProvider )` (`attribute_manager.cpp:232-249`).</summary>

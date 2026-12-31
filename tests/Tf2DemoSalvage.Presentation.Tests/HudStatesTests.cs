@@ -284,7 +284,20 @@ public sealed class HudStatesTests
     {
         HudState state = HudStates.For(Hosted.At(SyntheticPlayer.DemoOfASticky(pipebombs, playerClass, shield), 100));
 
-        (state.Pipebombs, state.ShieldEquipped).ShouldBe((counted, shield));
+        (state.Pipebombs, state.ShieldEquipped, state.ArenaClassChanges).ShouldBe((counted, shield, 3));
+    }
+
+    /// <summary>The charge meters ask the weapon in the recorder's hand as the client holds it, and none where there is no host (B1309).</summary>
+    [Test]
+    public void For_AWeaponThatCharges_HasSinceWhen()
+    {
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoWithPlayerClassHud(0f, 0f, 30, (0f, 0f, 0f), 0u, 0), 100);
+        ClientEntity held = host.Entities.ShouldNotBeNull().Get(30).ShouldNotBeNull();
+        held.Weapon = held.Weapon with { ChargeBeginTime = 3.5f, DetonateTime = 4.5f };
+
+        HudState state = HudStates.For(host);
+        (state.ChargeBeginTime, state.DetonateTime).ShouldBe((3.5f, 4.5f));
+        HudStates.For(null).ChargeBeginTime.ShouldBe(0f);
     }
 
     /// <summary>

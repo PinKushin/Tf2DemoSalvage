@@ -14,18 +14,18 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**565 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**573 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
 ### DT_BaseEntity
 
-**17 of 24** mentioned.
+**18 of 24** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_bAlternateSorting, m_bAnimatedEveryTick, m_bSimulatedEveryTick, m_flElasticity, m_flShadowCastDistance, m_hEffectEntity, m_iTextureFrameIndex
+m_bAlternateSorting, m_bAnimatedEveryTick, m_bSimulatedEveryTick, m_flElasticity, m_flShadowCastDistance, m_iTextureFrameIndex
 ```
 
 ### DT_AnimTimeMustBeFirst
@@ -90,12 +90,12 @@ m_AttributeManager, m_PlayerClass, m_Shared, m_bIsABot, m_bRegenerating, m_bUsin
 
 ### DT_TFPlayerShared
 
-**46 of 66** mentioned.
+**47 of 66** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_ConditionList, m_bArenaFirstBloodBoost, m_bLoadoutUnavailable, m_bParachuteEquipped, m_flFirstPrimaryAttack, m_flNextNoiseMakerTime, m_flSpyTranqBuffDuration, m_hCarriedObject, m_hPasstimePassTarget, m_hStunner, m_iDisguiseBody, m_iItemFindBonus, m_iKillCountSinceLastDeploy, m_iSpawnRoomTouchCount, m_iTauntConcept, m_iWeaponKnockbackID, m_nArenaNumChanges, m_nHalloweenBombHeadStage, m_unTauntSourceItemID_High, m_unTauntSourceItemID_Low
+m_ConditionList, m_bArenaFirstBloodBoost, m_bLoadoutUnavailable, m_bParachuteEquipped, m_flFirstPrimaryAttack, m_flNextNoiseMakerTime, m_flSpyTranqBuffDuration, m_hCarriedObject, m_hPasstimePassTarget, m_hStunner, m_iDisguiseBody, m_iItemFindBonus, m_iKillCountSinceLastDeploy, m_iSpawnRoomTouchCount, m_iTauntConcept, m_iWeaponKnockbackID, m_nHalloweenBombHeadStage, m_unTauntSourceItemID_High, m_unTauntSourceItemID_Low
 ```
 
 ### DT_TFLocalPlayerExclusive
@@ -146,7 +146,7 @@ Not declared in this SDK.
 
 | table | unread | declared |
 |---|---|---|
-| `DT_HL2Local` | 19 | 19 |
+| `DT_HL2Local` | 18 | 19 |
 | `DT_BaseHumanoid` | 16 | 16 |
 | `DT_Local` | 16 | 37 |
 | `DT_ScriptIntro` | 15 | 17 |
@@ -177,7 +177,6 @@ Not declared in this SDK.
 | `DT_BaseFlex` | 5 | 6 |
 | `DT_BaseObject` | 5 | 26 |
 | `DT_LadderMove` | 5 | 6 |
-| `DT_ObjectSentrygun` | 5 | 8 |
 | `DT_Ragdoll` | 5 | 5 |
 | `DT_TEHL2MPFireBullets` | 5 | 10 |
 | `DT_WeaponGravityGun` | 5 | 5 |
@@ -186,3 +185,4 @@ Not declared in this SDK.
 | `DT_Flare` | 4 | 5 |
 | `DT_HL2MP_Player` | 4 | 4 |
 | `DT_NPC_Manhack` | 4 | 4 |
+| `DT_ParticleSmokeGrenade` | 4 | 4 |

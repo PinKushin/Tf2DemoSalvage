@@ -348,6 +348,10 @@ public sealed partial class FramePresenter
         // brings it (review 5). The HUD outlives the level; a HUD not built yet has nothing to set up.
         _vguiHud?.Viewport.LevelShutdown();
         _vguiHud?.Viewport.NewMap();
+
+        // Their `LevelInit`: the next level's clock starts anew.
+        _vguiHud?.Notifications.Reset();
+        _vguiHud?.ArenaNotification.Reset();
     }
 
     /// <summary>A new level: its glows start from nothing, and its particle materials' sheets are the ones a system reads.</summary>

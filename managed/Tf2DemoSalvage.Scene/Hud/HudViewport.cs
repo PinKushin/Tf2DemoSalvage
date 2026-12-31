@@ -199,11 +199,20 @@ public readonly record struct HudState(
     /// <summary>The local player's `GetNumActivePipebombs()` (tf_player_shared.cpp:13065; B1309).</summary>
     public int Pipebombs { get; init; }
 
+    /// <summary>`m_flChargeBeginTime` of the weapon in the local player's hand, as the client holds it: predicted between packets; 0 for none (B1309).</summary>
+    public float ChargeBeginTime { get; init; }
+
+    /// <summary>The same weapon's `m_flDetonateTime`, a Loose Cannon's lit fuse; 0 for none (B1309).</summary>
+    public float DetonateTime { get; init; }
+
     /// <summary>The local Engineer's or Spy's `m_aObjects`, in its order (`DemoHost.LocalObjects`); null for another, and where the demo has none (B1309).</summary>
     public IReadOnlyList<int>? OwnObjects { get; init; }
 
     /// <summary>The local player's `m_Shared.IsShieldEquipped()` (B1309).</summary>
     public bool ShieldEquipped { get; init; }
+
+    /// <summary>The local player's `m_Shared.GetArenaNumChanges()`: how often he had another class dealt this round (B1309).</summary>
+    public int ArenaClassChanges { get; init; }
 
     /// <summary>`ClientEntityList().GetBaseEntity( index )`'s place; null for no such entity (B1309).</summary>
     public Func<int, HudEntityPlace?>? PlaceOf { get; init; }

@@ -82,6 +82,7 @@ public static class HudStates
             IdEntities = frame?.IdEntities ?? [],
             ScoreboardPlayers = frame?.ScoreboardPlayers ?? [],
             Score = host.LocalScore,
+            ArenaClassChanges = host.LocalArenaChanges,
             ServerName = host.ServerName,
             LevelName = host.LevelName,
 
@@ -91,10 +92,16 @@ public static class HudStates
             KeyLookupBinding = bindings is null ? null : bindings.KeyForCommand,
             PlaceOf = index => PlaceOf(host.Entities?.Get(index)),
             Pipebombs = PipebombsOf(host, players),
+            ChargeBeginTime = HeldBy(host)?.ChargeBeginTime ?? 0f,
+            DetonateTime = HeldBy(host)?.DetonateTime ?? 0f,
             OwnObjects = host.Entities?.Get(host.LocalPlayer ?? 0)?.PlayerClass is Spy or Engineer ? host.LocalObjects() : null,
             ShieldEquipped = host.LocalShieldEquipped,
         };
     }
+
+    /// <summary>What the client holds of the weapon in the local player's hand.</summary>
+    private static WeaponSent? HeldBy(DemoHost host) =>
+        host.Entities is { } entities && entities.Get(host.LocalPlayer ?? 0)?.ActiveWeapon is { } held ? entities.Get(held)?.Weapon : null;
 
     /// <summary>`TF_CLASS_SPY` and `TF_CLASS_ENGINEER`, who alone have objects.</summary>
     private const int Spy = 8, Engineer = 9;

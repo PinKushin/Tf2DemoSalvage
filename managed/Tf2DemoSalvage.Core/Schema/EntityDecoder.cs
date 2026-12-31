@@ -343,6 +343,23 @@ public sealed partial class EntityDecoder : IEntityBaselines
             {
                 _snapshotBaselines[entityIndex] = stored;
             }
+
+            // Above Valve, whose client ends here: a weapon's class the recording never gave a baseline gets one made (B1320), which a real one replaces.
+            if (LacksBuffer(entity) && LostBaseline.Of(this, entity, entities, KnownBaselines()) is { } made)
+            {
+                _decodedBaselines[entity.ClassId] = made;
+
+                if (_cameSince is null)
+                {
+                    _madeBaselines[entity.ClassId] = made;
+                }
+
+                Diagnostics.DecodeLog.Lost(
+                    "entities",
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{ClassName(entity.ClassId)} has no baseline in this recording; one was made of the rest, for entity {entityIndex} and all after it."));
+            }
         }
 
         // **The other half of the pair, and it runs after every entity is read** because what gets
@@ -1091,7 +1108,21 @@ public sealed partial class EntityDecoder : IEntityBaselines
         return entity.UpdateType == EntityUpdateType.Enter
             && _baselineTableCreated
             && !(_snapshotBaselines.TryGetValue(entity.EntityIndex, out EntityBaselineSlots.Stored slot) && slot.ClassId == entity.ClassId)
-            && !_rawBaselines.ContainsKey(entity.ClassId);
+            && !_rawBaselines.ContainsKey(entity.ClassId)
+            && !_decodedBaselines.ContainsKey(entity.ClassId);
+    }
+
+    /// <summary>The baselines made for classes the recording gave none (B1320), by class, whatever came later; of two recordings in one file, the first's.</summary>
+    internal IReadOnlyDictionary<int, IReadOnlyList<DecodedProperty>> MadeBaselines => _madeBaselines;
+
+    private readonly Dictionary<int, IReadOnlyList<DecodedProperty>> _madeBaselines = [];
+
+    /// <summary>The classes the recording gave a baseline, in order of their numbers.</summary>
+    private int[] KnownBaselines()
+    {
+        int[] known = [.. _rawBaselines.Keys];
+        Array.Sort(known);
+        return known;
     }
 
     /// <summary>A class's baseline properties, or <c>null</c> if it has none.</summary>

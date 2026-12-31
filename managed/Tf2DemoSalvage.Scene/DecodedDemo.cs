@@ -135,6 +135,12 @@ public sealed record DecodedDemo(LoadedDemo Demo)
             demo.LogWarning(failure, "{Message}", "pre-reading the demo");
         }
 
+        // What its weapons lacked is made as it plays, and a copy can be saved with it (B1320).
+        if (items.MadeBaselines.Count > 0)
+        {
+            mend = DemoMend.WithBaselines(mend, items.MadeBaselines.Count);
+        }
+
         if (mend is not null)
         {
             demo.LogWarning("{Message}", mend.Said);

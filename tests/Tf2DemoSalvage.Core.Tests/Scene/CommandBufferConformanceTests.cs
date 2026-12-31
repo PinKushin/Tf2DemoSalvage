@@ -360,6 +360,7 @@ public sealed class CommandBufferConformanceTests
                         ClientEntity viewModel = list.All.First(static entity => entity.IsViewModel);
                         viewModel.MuzzleFlashParity = 1;
                         viewModel.ViewModelWeapon = 7;
+                        list.Create(7).ChargedShot = true;
                     }
                 },
             });
@@ -371,6 +372,7 @@ public sealed class CommandBufferConformanceTests
 
         SceneMuzzleFlash flash = host.MuzzleFlashes.All.ShouldHaveSingleItem();
         (flash.Tick, flash.Weapon, flash.Owner, flash.Viewmodel).ShouldBe((Shot, 7, 1, host.Entities!.All.First(static entity => entity.IsViewModel).Index));
+        flash.Charged.ShouldBeTrue("the weapon's `m_bChargedShot` goes with it");
     }
 
     /// <summary>
@@ -522,7 +524,7 @@ public sealed class CommandBufferConformanceTests
                     thinksAt.Add(list.PredictionTickCount);
                     if (!fired && list.Get(Weapon) is { } weapon)
                     {
-                        fired = true;
+                        fired = weapon.ChargedShot = true;
                         weapon.DoMuzzleFlash();
                     }
                 },
@@ -538,7 +540,8 @@ public sealed class CommandBufferConformanceTests
         thinksAt.ShouldBe(thinksAt.Order());
         thinksAt[^1].ShouldBe(host.ClientTick);
         fired.ShouldBeTrue("the control: the command ran");
-        host.MuzzleFlashes.All.Count(static flash => flash is { Weapon: Weapon, Viewmodel: null, Owner: 1 }).ShouldBe(flashes);
+        // His `m_bChargedShot` as he fired goes with it (`tf_weapon_particle_cannon.cpp:328-338`).
+        host.MuzzleFlashes.All.Count(static flash => flash is { Weapon: Weapon, Viewmodel: null, Owner: 1, Charged: true }).ShouldBe(flashes);
         host.MuzzleFlashes.All.Count.ShouldBe(flashes);
     }
 

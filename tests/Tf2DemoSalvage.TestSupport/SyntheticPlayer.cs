@@ -2066,7 +2066,7 @@ internal static class SyntheticPlayer
                     "DT_BasePlayer" => table with { Properties = [.. table.Properties, Table("m_hMyWeapons", "m_hMyWeapons")] },
                     _ => table,
                 }),
-                new SendTable("DT_TFPlayerShared", NeedsDecoder: true, [UnsignedInt("m_bShieldEquipped", bits: 1)]),
+                new SendTable("DT_TFPlayerShared", NeedsDecoder: true, [UnsignedInt("m_bShieldEquipped", bits: 1), UnsignedInt("m_nArenaNumChanges", bits: 5)]),
                 new SendTable("m_hMyWeapons", NeedsDecoder: true, [UnsignedInt("000", bits: 21)]),
                 ArrayTable("m_iPlayerClass"),
                 new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iPlayerClass", "m_iPlayerClass")]),
@@ -2092,6 +2092,7 @@ internal static class SyntheticPlayer
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
                 ["m_lifeState"] = PropertyValue.FromInt(0),
                 ["m_bShieldEquipped"] = PropertyValue.FromInt(shield ? 1 : 0),
+                ["m_nArenaNumChanges"] = PropertyValue.FromInt(3),
                 ["m_hMyWeapons.000"] = LoadoutHandle(OwnedWeaponEntityIndex + 1),
             }),
             Entity(decoder, ResourceClassId, ResourceEntityIndex, new Dictionary<string, PropertyValue> { ["m_iPlayerClass.001"] = PropertyValue.FromInt(playerClass) }),
@@ -2198,9 +2199,11 @@ internal static class SyntheticPlayer
     /// </summary>
     /// <param name="levelAt200">When given, a delta at tick 200 sets the weapon's `m_iEntityLevel` to it, and nothing else.</param>
     /// <param name="sourceTv">Whether SourceTV recorded it.</param>
+    /// <param name="resource">Whether there is a player resource, which has him connected.</param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoWithItemEffectMeterFields(int? levelAt200 = null, bool sourceTv = true)
+    public static byte[] DemoWithItemEffectMeterFields(int? levelAt200 = null, bool sourceTv = true, bool resource = false)
     {
+        const int MeterResourceClassId = 2;
         const int ItemClassId = 1;
         DemoSchema baseline = Schema(OriginTable.NonLocal);
         List<SendTable> tables = [];
@@ -2301,7 +2304,16 @@ internal static class SyntheticPlayer
         // tf_weapon_flamethrower.cpp:206: SendPropInt( SENDINFO( m_iWeaponState ), 4, SPROP_UNSIGNED | SPROP_CHANGES_OFTEN ).
         tables.Add(new SendTable("DT_WeaponFlameThrower", NeedsDecoder: true, [UnsignedInt("m_iWeaponState", bits: 4)]));
 
-        DemoSchema schema = new(tables, [.. baseline.ServerClasses, new ServerClass(ItemClassId, "CTFKnife", "DT_TestItem")]);
+        List<ServerClass> classes = [.. baseline.ServerClasses, new ServerClass(ItemClassId, "CTFKnife", "DT_TestItem")];
+
+        if (resource)
+        {
+            tables.Add(ArrayTable("m_bConnected"));
+            tables.Add(new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_bConnected", "m_bConnected")]));
+            classes.Add(new ServerClass(MeterResourceClassId, "CTFPlayerResource", "DT_TFPlayerResource"));
+        }
+
+        DemoSchema schema = new(tables, classes);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 
         Dictionary<string, PropertyValue> player = new()
@@ -2361,6 +2373,11 @@ internal static class SyntheticPlayer
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
             }),
         ];
+
+        if (resource)
+        {
+            entities.Add(Entity(decoder, MeterResourceClassId, 40, new Dictionary<string, PropertyValue> { ["m_bConnected.001"] = PropertyValue.FromInt(1) }));
+        }
 
         byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
         List<Core.Container.DemoCommand> commands =
@@ -3107,7 +3124,12 @@ internal static class SyntheticPlayer
     /// <returns>A demo's bytes.</returns>
     /// <param name="old">Whether objects have no mode and a sentry is 3, as before July 2010 (B1299); where it is said at all one is also said to be destroyed, as 3.</param>
     /// <param name="own">The entities whose handles are in the builder's own `player_object_array`, who is then an Engineer; null sends neither.</param>
-    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null, bool? old = null, IReadOnlyList<int>? own = null)
+    /// <param name="wrangled">
+    /// The ticks a Wrangler has the sentry from and till, its shield 20 ticks longer, its enemy the builder himself; the sentry is then finished and at
+    /// level 1, the demo ends 100 ticks on; null for a demo that has no such fields.
+    /// </param>
+    public static byte[] DemoWithBuilding(
+        (int Tick, float X)? rebuilt = null, bool? old = null, IReadOnlyList<int>? own = null, (int From, int Till)? wrangled = null)
     {
         string mode = old == true ? "m_iNoMode" : "m_iObjectMode";
         const int BuilderClassId = PlayerClassId;
@@ -3152,6 +3174,9 @@ internal static class SyntheticPlayer
                 NeedsDecoder: true,
                 [
                     Int("m_iAmmoShells", bits: 16), Int("m_iAmmoRockets", bits: 16), Table("baseclass", "DT_BaseObject"),
+                    .. wrangled is null
+                        ? (SendProperty[])[]
+                        : [UnsignedInt("m_bPlayerControlled", bits: 1), UnsignedInt("m_nShieldLevel", bits: 4), UnsignedInt("m_hEnemy", bits: 21)],
                 ]),
         ];
 
@@ -3191,8 +3216,8 @@ internal static class SyntheticPlayer
                 ["m_bDisabled"] = PropertyValue.FromInt(1),
 
                 // A handle is the slot in the low 11 bits and a serial above; entity 1's serial is 0.
-                ["m_hBuilder"] = PropertyValue.FromInt(1),
-                ["m_iUpgradeLevel"] = PropertyValue.FromInt(3),
+                ["m_hBuilder"] = wrangled is null ? PropertyValue.FromInt(1) : LoadoutHandle(1),
+                ["m_iUpgradeLevel"] = PropertyValue.FromInt(wrangled is null ? 3 : 1),
                 ["m_iUpgradeMetal"] = PropertyValue.FromInt(197),
                 ["m_iUpgradeMetalRequired"] = PropertyValue.FromInt(200),
                 [mode] = PropertyValue.FromInt(1),
@@ -3239,6 +3264,27 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol, again.Tick, Snapshot([Sentry(again.X) with { SerialNumber = 56 }], 100)));
             commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, again.Tick + 10, Snapshot([], again.Tick)));
+        }
+
+        if (wrangled is { } held)
+        {
+            // Entity 1's serial is its index, as every entity's of `Entity`.
+            int before = 100;
+            foreach ((int tick, int controlled, int shield) in
+                ((int, int, int)[])[(held.From, 1, 1), (held.Till, 0, 1), (held.Till + 20, 0, 0), (held.Till + 100, 0, 0)])
+            {
+                commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, Snapshot(
+                    [
+                        Entity(decoder, SentrygunClassId, 55, new Dictionary<string, PropertyValue>
+                        {
+                            ["m_bPlayerControlled"] = PropertyValue.FromInt(controlled),
+                            ["m_nShieldLevel"] = PropertyValue.FromInt(shield),
+                            ["m_hEnemy"] = LoadoutHandle(1),
+                        }) with { UpdateType = EntityUpdateType.Delta },
+                    ],
+                    before)));
+                before = tick;
+            }
         }
 
         if (old is not null)

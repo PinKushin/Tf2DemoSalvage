@@ -20,7 +20,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// OnTick              the cloak meter over 100;  a pocket watch's green at 100, red below 40, or else yellow                         (vgui_pda_panel.cpp:202-292)
 /// GetRenderGroup      drawn with the view models                                                                                    (c_vguiscreen.cpp:213-219)
 /// </code>
-/// *Not built*: the lists of the disguise kit (`pda_panel_spy`) and of the engineer's build tool (`pda_panel`), and a map's own `vgui_screen`.
+/// The disguise kit and the engineer's tools have a screen of no name (`GetPanelName`, `tf_weapon_pda.h`), which draws nothing. *Not built*: a map's own
+/// `vgui_screen`, which no map at hand has.
 /// </remarks>
 public sealed class ClientVguiScreen
 {

@@ -1163,6 +1163,10 @@ public sealed partial class EntityState
                 return sent with { HalloweenSpell = true };
             case ClientDispenser.HealingArray:
                 return sent with { HealingTargets = true };
+            case "DT_WeaponCompoundBow.m_bArrowAlight" or "DT_ParticleCannon.m_iChargeEffect":
+                return sent with { HeldEffect = true };
+            case "DT_ParticleCannon.m_flChargeBeginTime" or "DT_WeaponFlareGun.m_flChargeBeginTime":
+                return sent with { ChargeBegan = true };
             default:
                 break;
         }

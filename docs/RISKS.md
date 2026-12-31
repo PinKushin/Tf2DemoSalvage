@@ -48394,15 +48394,19 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Interpolated*: the noise of a mark's direction is the client's own random stream, here one by the tick. A player a number rises over, and the eye that has to see him, stand where the event's packet has them, so playing and a jump have the same; TF2 takes `GetAbsOrigin()` (:630) and `MainViewOrigin()` (:624), which are a few ticks behind that. A door in the way stands as at the moment landed on. The marks of a hit are turned by the view of the frame, as TF2's. *Not here*: `hud_damagemeter`, a cheat's.
 
-- `TfWinPanel` (`tf_hud_winpanel.cpp`): who won the round and how, the score that counts up after two seconds, the round's three best and its longest kill streak. While it is up the points and the flag's panel are gone and a king of the hill's timers stay, by the render groups they now have. The host carries what opened it, since it stands longer than the HUD's reach. *Seen* beside TF2 on `cp_granary` at 0 to 0 and at 0 to 1, TF2 with another HUD file: the same words, scores and colors, and no points above. *Seen* here alone: the rows of the best, on a match of 2026. The chat, of priority 35, and the names over players hide under it too, as in TF2. *Interpolated*: a premade party's leaders are shown empty; and after a jump the ConVars, the teams' names and roles and the rules it is worded by are those of the landing, where playing has the event's. *Not here*, for no recording has them: the players' pictures and rank badges, Steam's and the item server's. *Not built*: arena mode and Mann vs. Machine send `arena_win_panel` and `pve_win_panel` instead (tf_gamerules.cpp:13418, :13579), and have no panel here. *Differs*: the round counter's dots change at the event, where TF2's wait for the score's sound, two seconds later (`winpanel_show_scores`, tf_hud_match_status.cpp:231).
+- `TfWinPanel` (`tf_hud_winpanel.cpp`): who won the round and how, the score that counts up after two seconds, the round's three best and its longest kill streak. While it is up the points and the flag's panel are gone and a king of the hill's timers stay, by the render groups they now have. The host carries what opened it, since it stands longer than the HUD's reach. *Seen* beside TF2 on `cp_granary` at 0 to 0 and at 0 to 1, TF2 with another HUD file: the same words, scores and colors, and no points above. *Seen* here alone: the rows of the best, on a match of 2026. The names over players hide under it too, as in TF2; the chat does not (B1324). *Interpolated*: a premade party's leaders are shown empty; and after a jump the ConVars, the teams' names and roles and the rules it is worded by are those of the landing, where playing has the event's. *Not here*, for no recording has them: the players' pictures and rank badges, Steam's and the item server's. *Not built*: Mann vs. Machine sends `pve_win_panel` instead (tf_gamerules.cpp:13579), whose panel is not here. *Differs*: the round counter's dots change at the event, where TF2's wait for the score's sound, two seconds later (`winpanel_show_scores`, tf_hud_match_status.cpp:231).
+- What a recorder sees of himself (branch `fix/b1309-meters`): `TfHudAccountPanel` (`tf_hud_account.cpp:236`), an Engineer's metal and each gain and cost beside it; `TfHudDemomanChargeMeter` and `TfHudBowChargeMeter`, how far a stickybomb launcher or a bow is charged and how much of a Loose Cannon's fuse is left; `TfDisguiseStatus`, as whom a Spy goes, with what in his hand and how healthy he looks. *Seen* beside TF2 with its own HUD on a recording made for it: the metal, a sticky's charge and the disguise the same words, numbers and places. The bow, the cannon and the numbers of a gain follow the source and were not compared. A bow has both bars, one on the other, as in TF2. A jump runs the HUD through the ticks before where it lands (D275), so the numbers of those are there too. *Not here*: a thrown weapon's (`CTFThrowable`), which no item of TF2's is, and Pass Time's ball, which charges only as an experiment of the server's.
+- Arena's own (branch `fix/b1309-arena`): `TfArenaWinPanel` (`tf_hud_arena_winpanel.cpp`), who won and how, the score, what the winners' three best did and halfway to the next round the losers', and the announcer where nobody of the winners died; `TfHudArenaPlayerCount`, how many of either team live; `TfHudArenaNotification`, that arena waits for another player, that the recorder may have to sit out or does, and the siren as a round starts; and the chat's line as a streak ends. While the first is up nothing of "mid" is there, whatever its priority: its `SetVisible` names no element as the one that locks (hud.cpp:1034). *Compared* with TF2 on a round recorded for it: the count of the living alike, and the panel alike in both halves, its words, scores and rows in the same places. **TF2 in play shows no such panel**, live or in a demo, with the owner's HUD or its own: `CBaseViewport::OnScreenSizeChanged` (baseviewport.cpp:204-233) reads the layout and then makes the panels anew. *Measured*: after `hud_reloadscheme` it shows it. That is taken for an accident of TF2's, so ours is up always (`docs/ABOVE-VALVE.md`). The siren, the notices and the tournament's words are *read* only. `TfHudArenaClassLayout` (branch `fix/b1309-class-layout`; `tf_hud_arena_class_layout.cpp`), before a round, what classes the recorder's team has, for which the names over players move up; *compared* at one moment of the same recording, RED with three players: the same picture in the same place, and a name moved up alike. BLU, more than twelve and the line on F4, which asks for a server's `tf_arena_force_class`, are *read* only; the key itself is not here. `CHudArenaVsPanel` is not built: no server of the SDK sends its `show_vs_panel`. *Not here*: the players' pictures, as above; and the notice goes under `CHudTeamSwitch`, which is not built.
+- `TfHudNotificationPanel` (branch `fix/b1309-notices`; `tf_hud_notification_panel.cpp`): what the server tells the recorder in the middle of his screen, by 29 numbers of its own or a map's words. *Compared* on a recording made for it on `ctf_2fort`, RED: the intelligence taken and dropped, the same words in the same places. The rest is *read*. *Differs*: how to steer a ghost or a kart TF2 tells one watcher three times and no more, and here each time. *Not here*: what the client says there by itself (`SetupNotifyCustom`), each about the watcher's own keys, menus or items: the hint on inspecting a weapon, a class or team he may not change to now, a golden wrench.
 
 **Next**: whatever of the list below most demos show.
 
 **Neither built nor filed**, by what their `ShouldDraw` and their listeners need (*read*, none tried):
 
-- *A recorder's demo can show*: `CHudAccountPanel` (the Engineer's metal), `CHudBowChargeMeter`, `CHudDemomanChargeMeter` (a sticky's or a Loose Cannon's charge), `CHudFlameRocketChargeMeter`, `CDisguiseStatus`, `CHudMenuEngyBuild`, `CHudMenuEngyDestroy`, `CHudEurekaEffectTeleportMenu`, `CHudMenuSpyDisguise` (while the tool is in hand), `CTFStatPanel` (after a death, from `PlayerStatsUpdate`), `CHudNotificationPanel` (`HudNotify`), `CHudHintDisplay` and `CHudHintKeyDisplay` (`HintText`, `KeyHintText`), `CHudMenu` (`ShowMenu`), `CHudVote` (`VoteStart` and its like), `CHudTeamSwitch`, `CHudTrainingInfoMsg`, `CCoachedByPanel`, `CHudArenaClassLayout`, `CHudUpgradePanel` (at the station).
-- *Any demo can*: `CTFFlagCalloutPanel`, `CHudBossHealthMeter`, `CHudMiniGame`, `CHudMessage` (a map's or a server's text; named in the entry on the round's messages, never filed for itself), `CTFWaitingForPlayersPanel`, `CHudStalemate`, `CHudTeamGoal`, `CHudTeamGoalTournament`, `CHudTournament`, `CHudTournamentSetup`, `CHudStopWatch`, `CTFMatchSummary`, `CTFAnnotationsPanel`, `CTFTrainingComplete`, `CHudArenaNotification`, `CHudArenaPlayerCount`, `CHudArenaVsPanel`, `CHudSmokeBomb`, `CTFMapOverview` (by the watcher's key), `CHudCloseCaption` (by the watcher's `closecaption`).
-- *By the watcher's own keys, which a demo has not*: `CHudWeaponSelection`, `CHudMenuTauntSelection`, `CHudInspectPanel`, `CItemQuickSwitchPanel`.
+- *A recorder's demo can show*: `CHudFlameRocketChargeMeter` (by `set_charged_airblast`, which no item of TF2's has), `CHudMenuEngyBuild`, `CHudMenuEngyDestroy`, `CHudEurekaEffectTeleportMenu`, `CHudMenuSpyDisguise` (while the tool is in hand), `CTFStatPanel` (after a death, from `PlayerStatsUpdate`), `CHudHintDisplay` and `CHudHintKeyDisplay` (`HintText`, `KeyHintText`), `CHudMenu` (`ShowMenu`), `CHudVote` (`VoteStart` and its like), `CHudTeamSwitch`, `CHudTrainingInfoMsg`, `CCoachedByPanel`, `CHudUpgradePanel` (at the station).
+- *Any demo can*: `CTFFlagCalloutPanel`, `CHudBossHealthMeter`, `CHudMiniGame`, `CHudMessage` (a map's or a server's text; named in the entry on the round's messages, never filed for itself), `CTFWaitingForPlayersPanel`, `CHudStalemate`, `CHudTeamGoal` (what a round asks for, *seen* in TF2 for its first 15 seconds; to a watcher who has been on the map 15 times TF2 shows it no more, so it wants a count of the viewer's own), `CHudTeamGoalTournament`, `CHudTournament`, `CHudTournamentSetup`, `CHudStopWatch`, `CTFMatchSummary`, `CTFAnnotationsPanel`, `CTFTrainingComplete`, `CHudSmokeBomb`, `CTFMapOverview` (by the watcher's key), `CHudCloseCaption` (by the watcher's `closecaption`).
+- *By the recorder's keys, which his demo has as console commands*: `CHudWeaponSelection`. *Seen* in TF2, which plays such a demo's `slot1` and `slot2` and lists his weapons at the right as he switches; an earlier version of this list had it down as the watcher's alone. It asks the watcher's `hud_fastswitch`, and running a recorder's commands is B901's question.
+- *By the watcher's own keys, which a demo has not*: `CHudMenuTauntSelection`, `CHudInspectPanel`, `CItemQuickSwitchPanel`.
 - *No demo can*: `CHudAlert` and `CNotificationQueuePanel` (both refuse while a demo plays), `CHudItemAttributeTracker`, `CHudHistoryResource` and `CCriticalPanel` (each answers no in TF2 whatever comes), `CHudAchievementTracker`, `CAchievementNotificationPanel`, `CQuestNotificationPanel`, `CQueueHUDStatus` (Steam's and the item server's), `CReplayReminderPanel`, `CHudVoiceSelfStatus` (the watcher's microphone), `CHudCommentary`, `CItemTestHUDPanel`, `CHudAnimationInfo`, `CPDumpPanel`, `CHudVguiScreenCursor` (a developer's), and Half-Life 2's `CHudHealth`, `CHudArmor`, `CHudGeiger`, `CHudTrain`, `CHudVehicle`, `CHudPosture`, `CHudSquadStatus`, `CHudCapturePanel`.
 
 ## B1267 — a taunt's spoken line moved no mouth, and what pulses by the clock was out of step with TF2's (2026-12-30) — FIXED (branch `fix/b1267-curtime`)
@@ -48481,21 +48485,65 @@ the same for all five. So it is five times one splash, louder than TF2's five.
 **Fixed**: the splashes of a frame draw one after another from one stream (`Frame_ACorpseThatFallsIntoWater_SplashesFiveTimesEachItsOwn`). *Not looked at*: any
 other script that one entity emits twice in a tick. *Not listened to.*
 
-## B1310 — effects TF2's client makes by itself: the ones still missing (2026-12-30) — OPEN
+## B1310 — effects TF2's client makes by itself: the ones still missing (2026-12-30) — OPEN, gated parts merge (D278): the Wrangler, a mini-sentry's light and weapons in hand built
+
+**Built, the Wrangler** (`ClientSentry`, `SentryShields`, `SentryLaser`): the laser from the sentry to what stops its line, whose end goes 25 times the
+frame's length of the way there each frame and starts from the world's origin the first time (`c_obj_sentrygun.cpp:408-446`); the shield, a model that
+fades in a second, and its glow (`:328-369`). **The laser's dot is not drawn on purpose**: `CLaserDot::ShouldDraw` answers false
+(`tf_weapon_laser_pointer.h:39`), so TF2 keeps it out of the leaf system (`c_baseentity.cpp:1422-1430`) and its own `DrawModel` never runs.
+*Interpolated*: a shield whose sentry leaves the PVS or is destroyed stays where it last stood, as its place is not worked out again once it is unlinked. *Measured* beside TF2 on two recordings of `itemtest` made for it, a real Wrangler
+of each team at levels 1 to 3, `frag-max` on both sides: at four places inside the ball our pixels are 0.91 to 0.98 of TF2's in red, and 0.92 to 0.98 on
+the floor beside it, which is the exposure and not the shield; halfway through the fade 0.95 to 1.00, and 0.95 on the floor. *Not settled*: the beam's brightness and its look at
+level 3. TF2's pictures were taken just after a skip at a hundredth of the speed, where its end has hardly begun to move from the world's origin; the one
+taken live, at level 1, reaches the crosshair as ours does.
+
+**Built, a mini-sentry's turning light** (`ClientSentry`, branch `fix/b1310-mini-light`): `cart_flashinglight`, or `cart_flashinglight_red`, while it is
+in use (`c_obj_sentrygun.cpp:216-260`, `:374-403`); dark while it is sapped, carried or being built.
+
+**Built, the weapons in hand that the server's fields start** (`ClientHeldEffects`, branch `fix/b1310-weapons`): the Huntsman's burning arrow, the Classic's
+beam while it charges, the Cow Mangler's glow as a charge begins, the flames a Manmelter pulls in with a crit, and the Thermal Thruster's exhaust from the
+press to the landing. And four guns that name their muzzle flash in code, whatever their script says (`WeaponMuzzleFlashes.Coded`): the Righteous Bison, the
+Pomson, the Manmelter and the Cow Mangler, plain and charged. The first three showed a shotgun's flash here and the last none.
+*Measured* beside TF2 on a recording of `itemtest` made for it, in first person, RED: the flashes of the four guns, the Cow Mangler's plain and
+charged, and the Manmelter's flames begin within a tick of TF2's, by when the picture changes, and look the same; so does the Cow Mangler's glow just before its
+charged shot, its first moments not looked at; the arrow's fire and the Classic's beam stand in the same place in the same color.
+*A wrong turn*: I had the arrow ask the weapon's model for a "muzzle", which in the holder's eyes is the arms alone, so it never burned there;
+`CEconEntity::LookupAttachment` asks the bow (`econ_entity.cpp:1967-1973`), and TF2's film showed the fire. *Not beside TF2*: any of it on another player, or BLU's; the Thermal Thruster's trails, which neither shows in his own eyes. *Not settled*: the comet a
+Manmelter shoots has a shorter tail here than in TF2, for its first ten ticks at least.
 
 From a list of every quoted name in the client's and shared sources of `source-sdk-2013` that a shipped `.pcf` defines, less those our sources name (B1308
 made the commonest). Each is *read* as to where it is made and not further:
-- the Wrangler's laser, whose end is a trace a frame, and its shield, a model that fades and a glow (`c_obj_sentrygun.cpp:247-360`, `:405-455`); the light
-  that turns on a mini-sentry (`cart_flashinglight`, `:372-392`);
 - a medic's panel of callers and his automatic ones (`tf_hud_mediccallers.cpp`, `tf_weapon_medigun.cpp:2497-2560`);
 - the bubble over one who waits for a taunt partner (`speech_taunt_*`, `c_tf_player.cpp:8230-8262`), over a fallen player to be revived in Mann vs. Machine
   (`speech_revivecall`, `tf_revive.cpp`), a duel's and a birthday's marks (`:5455-5503`);
-- weapons in hand: the Cow Mangler's idle, charge and muzzle, the Loose Cannon's fuse, the Thermal Thruster, the Hot Hand, the burning arrow on the
-  Huntsman's string, the Machina's charge, the Manmelter, the Short Circuit;
+- weapons in hand, what the local player's own prediction starts: the Loose Cannon's fuse and smoke (`tf_weapon_grenadelauncher.cpp:568-593`), the
+  Manmelter's pull and its hum (`tf_weapon_flaregun.cpp:332-385`), the Short Circuit's beam (`tf_weapon_mechanical_arm.cpp:340-427`). The Hot Hand is off
+  the list: its fire stands in a comment in TF2's own source (`tf_weapon_slap.cpp:255-352`), the Cow Mangler's idle was there already (B1073), and the Machina
+has no charge to show: `tfc_sniper_charge_*`, which I had listed as its, is the Classic's alone (`tf_weapon_sniperrifle.cpp:45-46`, `:2047-2064`);
 - what a dropped weapon drains with (`drain_effect`), Pass Time's beam, a robot engineer's teleporter nest;
 - Halloween's: gifts, souls, spells, and the three bosses.
 
 *Not in the list*: what the server sends by name, which any demo carries, and Pyrovision's other names for all of them (not built).
+
+## B1269 — whoever wears a canteen has his weapons' modes one too high (2026-12-30) — FIXED (branch `fix/b1310-weapons`)
+
+*Found* beside TF2 in the film for B1310: the Manmelter's shot was a thin red streak here, the Scorch Shot's, where TF2's is a yellow comet. The recorder wore a
+Power Up Canteen (item 489), whose one attribute is `set_weapon_mode` 1, and the hook added it to the gun's own 2.
+
+*Read*: a canteen gives its wearer its attributes while it is in use alone (`CTFPowerupBottle::ReapplyProvision`, `tf_item_powerup_bottle.cpp:159-179`, by
+`m_bActive`). Here every worn item gave at all times. So for its wearer a flare gun was a Detonator, a flamethrower had the Phlogistinator's flame, and so on,
+for each class of weapon that reads its mode. *Seen* on the Manmelter alone; the others are by the source.
+
+**What was done**: `VisionEntity.BottleActive`, which `VisionStep.ReapplyProvision` asks after the owner's own.
+
+## B1270 — with the view model switched off, what hangs on it is not drawn either (2026-12-30) — OPEN
+
+*Found* in the first film for B1310, whose recorder has `r_drawviewmodel 0`: TF2 draws the Classic's beam all the same. *Read*: a muzzle flash, a minigun's
+effects, the brass a view model throws out and the spellbook's glow ask `ShouldDrawViewModel` as they are made (`tf_weaponbase.cpp:3121`, `:4952`,
+`tf_weapon_minigun.cpp:1214`, `:1246`, `tf_weapon_spellbook.cpp:718`); every other effect is made on the view model whether or not it is drawn, and shows unless its own
+definition puts it in the view model's pass. The Classic's beam is one of the weapon's own and not of the view model (`tf_weapon_sniperrifle.cpp:2053`), but the
+weapon hands on the attachments of the model in his hands (`econ_entity.cpp:1967-1985`), put where the world's field of view shows them (`:903-907`), so it is the same case. `BurstEffects.ViewModelPoint` answers nothing with it
+off. It needs the view model posed though it is not drawn.
 
 ## B1319 — the scoreboard's rows have no pictures (2026-12-30) — FIXED (branch `fix/b1319-scoreboard-pictures`)
 
@@ -48512,7 +48560,31 @@ TF2*, where the one HUD at hand has a scoreboard of its own. In a window 551 pix
 (`SectionedListPanel.cpp:142-203`): whether TF2's is too is not known. *Not here*: the avatars, which are Steam's, and a matchmaking rank's medal, which a demo
 does not carry.
 
-## B1320 — a SourceTV demo that lacks the starting state of some weapons shows them on nobody (2026-12-30) — OPEN
+## B1323 — painted signs and stains on walls that face two of the four ways, and on ceilings, are not seen (2026-12-30) — FIXED (branch `fix/b1323-hidden-signs`)
+
+*Seen* beside TF2 on `arena_lumberyard`: the word RED, three `signs/sign102` to `104`, is not on the wall of RED's room. **Ours alone, and since beta.77**: B1251's rewrite of 2026-12-29 lifted a mark a tenth of a unit along `BspSurface.Normal`, which on a face with `dface_t.side` set is turned into the wall (B687 has that), so the mark stood behind its wall. `PlaneNormal` faces out on every face. *Measured* over the 244 maps on this machine: 11,791 of 41,723 marks on plain faces lie only on such faces, on 240 maps; 94 of 302 on `cp_dustbowl`, 66 of 240 on `cp_process_final`.
+
+**Fixed:** `OverlayFragments.OnFace` lifts by the plane's normal. Test: `OnFace_OnEitherSideOfItsNode_StandsOutOfTheWall`. **The overhead map had the same mistake**, and had it always (two reviewers): `BspGeometry` turned the normal by `side` and so kept the ceilings it means to leave out. *Measured* on `cp_process_final`: every face, of either side, winds the same way about its plane's normal; 1,745 ceilings were kept and 16 floors dropped. Test: `Read_AFloorOnTheBackOfItsNode_IsSeenFromAbove`. **Why nothing told of it**: the tests' walls had only a `Normal`, facing out, and the maps looked at for B1251 were looked at for roads.
+
+## B1322 — a disguised Spy always looks healed past his most (2026-12-30) — FIXED (branch `fix/b1309-meters`)
+
+*Seen* beside TF2, on the panel of a Spy's own disguise. `TfWeaponData.ClassMaxHealth` read the key `health` of a class's script, which is `health_max` (tf_classdata.cpp:153), so the most was 0 and any health above it. It was so too under the crosshair and over the head of an enemy Spy disguised as a teammate. **The tests' own files had the wrong key**, so they agreed with it. Test: `ClassMaxHealth_AScriptSayingHealth125_Is125`.
+
+## B1321 — in a player's own recording the kill feed has no color for whoever the recorder never was near (2026-12-30) — FIXED (branch `fix/b1321-event-teams`)
+
+*Seen* beside TF2 on a round of `arena_lumberyard`: three who die at once at the other end of the map are blue in TF2's feed, and here one is blue and two are white; arena's panel had no class for them either. *Read*: `g_PR->GetTeam` (c_playerresource.cpp:172) is the player resource's, which every client is sent whole, where a player's entity comes only once he is near. `HudGameEvent.Team` read the entity, and said so as an interpolation. A SourceTV recording has every player and was right.
+
+**Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
+
+## B1325 — a recorder who carries the intelligence sees two small briefcases in place of his large one (2026-12-30) — FIXED (branch `fix/b1309-notices`)
+
+*Seen* beside TF2 on `ctf_2fort`: while he carries it, TF2 has the large briefcase and the compass to his own base alone. **No demo ever showed it.** The panel was right and so was its test, which hands it the event; but the feed gives the HUD only the events `VguiHud.ListensFor` names, and `flagstatus_update` was not among them. Nor were robot destruction's three others (its state, its points and a round's start) and `restart_timer_time`, for which TF2's crosshair makes way. **Fixed**: the three panels' events are in it. Test: `ListensFor_OfEveryPanelOfTheHud_IsHandedOver`, over every panel there is. **Wrong turn**: the second `flagstatus_update` names user 0, and that was taken for an empty slot of the server's table; the new probe `flags` showed no slot has that ID.
+
+## B1324 — the chat goes away while the panel after a round is up (2026-12-30) — FIXED (branch `fix/b1321-event-teams`)
+
+*Seen* in TF2 on `arena_lumberyard`: seven lines of chat stay on the screen beside arena's panel, which hides all of "mid". **Ours alone, since beta.77** brought the panels (B1309): `TfHudChat` was of the group "mid", quoting `RegisterForRenderGroup( "mid" )` (tf_hud_chat.cpp:177), which stands between `#if defined ( _X360 )` and `#endif`. The other six that name the group here do so on every platform (read at each). **Fixed**; test: `ShouldDraw_UnderAWinPanel_Stays`.
+
+## B1320 — a SourceTV demo that lacks the starting state of some weapons shows them on nobody (2026-12-30) — FIXED
 
 **The owner's friend Beater sent one that TF2 does not play**: `puke-lego-map1-snakewater-broken.dem`, Copenhagen Games, with its second map, which is whole. It
 is sound from its first byte to its stop. *Measured*: its first full packet has five entities of classes that have no entry in the `instancebaseline` table, then
@@ -48526,11 +48598,25 @@ Engineer's builder, which draws nothing. So a Spy has no weapon in his hand, and
 *Why nothing of them stands in the file*: a class's baseline is the state of the first entity of it the server packs, so that one is sent as `props 0`, equal to
 it, and every later one as what differs from it.
 
-**What would mend it**, by the owner's ruling that a mend takes no second demo: a baseline made of the demo's own, a sibling class's (`DT_TFWeaponBase`'s
-properties are the same in every weapon of the file), with what is the class's own put in: the stock item's index, its models by the `modelprecache`, its owner by
-the player's `m_hMyWeapons`. Then `--mend` can write it into the copy's string table, and whether today's TF2 plays the copy is to be tried.
+**What mends it** (branch `fix/b1320-lost-baselines`), by the owner's ruling that a mend takes no second demo: `LostBaseline` makes the class's baseline as the first
+such entity comes in, of a sibling weapon's in the same demo, for what every entity and weapon has, with what is the entity's own put in:
+its owner by the player's `m_hMyWeapons`, his team, in hand or not, and the stock item's number, which names its models. A baseline the recording writes later
+replaces it. *Interpolated*: a Spy who wore another revolver than the stock one shows the stock one until the demo states it, which it never does; its clip and
+ammunition's kind are not known until they change; and one whose owner did not enter in the same packet has none, and is not drawn. A demo with no `dem_stringtables`
+block, as the oldest have none, plays so but has no place for them in a copy. Where an entity says its state, the baseline has the other one.
+The status bar says the demo is mended, and `--mend` and File > Save mended copy put the made ones into the copy's `dem_stringtables` block (`DemoBaselines`), of two
+recordings in one file the first's. *Found in review*: the copy's own walk of the demo knew nothing of a file with two recordings, so one that mended before would not have;
+it is now the walk that opens a demo (`ItemLookAhead`). The watch was in the wrong hand, and the menu refused a demo with no other damage.
 
-## B1318 — a spy's watch and his disguise kit have no panel in his own eyes (2026-12-30) — OPEN, gated parts merge (D278): the watch FIXED
+*Measured* on the demo: one made for each of the five classes, none refused any more, and a copy written with five entries more. **Exactly five are lost**: the
+recording's table, in the signon and in its `dem_stringtables` block, ends at entry 52, and the first one the server adds later is number 58, so what stood at 53 to 57 came between the start of the recording and its
+first packet. The copy's five stand there, and nothing later lands on them.
+
+**Whether TF2 plays the copy is not known.** Tried on 2026-12-30: today's TF2 refuses it, the damaged original and the whole second map alike, long before any
+entity: `RecvProp type doesn't match server type for DT_ObjectDispenser/"healing_array"`, Valve's change of July 2023, which every older demo meets. No client of
+the demo's own time is at hand.
+
+## B1318 — a spy's watch has no panel in his own eyes (2026-12-30) — FIXED (branches `fix/b1318-watch-meter`, `fix/b1318-panels`); the disguise kit has none in TF2 either
 
 **The watch** (branch `fix/b1318-watch-meter`): `ClientVguiScreen.Watch` is its face, by the view model as `GetControlPanelInfo` chooses it, and
 `ClientEntity.CloakMeter` what it shows; `VguiScreenDraw` draws a row of bars, or a pocket watch's pie over what is spent, among the view models
@@ -48541,12 +48627,16 @@ bar's edge, since its wedges are a square's, and a view model turned over by `cl
 Their pie is taken to have the color `OnTick` sets though its material states no `$vertexcolor`, as the HUD's pictures are. *Interpolated*: the panels' figures are
 TF2's `scripts/screens/pda_spy_invis*.res`, here in code.
 
-**Left**: the kit's list, the engineer's build tool's (`pda_panel`, `screen_pda.res`), and a map's own.
+**The disguise kit and the engineer's two tools: NOT A FAULT, TF2 draws nothing on them.** I had filed their lists from the client's panels alone, `pda_panel_spy` and
+`pda_panel_engineer_*` (`vgui_pda_panel.cpp:114-158`), and from the weapon asking `GetPanelName()` (`tf_weapon_pda.cpp:132`), without reading what that
+answers: `""` for all three (`tf_weapon_pda.h`), and a name with no panel makes none (`CreatePanelMetaClass`, `panelmetaclassmgr.cpp`; `DrawModel` returns,
+`c_vguiscreen.cpp:541`). `pda_panel` is the base weapon's, which nobody is given. *Measured*: `server.dll` of 2007, of 2011 and of today holds the text of the
+watch's panels and of none of these, so no server has ever asked for one. Ours draws none (`Think_AScreenInTheHand_IsDrawnForAWatchThatIsOut`).
 
-*Read* for the dispenser's gauge (B1315): a `CVGuiScreen` of `VGUI_SCREEN_ATTACHED_TO_VIEWMODEL` hangs on the view model's `controlpanel` attachments
-(`baseviewmodel_shared.cpp`), the cloak's meter on a watch (`pda_panel_spy_invis` and its `_pocket`, `_ttg`, `_hm`, `tf_weapon_invis.cpp:351`,
-`scripts/screens/pda_spy_invis*.res`) and the pictures of the disguise kit (`pda_panel_spy`, `tf_weapon_pda.cpp:132`). Nothing here named either. A map's own
-`vgui_screen` too, which no map of TF2's has been searched for.
+**A map's own `vgui_screen`: no map at hand has one.** *Measured* 2026-12-30: no entity whose class holds `vgui` in 245 of the 246 maps installed
+(`entity-keys`; control: `cp_badlands` lists its 92 `info_player_teamspawn`; `cp_process_f7` was not found by the probe and not searched). The `VguiScreen` string table of
+973 demos (`stringtable-entries`) names the dispenser's two, a blank and the watch's four, and nothing else; it is each table as its recording began, and 16 of
+the oldest demos keep none there. A map that had one would show nothing in ours. It is not built, since there is nothing to see it on.
 
 ## B1305 — Halloween's dead: a zombie blown to pieces, and the Bombinomicon's blast (2026-12-30) — OPEN
 
@@ -48647,7 +48737,7 @@ model's dark hollow. `C_VGuiScreen` had stood on the audit's list of classes nev
 building's own team; a SourceTV client's player is of none and sees all.
 
 **What was done**: `ClientVguiScreen`, `VguiScreenDraw`. *Interpolated*: the panel goes by the team, and the figures of the `.res` are in code. The panels on a
-view model, a spy's watch and his kit, are B1318.
+view model, a spy's watch, are B1318.
 
 ## B1317 — some plants shine in the shade (2026-12-30) — FIXED (branch `fix/b1315-dark-dispenser`)
 
@@ -49088,7 +49178,15 @@ without it. At 20 of 75 a glow stays at full brightness to 4,500 units, not 1,20
 
 **Fixed**: `ParticleFrame.DistanceFactor`, to the four `EntitySpriteBatches.Build` calls of `FrameParticles`: the view's, the sky's, the water's and the monitors', and to the 4 units its sight stops short by (`GlowSight`). Tests: `BuildOver_AFarGlowUnderAZoom_FadesByTheZoomedDistance` (the view's own), `Visible_ANearGlow_IsTracedToItself`. *Not compared with TF2 on screen.*
 
-## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN, gated parts merge (D278): all but the loss and victory panels built (branches `fix/b1235-wave-panel`, `fix/b1235-tank-and-credits`, `fix/b1235-mvm-scoreboard`)
+## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — FIXED (branches `fix/b1235-wave-panel`, `fix/b1235-tank-and-credits`, `fix/b1235-mvm-scoreboard`, `fix/b1235-loss-victory`)
+
+**Built, last part, a wave lost and a mission won**: `TfMvmWaveLossPanel` (`tf_hud_mann_vs_machine_loss.cpp`) and `TfMvmVictoryPanel` (`tf_hud_mann_vs_machine_victory.cpp:166-420`), whose states
+`TfMannVsMachineHeard` holds, so a seek has them. What the team spent and what its upgrades cost is in the host's tally (`tf_mann_vs_machine_stats.cpp:924-1124`).
+*Seen* beside TF2, on two recordings of `mvm_decoy` made for it: the same words, numbers and places, TF2 with another font. The numbers were all 0 in both; that they are counted right follows the source and the tests.
+*TF2's own, not here*: the first time in a session, the victory's numbers are missing, as the scheme hides them just after they are shown. *Ours*: the victory's panel goes as the next wave begins, where in TF2 it stands until its player
+closes it. *TF2's own, kept*: what a player's upgrades cost is told as of wave 0, so from the third wave on it is not heard. *Interpolated*: which hints. *Not here*: the panel of a Mann Up match, whose loot is in no recording; such a match has the ordinary one.
+A server with `sv_cheats 1` tells of no lost wave (`:527`). *Found in review*: the last "normal" class is the civilian, ten (`tf_shareddefs.h:199`), who has twelve of the hints for himself; `userinfo` keeps a player who left, so
+the team's sums are of those the player resource has as connected; and the victory's panel closes on another level, as TF2's does.
 
 **Built, third part, the scoreboard**: `TfHudMannVsMachineScoreboard` (`tf_hud_mann_vs_machine_scoreboard.cpp`) and what it shares with the ordinary one (`vgui/tf_clientscoreboard.cpp`): the recorder's numbers and class, the server, the map's time and who watches. What the client counts itself is one state on the host, `MannVsMachineTally` (`c_tf_playerresource.cpp`, `tf_mann_vs_machine_stats.cpp:878-1068`): damage, healing and money of the waves before this one, and what the recorder spent, so a seek has them. A mission's name and difficulty are `items_game.txt`'s `mvm_maps`.
 *Found on the way, in the ordinary scoreboard too*: (1) it was a box of 64 by 24 in the corner, since it was not named `scores`, whose block in `Scoreboard.res` is its place; (2) both teams had "0 players" in every demo: `SendPropArray2` makes a string of a name that is one already, so the property is `"player_array"` with its quotes (`team.cpp:46-52`), and comes as one value. The respawn wave worked out here for the old demos (D288) counts by the same number, and took every team for empty;
@@ -49099,7 +49197,7 @@ Tests `TfHudMannVsMachineScoreboardConformanceTests`, `TfHudScoreboardDetailsCon
 
 **Built, second part**: `TfMvmBossStatusPanel` (tanks, and robots with `m_bUseBossHealthBar`), `TfCurrencyStatusPanel`, `TfInWorldCurrencyStatus`, `TfWaveCompleteSummaryPanel`, the bomb carrier's meter, the warning of spies, the announcer's countdown, the victory splash and the server's message; and the bomb's compass, which is the flag panel's (`tf_hud_flagstatus.cpp:88-117`, `:293`, `:353`; `tf_hud_objectivestatus.cpp:211-216`). What was heard is one state, `TfMannVsMachineHeard`, stepped by the panel and by the host for a seek (D270).
 *Found on the way*: `CMannVsMachineStats` holds `DT_CMannVsMachineWaveStats` three times, so the three had one key and the last read stood for all; `PropertyKeys` names them by their path. *Seen* beside TF2's film of `b1235tank.dem`, a defender's own: the tank's bar at 80 percent, `$750` and `$950`, `$400` on the ground, "Wave complete!" with 200, 400 and F, the bomb's compass and meter are the same; that film has another HUD's layout, so no place was compared.
-*TF2's own, kept*: a summary cut short by the next wave swallows that wave's; a bonus known as the summary comes has a label and no number. *Not compared*: spies, the countdown, a victory, a giant's bar, the alarm's red ring, a respec. *Ours*: players with a bar stand before tanks whoever came first. **Left**: `CMvMWaveLossPanel`, `CMvMVictoryPanelContainer` (its loot comes from Valve's servers, not from the demo).
+*TF2's own, kept*: a summary cut short by the next wave swallows that wave's; a bonus known as the summary comes has a label and no number. *Not compared*: spies, the countdown, a giant's bar, the alarm's red ring, a respec. *Ours*: players with a bar stand before tanks whoever came first.
 Tests `TfMvmStatusPanelsConformanceTests`, `TfMannVsMachineHeardConformanceTests`, `SceneWaveReadTests`, `MannVsMachine_AHostLandedByASeek_IsWhatPlayingThereHeard`.
 
 **Built, first part**: `TfHudMannVsMachineStatus`, `TfWaveStatusPanel`, `TfEnemyCountPanel` from `SceneWave` (`c_tf_objective_resource.cpp:15-37`). *Seen* beside TF2's films, the one below at tick 1860 and `b1235tank.dem` during a wave and after it: the wave, the bar and the robots are the same. A seek has the bar cut again (`SeekReset`, above Valve, D270). Tests `SceneWaveReadTests`, `TfWaveStatusPanelConformanceTests`.

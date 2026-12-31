@@ -445,7 +445,7 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
                 ? Property(0, "DT_WeaponFlareGun", "m_flChargeBeginTime", PropertyValue.FromFloat(7.5f), SendPropType.Float)
                 : Property(0, "DT_WeaponGrenadeLauncher", "m_iGoalTube", PropertyValue.FromInt(1)));
 
-        flareGun.Weapon.ChargeBeginTime.ShouldBe(charge);
+        flareGun.ChargeBegan.ShouldBe(charge);
     }
 
     /// <summary>
@@ -463,7 +463,7 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
                 ? Property(0, "DT_ParticleCannon", "m_flChargeBeginTime", PropertyValue.FromFloat(7.5f), SendPropType.Float)
                 : Property(0, "DT_ParticleCannon", "m_iChargeEffect", PropertyValue.FromInt(1)));
 
-        cannon.Weapon.ChargeBeginTime.ShouldBe(charge);
+        cannon.ChargeBegan.ShouldBe(charge);
     }
 
     /// <summary>

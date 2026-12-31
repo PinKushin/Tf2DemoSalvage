@@ -198,6 +198,8 @@ public sealed class LoadedMap
                 // And what a minigun and a flamethrower make on themselves (B1023).
                 .. WeaponEffect.Systems,
                 .. ClientWeaponSparks.Systems,
+                .. ClientHeldEffects.Systems,
+                .. WeaponMuzzleFlashes.Coded,
 
                 // And a damaged building on itself (B1043).
                 .. ClientBuilding.Systems,
@@ -205,6 +207,7 @@ public sealed class LoadedMap
                 // And what a player makes on himself, a dispenser on those it heals, and a hit on whom it hits (B1307, B1308).
                 .. PlayerEffects.Systems,
                 .. ClientDispenser.Systems,
+                .. ClientSentry.Systems,
                 .. HitEffects.Systems,
 
                 // And what the models of a match list for themselves (B1026).

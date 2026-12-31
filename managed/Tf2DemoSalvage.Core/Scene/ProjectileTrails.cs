@@ -525,7 +525,10 @@ public sealed class ProjectileTrails
     private static string Of(bool blue, string red, string blu) => blue ? blu : red;
 
     /// <summary>`TF_PARTICLE_WEAPON_*`: the ball asks for BLU, a gun for RED, and either has the rest in the other's.</summary>
-    internal static ((float X, float Y, float Z) One, (float X, float Y, float Z) Two) TeamColours(int team, bool other = false) =>
+    /// <param name="team">Whose.</param>
+    /// <param name="other">Whether RED's is asked, and everybody else's is BLU's.</param>
+    /// <returns>`GetParticleColor( 1 )` and `( 2 )`.</returns>
+    public static ((float X, float Y, float Z) One, (float X, float Y, float Z) Two) TeamColours(int team, bool other = false) =>
         team == SceneTeams.Blu || (other && team != SceneTeams.Red) ? (BlueOne, BlueTwo) : (RedOne, RedTwo);
 
     private static int Create(

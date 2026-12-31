@@ -80,6 +80,22 @@ public sealed class DecodedDemoTests
         }
     }
 
+    /// <summary>A demo that lacks weapons' baselines alone is mended, which is what the viewer says of it and offers a copy by (B1320).</summary>
+    [Test]
+    public void Read_ADemoThatLacksWeaponsBaselines_IsMended()
+    {
+        string path = Temporary(LostBaselineDemo.Bytes());
+
+        try
+        {
+            DecodedDemo.Read(path, NullLogger.Instance).Mended.ShouldBe("mended: the starting state of 2 kinds of weapon was not in it and was made anew");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     /// <remarks>B380: the host reads a model by the demo's own numbers, so a demo of before Halloween 2013 gets facts of its own; the control is today's.</remarks>
     [TestCase("CTFPlayer", false)]
     [TestCase("CTFSpellBook", true)]

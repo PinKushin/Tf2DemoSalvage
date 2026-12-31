@@ -162,7 +162,7 @@ public sealed class ClientEntityPackets(
             preserved = PreserveBelow(preserved, index);
             if (decoded.UpdateType == EntityUpdateType.Delete)
             {
-                list.Remove(index);
+                list.Remove(index, clock.CurTime);
                 continue;
             }
 
@@ -223,6 +223,7 @@ public sealed class ClientEntityPackets(
                 entity.Flamethrower = string.Equals(state.ClassName, "CTFFlameThrower", StringComparison.Ordinal) ? new ClientFlamethrower() : null;
 
                 entity.Sparks = ClientWeaponSparks.For(state.ClassName);
+                entity.Held = ClientHeldEffects.For(state.ClassName);
 
                 entity.FlameManager = string.Equals(state.ClassName, ClientFlameManager.ClassName, StringComparison.Ordinal)
                     ? new ClientFlameManager(clock.CurTime)
@@ -230,6 +231,7 @@ public sealed class ClientEntityPackets(
 
                 entity.Building = SceneBuilding.IsBuilding(state.ClassName) ? new ClientBuilding() : null;
                 entity.Dispenser = ClientDispenser.Is(state.ClassName) ? new ClientDispenser() : null;
+                entity.Sentry = state.ClassName == SceneBuilding.SentrygunClass ? new ClientSentry() : null;
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -329,8 +331,13 @@ public sealed class ClientEntityPackets(
             if (held == entity.IsDormant)
             {
                 ClientEntityList.NotifyShouldTransmit(entity, transmit: held);
-                if (!held)
+                if (held)
                 {
+                    entity.Sentry?.Awake(list, entity);
+                }
+                else
+                {
+                    list.SentryShields.Unlink(entity);
                     entity.Minigun?.Dormant(list, entity);
                     entity.Flamethrower?.Dormant(list, entity);
                 }
@@ -539,6 +546,7 @@ public sealed class ClientEntityPackets(
         }
 
         entity.Dispenser?.Receive(state, table, sent.HealingTargets);
+        entity.Sentry?.Receive(state);
 
         if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {
@@ -585,6 +593,18 @@ public sealed class ClientEntityPackets(
                     state.Integer("DT_LocalFlameThrower.m_iActiveFlames") ?? 0, state.Integer("DT_LocalFlameThrower.m_iDamagingFlames") ?? 0);
             }
 
+            if (sent.HeldEffect)
+            {
+                entity.ArrowAlight = state.Integer("DT_WeaponCompoundBow.m_bArrowAlight") is > 0;
+                entity.ChargeEffect = state.Integer("DT_ParticleCannon.m_iChargeEffect") ?? 0;
+            }
+
+            if (sent.ChargeBegan)
+            {
+                entity.ChargeBegan = state.Number("DT_ParticleCannon.m_flChargeBeginTime") ?? state.Number("DT_WeaponFlareGun.m_flChargeBeginTime") ?? 0f;
+            }
+
+            entity.ExtraWearable = table.Resolve(state.Integer("DT_TFWeaponBase.m_hExtraWearable"));
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
             entity.ServerRing = state.Integer("DT_WeaponRaygun.m_bUseNewProjectileCode") is > 0;
@@ -663,9 +683,7 @@ public sealed class ClientEntityPackets(
         weapon.Energy = state.Number("DT_TFWeaponBase.m_flEnergy") ?? weapon.Energy;
         weapon.EffectBarRegenTime = state.Number("DT_LocalTFWeaponData.m_flEffectBarRegenTime") ?? weapon.EffectBarRegenTime;
         weapon.ChargeBeginTime = state.Number("DT_PipebombLauncherLocalData.m_flChargeBeginTime")
-            ?? state.Number("DT_WeaponFlameThrower.m_flChargeBeginTime") ?? state.Number("DT_WeaponFlareGun.m_flChargeBeginTime")
-            ?? state.Number("DT_ParticleCannon.m_flChargeBeginTime")
-            ?? weapon.ChargeBeginTime;
+            ?? state.Number("DT_WeaponFlameThrower.m_flChargeBeginTime") ?? weapon.ChargeBeginTime;
         weapon.WeaponState = state.MinigunWeaponState() ?? state.Integer("DT_WeaponFlameThrower.m_iWeaponState") ?? weapon.WeaponState;
         weapon.ChargedDamage = state.Number("DT_SniperRifleLocalData.m_flChargedDamage") ?? weapon.ChargedDamage;
         weapon.Healing = state.Integer("DT_WeaponMedigun.m_bHealing") is { } healing ? healing != 0 : weapon.Healing;

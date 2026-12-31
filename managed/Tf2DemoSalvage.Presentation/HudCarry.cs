@@ -26,6 +26,9 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
 
     private const string TournamentGui = "cl_use_tournament_specgui";
 
+    /// <summary>A little under the tenth of a second between two ticks of Mann vs. Machine's panel, for two times as `float`s can be apart by less than that.</summary>
+    private const float PanelPace = 0.095f;
+
     // The walks not of a named player: of nobody (a free camera), and of whom the spectator follows by itself — on
     // SourceTV `SpectatorTarget.Choose`'s, on a point-of-view demo the recorder's own observer target.
     private const int Nobody = 0;
@@ -75,6 +78,12 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
 
     /// <summary>What opened the panel at the end of a round that is up, 15 seconds and more; null while none is (<see cref="TfWinPanel"/>, B1309).</summary>
     public SceneGameEvent? WinPanel { get; private set; }
+
+    /// <summary>The same of arena's (<see cref="TfArenaWinPanel"/>, B1309).</summary>
+    public SceneGameEvent? ArenaWinPanel { get; private set; }
+
+    /// <summary>The last notice the server sent the recorder, and when: one stands for 20 seconds, longer than the HUD's reach (<see cref="TfHudNotificationPanel"/>, B1309).</summary>
+    public (SceneUserMessage Message, float At)? Notice { get; private set; }
 
     /// <summary>
     /// What Mann vs. Machine's status holds of what it heard (B1235): a wave's summary stands for 16 seconds, longer than the HUD's reach, and the server's
@@ -134,6 +143,7 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         ArgumentNullException.ThrowIfNull(host);
 
         IReadOnlyList<SceneGameEvent> events = host.HudHeard.Events;
+        HudState state = HudStates.WithoutPlayers(host);
         TfMannVsMachineHeard mannVsMachine = MannVsMachine;
 
         // What earlier frames heard is still held for the HUD's reach.
@@ -161,6 +171,11 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
                 WinPanel = events[at].Name == TfWinPanel.Opens ? events[at] : null;
             }
 
+            if (TfArenaWinPanel.ListensFor.Contains(events[at].Name))
+            {
+                ArenaWinPanel = events[at].Name == TfArenaWinPanel.Opens ? events[at] : null;
+            }
+
             if (TfMannVsMachineHeard.ListensFor.Contains(events[at].Name))
             {
                 mannVsMachine.Hear(events[at]);
@@ -172,12 +187,14 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
             _heard = events[^1].Read;
         }
 
-        HudState state = HudStates.WithoutPlayers(host);
-
         HearMessages(host.HudHeard.Messages, state, ref mannVsMachine);
 
-        if (state.Rules.MannVsMachine)
+        // Only Mann vs. Machine's rules have a wave (`ClientReads.ReadFrame`).
+        mannVsMachine.On(state.Wave);
+
+        if (state.Wave is not null)
         {
+            mannVsMachine.Count(state.CurTime, PanelPace);
             mannVsMachine.Tick(state);
         }
 
@@ -209,6 +226,11 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
             if (TfHudChat.Prints(messages[at]))
             {
                 Keep(_chatMessages, messages[at]);
+            }
+
+            if (messages[at].Name is SceneUserMessage.HudNotify or SceneUserMessage.HudNotifyCustom)
+            {
+                Notice = (messages[at], state.CurTime);
             }
 
             mannVsMachine.Hear(messages[at], state.Wave, state.CurTime);

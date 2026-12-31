@@ -56,6 +56,15 @@ public readonly record struct SceneWaveSpending(int Wave, SceneSpending Current,
             _ when wave == Wave - 1 => Previous,
             _ => default,
         };
+
+    /// <summary>`GetPlayerActiveUpgradeCosts( his )` (:1098): what the upgrades he has now cost.</summary>
+    public int Active { get; init; }
+
+    /// <summary>`GetBuyBackSpending`, `GetBottleSpending` and `GetUpgradeSpending` of nobody (:924-1050): this wave's and all earlier ones', of everyone who is still here.</summary>
+    public SceneSpending Team { get; init; }
+
+    /// <summary>`GetPlayerActiveUpgradeCosts( 0 )`: of everyone who is still here.</summary>
+    public int TeamActive { get; init; }
 }
 
 /// <summary>
@@ -66,30 +75,54 @@ public readonly record struct SceneWaveSpending(int Wave, SceneSpending Current,
 internal sealed class MannVsMachineTally
 {
     /// <summary>`eMannVsMachineEvent` (tf_mann_vs_machine_stats.h:33-44).</summary>
-    private const int BoughtInstantRespawn = 3, BoughtBottle = 4, BoughtUpgrade = 5;
+    private const int BoughtInstantRespawn = 3, BoughtBottle = 4, BoughtUpgrade = 5, ActiveUpgrades = 6;
 
     private readonly Dictionary<int, SceneScoreStats> _before = [];
     private readonly Dictionary<uint, SceneSpending> _current = [];
     private readonly Dictionary<uint, SceneSpending> _previous = [];
     private readonly Dictionary<uint, SceneSpending> _allPrevious = [];
 
+    // `m_teamActiveUpgrades`.
+    private readonly Dictionary<uint, int> _active = [];
+
+    /// <summary>Which of the recording's levels this is: each has an objective resource of its own, which panels tell it by (tf_hud_mann_vs_machine_victory.cpp:1844).</summary>
+    public int Level { get; private set; }
+
     /// <summary>`m_aPlayerScoreStats[ playerIndex ]`.</summary>
     /// <param name="slot">The player.</param>
     /// <returns>His totals of the waves over.</returns>
     public SceneScoreStats Before(int slot) => _before.GetValueOrDefault(slot);
 
-    /// <summary>What the recorder spent.</summary>
+    /// <summary>What the recorder spent, and what everyone did.</summary>
     /// <param name="account">His account; 0 for none.</param>
     /// <param name="wave">`m_iCurrentWaveIdx`.</param>
+    /// <param name="present">The accounts of those who are here, each once (<see cref="ClientReads.AccountsHere"/>); null for nobody.</param>
     /// <returns>It.</returns>
-    public SceneWaveSpending Spending(uint account, int wave) =>
-        account == 0
+    public SceneWaveSpending Spending(uint account, int wave, IEnumerable<uint>? present = null)
+    {
+        SceneSpending team = default;
+        int active = 0;
+
+        foreach (uint player in present ?? [])
+        {
+            team = team.Plus(_current.GetValueOrDefault(player)).Plus(_allPrevious.GetValueOrDefault(player));
+            active += _active.GetValueOrDefault(player);
+        }
+
+        SceneWaveSpending his = account == 0
             ? new SceneWaveSpending { Wave = wave }
-            : new SceneWaveSpending(wave, _current.GetValueOrDefault(account), _previous.GetValueOrDefault(account), _allPrevious.GetValueOrDefault(account));
+            : new SceneWaveSpending(wave, _current.GetValueOrDefault(account), _previous.GetValueOrDefault(account), _allPrevious.GetValueOrDefault(account))
+            {
+                Active = _active.GetValueOrDefault(account),
+            };
+
+        return his with { Team = team, TeamActive = active };
+    }
 
     /// <summary>A new level: both entities are made anew.</summary>
     public void Clear()
     {
+        Level++;
         _before.Clear();
         ResetSpending();
     }
@@ -182,6 +215,13 @@ internal sealed class MannVsMachineTally
             return;
         }
 
+        if (body[9] == ActiveUpgrades)
+        {
+            // **TF2's own, kept**: the server tells it of wave 0 always (:836), so from the third wave on it is dropped above and the last one told stands.
+            _active[account] = cost;
+            return;
+        }
+
         Dictionary<uint, SceneSpending> kept = now ? _current : _previous;
         SceneSpending spent = kept.GetValueOrDefault(account);
         kept[account] = body[9] switch
@@ -215,5 +255,6 @@ internal sealed class MannVsMachineTally
         _current.Clear();
         _previous.Clear();
         _allPrevious.Clear();
+        _active.Clear();
     }
 }

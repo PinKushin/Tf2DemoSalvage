@@ -58,6 +58,65 @@ public sealed class DemoMomentsPlaybackTests
     }
 
     /// <summary>
+    /// A wrangled sentry's shield is among a frame's props (B1310), and a seek into its wrangling, its shield's fade or past both has the shield and the
+    /// laser's end of a playthrough (D270), one that comes back from later on included.
+    /// </summary>
+    [TestCase(105, 0, 0f)]
+    [TestCase(150, 1, 100f)]
+    [TestCase(200, 1, 100f)]
+    [TestCase(250, 0, 100f)]
+    public void PropsInto_AWrangledSentry_HasItsShieldPlayedOrSought(int tick, int shields, float laserEnd)
+    {
+        (SceneProp? Shield, float LaserEnd) played = At(false), sought = At(true);
+
+        (played.Shield is null ? 0 : 1).ShouldBe(shields);
+        played.LaserEnd.ShouldBe(laserEnd, 0.01f);
+        sought.LaserEnd.ShouldBe(played.LaserEnd, 0.01f);
+        sought.Shield?.Pose.ShouldBe(played.Shield!.Pose);
+        (sought.Shield is null).ShouldBe(played.Shield is null);
+
+        (SceneProp?, float) At(bool seeks)
+        {
+            int jumps = 0;
+            DemoMoments moments = OpenedDemo.Moments(
+                SyntheticPlayer.DemoWithBuilding(wrangled: (110, 160)),
+                static () => new ClientEntityList(
+                    static _ => false,
+                    static _ => new ModelFacts([], StaticProp: false, SequenceLoops: null) { LookupAttachment = static _ => 1, AttachmentCount = 1 })
+                {
+                    LaserEnds = static _ => static (_, _, _) => new Vector3(100f, 0f, 0f),
+                },
+                () => jumps);
+            using DemoPlayback playback = moments.Playback;
+
+            while (playback.WalkFrame())
+            {
+                // The walk, stepped to `dem_stop`, so no jump waits on it.
+            }
+
+            if (seeks)
+            {
+                moments.Run(5d, playing: true);
+                jumps++;
+                moments.Run(255d, playing: true);
+                jumps++;
+                moments.Run(tick, playing: true);
+            }
+            else
+            {
+                for (int at = 1; at <= tick; at++)
+                {
+                    moments.Run(at, playing: true);
+                }
+            }
+
+            List<SceneProp> props = [];
+            moments.PropsInto(props);
+            return (props.SingleOrDefault(static prop => prop.ModelPath == SentryShields.Model), playback.Host.Entities!.Get(55)?.Sentry?.LaserEnd.X ?? -1f);
+        }
+    }
+
+    /// <summary>
     /// A viewmodel is handed the barrel and the chamber of the weapon it names (B965). The control: the same viewmodel
     /// before the weapon has either.
     /// </summary>

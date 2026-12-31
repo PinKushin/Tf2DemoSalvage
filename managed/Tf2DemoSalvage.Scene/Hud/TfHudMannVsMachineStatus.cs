@@ -9,13 +9,19 @@ namespace Tf2DemoSalvage.Scene.Hud;
 
 /// <summary>`CTFHudMannVsMachineStatus` (game/client/tf/tf_hud_mann_vs_machine_status.cpp:1622): Mann vs. Machine's own HUD, B1235.</summary>
 /// <remarks>
-/// **Not ported yet**: the loss and victory panels. `CEnemyCountPanel` starts its flash again at `localplayer_respawn` (:147-159), which its own test
+/// **Not ported**: `CEnemyCountPanel` starts its flash again at `localplayer_respawn` (:147-159), which its own test
 /// for a change makes nothing of.
 /// </remarks>
 public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, IVguiTickSignal
 {
     /// <summary>`TF_TEAM_PVE_DEFENDERS`.</summary>
     private const int Defenders = SceneTeams.Red;
+
+    /// <summary>Its layer while one of its popups is up: over every element, whose own are of the `.res`.</summary>
+    internal const int InFront = 10_000;
+
+    // The `.res`' own, while it is raised.
+    private int _layer;
 
     // `m_bSpecPanelVisible`, and the team last seen, whose change is `localplayer_changeteam`.
     private bool _spectating;
@@ -24,6 +30,8 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     private readonly TfWarningSwoop _warning;
     private readonly TfWaveCompleteSummaryPanel _summary;
     private readonly TfResFilePanel _splash;
+    private readonly TfMvmVictoryPanel _victory;
+    private readonly TfMvmWaveLossPanel _loss;
     private readonly VguiEditablePanel _bomb;
     private readonly VguiImagePanel[] _levels;
     private readonly VguiImagePanel _boss;
@@ -42,6 +50,8 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
         WaveStatus = new TfWaveStatusPanel(this);
         _summary = new TfWaveCompleteSummaryPanel(this);
         _splash = new TfResFilePanel(this, "VictorySplash", "CVictorySplash", "resource/UI/MvMVictorySplash.res");
+        _victory = new TfMvmVictoryPanel(this);
+        _loss = new TfMvmWaveLossPanel(this);
         _bomb = new VguiEditablePanel(this, "UpgradeLevelContainer");
         _levels = [new VguiImagePanel(_bomb, "UpgradeLevel1"), new VguiImagePanel(_bomb, "UpgradeLevel2"), new VguiImagePanel(_bomb, "UpgradeLevel3")];
         _boss = new VguiImagePanel(_bomb, "UpgradeLevelBoss");
@@ -79,8 +89,10 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
         LoadControlSettings("resource/UI/HudMannVsMachineStatus.res", context);
         _spectating = false;
 
-        // **Ours**: the engine hides the summary for good (:1672) as the scheme loads again; the next tick here shows it on.
+        // **Ours**: as the scheme loads again the engine hides the summary (:1672) and the victory (tf_hud_mann_vs_machine_victory.cpp:1826) for good; the next
+        // tick here shows them on.
         _summary.Visible = false;
+        _victory.Visible = _loss.Visible = false;
 
         // At once (:1669), for it stands in a panel that is hidden, whose children no layout reaches.
         _bomb.FindChildByName("UpgradeProgressTrack")?.ApplySchemeSettings(context);
@@ -91,6 +103,14 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     /// <param name="state">The game state.</param>
     public void HandleGameEvent(SceneGameEvent fired, HudState state)
     {
+        ArgumentNullException.ThrowIfNull(fired);
+
+        // Ours, so whether it draws or not, as the host has it for a seek.
+        if (fired.Name == TfMannVsMachineHeard.BeginWave)
+        {
+            _heard.Close();
+        }
+
         if (!ShouldDraw(state) || _heard.Hear(fired) is not { } line)
         {
             return;
@@ -125,12 +145,17 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     {
         if (HudViewport.Of(this) is not { State: { Rules.MannVsMachine: true, Wave: { } wave } state } viewport)
         {
+            _heard.On(null);
             return;
         }
 
         // `localplayer_changeteam` (:1761), which is dropped while the panel does not draw (:1689); until it or the bar's coming the `.res` places it.
         bool changedTeam = _team is { } was && was != state.Team;
         _team = state.Team;
+
+        // The victory's ticks before the test (:1790-1796).
+        _heard.On(wave);
+        _heard.Count(state.CurTime);
 
         if (!Visible)
         {
@@ -144,6 +169,19 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
         }
 
         _summary.Show(_heard.Summary);
+        _loss.Show(_heard.Loss, state);
+        _victory.Show(_heard.Victory, state);
+
+        if (_heard.Victory is { Counting: true })
+        {
+            viewport.SoundEmitter?.Invoke("Credits.Updated");
+        }
+
+        // `MakePopup` and `MoveToFront`: either is over all of the HUD, the server's message of this panel's own among it.
+        bool raised = _loss.Visible || _victory.Visible;
+        _layer = ZPos == InFront ? _layer : ZPos;
+        ZPos = raised ? InFront : _layer;
+        _loss.ZPos = _victory.ZPos = InFront;
 
         // `if ( g_pSpectatorGUI && … )` (:1804): under the spectator's bar while that is shown, else at the top.
         if (SpectatorGui is { } bar && (_spectating != bar.Visible || changedTeam))

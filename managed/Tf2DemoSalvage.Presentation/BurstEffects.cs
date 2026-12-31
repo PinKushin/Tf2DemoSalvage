@@ -405,7 +405,7 @@ public sealed class BurstEffects
     /// <summary>What an owned effect asks of its owner as it is stepped.</summary>
     /// <param name="DormantAt"><see cref="ParticleBurst.DormantAt"/>.</param>
     /// <param name="Model"><see cref="ParticleBurst.Model"/>: `SetControlPointEntity`, which every attach type but a custom origin makes.</param>
-    /// <param name="Colours">Its colors' points, which never move (<see cref="ColoursOf"/>).</param>
+    /// <param name="Colours">Its colors' points (<see cref="ColoursOf"/>), of which a kill streak's color and a laser's end move each frame.</param>
     private readonly record struct OwnerAsked(
         Func<int, bool> DormantAt,
         Func<(IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)?>? Model,
@@ -2784,7 +2784,7 @@ public sealed class BurstEffects
             }
 
             long muzzleKey = WeaponFlashKeys + (index * 2L);
-            WeaponMuzzleFlash what = _weaponMuzzles.For(flash.Item, flash.Team);
+            WeaponMuzzleFlash what = _weaponMuzzles.For(flash.Item, flash.Team, flash.Charged);
 
             // "Don't do backblast effects in first person" — the test is `pOwner->IsLocalPlayer()`, so the recorder's own launcher
             // never has one, in any view (`tf_weapon_rocketlauncher.cpp:383`).
@@ -2831,7 +2831,10 @@ public sealed class BurstEffects
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
             if (what.Particle is { } particle && systems.TryGetValue(particle, out ParticleSystem? definition))
             {
-                _burstsNow.Add(new ParticleBurst(muzzleKey, definition, muzzle, flash.Tick));
+                _burstsNow.Add(new ParticleBurst(muzzleKey, definition, muzzle, flash.Tick)
+                {
+                    Points = what.Colored ? ColorPoints(ParticleColors(flash)) : null,
+                });
             }
 
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
@@ -2843,6 +2846,14 @@ public sealed class BurstEffects
             }
         }
     }
+
+    /// <summary>
+    /// `GetParticleColor( 1 )` and `( 2 )` (`tf_weaponbase.cpp:6592-6634`): his team's who holds it, and black for nobody's. The item's tint is not asked, which
+    /// none of these guns has.
+    /// </summary>
+    private ((float X, float Y, float Z) One, (float X, float Y, float Z) Two) ParticleColors(SceneMuzzleFlash flash) => flash.Owner is { } holder
+        ? ProjectileTrails.TeamColours(_frame.Entities?.Get(holder)?.Team ?? flash.Team, other: true)
+        : default;
 
     /// <summary>Where a flash starts — `GetAppropriateWorldOrViewModel`'s `muzzle` — or null where the engine starts none.</summary>
     /// <remarks>
@@ -3059,6 +3070,12 @@ public sealed class BurstEffects
                 _frame.Entities?.Get(dispatch.Entity)?.KillStreakEyes?.Color is { } eyes)
             {
                 colors[0] = (colors[0].Point, ParticleControlPoint.Unoriented(new Vector3(eyes.X, eyes.Y, eyes.Z)));
+            }
+
+            // `C_ObjectSentrygun::ClientThink` moves the end of the beam it holds (B1310).
+            if (dispatch.Laser is not null && stopped is null && asked.Colours is { } beam && _frame.Entities?.Get(dispatch.Entity)?.Sentry is { } sentry)
+            {
+                beam[0] = (beam[0].Point, ParticleControlPoint.Unoriented(sentry.LaserEnd));
             }
 
             AddParticleEffect(walk.Keys + index, dispatch, names, systems, stopped, asked);
@@ -3323,13 +3340,25 @@ public sealed class BurstEffects
         Angles = (shell.Angles.X, shell.Angles.Y, shell.Angles.Z),
     });
 
-    /// <summary>`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2` (`effect_dispatch_data.h:37-38`, `c_particle_system.cpp:246-251`); null for none.</summary>
-    private static List<(int Point, ParticleControlPoint At)>? ColoursOf(SceneEffectDispatch dispatch) => dispatch.CustomColours
-        ? [
-            (9, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourOne.X, dispatch.ColourOne.Y, dispatch.ColourOne.Z))),
-            (10, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourTwo.X, dispatch.ColourTwo.Y, dispatch.ColourTwo.Z))),
-        ]
-        : null;
+    /// <summary>
+    /// `CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2` (`effect_dispatch_data.h:37-38`, `c_particle_system.cpp:246-251`), or a sentry's laser's end, which
+    /// moves, and color (`c_obj_sentrygun.cpp:285`, `:445`); null for none.
+    /// </summary>
+    private static List<(int Point, ParticleControlPoint At)>? ColoursOf(SceneEffectDispatch dispatch)
+    {
+        if (dispatch.Laser is { } laser)
+        {
+            return [(1, ParticleControlPoint.Unoriented(Vector3.Zero)), (2, ParticleControlPoint.Unoriented(new Vector3(laser.X, laser.Y, laser.Z)))];
+        }
+
+        return dispatch.CustomColours ? ColorPoints((dispatch.ColourOne, dispatch.ColourTwo)) : null;
+    }
+
+    private static List<(int Point, ParticleControlPoint At)> ColorPoints(((float X, float Y, float Z) One, (float X, float Y, float Z) Two) colors) =>
+    [
+        (9, ParticleControlPoint.Unoriented(new Vector3(colors.One.X, colors.One.Y, colors.One.Z))),
+        (10, ParticleControlPoint.Unoriented(new Vector3(colors.Two.X, colors.Two.Y, colors.Two.Z))),
+    ];
 
     /// <summary>The further control points, each where its entity is now (`AddControlPoint`); one whose entity is gone is left out.</summary>
     private List<(int Point, ParticleControlPoint At)> PointsOf(SceneEffectDispatch dispatch)

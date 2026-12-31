@@ -211,6 +211,9 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     public int LocalDesiredClass => TryLocal(out EntityState? local) ? local!.Integer(ClientReads.DesiredClassProperty) ?? 0 : 0;
 
+    /// <summary>The local player's `m_Shared.GetArenaNumChanges()` (tf_player_shared.cpp:373), 0 with none (B1309).</summary>
+    public int LocalArenaChanges => TryLocal(out EntityState? local) ? local!.Integer("DT_TFPlayerShared.m_nArenaNumChanges") ?? 0 : 0;
+
     /// <summary>The local player's `m_Shared.m_ScoreData`; nothing with none.</summary>
     public SceneLocalScore LocalScore => TryLocal(out EntityState? local) ? SceneLocalScore.Read(local!) : default;
 
@@ -984,7 +987,7 @@ public sealed partial class DemoHost : IDisposable
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
         Entities?.PerformThinkFunctions(
-            frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames);
+            frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames, this);
         foreach (NearMiss miss in Entities?.NearMisses ?? [])
         {
             Entities!.TempEntities?.NearMiss(this, miss);
@@ -1098,13 +1101,13 @@ public sealed partial class DemoHost : IDisposable
                 ClientEntity? held = entity.ViewModelWeapon is { } weapon ? list.Get(weapon) : null;
                 MuzzleFlashes.ObserveViewmodel(
                     entity.Index, entering: false, entity.MuzzleFlashParity, entity.ViewModelWeapon, entity.ViewModelOwner,
-                    held?.Item?.DefinitionIndex, held?.Team ?? 0, PlaybackTick);
+                    held?.Item?.DefinitionIndex, held?.Team ?? 0, PlaybackTick, held?.ChargedShot is true);
             }
             else if (entity.IsTfWeapon)
             {
                 MuzzleFlashes.Observe(
                     entity.Index, entering: false, isWeapon: true, entity.MuzzleFlashParity, entity.Item?.DefinitionIndex,
-                    entity.Team, PlaybackTick, entity.WeaponOwner);
+                    entity.Team, PlaybackTick, entity.WeaponOwner, entity.ChargedShot);
             }
         }
     }
@@ -2072,7 +2075,7 @@ public sealed partial class DemoHost : IDisposable
         Frame = ClientReads.ReadFrame(
             read, table, Frame, ClientReads.LocalTeam(table, _playerSlot),
             index => received?.Get(index) is { IsDormant: true }, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)),
-            _materials, stamp, _tally, AccountOf(LocalPlayer ?? 0));
+            _materials, stamp, _tally, AccountOf(LocalPlayer ?? 0), _roster);
 
         // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
         _escort.Note(table, stamp);
@@ -2767,7 +2770,10 @@ public sealed partial class DemoHost : IDisposable
         List<ScenePlayer> players = [];
         PlayersInto(players);
 
-        return new EventWorld(LastTimeStamp, players, Frame?.Rules ?? SceneGameRules.Unsent, LocalPlayer ?? 0);
+        return new EventWorld(LastTimeStamp, players, Frame?.Rules ?? SceneGameRules.Unsent, LocalPlayer ?? 0)
+        {
+            Resource = Frame?.ScoreboardPlayers, Teams = Frame?.Teams,
+        };
     }
 
     /// <summary>

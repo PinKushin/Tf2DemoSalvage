@@ -200,7 +200,8 @@ internal sealed class TfWeaponModels
                 player ? state.MyWeapons() : [],
                 player ? state.Team() ?? 0 : 0,
                 player && state.ObserverMode() == ObserverModes.FreezeCam,
-                player ? state.ObserverTargetHandle() : null);
+                player ? state.ObserverTargetHandle() : null,
+                state.ClassName == "CTFPowerupBottle" ? state.Integer("DT_TFPowerupBottle.m_bActive") is > 0 : null);
 
             if (!_recorded.TryGetValue(facts.Slot, out VisionEntity last) || !last.Equals(facts))
             {
