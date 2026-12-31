@@ -600,6 +600,33 @@ public sealed class HudCarryTests
     }
 
     /// <summary>
+    /// When a stopwatch's card may be up is carried (B1309): of a round that began at 150 a second after, by the teams' sides and scores, to a landing past the
+    /// HUD's reach but inside the card's fifteen seconds, and not past those; and where there is no tournament, never.
+    /// </summary>
+    [TestCase("1", 1060, true)]
+    [TestCase("1", 1260, false)]
+    [TestCase("0", 1060, false)]
+    public void StopWatchGoal_ARoundOfAStopwatchMatch_IsCarried(string tournament, int landing, bool up)
+    {
+        using DemoPlayback sought = Playback(SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            [
+                .. DemoCommandReader.Read(SyntheticPlayer.DemoWithRoundTimer(paused: false, sides: true).AsMemory(DemoHeader.SizeBytes))
+                    .Where(static command => command.Type != DemoCommandType.Stop),
+                SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 140, new SetConVarMessage([new KeyValuePair<string, string>("mp_tournament", tournament)])),
+                SyntheticDemo.Packet(
+                    SyntheticDemo.DefaultProtocol, 150,
+                    new GameEventListMessage([new GameEventDefinition(1, "teamplay_round_start", [new GameEventField("full_reset", GameEventValueType.Bool)])]),
+                    new GameEventMessage(1, "teamplay_round_start", new Dictionary<string, object?> { ["full_reset"] = true })),
+                SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1300),
+            ])));
+
+        sought.AdvanceTo(landing, jumped: true).ShouldBeTrue();
+
+        Carry(sought).StopWatchGoal.IsUp(sought.Host.CurTime).ShouldBe(up);
+    }
+
+    /// <summary>
     /// What a round asks for is carried since the round is longer than the HUD's reach (B1309): a HUD landed 13.5 seconds into it has the card, one at 18 has not,
     /// though the round still runs, and one back at 13.5 has it again.
     /// </summary>

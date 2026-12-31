@@ -275,7 +275,8 @@ public sealed class HudEventFeedTests
         HudEventFeed feed = new();
 
         feed.Advance(Interval, null, at).Reset.ShouldBeTrue();
-        feed.Advance(Interval, null, at).Events.ShouldBeEmpty();
+        (bool again, IReadOnlyList<SceneGameEvent> none, _) = feed.Advance(Interval, null, at);
+        (again, none.Count).ShouldBe((false, 0));
         IReadOnlyList<SceneGameEvent> read = feed.Advance(Interval, walk.To(at), at).Events;
 
         read.Select(static fired => fired.Tick).ShouldBe([at]);

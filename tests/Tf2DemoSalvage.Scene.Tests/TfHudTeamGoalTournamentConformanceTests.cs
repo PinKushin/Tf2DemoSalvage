@@ -100,12 +100,24 @@ public sealed class TfHudTeamGoalTournamentConformanceTests
         surface.Runs.ShouldBe([("RED got none, BLU wins by ", "235 226 202 255"), ("1 point", "9 8 7 255"), ("!", "4 5 6 255")]);
     }
 
-    /// <summary>Not for the dead, a spectator, or where the word of a changed team stands (:577-590).</summary>
+    /// <summary>Not for the dead or a spectator (:577-590).</summary>
     [TestCase(true, Blu, true)]
     [TestCase(false, Blu, false)]
     [TestCase(true, SceneTeams.Spectator, false)]
     public void ShouldDraw_TheRecorder_LivesAndPlays(bool alive, int team, bool draws) =>
         Shown(Playing(0, 2) with { Alive = alive, Team = team }).Draws.ShouldBe(draws);
+
+    /// <summary>Where `HUDHIDE_MISCSTATUS` hides it, or the rules are of no stopwatch any more, it is gone (:545, :581).</summary>
+    [Test]
+    public void ShouldDraw_AHiddenHudOrNoStopwatch_HasNoCard()
+    {
+        HudState state = Playing(0, 2);
+
+        Shown(state with { HideHud = HudVisibility.HideMiscStatus }).Draws.ShouldBeFalse();
+        Shown(state with { Rules = state.Rules with { StopWatch = false } }).Draws.ShouldBeFalse();
+        Shown(state with { HasLocalPlayer = false }).Draws.ShouldBeFalse();
+        Shown(state).Draws.ShouldBeTrue("the control");
+    }
 
     /// <summary>`if_comp` where the match HUD is on (:135-140).</summary>
     [TestCase("1", 120)]

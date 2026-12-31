@@ -125,9 +125,9 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
     {
         HudState state = HudViewport.Of(this)?.State ?? default;
 
-        if (ChatLine.TextFont is { } font && ChatLine.Surface is { } surface)
+        if (ChatLine.Surface is { } surface)
         {
-            int fontHeight = surface.GetFontTall(font) + 2;
+            int fontHeight = (ChatLine.TextFont is { } font ? surface.GetFontTall(font) : 0) + 2;
 
             History.Tall = (int)(Tall - (fontHeight * 2.25)) - History.Y;
         }
@@ -715,7 +715,8 @@ public sealed class TfHudChatLine(VguiPanel? parent, string? name) : VguiRichTex
         SetFgColor((0, 0, 0, 0));
 
         // TF2's own `ChatScheme.res` has a "ChatFont" in proportion alone, so what the line asks for is not there, and it is as tall as the base's "Default"
-        // (hud_basechat.cpp:235): *measured* in TF2 at 720, 768, 900 and 1080 lines, where 7, 7, 9 and 9 rows of chat fit and with no font at all 8 to 11 would (B1330).
+        // (hud_basechat.cpp:235): *measured* in TF2 at 720, 768, 900 and 1080 lines, where 7, 7, 9 or more and 9 or more
+        // rows of chat fit and with no font at all 8, 9, 11 and 10 would. *Interpolated*: why it is, is not found (B1330).
         SetFont(context.GetFont("ChatFont", proportional: false) ?? context.GetFont("Default", proportional: true));
     }
 }

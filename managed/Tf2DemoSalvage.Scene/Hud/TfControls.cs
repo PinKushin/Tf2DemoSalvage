@@ -8,7 +8,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <summary>`CExRichText` (game/client/econ/econ_controls.cpp:586-920): a `RichText` whose `font` and `fgcolor` outlast the scheme, on no ground, read from its top.</summary>
 /// <param name="parent">The parent, or null.</param>
 /// <param name="name">The panel's name, or null.</param>
-/// <remarks>*Not here*: its scroll bar's pictures, which show where the text is longer than the panel.</remarks>
+/// <remarks>*Not here*: its scroll bar's pictures, which show where the text is longer than the panel, and `SetBorder( "NoBorder" )`, of which it has none.</remarks>
 public sealed class TfExRichText(VguiPanel? parent, string? name) : VguiRichText(parent, name)
 {
     private string _font = string.Empty, _color = string.Empty;
