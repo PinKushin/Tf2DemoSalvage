@@ -22,8 +22,6 @@ public sealed class TfHudArenaClassLayout : VguiEditablePanel, IHudElement, IVgu
 
     private readonly TfImagePanel _background, _ownGround;
     private readonly TfImagePanel[] _images;
-    private int _screenWide;
-    private bool _shown;
 
     /// <summary>`CHudArenaClassLayout( pElementName )` (:76).</summary>
     /// <param name="viewport">The viewport.</param>
@@ -60,34 +58,37 @@ public sealed class TfHudArenaClassLayout : VguiEditablePanel, IHudElement, IVgu
     /// <inheritdoc/>
     public override void ApplySchemeSettings(VguiContext context)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         LoadControlSettings("resource/UI/HudArenaClassLayout.res", context);
         base.ApplySchemeSettings(context);
-        _screenWide = context.ScreenWide;
     }
 
-    /// <summary>`OnTick` (:321), and `SetVisible` (:306), whose `show_class_layout` moves the names over players out of its way (tf_hud_target_id.cpp:189).</summary>
-    public void OnTick()
+    /// <inheritdoc/>
+    /// <remarks>`SetVisible` (:306), whose `show_class_layout` moves the names over players out of its way (tf_hud_target_id.cpp:189).</remarks>
+    public override bool Visible
     {
-        if (HudViewport.Of(this) is not { } viewport)
+        get => base.Visible;
+        set
         {
-            return;
-        }
-
-        bool shows = ShouldDraw(viewport.State);
-
-        if (shows != _shown)
-        {
-            (_shown, Visible) = (shows, shows);
-
-            foreach (TfTargetId names in viewport.Children.OfType<TfTargetId>())
+            if (value == base.Visible)
             {
-                names.ShowClassLayout(shows);
+                return;
+            }
+
+            base.Visible = value;
+
+            foreach (TfTargetId names in (HudViewport.Of(this)?.Children ?? []).OfType<TfTargetId>())
+            {
+                names.ShowClassLayout(value);
             }
         }
+    }
 
-        if (shows)
+    /// <summary>`OnTick` (:321).</summary>
+    public void OnTick()
+    {
+        Visible = HudViewport.Of(this) is { } viewport && ShouldDraw(viewport.State);
+
+        if (Visible)
         {
             InvalidateLayout();
         }
@@ -109,11 +110,13 @@ public sealed class TfHudArenaClassLayout : VguiEditablePanel, IHudElement, IVgu
 
         if (team.Count > 0)
         {
-            int margin = (int)(10 * (_screenWide / 640.0)), wide = _images[0].Wide, total = (team.Count * wide) + (2 * margin), x = (int)((Wide - total) * 0.5);
+            // `XRES` is a double (cdll_util.h:53): the whole sum is cut, not its parts.
+            double margin = HudViewport.XRes(this, 10);
+            int wide = _images[0].Wide, total = (int)((team.Count * wide) + (2 * margin)), x = (int)((Wide - total) * 0.5);
 
             _background.X = x;
             _background.Wide = total;
-            x += margin;
+            x = (int)(x + margin);
 
             _ownGround.Visible = team.Count > 1;
             _ownGround.X = x;

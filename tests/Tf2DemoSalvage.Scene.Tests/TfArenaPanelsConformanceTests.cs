@@ -337,7 +337,20 @@ public sealed class TfArenaPanelsConformanceTests
         Seen(state with { ScoreboardPlayers = [new SceneScoreboardPlayer(1) { Connected = true, Team = Red, PlayerClass = 1 }] }).ShouldBe("scout_red 297");
         panel.FindChildByName("localPlayerBG")!.Visible.ShouldBeFalse("alone he needs none");
 
-        Seen(state with { RoundState = Stalemate });
+        // Fourteen of the other team, he the last: twelve stand there, himself first.
+        Seen(state with { Team = Blu, LocalIndex = 14, Teams = [new SceneTeam(Blu) { Players = [.. Enumerable.Range(1, 14)] }], ScoreboardPlayers =
+            [.. Enumerable.Range(1, 14).Select(static slot => new SceneScoreboardPlayer(slot) { Connected = true, Team = Blu, PlayerClass = slot == 14 ? 8 : 2 })] })
+            .ShouldBe(string.Join(", ", Enumerable.Range(0, 12).Select(static at => $"{(at == 0 ? "spy" : "sniper")}_blu {50 + (at * 45)}")));
+
+        // At 1440 wide the margins are 22.5 each and the sum is cut once (cdll_util.h:53).
+        viewport.Wide = 1440;
+        Seen(state).ShouldStartWith("scout_red 252");
+        panel.FindChildByName("background")!.Wide.ShouldBe(180);
+
+        // The names hear of it as the HUD's own think hides it, not at the panel's next tick.
+        viewport.Think(state with { RoundState = Stalemate });
+        names.Visible = true;
+        VguiLayout.SolveTraverse(viewport, viewport.Context!);
         (panel.Visible, names.Y).ShouldBe((false, place));
 
         string Seen(HudState now)
