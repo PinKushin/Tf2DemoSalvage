@@ -96,8 +96,9 @@ public sealed class DocumentPictureUiTests
 
         Dictionary<string, string?> variables = new()
         {
-            [MainForm.ViewportSizeVariable] = "1280x720",
-            [MainForm.WindowPositionVariable] = "60,40",
+            // The window, 285 wider than its view, ends at 1517 of 1920: Windows' own messages begin at 1532, lie over every window, and some stay until closed.
+            [MainForm.ViewportSizeVariable] = "1232x693",
+            [MainForm.WindowPositionVariable] = "0,0",
         };
 
         foreach ((string name, string value) in environment)
