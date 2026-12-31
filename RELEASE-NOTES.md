@@ -1447,7 +1447,7 @@ writes no log file; send its console output.
 
 Each claim below is a measurement, not an expectation.
 
-- **Merge gate (beta.79):** the release's own code (`2d39b6b8e`) read 29,811 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 107 passed, 0 failed. Two checks against TF2's own pictures, the sun on Lakeside and the ÜberCharge meter, are switched off and did not run. What was set beside TF2, and what follows its source alone, is said at each change above.
+- **Merge gate (beta.79):** the release's own code (`c4bda8b44`) read 30,263 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 106 of 107; the last, whose menu had closed before its entry was found, passed when it was run again. Two checks against TF2's own pictures, the sun on Lakeside and the ÜberCharge meter, are switched off and did not run. What was set beside TF2, and what follows its source alone, is said at each change above.
 
 - **Merge gate (beta.78):** the release's own code (`352086349`) read 29,649 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 107 passed, 0 failed. Two checks against TF2's own pictures, the sun on Lakeside and the ÜberCharge meter, are switched off and did not run. What was set beside TF2, and what follows its source alone, is said at each change above.
 
