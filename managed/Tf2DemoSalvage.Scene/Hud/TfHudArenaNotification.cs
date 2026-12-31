@@ -114,7 +114,8 @@ public sealed class TfHudArenaNotification : VguiEditablePanel, IHudElement, IVg
             return;
         }
 
-        if (_hideAt >= WhileWaiting && state.HasLocalPlayer && state.Team > SceneTeams.Spectator && (state.ConVars.GetBool("tf_arena_use_queue") || !waits))
+        // That number and no other: on a server up for longer than so many seconds what it told a player stands past it.
+        if (_hideAt is WhileWaiting && state.HasLocalPlayer && state.Team > SceneTeams.Spectator && (state.ConVars.GetBool("tf_arena_use_queue") || !waits))
         {
             _hideAt = 0.1f;
         }

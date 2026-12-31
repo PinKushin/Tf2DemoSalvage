@@ -33,6 +33,24 @@ public sealed partial class TfHudDeathNoticeConformanceTests
         notice.CreationTime.ShouldBe(10f);
     }
 
+    /// <summary>
+    /// A name has its team's color though the recorder never was near him, and the client so has no entity of him: `g_PR->GetTeam` is the player resource's
+    /// (c_playerresource.cpp:172), which has everyone (B1321).
+    /// </summary>
+    [Test]
+    public void HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams()
+    {
+        HudGameEvent death = Death(attacker: 12, victim: 14, weapon: "scattergun");
+        DeathNoticeItem notice = Fed(death with
+        {
+            Players = [],
+            Resource = [new SceneScoreboardPlayer(2) { Team = 3, PlayerClass = 1 }, new SceneScoreboardPlayer(4) { Team = 2, PlayerClass = 7 }],
+        }).Notices[0];
+
+        (notice.KillerTeam, notice.VictimTeam).ShouldBe((3, 2));
+        Fed(death with { Players = [] }).Notices[0].KillerTeam.ShouldBe(0, "the control");
+    }
+
     [Test]
     public void HandleGameEvent_TheRecorderInvolved_TakesTheInvertedIcon() =>
         Fed(Death(attacker: 12, victim: 11, weapon: "scattergun")).Notices[0].IconDeath!.ShortName.ShouldBe("dneg_scattergun");

@@ -66,20 +66,18 @@ public sealed class TfArenaWinPanel : VguiEditablePanel, IVguiTickSignal
     }
 
     /// <summary>`IsFlawlessVictory` (:406): nobody of the winners died, and there were more than one of them.</summary>
-    /// <param name="state">The game state.</param>
-    /// <param name="winner">`m_iWinningPlayerTeam`.</param>
-    /// <returns>Whether it was.</returns>
-    public static bool Flawless(HudState state, int winner)
+    private bool IsFlawlessVictory(HudGameEvent fired)
     {
-        // Without the team it is one (`bAllAlive`), but only a team that won is asked.
-        if (state.Teams is not { } teams || teams.All(team => team.TeamNumber != winner))
+        foreach (SceneTeam team in fired.Teams ?? [])
         {
-            return true;
+            if (team.TeamNumber == _winner)
+            {
+                return team.Players.Count != 1 && TfHudArenaPlayerCount.Alive(fired.Resource, _winner) == team.Players.Count;
+            }
         }
 
-        int players = teams.First(team => team.TeamNumber == winner).Players.Count;
-
-        return players != 1 && TfHudArenaPlayerCount.Alive(state, winner) == players;
+        // Without the team it is one (`bAllAlive`), but only a team that won is asked.
+        return true;
     }
 
     /// <summary>`FireGameEvent` (:107).</summary>
@@ -91,7 +89,7 @@ public sealed class TfArenaWinPanel : VguiEditablePanel, IVguiTickSignal
 
         if (fired.Event.Name == Opens)
         {
-            Open(fired, state, Flawless(state, fired.Event.GetInt("winning_team")));
+            Open(fired, state);
         }
         else
         {
@@ -100,29 +98,30 @@ public sealed class TfArenaWinPanel : VguiEditablePanel, IVguiTickSignal
     }
 
     /// <summary>A seek (D270): as playing to here leaves it, what is past done and without the sounds.</summary>
-    /// <param name="opened">The event that opened the one that is up and whether nobody of the winners had died then, or null.</param>
+    /// <param name="opened">The event that opened the one that is up, or null.</param>
     /// <param name="state">The game state where the seek lands.</param>
     /// <remarks>*Interpolated*: the ConVars and the teams' names are those of the landing, as for <see cref="TfWinPanel.Restore"/>.</remarks>
-    public void Restore((HudGameEvent Fired, bool Flawless)? opened, HudState state)
+    public void Restore(HudGameEvent? opened, HudState state)
     {
         (_shows, _scoresAt, _flipsAt) = (false, 0f, 0f);
 
-        if (opened is not { } up)
+        if (opened is not null)
         {
-            return;
+            Open(opened, state);
+
+            if (_scoresAt > 0f && state.CurTime > _scoresAt)
+            {
+                CountUp();
+            }
+
+            if (_flipsAt > 0f && state.CurTime > _flipsAt)
+            {
+                Flip();
+            }
         }
 
-        Open(up.Fired, state, up.Flawless);
-
-        if (_scoresAt > 0f && state.CurTime > _scoresAt)
-        {
-            CountUp();
-        }
-
-        if (_flipsAt > 0f && state.CurTime > _flipsAt)
-        {
-            Flip();
-        }
+        // At once, for the next tick may be a frame or more away.
+        ShowOrHide(state);
     }
 
     /// <summary>`OnTick` (:544).</summary>
@@ -157,6 +156,12 @@ public sealed class TfArenaWinPanel : VguiEditablePanel, IVguiTickSignal
             }
         }
 
+        ShowOrHide(state);
+    }
+
+    /// <summary>The end of `OnTick` (:622-658).</summary>
+    private void ShowOrHide(HudState state)
+    {
         bool hides = ScoreboardVisible || state.ObserverMode == ObserverModes.FreezeCam;
 
         // The round over, the players hidden for a while are not looked at: it comes down as they are back.
@@ -169,13 +174,13 @@ public sealed class TfArenaWinPanel : VguiEditablePanel, IVguiTickSignal
         if (Visible != (_shows && !hides))
         {
             Visible = !Visible;
-            viewport.HideRenderGroup("mid", Visible);
+            HudViewport.Of(this)?.HideRenderGroup("mid", Visible);
         }
     }
 
-    private void Open(HudGameEvent fired, HudState state, bool flawless)
+    private void Open(HudGameEvent fired, HudState state)
     {
-        if (state.ScoreboardPlayers is not { } resource || HudViewport.Of(this)?.Context is not { } context)
+        if (fired.Resource is not { } resource || HudViewport.Of(this)?.Context is not { } context)
         {
             return;
         }
@@ -200,7 +205,7 @@ public sealed class TfArenaWinPanel : VguiEditablePanel, IVguiTickSignal
         }
 
         _winner = fired.Event.GetInt("winning_team");
-        _flawless = flawless;
+        _flawless = IsFlawlessVictory(fired);
 
         foreach (string label in (string[])["WinningTeamLabel", "AdvancingTeamLabel", "WinReasonLabel", "DetailsLabel"])
         {

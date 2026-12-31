@@ -2767,7 +2767,10 @@ public sealed partial class DemoHost : IDisposable
         List<ScenePlayer> players = [];
         PlayersInto(players);
 
-        return new EventWorld(LastTimeStamp, players, Frame?.Rules ?? SceneGameRules.Unsent, LocalPlayer ?? 0);
+        return new EventWorld(LastTimeStamp, players, Frame?.Rules ?? SceneGameRules.Unsent, LocalPlayer ?? 0)
+        {
+            Resource = Frame?.ScoreboardPlayers, Teams = Frame?.Teams,
+        };
     }
 
     /// <summary>

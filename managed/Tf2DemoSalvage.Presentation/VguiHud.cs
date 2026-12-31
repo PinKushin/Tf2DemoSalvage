@@ -536,8 +536,7 @@ public sealed class VguiHud
 
             // It stands longer than the HUD's reach, so what opened it is carried.
             WinPanel.Restore(carry?.WinPanel is { } opened ? HudEventFeed.ResolveFrame([opened], string.Empty)[0] : null, state);
-            ArenaWinPanel.Restore(
-                carry?.ArenaWinPanel is { } arena ? (HudEventFeed.ResolveFrame([arena.Fired], string.Empty)[0], arena.Flawless) : null, state);
+            ArenaWinPanel.Restore(carry?.ArenaWinPanel is { } arena ? HudEventFeed.ResolveFrame([arena], string.Empty)[0] : null, state);
             ArenaNotification.Reset();
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)

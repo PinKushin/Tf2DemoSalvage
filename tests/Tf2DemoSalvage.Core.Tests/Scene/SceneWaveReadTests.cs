@@ -93,6 +93,9 @@ public sealed class SceneWaveReadTests
 
         DemoHost after = played.At(125);
         (Damage(after), Spent(after)).ShouldBe((130, 400));
+
+        // An event has the resource as it stood when it was read (B1321).
+        after.HudHeard.Events[^1].World.ShouldNotBeNull().Resource.ShouldNotBeNull().ShouldHaveSingleItem().Team.ShouldBe(SceneTeams.Red);
         using DemoHost resumed = DemoHost.FromCheckpoint(after.Checkpoint());
         (Damage(resumed), Spent(resumed)).ShouldBe((130, 400));
 

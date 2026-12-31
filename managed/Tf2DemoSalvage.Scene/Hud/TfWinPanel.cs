@@ -324,7 +324,7 @@ public sealed class TfWinPanel : VguiEditablePanel, IHudElement
 
     /// <summary>`g_aPlayerClassNames[ g_TF_PR->GetPlayerClass( iPlayerIndex ) ]`, as a label shows it.</summary>
     internal static string ClassOf(HudGameEvent fired, int player, Func<string, string?> find) =>
-        find(TfTargetId.ClassNames[Math.Clamp(fired.Player(player)?.PlayerClass ?? 0, 0, TfTargetId.ClassNames.Length - 1)]) ?? string.Empty;
+        find(TfTargetId.ClassNames[Math.Clamp(fired.PlayerClass(player), 0,TfTargetId.ClassNames.Length - 1)]) ?? string.Empty;
 
     private bool ShowPlayer(HudGameEvent fired, string row, int player, int score)
     {

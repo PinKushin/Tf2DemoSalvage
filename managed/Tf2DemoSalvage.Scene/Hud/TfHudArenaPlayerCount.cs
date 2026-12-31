@@ -26,10 +26,11 @@ public sealed class TfHudArenaPlayerCount : VguiEditablePanel, IHudElement, IVgu
     public IReadOnlyList<string> RenderGroups { get; } = ["global"];
 
     /// <summary>`GetNumPlayersForTeam( iTeam, true )` (c_tf_playerresource.cpp:196).</summary>
-    /// <param name="state">The game state.</param>
+    /// <param name="resource">`g_TF_PR`, or null.</param>
     /// <param name="team">The team.</param>
     /// <returns>How many of them are alive.</returns>
-    public static int Alive(HudState state, int team) => (state.ScoreboardPlayers ?? []).Count(slot => slot.Connected && slot.Alive && slot.Team == team);
+    public static int Alive(IReadOnlyList<SceneScoreboardPlayer>? resource, int team) =>
+        (resource ?? []).Count(slot => slot.Connected && slot.Alive && slot.Team == team);
 
     /// <summary>`ShouldDraw` (:72).</summary>
     /// <param name="state">The game state.</param>
@@ -43,7 +44,7 @@ public sealed class TfHudArenaPlayerCount : VguiEditablePanel, IHudElement, IVgu
     {
         LoadControlSettings("resource/UI/HudArenaPlayerCount.res", context);
         base.ApplySchemeSettings(context);
-        Say("0", "0");
+        Say(0, 0);
     }
 
     /// <summary>`OnTick` (:134).</summary>
@@ -51,13 +52,11 @@ public sealed class TfHudArenaPlayerCount : VguiEditablePanel, IHudElement, IVgu
     {
         if (HudViewport.Of(this) is { } viewport && ShouldDraw(viewport.State))
         {
-            Say(
-                Alive(viewport.State, SceneTeams.Blu).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                Alive(viewport.State, SceneTeams.Red).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Say(Alive(viewport.State.ScoreboardPlayers, SceneTeams.Blu), Alive(viewport.State.ScoreboardPlayers, SceneTeams.Red));
         }
     }
 
-    private void Say(string blue, string red)
+    private void Say(int blue, int red)
     {
         (FindChildByName("blueteam") as VguiEditablePanel)?.SetDialogVariable("blue_alive", blue);
         (FindChildByName("redteam") as VguiEditablePanel)?.SetDialogVariable("red_alive", red);

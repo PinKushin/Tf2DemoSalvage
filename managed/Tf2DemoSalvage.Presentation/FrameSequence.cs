@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 
 using Tf2DemoSalvage.Scene.Hud;
 
@@ -129,19 +128,21 @@ public static class FrameSequence
 {
     /// <summary>Run one frame.</summary>
     /// <param name="steps">The stages to run.</param>
+    /// <param name="clock">What the stages are timed by; null is the stopwatch.</param>
     /// <returns>How long each stage took.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="steps"/> is null.</exception>
-    public static FramePhases Run(IFrameSteps steps)
+    public static FramePhases Run(IFrameSteps steps, TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(steps);
 
-        long start = Stopwatch.GetTimestamp();
+        clock ??= TimeProvider.System;
+        long start = clock.GetTimestamp();
 
         steps.HostFrame(open: true);
 
         try
         {
-            return RunSteps(steps, start);
+            return RunSteps(steps, clock, start);
         }
         finally
         {
@@ -149,7 +150,7 @@ public static class FrameSequence
         }
     }
 
-    private static FramePhases RunSteps(IFrameSteps steps, long start)
+    private static FramePhases RunSteps(IFrameSteps steps, TimeProvider clock, long start)
     {
         // **The shot stage FIRST, because it can seek** (B431). It applies the opening state, and
         // run after the camera and the projection it left this frame drawing a pose made before
@@ -157,23 +158,23 @@ public static class FrameSequence
         // state in FRAME_NET_UPDATE_START..END, before FRAME_RENDER_START (`cdll_int.h:134-152`).
         // A capture it asks for is still of THIS frame's draw: `CaptureNextFrame` fires on present.
         // Between the stages `MoreSound`, but before the listener, whose own step paints.
-        long capture = Time(steps.TakeShot);
+        long capture = Time(clock, steps.TakeShot);
         steps.MoreSound("the seek or the shot");
-        long advance = Time(steps.Simulate);
+        long advance = Time(clock, steps.Simulate);
         steps.MoreSound("the demo's step");
 
         // A queued draw's wait is inside the camera stage, at its pose, and has its own `camera wait` part (B581 rung 2).
-        long camera = Time(steps.PlaceCamera);
-        long sound = Time(steps.UpdateListener);
-        long project = Time(steps.ProjectWorld);
+        long camera = Time(clock, steps.PlaceCamera);
+        long sound = Time(clock, steps.UpdateListener);
+        long project = Time(clock, steps.ProjectWorld);
         steps.MoreSound("the world");
 
-        long hudAt = Stopwatch.GetTimestamp();
+        long hudAt = clock.GetTimestamp();
         FrameOverlay overlay = steps.BuildOverlay();
-        long hud = Stopwatch.GetTimestamp() - hudAt;
+        long hud = clock.GetTimestamp() - hudAt;
         steps.MoreSound("the HUD");
 
-        long draw = Time(() => steps.Draw(overlay));
+        long draw = Time(clock, () => steps.Draw(overlay));
         steps.MoreSound("the draw");
 
         return new FramePhases(
@@ -184,14 +185,14 @@ public static class FrameSequence
             Capture: capture,
             Hud: hud,
             Draw: draw,
-            Total: Stopwatch.GetTimestamp() - start);
+            Total: clock.GetTimestamp() - start);
     }
 
     /// <summary>How long a stage took, in stopwatch ticks.</summary>
-    private static long Time(Action stage)
+    private static long Time(TimeProvider clock, Action stage)
     {
-        long at = Stopwatch.GetTimestamp();
+        long at = clock.GetTimestamp();
         stage();
-        return Stopwatch.GetTimestamp() - at;
+        return clock.GetTimestamp() - at;
     }
 }

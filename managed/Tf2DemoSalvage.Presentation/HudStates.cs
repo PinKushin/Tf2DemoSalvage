@@ -154,8 +154,6 @@ public static class HudStates
         {
             RoundState = host.Frame?.RoundState,
             Wave = host.Frame?.Wave,
-            Teams = host.Frame?.Teams,
-            ScoreboardPlayers = host.Frame?.ScoreboardPlayers,
             DesiredPlayerClass = host.LocalDesiredClass,
         };
     }

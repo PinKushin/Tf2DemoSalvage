@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Scene.Hud;
 
@@ -160,23 +161,21 @@ public sealed class FrameSequenceTests
         // One slow stage at a time, because a single expensive stage is the only condition where
         // correct and mislabelled predict different columns. With every stage equally fast, every
         // possible mapping agrees.
+        // On a clock of its own: against the real one a busy machine once made another stage the slowest.
         RecordingSteps steps = new() { SlowStage = stage };
 
-        FramePhases phases = FrameSequence.Run(steps);
+        FramePhases phases = FrameSequence.Run(steps, steps.Clock);
 
-        long charged = Column(phases, column);
+        Columns.Select(each => Column(phases, each)).ShouldBe(Columns.Select(each => each == column ? 100L : 0L));
+        phases.Total.ShouldBe(100L);
+    }
 
-        foreach (string other in Columns)
-        {
-            if (other == column)
-            {
-                continue;
-            }
+    /// <summary>A clock that stands but for what is added to it.</summary>
+    private sealed class HandClock : TimeProvider
+    {
+        public long Now { get; set; }
 
-            charged.ShouldBeGreaterThan(
-                Column(phases, other),
-                $"{stage} was the only slow stage, so {column} should exceed {other}");
-        }
+        public override long GetTimestamp() => Now;
     }
 
     [Test]
@@ -336,8 +335,11 @@ public sealed class FrameSequenceTests
         /// <summary>The stages that ran, in order.</summary>
         public List<string> Ran { get; } = [];
 
-        /// <summary>A stage to burn time in, or null for none.</summary>
+        /// <summary>The stage that takes time, or null for none.</summary>
         public string? SlowStage { get; init; }
+
+        /// <summary>The clock it takes it on.</summary>
+        public HandClock Clock { get; } = new();
 
         /// <summary>What <see cref="BuildOverlay"/> returned.</summary>
         public FrameOverlay Built { get; private set; }
@@ -375,27 +377,11 @@ public sealed class FrameSequenceTests
             Drawn = overlay;
         }
 
-        /// <summary>Notes that a stage ran, spinning if it is the one chosen to be slow.</summary>
-        /// <remarks>
-        /// **A spin rather than a sleep**, because the ban on `Thread.Sleep` is about
-        /// synchronisation and this is neither waiting for nor racing anything — it is making a
-        /// measurable amount of work happen. Spinning on the same clock the code under test reads
-        /// is also the only way to guarantee the tick count actually moves.
-        /// </remarks>
+        /// <summary>Notes that a stage ran, and lets time pass in the one chosen to be slow.</summary>
         private void Mark(string stage)
         {
             Ran.Add(stage);
-
-            if (stage != SlowStage)
-            {
-                return;
-            }
-
-            long until = System.Diagnostics.Stopwatch.GetTimestamp()
-                + (System.Diagnostics.Stopwatch.Frequency / 200);
-
-            System.Threading.SpinWait.SpinUntil(
-                () => System.Diagnostics.Stopwatch.GetTimestamp() >= until);
+            Clock.Now += stage == SlowStage ? 100 : 0;
         }
     }
 }

@@ -118,17 +118,33 @@ public sealed class TfArenaPanelsConformanceTests
     public void HandleGameEvent_NobodyOfTheWinnersDied_IsFlawless(int winner, int players, int alive, int own, string details, string announced)
     {
         (TfArenaWinPanel panel, HudState state) = Won();
-        state = state with
-        {
-            Team = own,
-            Teams = [new SceneTeam(Red), new SceneTeam(Blu) { Players = [.. Enumerable.Range(5, players)] }],
-            ScoreboardPlayers = [.. Enumerable.Range(5, players).Select(slot => new SceneScoreboardPlayer(slot) { Connected = true, Team = Blu, Alive = slot < 5 + alive })],
-        };
-        panel.HandleGameEvent(Told(("winning_team", winner), ("winreason", winner == 0 ? 5 : 2)), state);
+        state = state with { Team = own };
+        panel.HandleGameEvent(Of(Told(("winning_team", winner), ("winreason", winner == 0 ? 5 : 2)), players, alive), state);
         panel.DialogVariable("DetailsLabel").ShouldBe(details);
         At(panel, state, 17.6f);
         string.Join(' ', _said).ShouldBe(announced);
     }
+
+    /// <summary>On SourceTV the announcer speaks as to a spectator, and a competitive match says nothing of a stalemate's reason (:273).</summary>
+    [Test]
+    public void OnTick_OnSourceTvAndInCompetitive_SaysWhatASpectatorHears()
+    {
+        (TfArenaWinPanel panel, HudState state) = Won();
+        state = state with { IsHltv = true, HasLocalPlayer = false, Team = Blu, Rules = state.Rules with { MatchGroup = 7 } };
+        panel.HandleGameEvent(Of(Told(("winning_team", Blu), ("winreason", 2)), 2, 2), state);
+        At(panel, state, 17.6f);
+        _said.ShouldBe(["Announcer.AM_FlawlessVictory01"]);
+
+        panel.HandleGameEvent(Told(("winning_team", 0), ("winreason", 5)), state);
+        panel.DialogVariable("WinReasonLabel").ShouldBe(string.Empty);
+    }
+
+    /// <summary>The event with so many of BLU and of them so many alive as it came: what the panel asks is of that moment, not of the frame's end (B1321).</summary>
+    private static HudGameEvent Of(HudGameEvent told, int players, int alive) => told with
+    {
+        Teams = [new SceneTeam(Red), new SceneTeam(Blu) { Players = [.. Enumerable.Range(5, players)] }],
+        Resource = [.. Enumerable.Range(5, players).Select(slot => new SceneScoreboardPlayer(slot) { Connected = true, Team = Blu, Alive = slot < 5 + alive })],
+    };
 
     /// <summary>A point taken says by whom instead (:287-309); the "Playing to" is there with a queue and a streak that ends (:142-160).</summary>
     [TestCase("1", "3", "to 3")]
@@ -193,21 +209,23 @@ public sealed class TfArenaPanelsConformanceTests
     public void Restore_PastWhatWasDue_HasItDoneInSilence()
     {
         (TfArenaWinPanel panel, HudState state) = Won();
-        HudGameEvent told = Told(("winning_team", Red), ("winreason", 2), ("red_score", 1));
+        HudViewport viewport = HudViewport.Of(panel)!;
+        panel.OnTick();
+        HudGameEvent told = Of(Told(("winning_team", Blu), ("winreason", 2), ("red_score", 1)), 2, 2);
         VguiEditablePanel scores = (VguiEditablePanel)panel.FindChildByName("ArenaWinPanelScores")!;
         VguiPanel winners = panel.FindChildByName("ArenaWinPanelWinnersPanel")!;
 
-        panel.Restore((told, true), state with { CurTime = 12f });
+        panel.Restore(told, state with { CurTime = 12f });
         (scores.DialogVariable("redteamscore"), winners.Visible).ShouldBe(("0", true));
-        panel.Restore((told, true), state with { CurTime = 14f });
+        (panel.Visible, viewport.IsRenderGroupLocked("mid")).ShouldBe((true, true), "before any tick");
+        panel.Restore(told, state with { CurTime = 14f });
         (scores.DialogVariable("redteamscore"), winners.Visible).ShouldBe(("1", true));
-        panel.Restore((told, true), state with { CurTime = 18f });
+        panel.Restore(told, state with { CurTime = 18f });
         (scores.DialogVariable("redteamscore"), winners.Visible, panel.DialogVariable("DetailsLabel")).ShouldBe(("1", false, "flawless"));
-        At(panel, state, 18.1f);
-        panel.Visible.ShouldBeTrue();
 
-        panel.Restore((told, true), state);
+        panel.Restore(told, state);
         panel.Restore(null, state);
+        (panel.Visible, viewport.IsRenderGroupLocked("mid")).ShouldBe((false, false), "before any tick");
         At(panel, state, 30f);
         panel.Visible.ShouldBeFalse();
         _said.ShouldBeEmpty();
@@ -246,13 +264,14 @@ public sealed class TfArenaPanelsConformanceTests
     /// What the server tells the recorder stands for as long as the time before a round and hides the names over players; another's is not his
     /// (tf_hud_arena_notification.cpp:97-117, :158-215).
     /// </summary>
-    [TestCase(1, 0, "careful", true)]
-    [TestCase(1, 1, "sit out", true)]
-    [TestCase(2, 1, "", false)]
-    public void HandleUserMessage_ToTheRecorder_StandsForThePreround(int player, int what, string says, bool up)
+    [TestCase(1, 0, "careful", true, 0f)]
+    [TestCase(1, 1, "sit out", true, 0f)]
+    [TestCase(2, 1, "", false, 0f)]
+    [TestCase(1, 1, "sit out", true, 10000f, TestName = "HandleUserMessage_OnAServerUpForHours_StandsForThePreround")]
+    public void HandleUserMessage_ToTheRecorder_StandsForThePreround(int player, int what, string says, bool up, float since)
     {
         (TfHudArenaNotification panel, HudViewport viewport) = Notified();
-        HudState state = Arena() with { RoundState = Preround };
+        HudState state = Arena(("tf_arena_use_queue", "1")) with { RoundState = Preround, Team = Red, CurTime = since + 10f };
         panel.HandleUserMessage(new SceneUserMessage(1, 60, new byte[] { (byte)player, (byte)what }) { Name = SceneUserMessage.HudArenaNotify }, state);
 
         (panel.ShouldDraw(state), viewport.IsRenderGroupLocked("arena_target_id"), ((VguiLabel)panel.FindChildByName("BalanceLabel")!).Text).ShouldBe((up, up, says));
@@ -265,7 +284,7 @@ public sealed class TfArenaPanelsConformanceTests
 
         void At(float now, int round)
         {
-            viewport.SetState(state with { CurTime = now, RoundState = round });
+            viewport.SetState(state with { CurTime = since + now, RoundState = round });
             panel.OnTick();
         }
     }
@@ -314,14 +333,16 @@ public sealed class TfArenaPanelsConformanceTests
 
     private static HudGameEvent Told(params (string Name, object Value)[] fields) => new(
         new SceneGameEvent(0, TfArenaWinPanel.Opens, fields.ToDictionary(static field => field.Name, static object? (field) => field.Value), Roster) { Read = 0 },
-        10f, [new ScenePlayer(1, 0f, 0f, 0f, Red, 125, 1), new ScenePlayer(2, 0f, 0f, 0f, Blu, 150, 5)], 1, default, string.Empty, 0);
+        10f, [new ScenePlayer(1, 0f, 0f, 0f, Red, 125, 1), new ScenePlayer(2, 0f, 0f, 0f, Blu, 150, 5)], 1, default, string.Empty, 0)
+    {
+        Teams = [new SceneTeam(Red) { Players = [1, 9] }, new SceneTeam(Blu) { Players = [2, 8] }],
+        Resource = [new SceneScoreboardPlayer(1) { Connected = true, Team = Red }, new SceneScoreboardPlayer(2) { Connected = true, Team = Blu }],
+    };
 
     private static HudState Arena(params (string Name, string Value)[] conVars) =>
         new HudState(InGame: true, HasLocalPlayer: true, HideHud: 0, Health: 100, Alive: true, CurTime: 10f, LocalIndex: 1) with
         {
             ConVars = TestConVars.Of(conVars), Rules = SceneGameRules.Unsent with { GameType = SceneGameRules.GameTypeArena }, RoundState = TeamWin,
-            Teams = [new SceneTeam(Red) { Players = [1, 9] }, new SceneTeam(Blu) { Players = [2, 8] }],
-            ScoreboardPlayers = [new SceneScoreboardPlayer(1) { Connected = true, Team = Red }, new SceneScoreboardPlayer(2) { Connected = true, Team = Blu }],
         };
 
     private (TfArenaWinPanel Panel, HudState State) Won(params (string Name, string Value)[] conVars)

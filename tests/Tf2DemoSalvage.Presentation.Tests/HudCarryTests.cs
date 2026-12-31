@@ -402,7 +402,7 @@ public sealed class HudCarryTests
         said.ShouldBeEmpty();
         VguiHud.ListensFor.IsSupersetOf([.. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts]).ShouldBeTrue();
 
-        SceneGameEvent opened = Carry(sought).ArenaWinPanel.ShouldNotBeNull().Fired;
+        SceneGameEvent opened = Carry(sought).ArenaWinPanel.ShouldNotBeNull();
         Play([opened with { Name = "teamplay_round_start" }, opened with { Name = TfHudArenaNotification.RoundStarts }], []);
         hud.ArenaWinPanel.Visible.ShouldBeFalse();
         said.ShouldBe(["Ambient.Siren"]);
@@ -452,7 +452,7 @@ public sealed class HudCarryTests
         SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
             [
-                .. DemoCommandReader.Read(SyntheticPlayer.DemoWithItemEffectMeterFields(sourceTv: false).AsMemory(DemoHeader.SizeBytes))
+                .. DemoCommandReader.Read(SyntheticPlayer.DemoWithItemEffectMeterFields(sourceTv: false, resource: true).AsMemory(DemoHeader.SizeBytes))
                     .Where(static command => command.Type != DemoCommandType.Stop).Concat(packets).OrderBy(static command => command.Tick),
             ]));
 

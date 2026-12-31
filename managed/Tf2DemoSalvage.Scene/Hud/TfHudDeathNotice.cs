@@ -9,7 +9,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <summary>One game event as a HUD listener handles it, with what it asks of the world while it does.</summary>
 /// <param name="Event">The event, with the `userinfo` table as it stood.</param>
 /// <param name="CurTime">`gpGlobals->curtime` when it fired: its tick's time.</param>
-/// <param name="Players">The players at its tick — `UTIL_PlayerByIndex`, and `g_PR->GetTeam` through their teams.</param>
+/// <param name="Players">The players at its tick — `UTIL_PlayerByIndex`.</param>
 /// <param name="LocalPlayerIndex">`GetLocalPlayerIndex()`, or 0 with no local player.</param>
 /// <param name="Rules">The game rules at its tick.</param>
 /// <param name="MapName">`engine->GetLevelName()`: `maps/NAME.bsp`.</param>
@@ -45,11 +45,49 @@ public sealed record HudGameEvent(
         return null;
     }
 
-    /// <summary>`C_PlayerResource::GetTeam` (c_playerresource.cpp:172): 0 outside 1–101.</summary>
+    /// <summary>`C_TF_PlayerResource::GetTeam` when it fired (<see cref="TeamOf"/>).</summary>
     /// <param name="index">The entity index.</param>
     /// <returns>The team.</returns>
-    /// <remarks>**Interpolated:** the resource's `m_iTeam` is read as the player entity's team, which the server copies into it.</remarks>
-    public int Team(int index) => index is < 1 or > MaxPlayers ? 0 : Player(index)?.Team ?? 0;
+    public int Team(int index) => TeamOf(Resource, Player(index), index, Rules);
+
+    /// <summary>`C_TF_PlayerResource::GetPlayerClass`: of anyone, as <see cref="Team"/>.</summary>
+    /// <param name="index">The entity index.</param>
+    /// <returns>The class, 0 for none.</returns>
+    public int PlayerClass(int index) => Slot(Resource, index)?.PlayerClass ?? Player(index)?.PlayerClass ?? 0;
+
+    /// <summary>`g_PR` when it fired (<see cref="EventWorld.Resource"/>); null for none.</summary>
+    public IReadOnlyList<SceneScoreboardPlayer>? Resource { get; init; }
+
+    /// <summary>The teams when it fired (<see cref="EventWorld.Teams"/>); null for none.</summary>
+    public IReadOnlyList<SceneTeam>? Teams { get; init; }
+
+    /// <summary>`C_TF_PlayerResource::GetTeam` (c_tf_playerresource.cpp:84): 0 outside 1–101, and one of no team is a defender in Mann vs. Machine.</summary>
+    /// <param name="resource">`g_PR`, or null.</param>
+    /// <param name="player">The player's entity, or null.</param>
+    /// <param name="index">The entity index.</param>
+    /// <param name="rules">The game rules.</param>
+    /// <returns>The team.</returns>
+    /// <remarks>*Interpolated*: where no resource is known, the player entity's own, which the server copies into it.</remarks>
+    internal static int TeamOf(IReadOnlyList<SceneScoreboardPlayer>? resource, ScenePlayer? player, int index, SceneGameRules rules)
+    {
+        // `Slot`'s has the defenders' already (`ClientReads.TeamOf`); a slot with nobody connected is in no list.
+        int team = index is < 1 or > MaxPlayers ? 0 : Slot(resource, index)?.Team ?? player?.Team ?? 0;
+
+        return team == 0 && rules.MannVsMachine && index is >= 1 and <= MaxPlayers ? SceneTeams.Red : team;
+    }
+
+    private static SceneScoreboardPlayer? Slot(IReadOnlyList<SceneScoreboardPlayer>? resource, int index)
+    {
+        foreach (SceneScoreboardPlayer slot in resource ?? [])
+        {
+            if (slot.EntityIndex == index)
+            {
+                return slot;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>`C_PlayerResource::GetPlayerName` (c_playerresource.cpp:145): `ERRORNAME` outside 1–101, `unconnected` for an empty slot.</summary>
     /// <param name="index">The entity index.</param>
