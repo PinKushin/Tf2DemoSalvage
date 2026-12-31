@@ -126,7 +126,8 @@ public static class SpeakerPan
     /// <remarks>
     /// FUN_180029440: local is <c>soundsource == -2 || soundsource == GetViewEntity()</c>, and a dry channel clears it,
     /// so a view entity's music is where it stands. Tool mode, which also clears it, is not ported: a viewer is never
-    /// in it.
+    /// in it. -1 is not in that test: that the engine has made it one of the two by then is measured, not read
+    /// (<see cref="FromLocalPlayer"/>).
     ///
     /// **The -2 half, <c>SOUND_FROM_UI_PANEL</c>, is deliberately absent** (D180): no demo message can carry it
     /// (<c>SoundInfo_t::WriteDelta</c> writes an index of 31 or less in 5 unsigned bits, soundinfo.h:167-171), the

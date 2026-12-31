@@ -86,7 +86,7 @@ public sealed class SoundPresenterChannelPlaceTests
     {
         Dictionary<string, SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
         {
-            ["Announcer.Test"] = new SoundScriptEntry("Announcer.Test", 2,new SoundRange(1f, 1f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), ["vo/a.wav"]),
+            ["Announcer.Test"] = new SoundScriptEntry("Announcer.Test", 2, new SoundRange(1f, 1f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), ["vo/a.wav"]),
         };
         SceneSound made = HudSounds.Emit(50, "Announcer.Test", scripts).ShouldNotBeNull();
         SceneSound dealt = new ScriptWaveDeck().Dealt(made, scripts).ShouldNotBeNull();

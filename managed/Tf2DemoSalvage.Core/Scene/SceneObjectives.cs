@@ -507,7 +507,7 @@ public sealed record SceneObjectives(
             };
         }
 
-        // The capping team comes before the owner in the table (:86, :89), so the owner's proxy finds the new one.
+        // The capping team comes before the owner in the server's table (team_objectiveresource.cpp:60, :63), so the owner's proxy finds the new one.
         if (read.Owner != was.Owner && read.Owner == read.CappingTeam)
         {
             next = next with { CapTimeLeft = 0f, CapLastThink = 0f };
