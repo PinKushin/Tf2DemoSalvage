@@ -1280,7 +1280,15 @@ public sealed class ClientEntity
     /// <summary>A Cow Mangler's `m_bChargedShot`, which its holder's prediction alone sets and which names its muzzle flash.</summary>
     public bool ChargedShot { get; set; }
 
-    /// <summary>A weapon's `m_hExtraWearable.Get()`'s index; null for none.</summary>
+    /// <summary>
+    /// A Cow Mangler's or a flare gun's `m_flChargeBeginTime`, in no prediction table (`tf_weapon_particle_cannon.cpp:42-43`,
+    /// `tf_weapon_flaregun.cpp:34-35`), so no restore takes back what a command wrote: a command run again finds its charge begun. 0 for none.
+    /// </summary>
+    public float ChargeBegan { get; set; }
+
+    /// <summary>
+    /// A weapon's `m_hExtraWearable.Get()`'s index; null for none. Resolved with its serial by every update of the weapon, which is all that asks for it.
+    /// </summary>
     public int? ExtraWearable { get; internal set; }
 
     /// <summary>

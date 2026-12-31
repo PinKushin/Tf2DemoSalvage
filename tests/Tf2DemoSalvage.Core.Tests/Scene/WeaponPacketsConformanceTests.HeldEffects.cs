@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -87,7 +88,6 @@ public sealed partial class WeaponPacketsConformanceTests
         held.Update((CannonTable, ChargeEffect, 1));
         held.Update((CannonTable, "m_flChargeBeginTime", 1));
         held.Effects.Select(static made => made.System).ShouldBe(["drg_cowmangler_muzzleflash_chargeup", "drg_cowmangler_muzzleflash_chargeup"]);
-        held.List.Particles.Created.ShouldAllBe(static made => made.CustomColours);
 
         held.Update((CannonTable, ChargeEffect, 2), ("DT_BaseCombatWeapon", "m_iState", 1));
         held.Effects.Count().ShouldBe(2, "it is put away");
@@ -174,6 +174,107 @@ public sealed partial class WeaponPacketsConformanceTests
         held.Update((Weapons, Reset, 1), (PackTable, Launched, 0));
 
         held.Effects.ShouldBe([("rocketpack_exhaust", "charge_LA", null, true, false), ("rocketpack_exhaust", "charge_RA", null, true, false)]);
+    }
+
+    /// <summary>`GetParticleColor( 1 )` and `( 2 )` (`tf_weaponbase.cpp:6592-6634`, `tf_weaponbase.h:256-259`): his team's who holds it, not the gun's.</summary>
+    [TestCase(SceneTeams.Red, 0.72f, 0.22f, 0.23f, 0.5f, 0.18f, 0.125f)]
+    [TestCase(SceneTeams.Blu, 0.345f, 0.52f, 0.635f, 0.145f, 0.427f, 0.55f)]
+    public void Apply_AGlowInColor_HasItsHoldersTwo(int team, float r, float g, float b, float r2, float g2, float b2)
+    {
+        foreach ((string className, string table, string field) in (ReadOnlySpan<(string, string, string)>)
+            [(Cannon, CannonTable, ChargeEffect), ("CTFFlareGun_Revenge", "DT_WeaponFlareGun", "m_flChargeBeginTime")])
+        {
+            Held held = new(className, ("DT_BaseEntity", "m_iTeamNum", team == SceneTeams.Red ? SceneTeams.Blu : SceneTeams.Red));
+            held.Own(("DT_BaseEntity", "m_iTeamNum", team), ("DT_TFPlayerShared", "m_iRevengeCrits", 1));
+
+            held.Update((table, field, 1));
+
+            held.List.Particles.Created.Select(static made => (made.CustomColours, made.ColourOne, made.ColourTwo)).Distinct()
+                .ShouldBe([(true, (r, g, b), (r2, g2, b2))], className);
+        }
+    }
+
+    /// <summary>A bow's fire stops and goes out (`UpdateOnRemove`, `tf_weapon_compound_bow.cpp:575-579`); a Classic's beam is gone at once (its destructor, `:1774-1784`).</summary>
+    [TestCase(Bow, BowTable, Alight, false)]
+    [TestCase(Rifle, RifleTable, Charging, true)]
+    public void Remove_AWeaponThatGlows_EndsItsWay(string className, string table, string field, bool atOnce)
+    {
+        Held held = new(className);
+        held.Update((table, field, 1));
+        held.Effects.ShouldAllBe(static made => !made.Stopped && !made.Removed);
+
+        held.List.Remove(Weapon);
+
+        held.Effects.Count().ShouldBe(2);
+        held.Effects.ShouldAllBe(made => made.Stopped && made.Removed == atOnce);
+    }
+
+    /// <summary>`CTFSniperRifleClassic::WeaponReset` (`tf_weapon_sniperrifle.cpp:1998-2004`) by the server's parity, whatever the last packet said of the charge.</summary>
+    [Test]
+    public void Apply_AResetOfAClassic_TakesItsBeam()
+    {
+        Held held = new(Rifle);
+        held.Update((RifleTable, Charging, 1));
+
+        held.Update((Weapons, Reset, 1));
+
+        held.Effects.ShouldAllBe(static made => made.Removed);
+    }
+
+    /// <summary>With no `GetPlayerOwner()` nothing is asked or remembered (`tf_weapon_flaregun.cpp:606-607`): the crits are new to it once it has one.</summary>
+    [Test]
+    public void Apply_AManmelterWithNobody_WaitsForOne()
+    {
+        const int Nobody = 0x1FFFFF;
+        Held held = new("CTFFlareGun_Revenge", ("DT_BaseCombatWeapon", "m_hOwner", Nobody));
+        held.Own(("DT_TFPlayerShared", "m_iRevengeCrits", 1));
+        held.Update(("DT_WeaponFlareGun", "m_flChargeBeginTime", 1));
+        held.Effects.ShouldBeEmpty();
+
+        held.Update(("DT_BaseCombatWeapon", "m_hOwner", Player | (Serial << 11)));
+
+        held.Effects.Count().ShouldBe(2);
+    }
+
+    /// <summary>A pack without its `m_hExtraWearable` has nothing to trail from (`tf_weapon_rocketpack.cpp:276-284`), and is asked no more for that press.</summary>
+    [Test]
+    public void Apply_ARocketPackWithNoPackOnHisBack_TrailsNothing()
+    {
+        Held held = new(Pack);
+
+        held.Update((PackTable, Launched, 1));
+        held.Wear();
+
+        held.Effects.ShouldBeEmpty();
+    }
+
+    /// <summary>`WeaponReset` of a pack nobody owns returns before it cleans up (`tf_weapon_rocketpack.cpp:108-110`).</summary>
+    [Test]
+    public void Apply_AResetOfARocketPackNobodyOwns_LeavesItsTrails()
+    {
+        const int Nobody = 0x1FFFFF;
+        Held held = new(Pack);
+        held.Wear();
+        held.Update((PackTable, Launched, 1));
+
+        held.Update((Weapons, Reset, 1), ("DT_BaseCombatWeapon", "m_hOwner", Nobody));
+
+        held.Effects.ShouldAllBe(static made => !made.Stopped);
+    }
+
+    /// <summary>A Cow Mangler's count and its charge's start are each written only when sent: the holder's client writes both itself.</summary>
+    [Test]
+    public void Apply_ACowManglerToldOneOfTwo_KeepsTheOther()
+    {
+        Held held = new(Cannon);
+        (held.Gun.ChargeEffect, held.Gun.ChargeBegan) = (3, 5f);
+
+        held.Update((CannonTable, "m_flChargeBeginTime", 7));
+        (held.Gun.ChargeEffect, held.Gun.ChargeBegan).ShouldBe((3, 7f));
+
+        held.Gun.ChargeBegan = 9f;
+        held.Update((CannonTable, ChargeEffect, 4));
+        (held.Gun.ChargeEffect, held.Gun.ChargeBegan).ShouldBe((4, 9f));
     }
 
     private const int Worn = 71, UserId = 7;

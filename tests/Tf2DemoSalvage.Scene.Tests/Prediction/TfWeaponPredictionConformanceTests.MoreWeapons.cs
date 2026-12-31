@@ -653,22 +653,53 @@ public sealed partial class TfWeaponPredictionConformanceTests
         TfWeaponPrediction prediction = Prediction();
 
         prediction.Run(list, Command(10f, InAttack2), firstTime: true);
-        (weapon.Weapon.ChargeBeginTime, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((10f, true));
+        (weapon.ChargeBegan, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((10f, true));
         list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, "special1")]);
         (weapon.ChargedShot, weapon.ChargeEffect).ShouldBe((true, 1));
+
+        // Run again from what the packet left: the charge's start is in no prediction table (`:42-43`), so it returns at `:204` and glows once.
+        prediction.Run(list, Command(10f, InAttack2), firstTime: false);
+        weapon.ChargeEffect.ShouldBe(1);
+        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, "special1")]);
 
         prediction.Run(list, Command(11f, InAttack), firstTime: true);
         (weapon.Weapon.Energy, weapon.ChargedShot).ShouldBe((20f, true));
 
         prediction.Run(list, Command(12f, InAttack), firstTime: true);
-        (weapon.Weapon.Energy, weapon.Weapon.ChargeBeginTime, weapon.Weapon.NextPrimaryAttack, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((0f, 0f, 12.8f, false));
-        list.OwnSounds.Count.ShouldBe(1);
+        (weapon.Weapon.Energy, weapon.ChargeBegan, weapon.Weapon.NextPrimaryAttack, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((0f, 0f, 12.8f, false));
+        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, "special1")]);
         weapon.ChargedShot.ShouldBeTrue("its flash is a charged one's");
 
         // `PrimaryAttack` with a shot's energy takes it back (`:194`).
         weapon.Weapon = weapon.Weapon with { Energy = 20f, ReloadMode = 0 };
         prediction.Run(list, Command(13f, InAttack), firstTime: true);
         (weapon.ChargedShot, weapon.ChargeEffect).ShouldBe((false, 1));
+    }
+
+    /// <summary>
+    /// `Holster` on his client (`tf_weapon_compound_bow.cpp:370-384`, `tf_weapon_sniperrifle.cpp:1981-1986`, `tf_weapon_particle_cannon.cpp:97-122`): the arrow
+    /// is out, the beam is gone and a charge is forgotten as he switches, before any packet says so. The control chooses the weapon he holds.
+    /// </summary>
+    [TestCase(WeaponIndex + 1, false)]
+    [TestCase(WeaponIndex, true)]
+    public void Run_ASwitchFromABowAClassicOrACowMangler_EndsWhatTheyShow(int select, bool stays)
+    {
+        foreach (string className in (string[])["CTFCompoundBow", "CTFSniperRifleClassic", "CTFParticleCannon"])
+        {
+            (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: 1);
+            weapon.Held = ClientHeldEffects.For(className);
+            weapon.Weapon = weapon.Weapon with { Charging = className == "CTFSniperRifleClassic", Energy = 20f };
+            (weapon.ArrowAlight, weapon.ChargeBegan) = (true, 9.5f);
+            weapon.Held!.DataChanged(list, weapon);
+
+            Prediction().Run(list, Command(10f, className == "CTFSniperRifleClassic" ? InAttack : 0, select), firstTime: true);
+
+            (weapon.ArrowAlight, weapon.ChargeBegan > 0f).ShouldBe((stays, stays), className);
+            if (className == "CTFSniperRifleClassic")
+            {
+                list.Particles.Created.Select(static made => made.Removed).Distinct().ShouldBe([!stays]);
+            }
+        }
     }
 
     /// <summary>

@@ -56,6 +56,7 @@ public sealed class BurstEffectsStepTests
         "water_bulletsplash01", SentryMuzzleFlash.Level1, SentryMuzzleFlash.Level2, "rocketjump_smoke", "muzzle_scattergun",
         WeaponMuzzleFlashes.BackblastSystem, "test_finished", "blood_decap",
         "burningplayer_corpse", "electrocuted_blue", "drg_fiery_death", "drg_bison_muzzleflash",
+        "drg_cow_muzzleflash_normal", "drg_cow_muzzleflash_charged",
     }.ToDictionary(
         static name => name,
         static name => new ParticleSystem(
@@ -84,6 +85,7 @@ public sealed class BurstEffectsStepTests
             {
                 "200" { "item_class" "tf_weapon_scattergun" }
                 "513" { "item_class" "tf_weapon_rocketlauncher" }
+                "441" { "item_class" "tf_weapon_particle_cannon" }
                 "442" { "item_class" "tf_weapon_raygun" }
                 "46" { "item_class" "tf_weapon_lunchbox_drink" }
                 "222" { "item_class" "tf_weapon_jar_milk" "visuals" { "custom_particlesystem" { "system" "test_milk" } } }
@@ -1703,18 +1705,40 @@ public sealed class BurstEffectsStepTests
         bursts.Bursts.ShouldHaveSingleItem().ShouldBe(new ParticleBurst(WeaponFlashKeys, Systems["muzzle_scattergun"], muzzle, 100));
     }
 
-    /// <summary>A Righteous Bison names its flash in code and gives it its holder's two colors, `CUSTOM_COLOR_CP1` and `CP2` (`tf_weapon_raygun.cpp:132-135`, B1310).</summary>
-    [Test]
-    public void StepOver_ABisonThatFired_FlashesItsOwnInItsTeamsColors()
+    /// <summary>
+    /// A Righteous Bison names its flash in code and gives it its holder's two colors, `CUSTOM_COLOR_CP1` and `CP2` (`tf_weapon_raygun.cpp:132-135`, B1310),
+    /// whatever team the gun is of, here RED (`tf_weaponbase.cpp:6594-6619`).
+    /// </summary>
+    [TestCase(Soldier, 0.72f, 0.22f, 0.23f, 0.5f, 0.18f, 0.125f)]
+    [TestCase(Scout, 0.345f, 0.52f, 0.635f, 0.145f, 0.427f, 0.55f)]
+    public void StepOver_ABisonThatFired_FlashesItsOwnInItsHoldersColors(int owner, float r, float g, float b, float r2, float g2, float b2)
     {
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
 
         models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
-        bursts.StepOver(Frame(Firing(item: 442), 100), World());
+        DemoMoments fired = Firing(item: 442, owner);
+        bursts.StepOver(Frame(fired, 100) with { Entities = Hosted.Host(fired).ShouldNotBeNull().Entities }, World());
 
         ParticleBurst flash = bursts.Bursts.Where(static burst => burst.Key == WeaponFlashKeys).ShouldHaveSingleItem();
         flash.Definition.ShouldBe(Systems["drg_bison_muzzleflash"]);
-        flash.Points.ShouldNotBeNull().Select(static point => (point.Point, point.At.At.X)).ShouldBe([(9, 0.72f), (10, 0.5f)]);
+        flash.Points.ShouldNotBeNull().Select(static point => (point.Point, point.At.At))
+            .ShouldBe([(9, new Vector3(r, g, b)), (10, new Vector3(r2, g2, b2))]);
+    }
+
+    /// <summary>A Cow Mangler's flash is by whether its holder's client says the shot was a charged one (<see cref="SceneMuzzleFlash.Charged"/>).</summary>
+    [TestCase(false, "drg_cow_muzzleflash_normal")]
+    [TestCase(true, "drg_cow_muzzleflash_charged")]
+    public void StepOver_ACowManglersFlash_IsByItsCharge(bool charged, string system)
+    {
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        MuzzleFlashFeed feed = new();
+        feed.Observe(Weapon, entering: false, isWeapon: true, parity: 0, item: 441, team: Red, tick: 99, owner: Soldier);
+        feed.Observe(Weapon, entering: false, isWeapon: true, parity: 1, item: 441, team: Red, tick: 100, owner: Soldier, charged);
+
+        models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
+        bursts.StepOver(Frame(Firing(item: 441), 100) with { MuzzleFlashes = feed }, World());
+
+        bursts.Bursts.Where(static burst => burst.Key == WeaponFlashKeys).ShouldHaveSingleItem().Definition.ShouldBe(Systems[system]);
     }
 
     /// <summary>

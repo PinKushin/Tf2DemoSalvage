@@ -599,6 +599,11 @@ public sealed class ClientEntityPackets(
                 entity.ChargeEffect = state.Integer("DT_ParticleCannon.m_iChargeEffect") ?? 0;
             }
 
+            if (sent.ChargeBegan)
+            {
+                entity.ChargeBegan = state.Number("DT_ParticleCannon.m_flChargeBeginTime") ?? state.Number("DT_WeaponFlareGun.m_flChargeBeginTime") ?? 0f;
+            }
+
             entity.ExtraWearable = table.Resolve(state.Integer("DT_TFWeaponBase.m_hExtraWearable"));
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
@@ -678,9 +683,7 @@ public sealed class ClientEntityPackets(
         weapon.Energy = state.Number("DT_TFWeaponBase.m_flEnergy") ?? weapon.Energy;
         weapon.EffectBarRegenTime = state.Number("DT_LocalTFWeaponData.m_flEffectBarRegenTime") ?? weapon.EffectBarRegenTime;
         weapon.ChargeBeginTime = state.Number("DT_PipebombLauncherLocalData.m_flChargeBeginTime")
-            ?? state.Number("DT_WeaponFlameThrower.m_flChargeBeginTime") ?? state.Number("DT_WeaponFlareGun.m_flChargeBeginTime")
-            ?? state.Number("DT_ParticleCannon.m_flChargeBeginTime")
-            ?? weapon.ChargeBeginTime;
+            ?? state.Number("DT_WeaponFlameThrower.m_flChargeBeginTime") ?? weapon.ChargeBeginTime;
         weapon.WeaponState = state.MinigunWeaponState() ?? state.Integer("DT_WeaponFlameThrower.m_iWeaponState") ?? weapon.WeaponState;
         weapon.ChargedDamage = state.Number("DT_SniperRifleLocalData.m_flChargedDamage") ?? weapon.ChargedDamage;
         weapon.Healing = state.Integer("DT_WeaponMedigun.m_bHealing") is { } healing ? healing != 0 : weapon.Healing;

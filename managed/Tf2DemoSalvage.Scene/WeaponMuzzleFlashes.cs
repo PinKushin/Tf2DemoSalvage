@@ -131,22 +131,33 @@ public sealed class WeaponMuzzleFlashes(Func<string, byte[]?> readFile, ItemSche
             ? read
             : DefaultModelLifetime;
 
-        return new WeaponMuzzleFlash(particle, model, lifetime, Backblasting.Contains(itemClass), coded is not null);
+        return new WeaponMuzzleFlash(
+            particle, model, lifetime, Backblasting.Contains(itemClass), coded is not null || itemClass.Equals(FlareGun, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>`GetMuzzleFlashParticleEffect` of the classes that override it, or null.</summary>
-    private static string? CodedFor(string itemClass, int team, bool charged) => itemClass.ToUpperInvariant() switch
+    /// <summary>`tf_weapon_flaregun`, whose `DispatchMuzzleFlash` the Manmelter inherits and which has its script's flash (`tf_weapon_flaregun.cpp:279-282`).</summary>
+    private const string FlareGun = "tf_weapon_flaregun";
+
+    /// <summary>The classes that override `GetMuzzleFlashParticleEffect`: whatever their charge and team but the Cow Mangler's, which is by both.</summary>
+    private static readonly Dictionary<string, string?> CodedFlashes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "TF_WEAPON_RAYGUN" => Bison,
-        "TF_WEAPON_DRG_POMSON" => Pomson,
-        "TF_WEAPON_FLAREGUN_REVENGE" => Manmelter,
-        "TF_WEAPON_PARTICLE_CANNON" => (charged, team == SceneTeams.Red) switch
+        ["tf_weapon_raygun"] = Bison, ["tf_weapon_drg_pomson"] = Pomson, ["tf_weapon_flaregun_revenge"] = Manmelter, ["tf_weapon_particle_cannon"] = null,
+    };
+
+    /// <summary>`GetMuzzleFlashParticleEffect` of the classes that override it, or null.</summary>
+    private static string? CodedFor(string itemClass, int team, bool charged)
+    {
+        if (!CodedFlashes.TryGetValue(itemClass, out string? coded))
+        {
+            return null;
+        }
+
+        return coded ?? (charged, team == SceneTeams.Red) switch
         {
             (false, true) => Cow,
             (false, false) => CowBlue,
             (true, true) => CowCharged,
             _ => CowChargedBlue,
-        },
-        _ => null,
-    };
+        };
+    }
 }

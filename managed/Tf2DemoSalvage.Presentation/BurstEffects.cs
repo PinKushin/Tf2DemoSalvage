@@ -2833,7 +2833,7 @@ public sealed class BurstEffects
             {
                 _burstsNow.Add(new ParticleBurst(muzzleKey, definition, muzzle, flash.Tick)
                 {
-                    Points = what.Colored ? ColorPoints(ProjectileTrails.TeamColours(flash.Team, other: true)) : null,
+                    Points = what.Colored ? ColorPoints(ParticleColors(flash)) : null,
                 });
             }
 
@@ -2846,6 +2846,14 @@ public sealed class BurstEffects
             }
         }
     }
+
+    /// <summary>
+    /// `GetParticleColor( 1 )` and `( 2 )` (`tf_weaponbase.cpp:6592-6634`): his team's who holds it, and black for nobody's. The item's tint is not asked, which
+    /// none of these guns has.
+    /// </summary>
+    private ((float X, float Y, float Z) One, (float X, float Y, float Z) Two) ParticleColors(SceneMuzzleFlash flash) => flash.Owner is { } holder
+        ? ProjectileTrails.TeamColours(_frame.Entities?.Get(holder)?.Team ?? flash.Team, other: true)
+        : default;
 
     /// <summary>Where a flash starts — `GetAppropriateWorldOrViewModel`'s `muzzle` — or null where the engine starts none.</summary>
     /// <remarks>

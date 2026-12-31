@@ -107,14 +107,16 @@ public sealed class ClientHeldEffects
     internal void Reset(ClientEntityList list, ClientEntity weapon)
     {
         weapon.ArrowAlight = false;
+        weapon.ChargeBegan = 0f;
 
         if (_kind == Kind.Classic)
         {
             weapon.Weapon.Charging = false;
             ManageChargeBeam(list, weapon, charging: false);
         }
-        else if (_kind == Kind.RocketPack)
+        else if (_kind == Kind.RocketPack && list.PlayerAt(weapon.WeaponOwner) is not null)
         {
+            // With nobody to own it, it returns before any of this (`tf_weapon_rocketpack.cpp:108-110`).
             weapon.Weapon.InitLaunchTime = _launch = 0f;
             StopTrails(list);
         }
@@ -149,6 +151,25 @@ public sealed class ClientHeldEffects
         }
     }
 
+    /// <summary>`Holster` on the local player's client, of what it ends of these: the arrow's fire (`tf_weapon_compound_bow.cpp:370-384`), the Classic's
+    /// beam (`tf_weapon_sniperrifle.cpp:1981-1986`) and a Cow Mangler's charge (`tf_weapon_particle_cannon.cpp:97-122`).</summary>
+    /// <param name="list">The client's entities.</param>
+    /// <param name="weapon">The weapon put away.</param>
+    /// <remarks>`SetArrowAlight` does nothing while the bow shoots (`:645-651`), when `LaunchGrenade` has put it out already.</remarks>
+    public void Holster(ClientEntityList list, ClientEntity weapon)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(weapon);
+
+        weapon.ArrowAlight = false;
+        weapon.ChargeBegan = 0f;
+
+        if (_kind == Kind.Classic)
+        {
+            ManageChargeBeam(list, weapon, charging: false);
+        }
+    }
+
     /// <summary>`CTFSniperRifleClassic::ManageChargeBeam`, which the local player's own `WeaponReset` runs too.</summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="rifle">The rifle.</param>
@@ -176,8 +197,8 @@ public sealed class ClientHeldEffects
         }
         else if (!_effect.Runs)
         {
-            // `LookupAttachment( "muzzle" )` is not asked: every bow TF2 ships has one, and `CEconEntity`'s asks the bow and not the arms holding it
-            // (`econ_entity.cpp:1967-1973`).
+            // `LookupAttachment( "muzzle" )` (`:594`) is not asked: it is the bow's and not that of the arms holding it (`econ_entity.cpp:1967-1973`),
+            // and all three models of TF2's bows have one (items 56, 1005 and 1092: `c_bow`, `c_bow_xmas`, `c_bow_thief`).
             _effect.Start(list, bow, "flaming_arrow", Muzzle, inHisEyes: "v_flaming_arrow");
             list.AddOwnSound(new OwnSound(bow.Index, string.Empty, "ArrowLight") { FromWeapon = true, Phase = ClientSoundPhase.DataChanged });
         }
@@ -230,6 +251,10 @@ public sealed class ClientHeldEffects
     }
 
     /// <summary>`DispatchParticleEffect( …, GetAppropriateWorldOrViewModel(), "muzzle", GetParticleColor( 1 ), GetParticleColor( 2 ) )`, which nothing stops.</summary>
+    /// <remarks>
+    /// Of `GetParticleColor` (`tf_weaponbase.cpp:6592-6634`) the item's tint is not asked, which no item of these guns has and no paint can goes on, nor
+    /// whether there is an item, which each of these has always been.
+    /// </remarks>
     private static void Dispatch(ClientEntityList list, ClientEntity weapon, ClientEntity owner, string system) =>
         new WeaponEffect().Start(list, weapon, system, Muzzle, ProjectileTrails.TeamColours(owner.Team, other: true));
 }

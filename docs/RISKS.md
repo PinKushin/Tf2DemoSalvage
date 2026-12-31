@@ -48500,8 +48500,9 @@ in use (`c_obj_sentrygun.cpp:216-260`, `:374-403`); dark while it is sapped, car
 beam while it charges, the Cow Mangler's glow as a charge begins, the flames a Manmelter pulls in with a crit, and the Thermal Thruster's exhaust from the
 press to the landing. And four guns that name their muzzle flash in code, whatever their script says (`WeaponMuzzleFlashes.Coded`): the Righteous Bison, the
 Pomson, the Manmelter and the Cow Mangler, plain and charged. The first three showed a shotgun's flash here and the last none.
-*Measured* beside TF2 on a recording of `itemtest` made for it, in first person, RED: the flashes and the flames begin on the same tick at all six moments
-tried, by when the picture changes, and look the same; the arrow's fire and the Classic's beam stand in the same place in the same color.
+*Measured* beside TF2 on a recording of `itemtest` made for it, in first person, RED: the flashes of the four guns, the Cow Mangler's plain and
+charged, and the Manmelter's flames begin within a tick of TF2's, by when the picture changes, and look the same; so does the Cow Mangler's glow just before its
+charged shot, its first moments not looked at; the arrow's fire and the Classic's beam stand in the same place in the same color.
 *A wrong turn*: I had the arrow ask the weapon's model for a "muzzle", which in the holder's eyes is the arms alone, so it never burned there;
 `CEconEntity::LookupAttachment` asks the bow (`econ_entity.cpp:1967-1973`), and TF2's film showed the fire. *Not beside TF2*: any of it on another player, or BLU's; the Thermal Thruster's trails, which neither shows in his own eyes. *Not settled*: the comet a
 Manmelter shoots has a shorter tail here than in TF2, for its first ten ticks at least.
@@ -48513,7 +48514,8 @@ made the commonest). Each is *read* as to where it is made and not further:
   (`speech_revivecall`, `tf_revive.cpp`), a duel's and a birthday's marks (`:5455-5503`);
 - weapons in hand, what the local player's own prediction starts: the Loose Cannon's fuse and smoke (`tf_weapon_grenadelauncher.cpp:568-593`), the
   Manmelter's pull and its hum (`tf_weapon_flaregun.cpp:332-385`), the Short Circuit's beam (`tf_weapon_mechanical_arm.cpp:340-427`). The Hot Hand is off
-  the list: its fire stands in a comment in TF2's own source (`tf_weapon_slap.cpp:255-352`), and the Cow Mangler's idle was there already (B1073);
+  the list: its fire stands in a comment in TF2's own source (`tf_weapon_slap.cpp:255-352`), the Cow Mangler's idle was there already (B1073), and the Machina
+has no charge to show: `tfc_sniper_charge_*`, which I had listed as its, is the Classic's alone (`tf_weapon_sniperrifle.cpp:45-46`, `:2047-2064`);
 - what a dropped weapon drains with (`drain_effect`), Pass Time's beam, a robot engineer's teleporter nest;
 - Halloween's: gifts, souls, spells, and the three bosses.
 
@@ -48526,15 +48528,17 @@ Power Up Canteen (item 489), whose one attribute is `set_weapon_mode` 1, and the
 
 *Read*: a canteen gives its wearer its attributes while it is in use alone (`CTFPowerupBottle::ReapplyProvision`, `tf_item_powerup_bottle.cpp:159-179`, by
 `m_bActive`). Here every worn item gave at all times. So for its wearer a flare gun was a Detonator, a flamethrower had the Phlogistinator's flame, and so on,
-for each class of weapon that reads its mode.
+for each class of weapon that reads its mode. *Seen* on the Manmelter alone; the others are by the source.
 
 **What was done**: `VisionEntity.BottleActive`, which `VisionStep.ReapplyProvision` asks after the owner's own.
 
 ## B1270 — with the view model switched off, what hangs on it is not drawn either (2026-12-30) — OPEN
 
-*Found* in the first film for B1310, whose recorder has `r_drawviewmodel 0`: TF2 draws the Classic's beam all the same. *Read*: only a muzzle flash and a minigun's
-effects ask `ShouldDrawViewModel` as they are made (`tf_weaponbase.cpp:3121`, `tf_weapon_minigun.cpp:1214`, `:1246`); every other effect is made on the view model
-whether or not it is drawn, and shows unless its own definition puts it in the view model's pass. `BurstEffects.ViewModelPoint` answers nothing with it
+*Found* in the first film for B1310, whose recorder has `r_drawviewmodel 0`: TF2 draws the Classic's beam all the same. *Read*: a muzzle flash, a minigun's
+effects, the brass a view model throws out and the spellbook's glow ask `ShouldDrawViewModel` as they are made (`tf_weaponbase.cpp:3121`, `:4952`,
+`tf_weapon_minigun.cpp:1214`, `:1246`, `tf_weapon_spellbook.cpp:718`); every other effect is made on the view model whether or not it is drawn, and shows unless its own
+definition puts it in the view model's pass. The Classic's beam is one of the weapon's own and not of the view model (`tf_weapon_sniperrifle.cpp:2053`), but the
+weapon hands on the attachments of the model in his hands (`econ_entity.cpp:1967-1985`), put where the world's field of view shows them (`:903-907`), so it is the same case. `BurstEffects.ViewModelPoint` answers nothing with it
 off. It needs the view model posed though it is not drawn.
 
 ## B1319 — the scoreboard's rows have no pictures (2026-12-30) — FIXED (branch `fix/b1319-scoreboard-pictures`)
