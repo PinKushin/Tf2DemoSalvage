@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Core.Scene;
@@ -57,13 +58,22 @@ public sealed class TfDisguiseStatus : VguiEditablePanel, IHudElement
 
         HudState state = viewport.State;
 
+        // All four whatever the file says (:182-207).
+        foreach (string part in (ReadOnlySpan<string>)["DisguiseStatusBG", "DisguiseNameLabel", "WeaponNameLabel", "SpectatorGUIHealth"])
+        {
+            if (FindChildByName(part) is { } child)
+            {
+                child.Visible = true;
+            }
+        }
+
         if (FindChildByName("DisguiseStatusBG") is TfImagePanel ground)
         {
             ground.LocalTeam = spy.DisguiseTeam ?? 0;
         }
 
-        // `CheckName` (:253): one who has no name, or nobody, leaves him his own.
-        string? worn = spy.DisguiseTarget is { } target ? state.Names?.GetValueOrDefault(target) : null;
+        // `CheckName` (:253): one who has no name, or whom the client has no entity of, never having been near him, leaves him his own.
+        string? worn = spy.DisguiseTarget is { } target && state.Player(target) is not null ? state.Names?.GetValueOrDefault(target) : null;
         SetDialogVariable("disguisename", string.IsNullOrEmpty(worn) ? state.Names?.GetValueOrDefault(spy.EntityIndex) ?? string.Empty : worn);
 
         // `CheckWeapon` (:282): with none it says the last. Named once for each, for the viewport keeps only the last name it made.

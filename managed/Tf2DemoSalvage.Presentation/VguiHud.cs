@@ -682,7 +682,7 @@ public sealed class VguiHud
 
         // `localplayer_changedisguise` is fired client-side by `C_TFPlayer::OnDataChanged` (c_tf_player.cpp:4788-4797), so
         // no demo carries it: it is derived here from the local player's last and current state, before the think.
-        // **Interpolated:** once per frame rather than per packet, so two changes inside one frame fire once.
+        // Once a frame, as the engine: `ProcessOnDataChangedEvents` is `OnRenderStart`'s (cdll_client_int.cpp:2194), after all the frame's packets.
         ScenePlayer? local = state.HasLocalPlayer ? state.Player(state.LocalIndex) : null;
 
         if (!reset && _lastLocal is { } before && local is { } after

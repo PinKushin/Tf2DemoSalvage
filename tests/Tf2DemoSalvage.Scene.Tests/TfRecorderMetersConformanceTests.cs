@@ -70,6 +70,22 @@ public sealed class TfRecorderMetersConformanceTests
         meter.ShouldDraw(state with { Alive = false }).ShouldBeFalse();
     }
 
+    /// <summary>What his kills of the same class and Mannpower's sniper mastery make of it: a tenth sooner for each kill, 0.6 or 0.3 of it (tf_weaponbase.cpp:1890, tf_weapon_compound_bow.cpp:512).</summary>
+    [TestCase(0, 0f, 0.4f)]
+    [TestCase(2, 0f, 0.5f)]
+    [TestCase(0, 1f, 0.6667f)]
+    [TestCase(0, 2f, 1f)]
+    public void OnTick_ABowOfOneWhoFiresSooner_IsDrawnSooner(int kills, float mastery, float full)
+    {
+        HudViewport viewport = Viewport(("kill_combo_fire_rate_boost", 0.1f));
+        viewport.PlayerAttribute = (_, name, value) => name == "ability_master_sniper" ? mastery : value;
+        TfHudBowChargeMeter meter = new(viewport);
+        Laid(viewport);
+        ScenePlayer sniper = Holding(Sniper, "CTFCompoundBow");
+
+        Bar(meter, State(sniper with { Items = [sniper.Items![0] with { KillComboCount = kills }] }) with { ChargeBeginTime = 9.6f }).ShouldBe(full, 0.001f);
+    }
+
     /// <summary>The charge is not there for the dead, a ghost, a minigame or the match's summary (tf_hud_demomancharge.cpp:85-110).</summary>
     [Test]
     public void ShouldDraw_WhereTheHudIsAnothers_IsFalse()
@@ -118,6 +134,7 @@ public sealed class TfRecorderMetersConformanceTests
     /// (tf_hud_disguise_status.cpp:143-330).
     /// </summary>
     [TestCase(2, "Bob")]
+    [TestCase(3, "Ann", TestName = "OnThink_DressedAsOneTheClientNeverSaw_HasHisOwnName")]
     [TestCase(7, "Ann")]
     [TestCase(null, "Ann")]
     public void OnThink_ADisguisedSpy_SeesAsWhom(int? target, string name)
@@ -129,7 +146,10 @@ public sealed class TfRecorderMetersConformanceTests
         {
             Conditions = Condition(PlayerConditions.Disguised), DisguiseTeam = SceneTeams.Blu, DisguiseTarget = target, DisguiseHealth = 90, MaxHealth = 125,
         };
-        HudState state = State(spy) with { Names = new Dictionary<int, string> { [1] = "Ann", [2] = "Bob" } };
+        HudState state = State(spy) with
+        {
+            Names = new Dictionary<int, string> { [1] = "Ann", [2] = "Bob", [3] = "Cat" }, Players = [spy, new ScenePlayer(2, 0f, 0f, 0f, SceneTeams.Blu, 200, 3)],
+        };
         viewport.SetState(state);
 
         panel.ShouldDraw(state).ShouldBeTrue();
@@ -141,6 +161,35 @@ public sealed class TfRecorderMetersConformanceTests
         ((TfImagePanel)panel.FindChildByName("DisguiseStatusBG")!).LocalTeam.ShouldBe(SceneTeams.Blu);
         ((TfSpectatorGuiHealth)panel.FindChildByName("SpectatorGUIHealth")!).DialogVariable("Health").ShouldBe("90");
         panel.FindChildByName("itemmodelpanel")!.Visible.ShouldBeFalse();
+        panel.FindChildByName("WeaponNameLabel")!.Visible.ShouldBeTrue("whatever the file says");
+    }
+
+    /// <summary>The weapon he seems to hold by its item's name, which stays where he holds none (:282-305), and the health of the class he goes as (:310).</summary>
+    [Test]
+    public void OnThink_ASpyDressedAsAHeavy_NamesHisWeaponAndHasHisHealth()
+    {
+        HudViewport viewport = Viewport();
+        viewport.Items = ItemSchema.Read(Encoding.UTF8.GetBytes("\"items_game\" { \"items\" { \"15\" { \"name\" \"Gun\" \"item_name\" \"#Gun\" } } }"));
+        viewport.Scripts = new TfWeaponData(static path =>
+            path.Contains("heavyweapons", System.StringComparison.Ordinal) ? Encoding.UTF8.GetBytes("\"PlayerClass\" { \"health_max\" \"300\" }") : null);
+        TfDisguiseStatus panel = new(viewport);
+        Laid(viewport);
+        ScenePlayer spy = new ScenePlayer(1, 0f, 0f, 0f, SceneTeams.Red, 125, Spy, LifeState: 0) with
+        {
+            Conditions = Condition(PlayerConditions.Disguised), DisguiseTeam = SceneTeams.Blu, DisguiseClass = 6, DisguiseHealth = 150, MaxHealth = 125,
+            DisguiseWeaponItem = new SceneItem(31, "CTFMinigun", 15, new EconAttributeWire([], [], false), IsWeapon: true),
+        };
+
+        Seen(spy).ShouldBe(("Minigun", 0.5f));
+        Seen(spy with { DisguiseWeaponItem = null, DisguiseClass = 0 }).ShouldBe(("Minigun", 150f / 125f), "by his own where no class says");
+
+        (string? Weapon, float Health) Seen(ScenePlayer now)
+        {
+            viewport.SetState(State(now));
+            panel.Think();
+            TfSpectatorGuiHealth health = (TfSpectatorGuiHealth)panel.FindChildByName("SpectatorGUIHealth")!;
+            return (panel.DialogVariable("weaponname"), health.HealthImage.Health);
+        }
     }
 
     /// <summary>`TF_COND_RUNE_HASTE` (91) fires twice as fast and a bow 0.4 of that again; a king's is three quarters; a Scorch Shot's owner a quarter (tf_weaponbase.cpp:1906).</summary>
@@ -199,6 +248,7 @@ public sealed class TfRecorderMetersConformanceTests
             ["resource/UI/HudAccountPanel.res"] = Encoding.UTF8.GetBytes("R { \"CHudAccountPanel\" { \"fieldName\" \"CHudAccountPanel\" \"PositiveColor\" \"0 255 0 255\" \"delta_lifetime\" \"1.5\" } }"),
             ["resource/UI/DisguiseStatusPanel.res"] = Encoding.UTF8.GetBytes(
                 "R { \"DisguiseStatusBG\" { \"ControlName\" \"CTFImagePanel\" \"fieldName\" \"DisguiseStatusBG\" \"visible\" \"1\" } " +
+                "\"WeaponNameLabel\" { \"ControlName\" \"Label\" \"fieldName\" \"WeaponNameLabel\" \"visible\" \"0\" } " +
                 "\"itemmodelpanel\" { \"ControlName\" \"EditablePanel\" \"fieldName\" \"itemmodelpanel\" \"visible\" \"1\" } }"),
         };
         KeyValuesTree scheme = KeyValuesTree.Load(Encoding.UTF8.GetBytes("Scheme { Colors { } Borders { } Fonts { } }"), "scheme.res", static _ => null);
@@ -210,6 +260,7 @@ public sealed class TfRecorderMetersConformanceTests
             Context = new VguiContext(colors, VguiBorders.Load(scheme, colors, 480), scheme.Find("Fonts")!, 640, 480, "english")
             {
                 Surface = new TextRecorder(), Read = files.GetValueOrDefault,
+                Localize = static token => token.TrimStart('#') switch { "Gun" => "Minigun", "ItemNameFormat" => "%s2", _ => null },
             },
             WeaponAttribute = (_, _, name, value) =>
             {

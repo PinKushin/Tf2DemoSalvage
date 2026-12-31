@@ -287,6 +287,19 @@ public sealed class HudStatesTests
         (state.Pipebombs, state.ShieldEquipped).ShouldBe((counted, shield));
     }
 
+    /// <summary>The charge meters ask the weapon in the recorder's hand as the client holds it, and none where there is no host (B1309).</summary>
+    [Test]
+    public void For_AWeaponThatCharges_HasSinceWhen()
+    {
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoWithPlayerClassHud(0f, 0f, 30, (0f, 0f, 0f), 0u, 0), 100);
+        ClientEntity held = host.Entities.ShouldNotBeNull().Get(30).ShouldNotBeNull();
+        held.Weapon = held.Weapon with { ChargeBeginTime = 3.5f, DetonateTime = 4.5f };
+
+        HudState state = HudStates.For(host);
+        (state.ChargeBeginTime, state.DetonateTime).ShouldBe((3.5f, 4.5f));
+        HudStates.For(null).ChargeBeginTime.ShouldBe(0f);
+    }
+
     /// <summary>
     /// An Engineer's `m_aObjects` is `player_object_array`, sent to him alone (tf_player.cpp:723), less what the client has dormant or no more
     /// (c_tf_player.cpp:7678-7686); where it was never sent there is none, which is not the same as an empty one (B1309).
