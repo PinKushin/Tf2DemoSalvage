@@ -149,7 +149,8 @@ public sealed class ScriptWaveDeck
             _patches[draw] = new Patch(wave, drawn.Volume, sound.EntityIndex, sound.Channel);
         }
 
-        SceneSound dealt = sound with { Name = wave, SoundLevel = drawn.SoundLevel };
+        // The HUD's has no distance whatever is drawn (<see cref="HudSounds.FromLocalPlayer"/>).
+        SceneSound dealt = sound with { Name = wave, SoundLevel = sound.EntityIndex == HudSounds.FromLocalPlayer ? 0 : drawn.SoundLevel };
 
         // A patch, first draw or not: `Play`'s volume times the script volume drawn, at `Play`'s pitch.
         if (draw.Scaled)

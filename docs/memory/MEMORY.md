@@ -7,7 +7,7 @@
 - [[compare-with-tf2-at-its-best]] — reference TF2 at frag-video max, cheats included; read settings back live before calling a fault.
 - [[play-one-particle-effect-alone-in-tf2]] (B1205) — `particle_test_start`; count its parts before doubting the math.
 - [[a-refusal-in-a-log-is-a-report-nobody-reads]] (B1204) — left out on purpose = filed OPEN the same day.
-- [[a-movie-is-the-sound-oracle]] (B1019) — TF2's `startmovie` WAV beside our `--movie`; run the real exe once per entry point.
+- [[a-movie-is-the-sound-oracle]] (B1019) — TF2's `startmovie` WAV beside our `--movie`; run the real exe once per entry point. [[find-the-voice-file-in-the-film]] (B1341) — a new sound is done when its wave is in our film as loud as in TF2's.
 - [[a-config-default-off-can-be-on-for-everyone]] (B1020) — read `config.cfg` and the demo's `dem_consolecmd` before calling a ConVar's path dead.
 - [[record-with-an-old-client-unattended]] (B1041) — `steam-mode.ps1`, commands by window message, never `wait`.
 - [[movie-makers-need-it-to-look-right]] (D300) — looks before new export steps; skybox choice missing.

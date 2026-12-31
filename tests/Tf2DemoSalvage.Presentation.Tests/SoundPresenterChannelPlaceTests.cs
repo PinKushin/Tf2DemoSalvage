@@ -76,6 +76,35 @@ public sealed class SoundPresenterChannelPlaceTests
         sink.Places.ShouldHaveSingleItem().Origin.ShouldNotBeNull().X.ShouldBe(x);
     }
 
+    /// <summary>
+    /// What the HUD plays is as loud wherever the ears are, though its script names a soundlevel (B1341): both ears' 0.9 summed into each, as `SND_Spatialize` does for
+    /// the listener's own at mono weight 1, which TF2's film of the announcer measures. The control is the same script from the world, which is at its
+    /// middle and fades.
+    /// </summary>
+    [Test]
+    public void Emit_AHudSoundFarFromTheWorldsMiddle_IsAsLoudAsInItsFile()
+    {
+        Dictionary<string, SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Announcer.Test"] = new SoundScriptEntry("Announcer.Test", 2,new SoundRange(1f, 1f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), ["vo/a.wav"]),
+        };
+        SceneSound made = HudSounds.Emit(50, "Announcer.Test", scripts).ShouldNotBeNull();
+        SceneSound dealt = new ScriptWaveDeck().Dealt(made, scripts).ShouldNotBeNull();
+        SceneSound world = new ScriptWaveDeck().Dealt(made with { EntityIndex = 0 }, scripts).ShouldNotBeNull();
+
+        (made.SoundLevel, dealt.SoundLevel, world.SoundLevel).ShouldBe((0, 0, 75));
+
+        Sink sink = new();
+        SoundPresenter presenter = Presenter(origins: null, dealt with { WaveDraw = null }, world with { WaveDraw = null, Tick = 51 });
+        presenter.Update(sink, 40, (4000f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 60, (4000f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: Heard(presenter));
+
+        sink.Ears.Count.ShouldBe(2);
+        (sink.Ears[0].Gain, sink.Ears[0].Left, sink.Ears[0].Right).ShouldBe((1f, 1.8f, 1.8f));
+        sink.Places[0].FromLocalPlayer.ShouldBeTrue();
+        sink.Ears[1].Gain.ShouldBeLessThan(0.05f, "the control");
+    }
+
     [Test]
     public void Update_WithNoLocalPlayer_PlacesNoStartAsThePlayers()
     {
@@ -349,6 +378,8 @@ public sealed class SoundPresenterChannelPlaceTests
 
         public List<SoundPlace> Places { get; } = [];
 
+        public List<(float Gain, float Left, float Right)> Ears { get; } = [];
+
         public List<ServerSoundTime> Times { get; } = [];
 
         /// <summary>When set, every start answers 0 and this is the reason.</summary>
@@ -378,6 +409,7 @@ public sealed class SoundPresenterChannelPlaceTests
         public int PlayAt(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel, SoundPlace place)
         {
             Places.Add(place);
+            Ears.Add((gain, leftPan, rightPan));
 
             return Refuses == StartRefusal.None ? ++_voices : 0;
         }

@@ -1554,7 +1554,7 @@ public sealed partial class SoundPresenter(
             new SoundPlace(
                 source,
                 listener,
-                LocalPlayer is { } player && sound.EntityIndex == player,
+                SpeakerPan.IsListener(sound.EntityIndex, LocalPlayer),
                 VoiceSteal?.Invoke(),
                 LandedDelay(sound, full * share * MathF.Max(left, rightGain)),
                 sound.FromServer)
