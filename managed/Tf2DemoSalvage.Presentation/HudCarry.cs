@@ -91,6 +91,15 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     /// <summary>The name of the last event of waiting for players, which lasts as long as nobody comes (<see cref="TfWaitingForPlayersPanel"/>, B1309).</summary>
     public string? Waiting { get; private set; }
 
+    /// <summary>
+    /// Since when what the recorder's team has to do is up (<see cref="TfHudTeamGoal"/>, B1309). *Interpolated*: as of a HUD nothing hides, since what hides it is the
+    /// watcher's or lasts less than its fifteen seconds.
+    /// </summary>
+    public TeamGoalClock TeamGoal { get; private set; }
+
+    /// <summary>Until when the word of a changed team has its place.</summary>
+    private float _switchedUntil = float.MinValue;
+
     /// <summary>Whether the rules have been made.</summary>
     private bool _ruled;
 
@@ -204,6 +213,16 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
             {
                 mannVsMachine.Hear(events[at]);
             }
+
+            if (events[at].Name == TfHudTeamSwitch.Tells && events[at].GetInt("player") == host.LocalPlayer)
+            {
+                _switchedUntil = state.CurTime + TfHudTeamSwitch.Seconds;
+            }
+        }
+
+        if (host.Entities?.Get(host.LocalPlayer ?? 0) is { } local)
+        {
+            TeamGoal = TeamGoal.Step(state, local.Team, local.LifeState == 0, hidden: false, switching: state.CurTime <= _switchedUntil);
         }
 
         if (events.Count > 0)

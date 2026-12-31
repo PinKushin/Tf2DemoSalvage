@@ -578,6 +578,32 @@ public sealed class HudCarryTests
         }
     }
 
+    /// <summary>
+    /// What a round asks for is carried since the round is longer than the HUD's reach (B1309): a HUD landed 13.5 seconds into it has the card, one at 18 has not,
+    /// though the round still runs, and one back at 13.5 has it again.
+    /// </summary>
+    [Test]
+    public void TeamGoal_AHostLandedByASeek_IsUpForTheRoundsFirstFifteenSeconds()
+    {
+        using DemoPlayback sought = Playback(SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, (HudState.RoundStateRunning, 0, -1), alwaysLoser: false,
+            [.. new[] { 100, 1000, 1300 }.Select(static tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, 0))]));
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
+
+        (Landed(1000), Landed(1300), Landed(1000)).ShouldBe((true, false, true));
+
+        bool Landed(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            host.BeginFrame(640, 480);
+            SceneGameRules rules = sought.Host.Frame.ShouldNotBeNull().Rules;
+            rules.GoalOf(2).ShouldBe("#Goal");
+            hud.Frame(new HudState(true, true, 0, 100, true, 100, 150, sought.Host.CurTime, 2, LocalIndex: 1) { Rules = rules, RoundState = HudState.RoundStateRunning }, reset: true);
+            return hud.TeamGoal.Visible;
+        }
+    }
+
     /// <summary>A server's hints and its menu hear their messages, and the hint its event too, of the HUD (B1309); a seek takes the menu away.</summary>
     [Test]
     public void Think_AServersHintsAndItsMenu_ReachThem()

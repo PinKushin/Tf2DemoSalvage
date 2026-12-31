@@ -500,10 +500,19 @@ public static class EngineConVars
         new("training_can_pickup_tele_entrance", "1", Replicated: true, Cheat: false),
         new("training_can_pickup_tele_exit", "1", Replicated: true, Cheat: false),
 
+        // What a training map lets an Engineer build and blow up (tf_gamerules.cpp:694-698), and whether it costs (tf_shareddefs.cpp:1552).
+        new("training_can_build_sentry", "1", Replicated: true, Cheat: false),
+        new("training_can_build_dispenser", "1", Replicated: true, Cheat: false),
+        new("training_can_build_tele_entrance", "1", Replicated: true, Cheat: false),
+        new("training_can_build_tele_exit", "1", Replicated: true, Cheat: false),
+        new("training_can_destroy_buildings", "1", Replicated: true, Cheat: false),
+        new("tf_cheapobjects", "0", Replicated: true, Cheat: true),
+
         // Whether a server's hints are heard (gamevars_shared.cpp:58).
         new("sv_hudhint_sound", "1", Replicated: true, Cheat: false),
 
         // The HUD's client cvars: the watcher's config sets them, never the demo.
+        new("tf_simple_disguise_menu", "0", Replicated: false, Cheat: false),                  // tf/tf_hud_menu_spy_disguise.cpp:31
         new("cl_hudhint_sound", "1", Replicated: false, Cheat: false),                         // hud_hintdisplay.cpp:283
         new("hud_deathnotice_time", "6", Replicated: false, Cheat: false),                     // tf/hud_basedeathnotice.cpp:31
         new("hud_saytext_time", "12", Replicated: false, Cheat: false),                        // hud_basechat.cpp:37

@@ -200,6 +200,21 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
         return health;
     }
 
+    /// <summary>`GetObjectInfo( type )->m_Cost` (`scripts/objects.txt`).</summary>
+    /// <param name="objectType">As <see cref="ObjectInfo"/>'s.</param>
+    /// <returns>The cost in metal; 0 for a type the file does not describe.</returns>
+    public int ObjectCost(int objectType)
+    {
+        if (objectType < 0 || objectType >= ObjectNames.Length)
+        {
+            return 0;
+        }
+
+        _objects ??= read("scripts/objects.txt") is { } bytes ? KeyValuesTree.Load(bytes, "scripts/objects.txt", _ => null) : null;
+
+        return Int(_objects?.Find(ObjectNames[objectType])?.Find("Cost")?.Value, 0);
+    }
+
     /// <summary>`GetObjectInfo( type )` as the target ID reads it (tf_shareddefs.cpp:1452, `scripts/objects.txt`).</summary>
     /// <param name="objectType">`OBJ_DISPENSER` 0, `OBJ_TELEPORTER` 1, `OBJ_SENTRYGUN` 2, `OBJ_ATTACHMENT_SAPPER` 3.</param>
     /// <param name="mode">`GetObjectMode()`.</param>

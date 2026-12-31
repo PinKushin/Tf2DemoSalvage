@@ -290,14 +290,20 @@ public abstract class TfBuildingStatusItem : VguiEditablePanel
     /// </summary>
     /// <param name="state">The game state.</param>
     /// <returns>It, or null.</returns>
-    public SceneBuilding? Of(HudState state)
+    public SceneBuilding? Of(HudState state) => OfKind(state, _type, _mode);
+
+    /// <inheritdoc cref="Of"/>
+    /// <param name="state">The game state.</param>
+    /// <param name="type">`GetType()`.</param>
+    /// <param name="mode">`GetObjectMode()`.</param>
+    internal static SceneBuilding? OfKind(HudState state, int type, int mode)
     {
         if (state.OwnObjects is { } own)
         {
             // By index, here and below: an interface's enumerator is made anew each frame.
             for (int at = 0; at < own.Count; at++)
             {
-                if (state.Building(own[at]) is { } his && IsOfThisKind(his))
+                if (state.Building(own[at]) is { } his && his.ObjectType == type && his.ObjectMode == mode)
                 {
                     return his;
                 }
@@ -312,7 +318,7 @@ public abstract class TfBuildingStatusItem : VguiEditablePanel
         {
             SceneBuilding building = all[at];
 
-            if (building.BuilderEntityIndex == state.LocalIndex && IsOfThisKind(building) && (building.Carried || !building.Placing))
+            if (building.BuilderEntityIndex == state.LocalIndex && building.ObjectType == type && building.ObjectMode == mode && (building.Carried || !building.Placing))
             {
                 return building;
             }
@@ -320,8 +326,6 @@ public abstract class TfBuildingStatusItem : VguiEditablePanel
 
         return null;
     }
-
-    private bool IsOfThisKind(SceneBuilding building) => building.ObjectType == _type && building.ObjectMode == _mode;
 
     /// <summary>`PerformLayout` (:175) and `OnTick` (:319).</summary>
     /// <param name="building">The building, or null.</param>

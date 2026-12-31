@@ -154,6 +154,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }
 
+    /// <summary>The menus of an Engineer's and a Spy's tools that are open (<see cref="ClientBuilderTool"/>).</summary>
+    public BuilderMenus BuilderMenus { get; internal set; }
+
     /// <summary>`snd_soundmixer` as the local player's data left it (B1019), copied with the list.</summary>
     public SoundMixerChoice SoundMixer { get; private set; }
 
@@ -452,6 +455,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Sentry?.Removed(this, entity, curtime);
             entity.Flamethrower?.Removed(this, entity);
             entity.Held?.Removed(this, entity);
+            entity.BuilderTool?.Removed(this);
             entity.FlameManager?.Removed(this, entity);
             CritBoostRemoved(entity);
             if (entity.IsPlayer)
@@ -703,6 +707,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             entity.Flamethrower?.DataChanged(this, entity);
             entity.Held?.DataChanged(this, entity, curtime);
+            entity.BuilderTool?.DataChanged(this, entity);
             entity.FlameManager?.DataChanged(this, entity);
 
             if (entity.IsMinigun)

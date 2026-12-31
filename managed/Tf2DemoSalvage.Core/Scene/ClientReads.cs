@@ -537,6 +537,8 @@ internal static partial class ClientReads
                 WaitingForPlayers = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInWaitingForPlayers") is > 0,
                 Overtime = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInOvertime") is > 0,
                 Setup = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInSetup") is > 0,
+                SwitchedTeams = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bSwitchedTeamsThisRound") is > 0,
+                TeamGoals = (gameRules?.Text("DT_TFGameRules.m_pszTeamGoalStringRed"), gameRules?.Text("DT_TFGameRules.m_pszTeamGoalStringBlue")),
                 StopWatch = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bStopWatch") is > 0,
                 StopWatchWinner = gameRules?.Integer("DT_TFGameRules.m_bStopWatchWinner") is > 0,
                 BossHealth = (boss?.Integer("DT_MonsterResource.m_iBossHealthPercentageByte") ?? 0) / 255f,

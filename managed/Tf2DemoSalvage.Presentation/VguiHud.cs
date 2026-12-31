@@ -97,6 +97,13 @@ public sealed class VguiHud
         Hint = new TfHudHintDisplay(Viewport);
         KeyHint = new TfHudHintKeyDisplay(Viewport);
         Menu = new TfHudMenu(Viewport);
+        MenuSpyDisguise = new TfHudMenuSpyDisguise(Viewport);
+        TeamSwitch = new TfHudTeamSwitch(Viewport);
+        TeamGoal = new TfHudTeamGoal(Viewport, TeamSwitch);
+
+        // `DECLARE_HUDELEMENT_DEPTH( …, 40 )`, "in front of engy building status" (tf_hud_menu_engy_build.cpp:98, tf_hud_menu_engy_destroy.cpp:37).
+        MenuEngyBuild = new TfHudMenuEngyBuild(Viewport);
+        MenuEngyDestroy = new TfHudMenuEngyDestroy(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
@@ -176,6 +183,21 @@ public sealed class VguiHud
     /// <summary>`CHudMenu` (B1309).</summary>
     public TfHudMenu Menu { get; }
 
+    /// <summary>`CHudTeamSwitch` (B1309).</summary>
+    public TfHudTeamSwitch TeamSwitch { get; }
+
+    /// <summary>`CHudTeamGoal` (B1309).</summary>
+    public TfHudTeamGoal TeamGoal { get; }
+
+    /// <summary>`CHudMenuSpyDisguise` (B1309).</summary>
+    public TfHudMenuSpyDisguise MenuSpyDisguise { get; }
+
+    /// <summary>`CHudMenuEngyBuild` (B1309).</summary>
+    public TfHudMenuEngyBuild MenuEngyBuild { get; }
+
+    /// <summary>`CHudMenuEngyDestroy` (B1309).</summary>
+    public TfHudMenuEngyDestroy MenuEngyDestroy { get; }
+
     /// <summary>`CHudStalemate` (B1309).</summary>
     public TfHudStalemate Stalemate { get; }
 
@@ -240,7 +262,7 @@ public sealed class VguiHud
             .. TfHudPlayerClass.ListensFor, .. TfItemEffectMeterManager.ListensFor, .. TfHudPasstimeBallStatus.ListensFor,
             .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
             .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts, TfHudStalemate.Opens, TfHudArenaVsPanel.Shows, .. TfWaitingForPlayersPanel.ListensFor,
-            .. TfHudCrosshair.ListensFor, .. TfHudFlagObjectives.ListensFor, .. TfHudRobotDestruction.ListensFor, TfHudHintDisplay.Tells,
+            .. TfHudCrosshair.ListensFor, .. TfHudFlagObjectives.ListensFor, .. TfHudRobotDestruction.ListensFor, TfHudHintDisplay.Tells, TfHudTeamSwitch.Tells,
         ],
         StringComparer.Ordinal);
 
@@ -619,6 +641,8 @@ public sealed class VguiHud
             Hint.Reset();
             KeyHint.Reset();
             Menu.SeekReset();
+            TeamSwitch.Reset();
+            TeamGoal.Restore(carry?.TeamGoal ?? default);
             Chat.CenterPrint?.Invoke(null, 0f);
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
@@ -760,6 +784,11 @@ public sealed class VguiHud
             if (TfWaitingForPlayersPanel.ListensFor.Contains(fired.Event.Name))
             {
                 WaitingForPlayers.HandleGameEvent(fired.Event.Name);
+            }
+
+            if (fired.Event.Name == TfHudTeamSwitch.Tells)
+            {
+                TeamSwitch.HandleGameEvent(fired.Event, heard with { CurTime = fired.CurTime });
             }
 
             if (fired.Event.Name == TfHudHintDisplay.Tells)

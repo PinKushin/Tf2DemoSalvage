@@ -94,6 +94,22 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// <summary>`InSetup()`: `m_bInSetup` (:111).</summary>
     public bool Setup { get; init; }
 
+    /// <summary>`SwitchedTeamsThisRound()`: `m_bSwitchedTeamsThisRound` (:112), B1309.</summary>
+    public bool SwitchedTeams { get; init; }
+
+    /// <summary>`m_pszTeamGoalStringRed` and `m_pszTeamGoalStringBlue` (tf_gamerules.cpp:1488-1489): what a map has each team do, B1309.</summary>
+    public (string? Red, string? Blue) TeamGoals { get; init; }
+
+    /// <summary>`GetTeamGoalString( iTeam )` (tf_gamerules.cpp:18395).</summary>
+    /// <param name="team">The team.</param>
+    /// <returns>It, or null for no team that plays.</returns>
+    public string? GoalOf(int team) => team switch
+    {
+        SceneTeams.Red => TeamGoals.Red,
+        SceneTeams.Blu => TeamGoals.Blue,
+        _ => null,
+    };
+
     /// <summary>`m_bStopWatch` (:120).</summary>
     public bool StopWatch { get; init; }
 

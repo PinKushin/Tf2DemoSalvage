@@ -224,6 +224,7 @@ public sealed class ClientEntityPackets(
 
                 entity.Sparks = ClientWeaponSparks.For(state.ClassName);
                 entity.Held = ClientHeldEffects.For(state.ClassName);
+                entity.BuilderTool = ClientBuilderTool.For(state.ClassName);
 
                 entity.FlameManager = string.Equals(state.ClassName, ClientFlameManager.ClassName, StringComparison.Ordinal)
                     ? new ClientFlameManager(clock.CurTime)

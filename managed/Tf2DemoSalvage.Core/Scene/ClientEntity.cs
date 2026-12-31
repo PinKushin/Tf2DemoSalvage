@@ -1268,6 +1268,9 @@ public sealed class ClientEntity
     /// <summary>What a weapon gives off now and then in the local player's hands, set on creation; null for a class with no such think (B1073).</summary>
     public ClientWeaponSparks? Sparks { get; internal set; }
 
+    /// <summary>The menu an Engineer's or a Spy's tool opens, set on creation; null for another (B1309).</summary>
+    internal ClientBuilderTool? BuilderTool { get; set; }
+
     /// <summary>What a weapon makes on itself by what the server sends of it, set on creation; null for a class that makes nothing so (B1310).</summary>
     public ClientHeldEffects? Held { get; internal set; }
 
