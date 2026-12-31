@@ -1599,7 +1599,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   naming the players of a mended demo by a server log was tried on made-up logs only, since no real one is at hand (B1298);
   with outlines on, what Mannpower and a coach outline has none, and all go for a moment while a jump runs (B1228);
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
-  effects TF2's client makes by itself that are still missing: the Loose Cannon's fuse, a Manmelter's pull and the Short Circuit's beam in the recorder's own hands, the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
+  effects TF2's client makes by itself that are still missing: the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
 - **The HUD (beta.77), open:**
   what is still missing: in a player's own recording the list of his weapons as he switches, the menus of a Spy's disguise kit and an Engineer's build and destroy tools, a map's hints, votes, and the panel of records after a death; in any demo what a round asks for, which TF2 shows on a map you have not played often; and, seen in few demos, a medic's list of callers, a duel and training (B1309, B1310).
 - **Effects, hats and corpses (beta.72), open:**
