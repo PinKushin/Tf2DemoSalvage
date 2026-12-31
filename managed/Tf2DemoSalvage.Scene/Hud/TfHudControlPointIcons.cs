@@ -740,7 +740,8 @@ public sealed class TfControlPointCountdown : VguiEditablePanel
     public TfControlPointCountdown(VguiPanel parent, string name)
         : base(parent, name) => _tick.Start(HudViewport.TimeMillis(HudViewport.Of(this)?.State ?? default));
 
-    private float _unlockTime;
+    // An `int` for all its `fl` (hud_controlpointicons.h:80): the time sent is cut to a whole second as it is stored (B1355).
+    private int _unlockTime;
     private float _seen;
     private readonly bool[] _fire = [true, true, true, true, true, true];
     private bool _fire0 = true;
@@ -782,12 +783,12 @@ public sealed class TfControlPointCountdown : VguiEditablePanel
         // it, the lines already passed spent rather than played at once.
         if (MathF.Abs(unlockTime - _seen) > 1e-4f || state.SeekClock < _lastNow || SeekLanded)
         {
-            (_seen, _unlockTime) = (unlockTime, unlockTime);
+            (_seen, _unlockTime) = (unlockTime, (int)unlockTime);
 
             // `SetUnlockTime` (:1814): the five lines re-arm by the time left, `m_bFire0SecRemain` does not.
             for (int line = 1; line <= 5; line++)
             {
-                _fire[line] = unlockTime - state.CurTime >= line;
+                _fire[line] = _unlockTime - state.CurTime >= line;
             }
         }
 
@@ -801,7 +802,7 @@ public sealed class TfControlPointCountdown : VguiEditablePanel
         }
 
         // `!C_TFPlayer::GetLocalTFPlayer()` (:1834).
-        if (!state.HasLocalPlayer || _unlockTime <= 0f)
+        if (!state.HasLocalPlayer || _unlockTime <= 0)
         {
             Visible = false;
             return;
@@ -819,7 +820,7 @@ public sealed class TfControlPointCountdown : VguiEditablePanel
             // Only the expiry that `m_bFire0SecRemain` still allows clears the time (:1854-1859).
             if (timeLeft <= 0 && _fire0)
             {
-                (_fire0, _unlockTime) = (false, 0f);
+                (_fire0, _unlockTime) = (false, 0);
                 HudViewport.Of(this)?.SoundEmitter?.Invoke("Announcer.AM_CapEnabledRandom");
             }
 

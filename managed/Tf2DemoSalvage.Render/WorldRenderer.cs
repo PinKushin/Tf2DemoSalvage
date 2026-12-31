@@ -514,7 +514,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // x: 1 for a draw that does not use its own alpha, `bFullyOpaque`, whose alpha is the view's to use (B781).
             // y: what its shader writes there under a height fog (`AlphaUnderFog`): 0 the fog's factor, but its depth where the view asks for that,
             //    1 the fog's factor even so, 2 no fog's factor ever.
-            // z: 1 where the base's alpha is a distance and b9 holds its shape (`$distancealpha`, B1099). w unused.
+            // z: 1 where the base's alpha is a distance and b9 holds its shape (`$distancealpha`, B1099).
+            // w: 1 where the alpha painted on terrain is the surface's own and not a mix (`TakesPaintedAlpha`, B1356).
             float4 opaqueDraw;
         };
 
@@ -1590,6 +1591,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             if (combine.x > 0.5f)
             {
                 albedo.a = 1.0f;
+            }
+            else if (opaqueDraw.w > 0.5f)
+            {
+                // `alpha *= i.vertexColor.a` (lightmappedgeneric_ps2_3_x.h:429), which the vertex shader fills from `vColor`
+                // for `$vertexcolor` without a second texture (lightmappedgeneric_vs20.fxc:213-232, B1356).
+                albedo.a *= input.a;
             }
 
             // **The detail goes in before the lighting, as Valve's shader does it.** It modifies
@@ -8102,6 +8109,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         ((float*)mapped.PData)[OpaqueDrawSlot] = UsesItsAlpha(materialIndex, alpha, writes: modulate is not null) ? 0f : 1f;
         ((float*)mapped.PData)[OpaqueDrawSlot + 1] = AlphaUnderFog(materialIndex, skin: contents[PhongSlot] > 0.5f);
         ((float*)mapped.PData)[OpaqueDrawSlot + 2] = _distanceAlphas.ContainsKey(materialIndex) ? 1f : 0f;
+        ((float*)mapped.PData)[OpaqueDrawSlot + 3] = TakesPaintedAlpha(materialIndex, category) ? 1f : 0f;
 
         context.Unmap(_material, 0);
         BindDistanceAlpha(context, materialIndex);
@@ -9200,6 +9208,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="writes">As for <see cref="BlendOf"/>.</param>
     private bool UsesItsAlpha(int material, float alpha, bool writes) =>
         _modulate.ContainsKey(material) || IsTranslucent(material, alpha, writes);
+
+    /// <summary>Whether the alpha painted on terrain is the surface's own, <c>opaqueDraw.w</c> (B1356).</summary>
+    /// <remarks>With a second texture it is the mix between the two (<c>VERTEXALPHATEXBLENDFACTOR</c>, lightmappedgeneric_vs20.fxc:219-223).</remarks>
+    private bool TakesPaintedAlpha(int materialIndex, SurfaceCategory? category) =>
+        category is SurfaceCategory.Terrain && _vertexAlphaMaterials.Contains(materialIndex) &&
+        _blendTextures[materialIndex].Handle is null;
 
     /// <summary>What a material's shader writes to alpha under a height fog, <c>opaqueDraw.y</c> (B781).</summary>
     /// <param name="material">The material index.</param>

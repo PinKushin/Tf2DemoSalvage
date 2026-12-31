@@ -40,6 +40,9 @@ public record struct TfItemWalk
     private int? _prevItemPlayer;
     private bool _firstShown;
 
+    // Whom the last frame left watched.
+    private int _target;
+
     /// <summary>What the panel shows, or null while it is hidden.</summary>
     public TfCarriedItem? Item { get; private set; }
 
@@ -56,27 +59,42 @@ public record struct TfItemWalk
     /// <param name="items">The item schema, or null with no install.</param>
     public void Step(in HudState state, int target, bool targetsChanged, ItemSchema? items)
     {
-        if (targetsChanged)
-        {
-            Update(state, target, items);
-        }
-
         bool shown = TfSpectatorGui.IsShown(state);
 
         if (shown && !GuiShown)
         {
             Open();
-            Update(state, target, items);
+            Update(state, ShowTarget(target, targetsChanged), items);
             _ = FirstShow();
         }
 
         GuiShown = shown;
 
+        if (targetsChanged)
+        {
+            Update(state, target, items);
+        }
+
         if (shown && Due(state.CurTime))
         {
             Update(state, target, items);
         }
+
+        Stepped(target);
     }
+
+    /// <summary>
+    /// Whom the update of a show finds watched (B1358): the server's `VGUIMenu` stands in the packet before the entities, so
+    /// where they bring a new target the show still sees the old one, and `spec_target_updated` comes after it.
+    /// </summary>
+    /// <param name="target">Whom the local observer watches now.</param>
+    /// <param name="targetsChanged">Whether a `spec_target_updated` fired.</param>
+    /// <returns>Whom the show's update reads.</returns>
+    public readonly int ShowTarget(int target, bool targetsChanged) => targetsChanged ? _target : target;
+
+    /// <summary>Ends a frame of the walk: whom it left watched.</summary>
+    /// <param name="target">Whom the local observer watches.</param>
+    public void Stepped(int target) => _target = target;
 
     /// <summary>`ShowPanel( true )`'s `m_flNextItemPanelUpdate = 0` (:890).</summary>
     public void Open() => _next = 0f;

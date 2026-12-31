@@ -1,5 +1,11 @@
 # Tf2DemoSalvage 0.1.0-beta.79
 
+## Changes in 0.1.0-beta.80
+
+- **Sea foam, surf and waterfalls are as faint as in TF2 (B1356).** On nine of TF2's maps, `zi_atoll`, `koth_krampus` and `cp_cargo` among them, foam painted on the ground was a hard white. Every version had it.
+- **A locked control point counts down to the right second (B1355).** The count over it, and the announcer's, could be up to a second late. Every version had it. Compared with TF2.
+- **"X is carrying" begins with the first item (B1358).** Watching someone after your death, the card left out his first weapon, and was blank for eight seconds the first time. Compared with TF2.
+
 ## Changes in 0.1.0-beta.79
 
 - **Speedometers in custom HUDs work (B1326).** Pictures that work something out from frame to frame, such as those of JumpHUD and of KNISH's speedometer, stood still or were missing. They move in a demo a player recorded, and after a jump show at once what playing there would. Compared with TF2 on a recording made for it: the same numbers in the same places and colors while running steadily; the numbers while the speed changes were not compared. HUD files that write `"#base"` in quotes are read whole now, too.

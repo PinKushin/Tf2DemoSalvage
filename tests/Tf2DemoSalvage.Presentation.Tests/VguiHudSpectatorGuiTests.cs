@@ -83,20 +83,19 @@ public sealed class VguiHudSpectatorGuiTests
     /// **A seek draws the "is carrying" panel the playthrough draws** (D270, above Valve; B876 fix 10; B756): a dead
     /// recorder watches the Spy (knife 200, a hidden 201, revolver 202, hat 300) to 18 s, the Pyro (400) to 27 s, then the Spy
     /// again; `UpdateItemPanel` (tf_spectatorgui.cpp:928) steps a walk every eight seconds, restarts it for each new target,
-    /// and hides the panel when it comes round, and the first show's scheme reload hides it until the next step
-    /// (SpectatorGUI.cpp:609-613). A seek to each of eight ticks, its window (133 ticks) heard a played frame a
+    /// and hides the panel when it comes round. A seek to each of eight ticks, its window (133 ticks) heard a played frame a
     /// tick after a reset frame handed the walk stepped along every tick before (<see cref="TfItemWalk.Step"/>, as the host's
     /// HUD carry steps it; D283 group G), lands on the playthrough's panel: shown or not, and which item.
     /// </summary>
     /// <param name="target">The tick sought.</param>
     /// <param name="item">
-    /// The item the playthrough shows there, or null for none: the first frame updates twice — the Spy's target first seen,
-    /// then the show — so the walk is at the revolver, which the reload hides; the hat at 534 (8.01 s, past `curtime + 8`),
-    /// and round at 1068; the Pyro's starts at 1200 and comes round at 1734; the Spy's again at 1800, stepping at 2334 and 2868.
+    /// The item the playthrough shows there, or null for none: the first frame's show finds nobody watched yet, and the Spy's
+    /// target after it starts the walk at the knife (B1358); the revolver at 534 (8.01 s, past `curtime + 8`), the hat at 1068;
+    /// the Pyro's starts at 1200 and comes round at 1734; the Spy's again at 1800, stepping at 2334 and 2868.
     /// </param>
-    [TestCase(300, null)]
-    [TestCase(700, 300)]
-    [TestCase(1100, null)]
+    [TestCase(300, 200)]
+    [TestCase(700, 202)]
+    [TestCase(1100, 300)]
     [TestCase(1250, 400)]
     [TestCase(1700, 400)]
     [TestCase(2000, 200)]
@@ -111,8 +110,28 @@ public sealed class VguiHudSpectatorGuiTests
     }
 
     /// <summary>
+    /// **A show for a target already watched steps on from what that target started**: the Spy is watched from the first tick
+    /// and the panel opened at the second, so the event takes the knife and the show the revolver, which the first show's
+    /// scheme reload hides (SpectatorGUI.cpp:609-613); the hat comes eight seconds on, and round after eight more.
+    /// </summary>
+    /// <param name="target">The tick sought.</param>
+    /// <param name="item">The item shown there, or null for none.</param>
+    [TestCase(300, null)]
+    [TestCase(700, 300)]
+    [TestCase(1100, null)]
+    public void Frame_APanelOpenedAfterItsTarget_HidesTheFirstShowsItem(int target, int? item)
+    {
+        static HudState Late(int tick) => Watching(tick) with { SpectatorGuiShown = tick > 0 };
+
+        (bool, int?) playthrough = Played(Late, target);
+
+        playthrough.ShouldBe((item is not null, item));
+        Sought(Late, target).ShouldBe(playthrough);
+    }
+
+    /// <summary>
     /// **A walk finished before a respawn stays finished** (B876 review 10, Fable M2): a point-of-view recorder dead from the
-    /// start watches the Spy through his whole walk (done by 1068), respawns at 3000 — an alive recorder's update leaves the
+    /// start watches the Spy through his whole walk (done by 1602), respawns at 3000 — an alive recorder's update leaves the
     /// walk untouched (tf_spectatorgui.cpp:944), the GUI down — and dies again at 6000 watching the Spy: the playthrough keeps
     /// the panel hidden (`m_hPrevItemPlayer` the Spy and `m_bShownItems`, :946/:962), and so does a seek to 6100.
     /// </summary>

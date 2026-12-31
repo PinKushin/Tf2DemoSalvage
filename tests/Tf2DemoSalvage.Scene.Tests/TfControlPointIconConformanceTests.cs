@@ -229,6 +229,20 @@ public sealed class TfControlPointIconConformanceTests
         countdown.Visible.ShouldBeTrue();
     }
 
+    /// <remarks>
+    /// `int m_flUnlockTime` (hud_controlpointicons.h:80): 14.9 is kept as 14, so at 10.5 the count is `(int)( 14 - 10.5 )`. Filmed in TF2 on
+    /// four unlocks, 58.655, 69.905, 81.155 and 92.405 (B1355).
+    /// </remarks>
+    [Test]
+    public void Update_AnUnlockBetweenTwoSeconds_CountsToTheWholeSecondBeforeIt()
+    {
+        TfControlPointCountdown countdown = new(new VguiPanel(null, "icon"), "Countdown");
+
+        countdown.Update(Running(10.5f), 14.9f);
+
+        (countdown.DialogVariable("capturetime"), countdown.UnlockTime).ShouldBe(("3", 14f));
+    }
+
     [Test]
     public void Update_SixSecondsBeforeUnlock_IsHidden()
     {
