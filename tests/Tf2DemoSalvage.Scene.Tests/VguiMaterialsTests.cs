@@ -37,6 +37,29 @@ public sealed class VguiMaterialsTests
         Drawn(materials).ShouldBe(3);
     }
 
+    /// <summary>Another map's files: what a name stands for is read again (B1350).</summary>
+    [Test]
+    public void Forget_WithOtherFiles_ReadsEachMaterialAgain()
+    {
+        int read = 0;
+        VguiMaterials materials = new(
+            _ =>
+            {
+                read++;
+                return VmtMaterial.Parse(Encoding.UTF8.GetBytes(Counts));
+            },
+            static _ => 10);
+
+        materials.Begin(At(1f));
+        materials.Bind("a");
+        materials.Bind("a");
+        read.ShouldBe(1);
+
+        materials.Forget();
+        Drawn(materials).ShouldBe(1);
+        read.ShouldBe(2);
+    }
+
     /// <summary>D279: a material drawn twice in a frame, each time otherwise, is drawn so again.</summary>
     [Test]
     public void Bind_TwoDrawsOfAPausedFrame_AreEachAsTheyWere()

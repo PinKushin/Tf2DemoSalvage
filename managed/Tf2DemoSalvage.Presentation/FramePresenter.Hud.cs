@@ -515,7 +515,7 @@ public sealed partial class FramePresenter
         (IReadOnlyDictionary<string, ParticleSystem>? Systems, IReadOnlyDictionary<string, ParticleMaterial>? Materials) particles,
         PakFile? mapFiles = null)
     {
-        _mapFiles = mapFiles ?? NoPak;
+        UseMapFiles(mapFiles);
         (int wide, int tall) = (_overlay.ViewportWidth, _overlay.ViewportHeight);
 
         if (_window is not { } window || window.Game() is not { } game || wide <= 0 || tall <= 0)
@@ -622,7 +622,7 @@ public sealed partial class FramePresenter
             return null;
         }
 
-        _mapFiles = _overlay.Loaded?.Pak ?? NoPak;
+        UseMapFiles(_overlay.Loaded?.Pak);
         (_vguiLoads, _vguiHost, _vguiHud) = HudOf(window);
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
@@ -789,6 +789,17 @@ public sealed partial class FramePresenter
     private PakFile _mapFiles = NoPak;
 
     private static readonly PakFile NoPak = PakFile.Read(ReadOnlyMemory<byte>.Empty);
+
+    private void UseMapFiles(PakFile? files)
+    {
+        files ??= NoPak;
+
+        if (!ReferenceEquals(files, _mapFiles))
+        {
+            _mapFiles = files;
+            _vguiHost?.Materials?.Forget();
+        }
+    }
 
     /// <summary>
     /// A file the HUD asks for. A map's own stand first for a panel's layout alone, `resource/UI/…`, which a panel may load again at any time, as

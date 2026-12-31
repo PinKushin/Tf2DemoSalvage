@@ -73,13 +73,13 @@ public readonly record struct PasstimeFrame(
 /// <summary>The marks Pass Time's client puts into the world: `C_PasstimeReticle` and its six kinds (`tf_hud_passtime_reticle.cpp`, B1349).</summary>
 /// <remarks>
 /// <code>
-/// ball       (:171)  the carrier, else the ball: never the local player, a hidden one, another team's or whom an observer watches.
+/// ball       (:147) the carrier, else the ball: never the local player, a hidden one, another team's or whom an observer watches.
 ///                    64 across, 1 to 3 times that from 768 to 4096 away, twice when it homes or he is its target, who then see it blink
-/// goal       (:230)  his own team's goals while he carries it, within 53 degrees of his view: a ring that pulses, an arrow that rises 64 each second
-/// pass       (:300)  while he carries it: on his target, else fainter on the one nearest the middle of the screen he could pass to
-/// bounce     (:443)  where a throw would land, yellow, while he winds up (`CPasstimeGun::UpdateThrowArch`, tf_weapon_passtime_gun.cpp:915)
-/// player     (:488)  a shield on whom a wall hides: mates always, foes while he carries it (`tf_passtime_player_reticles_*`)
-/// ask        (:606)  over one who asks for the ball, five times a second
+/// goal       (:204) his own team's goals while he carries it, within 53 degrees of his view: a ring that pulses, an arrow that rises 64 each second
+/// pass       (:266) while he carries it: on his target, else fainter on the one nearest the middle of the screen he could pass to
+/// bounce     (:410) where a throw would land, yellow, while he winds up (`CPasstimeGun::UpdateThrowArch`, tf_weapon_passtime_gun.cpp:915)
+/// player     (:441) a shield on whom a wall hides: mates always, foes while he carries it (`tf_passtime_player_reticles_*`)
+/// ask        (:554) over one who asks for the ball, five times a second
 /// </code>
 /// Each is a `CFXQuad` that turns while it is seen (`fx_quad.cpp:79`), so a mark's turn after a jump is not the playthrough's. *Interpolated*:
 /// `GetPercentInvisible() > 0` is asked as the condition that makes him so, and no player stands in the way of a throw or of a pass.
@@ -229,7 +229,7 @@ public sealed class PasstimeReticles
         Set(Mark.Pass, 0, 2, (Arrows, 0f), place, color, alpha, scale);
     }
 
-    /// <summary>`FindPassHintTarget` (:374).</summary>
+    /// <summary>`FindPassHintTarget` (:336).</summary>
     private static (PasstimePlayer Player, float Score)? Hint(in PasstimeFrame frame, PasstimePlayer carrier)
     {
         (PasstimePlayer Player, float Score)? best = null;
@@ -250,7 +250,7 @@ public sealed class PasstimeReticles
         return best;
     }
 
-    /// <summary>`BValidPassTarget` (tf_weapon_passtime_gun.cpp:876) and `BCanPlayerPickUpBall` (c_tf_passtime_logic.cpp:245).</summary>
+    /// <summary>`BValidPassTarget` (tf_weapon_passtime_gun.cpp:876) and `BCanPlayerPickUpBall` (c_tf_passtime_logic.cpp:247).</summary>
     /// <remarks>*Not asked*: `IsAllowedToPickUpFlag`, which an attribute alone denies, and an Engineer with a building in his arms.</remarks>
     private static bool CanTake(PasstimePlayer carrier, PasstimePlayer player)
     {
@@ -383,7 +383,10 @@ public sealed class PasstimeReticles
                 at += velocity * Step;
             }
 
-            if (frame.Trace(start, at, size) is { Fraction: < 1f } hit)
+            // `DidHit()`.
+            BspTrace hit = frame.Trace(start, at, size);
+
+            if (hit.Fraction < 1f || hit.StartSolid)
             {
                 return (Vector3.Lerp(start, at, hit.Fraction), new Vector3(hit.Normal.X, hit.Normal.Y, hit.Normal.Z));
             }
@@ -406,7 +409,7 @@ public sealed class PasstimeReticles
         [9] = "engineer",
     };
 
-    /// <summary>`GetTeamColor` (:24-33): "sampled from HUD art".</summary>
+    /// <summary>`GetTeamColor` (:23-31): "sampled from HUD art".</summary>
     private static Vector3 TeamColor(int team) => team switch
     {
         Red => new Vector3(0xFF, 0x51, 0x51) / 255f,
@@ -448,7 +451,7 @@ public sealed class PasstimeReticles
         (sprite.Origin, sprite.Normal, sprite.Color, sprite.Alpha, sprite.Scale) = (place.At, place.Normal, color, alpha, scale);
     }
 
-    /// <summary>`CreateReticleSprite` (:662).</summary>
+    /// <summary>`CreateReticleSprite` (:608).</summary>
     private sealed class Sprite(string material, float spin)
     {
         public string Material { get; } = material;

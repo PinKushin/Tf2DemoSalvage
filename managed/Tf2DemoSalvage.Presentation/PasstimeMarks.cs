@@ -15,6 +15,9 @@ public sealed class PasstimeMarks
     private readonly List<PasstimePlayer> _players = [];
     private readonly List<(int Entity, int Team, bool Disabled, Vector3 Center)> _goals = [];
 
+    /// <summary>`EF_NODRAW`.</summary>
+    private const int NoDraw = 0x020;
+
     /// <summary>`gpGlobals->curtime` at the last step.</summary>
     private float? _steppedTo;
 
@@ -39,6 +42,15 @@ public sealed class PasstimeMarks
             return;
         }
 
+        float passed = host.CurTime - (_steppedTo ?? host.CurTime);
+
+        // A jump: the landing mark alone would stand on from before it, as it stands on through a throw.
+        // A recording's own clock steps back a little now and then, and that is none.
+        if (MathF.Abs(passed) >= 0.5f)
+        {
+            _reticles.Clear();
+        }
+
         Gather(host, entities, logic);
 
         FreeCamera view = frame.Viewing;
@@ -47,7 +59,6 @@ public sealed class PasstimeMarks
         float wide = MathF.Tan(float.DegreesToRadians(view.FieldOfView) * 0.5f), aspect = view.Aspect;
         IReadOnlyList<SolidBrush> standing = frame.Bullets.DoorsOn(level.BrushModels).Standing;
         ClientEntity? ball = logic.Ball != 0 ? entities.Get(logic.Ball) : null;
-        float passed = host.CurTime - (_steppedTo ?? host.CurTime);
         _steppedTo = host.CurTime;
 
         _reticles.Step(new PasstimeFrame(
@@ -69,7 +80,7 @@ public sealed class PasstimeMarks
             index,
             Observing(host, frame.Followed, index),
             _players,
-            ball is { IsDormant: false } ? logic.Ball : 0,
+            ball is null ? 0 : logic.Ball,
             logic.BallTeam,
             logic is { Carrier: 0, Target.NoDraw: true },
             ball is null ? default : CenterOf(ball),
@@ -98,6 +109,18 @@ public sealed class PasstimeMarks
                 _players.Add(new PasstimePlayer(
                     player.EntityIndex, player.Team ?? 0, (player.LifeState ?? 0) == 0, player.Conditions, player.DisguiseTeam ?? 0, PlayerEye.Of(entity),
                     feet + new Vector3(0f, 0f, PlayerHull.CenterHeight(player.Flags)), his?.AskForBallTime ?? 0f, his?.TargetedForPass ?? false));
+            }
+        }
+
+        // Out of the server's sight the carrier and whom a pass is aimed at keep their mark where they were last (neither `GetBallReticleTarget` nor the pass
+        // mark's `Update` asks for dormancy), and have none of their own.
+        foreach (int marked in (ReadOnlySpan<int>)[logic.Carrier, logic.Player(host.LocalPlayer ?? 0)?.PassTarget ?? 0])
+        {
+            if (marked != 0 && !_players.Exists(player => player.Index == marked) && entities.Get(marked) is { } away && (away.Effects & NoDraw) == 0)
+            {
+                _players.Add(new PasstimePlayer(
+                    marked, away.Team, Alive: false, away.Conditions, 0, PlayerEye.Of(away),
+                    V(away.AbsOrigin) + new Vector3(0f, 0f, PlayerHull.CenterHeight(0)), 0f, false));
             }
         }
 

@@ -77,6 +77,14 @@ public sealed class VguiMaterials(Func<string, VmtMaterial?> read, Func<string, 
         _landed = false;
     }
 
+    /// <summary>The files are others', a map's having come or gone: every material and its frames are read again (B1350).</summary>
+    public void Forget()
+    {
+        _held.Clear();
+        _frameCounts.Clear();
+        _lastPlain = null;
+    }
+
     /// <summary>A tick a seek passes and does not draw.</summary>
     /// <param name="world">The game at it.</param>
     public void Pass(VguiMaterialWorld world)

@@ -172,7 +172,7 @@ public sealed class TfHudObjectiveStatus : VguiEditablePanel, IHudElement
             Passtime.Visible = state.Rules.HudType != HudTypeTraining && state.Rules.GameType == GameTypePasstime;
             Training.Visible = state.Rules.HudType == HudTypeTraining || state.Rules.TrainingHudVisible;
 
-            // :286-325: one track, or one per team with several trains.
+            // :270-302: one track, or one per team with several trains.
             bool escort = EscortVisible(state.Rules);
 
             Escort.Visible = escort && !state.Rules.MultipleTrains;

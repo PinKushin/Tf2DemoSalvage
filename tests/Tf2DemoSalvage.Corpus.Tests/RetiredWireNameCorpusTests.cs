@@ -98,6 +98,8 @@ public sealed partial class RetiredWireNameCorpusTests
         "DT_TFWeaponBottle.m_bBroken",
         "DT_BaseCombatCharacter.m_iTeamNum",
         "DT_TFPlayerScoringDataExclusive.m_iHealth",
+        "DT_TFPlayerShared.m_bAirDash", // today `m_iAirDash`
+        "DT_TFRagdoll.m_iPlayerIndex", // today `m_hPlayer`
     ];
 
     /// <summary>
@@ -120,22 +122,55 @@ public sealed partial class RetiredWireNameCorpusTests
             .. SchemaOf("tf2-live-build11138802-spec-pov-cp_granary").Tables
                 .SelectMany(table => table.Properties.Select(property => $"{table.Name}.{property.Name.Split('[')[0]}")),
         ];
+
+        // And a struct's own name, onto which its members' are put: `m_fog` for `m_fog.enable`.
+        declared.UnionWith([.. declared.Select(static name => string.Join('.', name.Split('.')[..^1]))]);
+
         string separator = Path.DirectorySeparatorChar.ToString();
         string[] named =
         [
             .. Directory.EnumerateFiles(Path.Combine(root.FullName, "managed"), "*.cs", SearchOption.AllDirectories)
                 .Where(path => !path.Contains($"{separator}bin{separator}", StringComparison.Ordinal) && !path.Contains($"{separator}obj{separator}", StringComparison.Ordinal))
-                .SelectMany(path => WireName().Matches(File.ReadAllText(path)))
-                .Select(static name => name.Groups[1].Value)
+                .SelectMany(path => NamesIn(File.ReadAllText(path), declared))
                 .Distinct(StringComparer.Ordinal),
         ];
 
-        named.Length.ShouldBeGreaterThan(300, "the control: the names are found");
+        named.Length.ShouldBeGreaterThan(450, "the control: the names are found");
         named.Where(name => !declared.Contains(name)).ShouldBe(OldClientsOnly, ignoreOrder: true);
     }
 
-    [GeneratedRegex(@"""(DT_\w+\.m_\w+)")]
+    /// <summary>
+    /// The names written whole, and those put onto a constant of the same file, `$"{Table}.m_x"` or `Table + ".m_x"`; with two constants of one name, the
+    /// one that has the property. *Not seen*: a table that is a parameter or another file's.
+    /// </summary>
+    private static IEnumerable<string> NamesIn(string source, HashSet<string> declared)
+    {
+        foreach (Match whole in WireName().Matches(source))
+        {
+            yield return whole.Groups[1].Value;
+        }
+
+        ILookup<string, string> tables = TableConstant().Matches(source).ToLookup(static one => one.Groups[1].Value, static one => one.Groups[2].Value);
+
+        foreach (Match built in BuiltName().Matches(source))
+        {
+            string[] names = [.. tables[built.Groups["table"].Value].Select(table => $"{table}.{built.Groups["name"].Value}")];
+
+            if (names.Length > 0)
+            {
+                yield return names.FirstOrDefault(declared.Contains) ?? names[0];
+            }
+        }
+    }
+
+    [GeneratedRegex(@"""(DT_\w+\.m_[\w.]+)")]
     private static partial Regex WireName();
+
+    [GeneratedRegex(@"\b(\w+) = ""(DT_\w+)""")]
+    private static partial Regex TableConstant();
+
+    [GeneratedRegex(@"(?:\$""\{(?<table>\w+)\}|\b(?<table>\w+) \+ "")\.(?<name>m_[\w.]+)")]
+    private static partial Regex BuiltName();
 
     /// <summary>Whether a demo's own schema puts a property in <see cref="Table"/>.</summary>
     private static bool Declares(DemoSchema schema, string property) =>

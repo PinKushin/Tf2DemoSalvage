@@ -266,9 +266,8 @@ public sealed class EntityTrailsConformanceTests
     }
 
     /// <remarks>
-    /// **A clock that runs backwards is a seek, and the ring starts again** — the viewer's rule (see
-    /// <see cref="EntityTrails"/>): the engine's demo player never runs a trail's clock backwards, so its points are
-    /// always within a lifetime of now.
+    /// **A clock that runs back a long way is a seek, and none of the ring's points were there yet** — the viewer's rule (see
+    /// <see cref="EntityTrails"/>). One that steps back a little, as a recording's own does, keeps those that were (B1349).
     /// </remarks>
     [Test]
     public void Build_AClockThatRanBackwards_StartsTheRingAgain()

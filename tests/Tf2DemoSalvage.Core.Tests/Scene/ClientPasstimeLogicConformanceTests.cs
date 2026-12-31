@@ -7,7 +7,7 @@ using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
-/// <summary>`C_TFPasstimeLogic::UpdateBeams` (`c_tf_passtime_logic.cpp:135-178`, B1349), quoted with <see cref="ClientPasstimeLogic"/>.</summary>
+/// <summary>`C_TFPasstimeLogic::UpdateBeams` (`c_tf_passtime_logic.cpp:129-178`, B1349), quoted with <see cref="ClientPasstimeLogic"/>.</summary>
 public sealed class ClientPasstimeLogicConformanceTests
 {
     private const int Logic = 40, Ball = 50, LogicClass = 1, BallClass = 2, PlayerClass = 3, Nobody = (1 << 21) - 1;

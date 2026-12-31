@@ -209,6 +209,14 @@ public readonly record struct MapTexture(
     public bool IsOpaqueAtFullAlpha { get; init; }
 
     /// <summary>
+    /// Whether blending it changes nothing: one texel of alpha 0, as `tools/toolsinvisibledisplacement` has (B1352). TF2 draws it for nothing.
+    /// ponytail: a larger clear picture is not looked for; none is known.
+    /// </summary>
+    public bool IsClear =>
+        IsTranslucent && !IsAdditive && (Width, Height) == (1, 1) &&
+        Image.TakenBack().Loaded() is { Format: VtfFormat.Rgba8888 or VtfFormat.Bgra8888, Levels: [{ Length: >= 4 } texel, ..] } && texel.Span[3] == 0;
+
+    /// <summary>
     /// The VTF's flags word (<see cref="VtfTexture.Flags"/>), whose clamp, border, point and no-mip bits choose the sampler the
     /// texture is read through (<c>CTexture::SetFilteringAndClampingMode</c>, B1003). 0, a texture no file states: it repeats.
     /// </summary>

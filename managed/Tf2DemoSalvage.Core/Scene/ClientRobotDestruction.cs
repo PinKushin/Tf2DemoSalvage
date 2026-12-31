@@ -121,6 +121,8 @@ public sealed class ClientRobotLogic
             // `Bias( x, 0.2f )` (`mathlib_base.cpp:1455-1467`), then `RemapValClamped( …, 0, 1, 0.3, 1 )`.
             float bias = (float)Math.Pow(1f - (left / beeps), (float)(Math.Log(0.2f) * -1.4427f));
             float excitement = 0.3f + (0.7f * Math.Clamp(bias, 0f, 1f));
+
+            // The local player makes it, wherever the logic stands: so an own sound is played that is not `FromWeapon`.
             list.AddOwnSound(new OwnSound(logic.Index, string.Empty, last ? LastBeep : Beep)
             {
                 Phase = ClientSoundPhase.Simulate,

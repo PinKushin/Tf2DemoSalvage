@@ -1,6 +1,6 @@
 namespace Tf2DemoSalvage.Core.Scene;
 
-/// <summary>`C_TFPasstimeLogic::UpdateBeams` (`c_tf_passtime_logic.cpp:135-178`, B1349): a beam from the ball to each who runs with its carrier.</summary>
+/// <summary>`C_TFPasstimeLogic::UpdateBeams` (`c_tf_passtime_logic.cpp:129-178`, B1349): a beam from the ball to each who runs with its carrier.</summary>
 /// <remarks>
 /// <code>
 /// nobody carries it                        StopEmission of each
