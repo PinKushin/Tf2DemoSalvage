@@ -498,6 +498,24 @@ internal static partial class ClientReads
     internal static SceneVoiceInit VoiceInitOf(VoiceInitMessage init, int tick, int protocol) =>
         new(tick, init.Codec, init.Quality, init.SampleRate, protocol);
 
+    /// <summary>`m_bPlayerReady[ MAX_PLAYERS_ARRAY_SAFE ]`, a byte in each player's own slot (B1309).</summary>
+    private static readonly ElementKeys PlayerReadyKeys = new("m_bPlayerReady", 102);
+
+    private static UInt128 PlayersReady(EntityState? gameRules)
+    {
+        UInt128 ready = 0;
+
+        for (int player = 1; gameRules is not null && player < 102; player++)
+        {
+            if (gameRules.Integer(PlayerReadyKeys[player]) is > 0)
+            {
+                ready |= UInt128.One << player;
+            }
+        }
+
+        return ready;
+    }
+
     /// <summary>
     /// The state a frame's HUD, camera and effects read off the entities received so far: the game rules, the round
     /// timers, the buildings, the teams, the scoreboard, the objective resource, the flags, Pass Time and robot destruction.
@@ -535,6 +553,11 @@ internal static partial class ClientReads
             {
                 MannVsMachineAlarm = gameRules?.Integer("DT_TFGameRules.m_bMannVsMachineAlarmStatus") is > 0,
                 WaitingForPlayers = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInWaitingForPlayers") is > 0,
+                AwaitingReadyRestart = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bAwaitingReadyRestart") is > 0,
+                RestartRoundTime = gameRules?.Number("DT_TeamplayRoundBasedRules.m_flRestartRoundTime") ?? -1f,
+                TeamReady = (gameRules?.Integer("m_bTeamReady.002") is > 0, gameRules?.Integer("m_bTeamReady.003") is > 0),
+                PlayersReady = PlayersReady(gameRules),
+                HaveMinPlayersToEnableReady = gameRules?.Integer("DT_TFGameRules.m_bHaveMinPlayersToEnableReady") is > 0,
                 Overtime = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInOvertime") is > 0,
                 Setup = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInSetup") is > 0,
                 SwitchedTeams = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bSwitchedTeamsThisRound") is > 0,

@@ -18,11 +18,13 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// lines over them, each at the playthrough's age (`VguiHud`, D270; B876 fix 10).
 /// `VoiceSubtitle` is a line of a voice menu, "(Voice) name: MEDIC!" (`:958`, B1307). The lines the client's mode writes are in the class's other file.
 /// **Not modelled:** the input line, message mode and the filters button, all invisible while nobody types; party chat; `titles.txt` lookups in `SayText` and `TextMsg`; the profanity filter and Steam-ignored players; muted
-/// players; `IsInTraining`'s filter; the freeze-cam screenshot; and the
-/// `SourceScheme` of `COLOR_ACHIEVEMENT`, taken as the chat's own.
+/// players; `IsInTraining`'s filter; and the freeze-cam screenshot.
 /// </remarks>
 public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
 {
+    /// <summary>`COLOR_ACHIEVEMENT`: `SteamLightGreen` of `resource/SourceScheme.res`, which is not the chat's own scheme; null with no such file (B1309).</summary>
+    public (byte Red, byte Green, byte Blue, byte Alpha)? AchievementColor { get; set; }
+
     private const float HistoryIdleFadeTime = 2.5f;
     private const float HistoryFadeTime = 0.25f;
     private const int HistoryAlpha = 127;
@@ -532,11 +534,13 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
     /// <summary>`CHudChat::GetTextColorForClient` (tf_hud_chat.cpp): a code's colour, opaque.</summary>
     private (byte, byte, byte, byte) TextColorForClient(char code, int clientIndex, HudState state)
     {
+        // `SourceScheme`'s own `SteamLightGreen` for an achievement and what a team says before a match (tf_hud_chat.cpp:409-421).
         (byte red, byte green, byte blue, _) = code switch
         {
             ColorPlayerName => ClientColor(clientIndex, state),
             ColorLocation => ColorDarkGreen,
             ColorCustom => _custom,
+            ColorAchievement when AchievementColor is { } earned => earned,
             _ => Scheme()?.GetColor("TFColors.ChatTextYellow", BgColor) ?? ColorYellow,
         };
 

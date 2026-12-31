@@ -52,6 +52,8 @@ public sealed class TfHudChatClientModeConformanceTests
         ["TF_Pistol"] = "Pistol",
         ["TF_Hat"] = "Hat",
         ["TF_Arena_MaxStreak"] = "Team %s1 reached %s2 wins!",
+        ["Tournament_TeamName_Change"] = "%s1 changed team name to %s2", ["Tournament_ReadyState_Change"] = "%s1 changed team state to %s2",
+        ["Tournament_TeamReady"] = "Ready", ["Tournament_TeamNotReady"] = "Not Ready",
         ["TF_PVE_Player_BuyBack"] = "\u0003%player%\u0001 has bought back for '%credits%' credits!",
         ["TF_PVE_Player_UsedUberBottle"] = "\u0003%player%\u0001 has used their \u0004UBERCHARGE\u0001 Power Up Canteen!",
     };
@@ -224,10 +226,14 @@ public sealed class TfHudChatClientModeConformanceTests
     public void HandleGameEvent_AnAchievement_IsWrittenWithItsName(int achievement, int player, string line)
     {
         TfHudChat chat = Built();
+        chat.AchievementColor = (157, 194, 80, 255);
 
         chat.HandleGameEvent(Event("achievement_earned", ["player", player, "achievement", achievement]), TfHudChatConformanceTests.State());
 
         Said(chat).ShouldBe(line);
+
+        // `SteamLightGreen` (tf_hud_chat.cpp:409-421); *seen* in TF2 as (158, 195, 79).
+        (string.IsNullOrEmpty(line) || TfHudChatConformanceTests.Painted(chat)[^1] == ("First Blood", "157 194 80 255")).ShouldBeTrue();
     }
 
     /// <summary>The item is in its quality's color, or in its rarity's with its grade and, a weapon, its wear (`clientmode_shared.cpp:1338-1408`).</summary>
@@ -306,6 +312,19 @@ public sealed class TfHudChatClientModeConformanceTests
     {
         TfHudChat chat = Built();
         chat.HandleGameEvent(Event("arena_match_maxstreak", ["team", team, "streak", 3]), TfHudChatConformanceTests.State() with { Teams = [new SceneTeam(2), new SceneTeam(3)] });
+
+        chat.History.Text.ShouldBe(written);
+    }
+
+    /// <summary>A team that says it is ready, or takes a name, is written with a space after it (tf_hud_tournament.cpp:493-523); its `userid` is an entity's number.</summary>
+    [TestCase(0, 1, "\nBlue changed team state to Ready ")]
+    [TestCase(0, 0, "\nBlue changed team state to Not Ready ")]
+    [TestCase(1, 0, "\nBlue changed team name to Froyotech ")]
+    public void HandleGameEvent_ATeamsStateBeforeAMatch_IsWritten(int renamed, int ready, string written)
+    {
+        TfHudChat chat = Built();
+
+        chat.HandleGameEvent(Event("tournament_stateupdate", ["userid", 2, "namechange", renamed, "readystate", ready, "newname", "Froyotech"]), TfHudChatConformanceTests.State());
 
         chat.History.Text.ShouldBe(written);
     }

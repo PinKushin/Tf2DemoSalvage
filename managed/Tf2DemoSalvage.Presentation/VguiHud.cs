@@ -21,6 +21,9 @@ public sealed class VguiHud
     private const string LayoutPath = "scripts/HudLayout.res";
     private const string ChatSchemePath = "resource/ChatScheme.res";
 
+    /// <summary>`SourceScheme`, of which the chat takes one color.</summary>
+    private const string SourceSchemePath = "resource/SourceScheme.res";
+
     private readonly VguiSurfaceHost _host;
     private VguiContext? _context;
     private ScenePlayer? _lastLocal;
@@ -86,6 +89,7 @@ public sealed class VguiHud
         BowCharge = new TfHudBowChargeMeter(Viewport);
         DisguiseStatus = new TfDisguiseStatus(Viewport);
         ArenaPlayerCount = new TfHudArenaPlayerCount(Viewport);
+        Tournament = new TfHudTournament(Viewport);
         StopWatch = new TfHudStopWatch(Viewport);
         Stalemate = new TfHudStalemate(Viewport);
         BossHealth = new TfHudBossHealthMeter(Viewport);
@@ -210,6 +214,9 @@ public sealed class VguiHud
     /// <summary>`CHudBossHealthMeter` (B1309).</summary>
     public TfHudBossHealthMeter BossHealth { get; }
 
+    /// <summary>`CHudTournament` (B1309).</summary>
+    public TfHudTournament Tournament { get; }
+
     /// <summary>`CHudStopWatch` (B1309).</summary>
     public TfHudStopWatch StopWatch { get; }
 
@@ -263,6 +270,7 @@ public sealed class VguiHud
             .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
             .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts, TfHudStalemate.Opens, TfHudArenaVsPanel.Shows, .. TfWaitingForPlayersPanel.ListensFor,
             .. TfHudCrosshair.ListensFor, .. TfHudFlagObjectives.ListensFor, .. TfHudRobotDestruction.ListensFor, TfHudHintDisplay.Tells, TfHudTeamSwitch.Tells,
+            .. TfHudTournament.ListensFor,
         ],
         StringComparer.Ordinal);
 
@@ -445,6 +453,7 @@ public sealed class VguiHud
 
         // The chat's own scheme, which `CBaseHudChat` loads and sets on itself and its history (hud_basechat.cpp:611).
         Chat.SchemeContext = _host.LoadScheme(ChatSchemePath);
+        Chat.AchievementColor = _host.Read(SourceSchemePath) is null ? null : _host.LoadScheme(SourceSchemePath).Scheme.GetColor("SteamLightGreen", default);
 
         // `CHud::Init` loads the icons once; each reload after it refreshes them, below.
         HudTextures? held = Viewport.Icons;
@@ -643,6 +652,7 @@ public sealed class VguiHud
             ArenaWinPanel.Restore(carry?.ArenaWinPanel is { } arena ? HudEventFeed.ResolveFrame([arena], string.Empty)[0] : null, state);
             Stalemate.Show(carry?.Stalemate, state);
             WaitingForPlayers.HandleGameEvent(carry?.Waiting);
+            Tournament.SeekReset();
             ArenaVs.Reset();
             ArenaNotification.Reset();
             Notifications.Restore(carry?.Notice, state);
@@ -794,6 +804,11 @@ public sealed class VguiHud
                 ArenaVs.HandleGameEvent(fired.Event, heard with { CurTime = fired.CurTime });
             }
 
+            if (TfHudTournament.ListensFor.Contains(fired.Event.Name))
+            {
+                Tournament.HandleGameEvent(fired.Event, heard);
+            }
+
             if (TfWaitingForPlayersPanel.ListensFor.Contains(fired.Event.Name))
             {
                 WaitingForPlayers.HandleGameEvent(fired.Event.Name);
@@ -934,7 +949,7 @@ public sealed class VguiHud
         // from `SimulateEntities` at `FRAME_RENDER_START` (cdll_client_int.cpp:2005, :2207, :2279) — which `SCR_UpdateScreen`
         // (0x1800e8b40, an earlier build's; 0x1800e9d40 in PE 0x6AC41507) raises in `_Host_RunFrame_Render` (0x1801a5d30,
         // the earlier build's), after the packets.
-        ItemEffectMeters.ScoreboardVisible = ArenaWinPanel.ScoreboardVisible = Scoreboard.Visible;
+        ItemEffectMeters.ScoreboardVisible = ArenaWinPanel.ScoreboardVisible = Tournament.ScoreboardVisible = Scoreboard.Visible;
         ItemEffectMeters.Update(local);
 
         // `CTFClientScoreBoardDialog::ShowPanel`/`OnTick` (tf_clientscoreboard.cpp:400, :939-951): shown or hidden

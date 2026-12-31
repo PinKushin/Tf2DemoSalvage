@@ -1,4 +1,5 @@
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -37,6 +38,38 @@ public sealed class SceneGameRulesTests
         SceneGameRules rules = PlayedDemo.Build(SyntheticPlayer.DemoAtServerTick(tick: 66, serverTick: 13_557)).RulesAt(-1_000);
 
         (rules.MatchGroup, rules.TeamRespawnWaveTimes, rules.RopesHolidayLightsAllowed).ShouldBe((-1, (-1f, -1f), true));
+    }
+
+    /// <summary>What the panel before a match reads (B1309): `teamplayroundbased_gamerules.cpp:93-102`, `tf_gamerules.cpp:1454`.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ReadFrame_ATournamentsRules_SayWhoIsReadyAndWhenItBegins(bool sent)
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        table.SetClassName(1, "CTFGameRulesProxy");
+        table.Apply(new DecodedEntity(6, 1, 1, EntityUpdateType.Enter, sent
+            ?
+            [
+                Property("DT_TeamplayRoundBasedRules", "m_bAwaitingReadyRestart", PropertyValue.FromInt(1), SendPropType.Int),
+                Property("DT_TeamplayRoundBasedRules", "m_flRestartRoundTime", PropertyValue.FromFloat(42.5f), SendPropType.Float),
+                Property("m_bTeamReady", "003", PropertyValue.FromInt(1), SendPropType.Int),
+                Property("m_bPlayerReady", "001", PropertyValue.FromInt(1), SendPropType.Int),
+                Property("m_bPlayerReady", "002", PropertyValue.FromInt(0), SendPropType.Int),
+                Property("m_bPlayerReady", "101", PropertyValue.FromInt(1), SendPropType.Int),
+                Property("DT_TFGameRules", "m_bHaveMinPlayersToEnableReady", PropertyValue.FromInt(1), SendPropType.Int),
+            ]
+            : []));
+
+        SceneGameRules rules = ClientReads.ReadFrame(
+            1, table, null, null, static _ => false, static _ => null, new NameTable(), 0f, new MannVsMachineTally(), 0).Rules;
+
+        (rules.AwaitingReadyRestart, rules.RestartRoundTime, rules.TeamReady, rules.HaveMinPlayersToEnableReady)
+            .ShouldBe(sent ? (true, 42.5f, (false, true), true) : (false, -1f, (false, false), false));
+        (rules.IsPlayerReady(1), rules.IsPlayerReady(2), rules.IsPlayerReady(101), rules.IsPlayerReady(-1), rules.IsPlayerReady(129))
+            .ShouldBe((sent, false, sent, false, false));
+
+        static DecodedProperty Property(string owner, string name, PropertyValue value, SendPropType type) =>
+            new(0, new FlatProperty(new SendProperty(type, name, 0, string.Empty, 0f, 0f, 32, 0), owner, null), value);
     }
 
     [Test]

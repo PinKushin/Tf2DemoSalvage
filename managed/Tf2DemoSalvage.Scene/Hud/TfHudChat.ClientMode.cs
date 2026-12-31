@@ -40,7 +40,7 @@ public sealed partial class TfHudChat
 
     private const string Joined = "player_connect_client", Left = "player_disconnect", ChangedTeam = "player_team", CvarChanged = "server_cvar",
         Achieved = "achievement_earned", Found = "item_found", BoughtBack = "player_buyback", UsedBottle = "player_used_powerup_bottle",
-        MaxStreak = "arena_match_maxstreak";
+        MaxStreak = "arena_match_maxstreak", ReadyState = "tournament_stateupdate";
 
     /// <summary>What an older client listened for in its place; today's server sends it to nobody.</summary>
     private const string JoinedThen = "player_connect";
@@ -52,7 +52,7 @@ public sealed partial class TfHudChat
 
     /// <summary>The events that write a line.</summary>
     private static readonly HashSet<string> Printing =
-        new([SourceTvChat, Joined, JoinedThen, Left, ChangedTeam, CvarChanged, Achieved, Found, BoughtBack, UsedBottle, MaxStreak],StringComparer.Ordinal);
+        new([SourceTvChat, Joined, JoinedThen, Left, ChangedTeam, CvarChanged, Achieved, Found, BoughtBack, UsedBottle, MaxStreak, ReadyState], StringComparer.Ordinal);
 
     /// <summary>The event `Init` listens for (`hltv_chat`), and those of the client's mode that are written or heard here.</summary>
     public static IReadOnlySet<string> ListensFor { get; } = new HashSet<string>([.. Printing, Broadcast, Died], StringComparer.Ordinal);
@@ -151,6 +151,17 @@ public sealed partial class TfHudChat
                 Write(
                     0, ChatFilterNone, "#TF_Arena_MaxStreak", 100, state, TfTeamNames.Localized(fired.GetInt("team"), state, Find),
                     Cut(fired.GetInt("streak").ToString(CultureInfo.InvariantCulture), 5));
+                break;
+
+            // `CHudTournament::FireGameEvent` (tf_hud_tournament.cpp:493-523), which writes it to the chat with a space after it.
+            case ReadyState:
+                bool renamed = fired.GetInt("namechange") != 0;
+                int player = fired.GetInt("userid");
+                string? readiness = Find(fired.GetInt("readystate") == 1 ? "#Tournament_TeamReady" : "#Tournament_TeamNotReady");
+                string said = VguiLocalize.ConstructString(
+                    Find(renamed ? "#Tournament_TeamName_Change" : "#Tournament_ReadyState_Change"), 100, NameOf(player, state),
+                    renamed ? Cut(fired.GetString("newname"), 15) : readiness);
+                ChatPrintf(player, ChatFilterNone, Bytes(said, 100) + " ", state);
                 break;
 
             case Broadcast when Reaches(fired.GetInt("team"), state):
