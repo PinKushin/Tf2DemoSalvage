@@ -104,14 +104,17 @@ public sealed class KeyValuesTreeConformanceTests
     }
 
     [Test]
-    public void Load_ABaseMatch_IsCaseSensitive()
+    public void Load_ABaseMatch_IsWhateverItsCase()
     {
-        // `RecursiveMergeKeyValues` matches with `Q_strcmp`, so "panel" in the base is a different key from "Panel".
+        // `RecursiveMergeKeyValues` matches with `Q_strcmp`, but what it compares are symbols' names, and "panel" and "Panel" are one symbol. This
+        // said they were two keys, from the `Q_strcmp` alone, until TF2 was asked (B1326): a material's `$COLOR` over its base's `$color` is one
+        // variable there, without the "multiply defined" that two of them in one file give.
         Dictionary<string, string> files = new() { ["base.res"] = """B { "panel" { x 1 } }""" };
 
         KeyValuesTree root = Load("""#base "base.res" R { "Panel" { y 2 } }""", "hud.res", files);
 
-        root.Children.Select(child => child.Name).ShouldBe(["Panel", "panel"]);
+        root.Children.Select(child => child.Name).ShouldBe(["Panel"]);
+        root.Children[0].Children.Select(child => child.Name).ShouldBe(["y", "x"]);
     }
 
     [Test]
@@ -151,6 +154,18 @@ public sealed class KeyValuesTreeConformanceTests
         root.Children.Count(child => child.Name == "xpos").ShouldBe(1);
         root.Find("ypos_minmode_wide").ShouldNotBeNull();
         root.Find("Child")!.Find("tall")!.Value.ShouldBe("1");
+    }
+
+    /// <summary>`#base` in quotes is `#base` (KeyValues.cpp:2295), and a name matches whatever its case: a name is a symbol (*measured* in TF2, B1326).</summary>
+    [Test]
+    public void Load_AQuotedBaseWithNamesInAnotherCase_LaysOneOverTheOther()
+    {
+        KeyValuesTree root = Load(
+            "\"#base\" \"../b.res\" Root { $COLOR green Sub { x 1 } }", "a/c/test.res", new() { ["a/c/../b.res"] = "Root { $color red $alpha 1 SUB { y 2 } }" });
+
+        root.Children.Select(child => child.Name).ShouldBe(["$COLOR", "Sub", "$alpha"]);
+        root.Find("$color")!.Value.ShouldBe("green");
+        root.Find("sub")!.Find("y")!.Value.ShouldBe("2");
     }
 
     private static KeyValuesTree Load(string text, string resource = "test.res", Dictionary<string, string>? files = null) =>

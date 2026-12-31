@@ -42,6 +42,9 @@ public sealed class VguiSurfaceHost(
 
     private VguiDrawList? _list;
 
+    /// <summary>What the HUD's materials say of how they are drawn; null for each as its panel says (B1326).</summary>
+    public VguiMaterials? Materials { get; init; }
+
     /// <summary>How many font handles there are.</summary>
     internal int FontHandles => _fonts.Handles;
 
@@ -91,7 +94,7 @@ public sealed class VguiSurfaceHost(
                 scheme.ReloadFontGlyphs(_fonts, tall);
             }
 
-            _list = new VguiDrawList(textureSize, _fonts);
+            _list = new VguiDrawList(textureSize, _fonts, Materials);
         }
 
         _list.Clear();

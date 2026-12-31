@@ -109,6 +109,7 @@ public sealed partial class FramePresenter
         }
 
         _animationHeld = held;
+        _waterLod.EnterMap(frame.Loaded?.Assets?.WaterLod);
 
         return HudStateAt(
             view with
@@ -122,8 +123,11 @@ public sealed partial class FramePresenter
             },
             worldToScreen,
             frame,
-            window.Eye);
+            window.Eye) with { WaterLod = _waterLod.Current };
     }
+
+    /// <summary>The view's cheap-water distances, as the device's own session keeps them (B1326).</summary>
+    private readonly WaterLodSession _waterLod = new();
 
     /// <summary>The HUD's animation clock over its tick clock, held while the viewer is paused outside any pre-roll (D279).</summary>
     private readonly HeldClock _animationClock = new();
@@ -342,6 +346,7 @@ public sealed partial class FramePresenter
     {
         _hudEvents.Forget(first > demo.FirstTick ? first - 1 : int.MinValue / 2);
         ForgetHudLanding();
+        _vguiHost?.Materials?.Restart();
         _hudApproximate = false;
         _hudSettlesAt = null;
         HudPreRolls++;
@@ -483,7 +488,11 @@ public sealed partial class FramePresenter
             window.Gdi,
             new VguiTextureSizes(
                 material => loads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
-                () => files).Size);
+                () => files).Size)
+        {
+            Materials = files is null ? null : new Scene.Hud.VguiMaterials(
+                material => MapAssets.ReadVguiMaterial(material, NoPak, files), texture => MapAssets.TextureFrames(texture, NoPak, files)),
+        };
         VguiHud hud = _vguiHud ?? new VguiHud(host, _models) { CarryBefore = CarryBefore, Spectating = window.Spectating };
 
         return (loads, host, hud);
@@ -764,8 +773,11 @@ public sealed partial class FramePresenter
     /// <summary>A VGUI material's texture, from the install — `DrawSetTextureFile`.</summary>
     private MapTexture? ResolveVguiMaterial(string material) =>
         _hudFiles is { } archives
-            ? MapAssets.ResolveVguiMaterial(_renderLog, material, PakFile.Read(ReadOnlyMemory<byte>.Empty), archives, MaximumVguiTextureSize)
+            ? MapAssets.ResolveVguiMaterial(_renderLog, material, NoPak, archives, MaximumVguiTextureSize)
             : null;
+
+    /// <summary>The HUD's materials are the install's: no map's own files stand over them.</summary>
+    private static readonly PakFile NoPak = PakFile.Read(ReadOnlyMemory<byte>.Empty);
 
     /// <summary>The decode cap for VGUI textures, which are small and never want reducing.</summary>
     private const int MaximumVguiTextureSize = 4096;

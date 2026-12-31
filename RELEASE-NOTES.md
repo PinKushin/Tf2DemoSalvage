@@ -2,6 +2,8 @@
 
 ## Changes in 0.1.0-beta.79
 
+- **Speedometers in custom HUDs work (B1326).** Pictures that work something out from frame to frame, such as those of JumpHUD and of KNISH's speedometer, stood still or were missing. They move in a demo a player recorded, and after a jump show at once what playing there would. Compared with TF2 on a recording made for it: the same numbers in the same places and colors while running steadily; the numbers while the speed changes were not compared. HUD files that write `"#base"` in quotes are read whole now, too.
+- **The dead are dim on the scoreboard (B1326, B1329).** The small pictures for class and ping of a dead player were as bright as those of the living, and the white line under "Name" and "Score" was missing. Compared with TF2.
 - **The stopwatch of a payload or attack and defend match (B1309).** Beside the match clock: "Capture time not yet set" in the first half, then the time and the points the other team has to beat, and whose time it is. No version had it. In a SourceTV demo TF2's own black bar at the top hides it, and so does ours; a player's recording has no such bar. Compared with TF2 on `pl_upward_f12`: the same words, times and points in the same place.
 - **What a server or a map writes on the screen (B1309).** Lines in color where the server puts them, faded in and out or written out a letter at a time, as community servers use for damage, timers and messages; and the white line in the middle of the screen, such as why you cannot build here. No version had either. Compared with TF2 on a recording made for it.
 - **What a player's own weapon shows as he uses it (B1310).** In a demo a player recorded himself, the Loose Cannon's fuse burns while he holds the shot, the Manmelter draws in smoke and sparks and hums while he holds attack2, and the Short Circuit has its beam, its white sparks and the sound of its shot. No version had any of them. Compared with TF2 in first person on a recording made for it: they look alike; the sounds were not compared. TF2 shows them for the player who recorded and for nobody else, and so does the viewer.
@@ -1606,7 +1608,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   effects TF2's client makes by itself that are still missing: the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
 - **The HUD (beta.77), open:**
-  what is still missing: in a player's own recording the list of his weapons as he switches; before a competitive match the panel of both teams with who is ready and the countdown; in a custom HUD pictures that work something out by themselves, such as a speedometer, stand still (B1326); and, seen in few demos, a medic's list of callers, a duel and training (B1309, B1310).
+  what is still missing: in a player's own recording the list of his weapons as he switches; before a competitive match the panel of both teams with who is ready and the countdown; in a custom HUD the display of the keys held (B901); and, seen in few demos, a medic's list of callers, a duel and training (B1309, B1310).
 - **Effects, hats and corpses (beta.72), open:**
   a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);

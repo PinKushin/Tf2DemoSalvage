@@ -476,18 +476,23 @@ internal sealed unsafe class VguiRenderer : IDisposable
             float bottom = 1f - (quad.Y1 / viewportHeight * 2f);
             // `GammaToLinear( v.vColor.rgb )` (vertexlit_and_unlit_generic_vs20.fxc:238): a VGUI colour is gamma, and the
             // frame's sRGB write would otherwise brighten it.
-            float red = GammaToLinear(quad.Red);
-            float green = GammaToLinear(quad.Green);
-            float blue = GammaToLinear(quad.Blue);
+            // `g_DiffuseModulation`, the material's own color and alpha, linear as it comes (B1326).
+            System.Numerics.Vector4 own = quad.Modulation ?? System.Numerics.Vector4.One;
+            float red = GammaToLinear(quad.Red) * own.X;
+            float green = GammaToLinear(quad.Green) * own.Y;
+            float blue = GammaToLinear(quad.Blue) * own.Z;
+            Scene.TextureTransform moved = quad.BaseTransform ?? Scene.TextureTransform.Identity;
 
             // A polygon's fan triangle, then a degenerate one so every item stays six vertices.
             if (quad.Triangle is ({ } a, { } b, { } c))
             {
                 foreach (Scene.Hud.VguiVertex corner in (ReadOnlySpan<Scene.Hud.VguiVertex>)[a, b, c, a, a, a])
                 {
+                    (float s, float t) = moved.Apply(corner.S, corner.T);
+
                     Append(
-                        data, ref at, (corner.X / viewportWidth * 2f) - 1f, 1f - (corner.Y / viewportHeight * 2f), corner.S, corner.T,
-                        red, green, blue, quad.AlphaTopLeft, corner.S, corner.T);
+                        data, ref at, (corner.X / viewportWidth * 2f) - 1f, 1f - (corner.Y / viewportHeight * 2f), s, t,
+                        red, green, blue, quad.AlphaTopLeft / 255f * own.W, corner.S, corner.T);
                 }
 
                 continue;
@@ -497,24 +502,28 @@ internal sealed unsafe class VguiRenderer : IDisposable
             // `$separatedetailuvs`: the second coordinate stays (hud_controlpointicons.cpp:1742, tf_hud_building_status.cpp:572) while the first moves.
             (float ds0, float dt0, float ds1, float dt1) = quad.DetailUvs ?? (quad.S0, quad.T0, quad.S1, quad.T1);
 
-            // `dot( v.vTexCoord0, cBaseTexCoordTransform[n] )` (unlittwotexture_vs20.fxc:63), the base's alone. The one
-            // transform a VGUI material's proxy sets scales and moves, so the two corners give the other two.
-            (float s0, float t0) = quad.BaseTransform?.Apply(quad.S0, quad.T0) ?? (quad.S0, quad.T0);
-            (float s1, float t1) = quad.BaseTransform?.Apply(quad.S1, quad.T1) ?? (quad.S1, quad.T1);
+            // `dot( v.vTexCoord0, cBaseTexCoordTransform[n] )` (unlittwotexture_vs20.fxc:63), the base's alone, corner by
+            // corner, since it may turn the picture.
+            (float s00, float t00) = moved.Apply(quad.S0, quad.T0);
+            (float s10, float t10) = moved.Apply(quad.S1, quad.T0);
+            (float s11, float t11) = moved.Apply(quad.S1, quad.T1);
+            (float s01, float t01) = moved.Apply(quad.S0, quad.T1);
+            float topLeft = quad.AlphaTopLeft / 255f * own.W;
+            float bottomRight = quad.AlphaBottomRight / 255f * own.W;
 
-            Append(data, ref at, left, top, s0, t0, red, green, blue, quad.AlphaTopLeft, ds0, dt0);
-            Append(data, ref at, right, top, s1, t0, red, green, blue, quad.AlphaTopRight, ds1, dt0);
-            Append(data, ref at, right, bottom, s1, t1, red, green, blue, quad.AlphaBottomRight, ds1, dt1);
-            Append(data, ref at, left, top, s0, t0, red, green, blue, quad.AlphaTopLeft, ds0, dt0);
-            Append(data, ref at, right, bottom, s1, t1, red, green, blue, quad.AlphaBottomRight, ds1, dt1);
-            Append(data, ref at, left, bottom, s0, t1, red, green, blue, quad.AlphaBottomLeft, ds0, dt1);
+            Append(data, ref at, left, top, s00, t00, red, green, blue, topLeft, ds0, dt0);
+            Append(data, ref at, right, top, s10, t10, red, green, blue, quad.AlphaTopRight / 255f * own.W, ds1, dt0);
+            Append(data, ref at, right, bottom, s11, t11, red, green, blue, bottomRight, ds1, dt1);
+            Append(data, ref at, left, top, s00, t00, red, green, blue, topLeft, ds0, dt0);
+            Append(data, ref at, right, bottom, s11, t11, red, green, blue, bottomRight, ds1, dt1);
+            Append(data, ref at, left, bottom, s01, t01, red, green, blue, quad.AlphaBottomLeft / 255f * own.W, ds0, dt1);
         }
     }
 
     /// <summary>`GammaToLinear` (common_fxc.h): <c>pow( x, 2.2 )</c>.</summary>
     private static float GammaToLinear(byte channel) => MathF.Pow(channel / 255f, 2.2f);
 
-    private static void Append(Span<float> data, ref int at, float x, float y, float s, float t, float red, float green, float blue, byte alpha, float detailS, float detailT)
+    private static void Append(Span<float> data, ref int at, float x, float y, float s, float t, float red, float green, float blue, float alpha, float detailS, float detailT)
     {
         data[at++] = x;
         data[at++] = y;
@@ -523,7 +532,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
         data[at++] = red;
         data[at++] = green;
         data[at++] = blue;
-        data[at++] = alpha / 255f;
+        data[at++] = alpha;
         data[at++] = detailS;
         data[at++] = detailT;
     }

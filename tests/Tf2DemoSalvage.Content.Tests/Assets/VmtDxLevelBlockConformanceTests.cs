@@ -168,12 +168,12 @@ public sealed class VmtDxLevelBlockConformanceTests
     }
 
     /// <remarks>
-    /// **Later wins, which is the order the file states and the order KeyValues merges in.** A
-    /// gated key that overrode a top-level one declared AFTER it would be reading the file
-    /// backwards, and `gold_player.vmt` is exactly this shape — `$envmaptint` sits below the block.
+    /// **The block wins, wherever it stands in the file** (B1326). *Read in disassembly* (<c>materialsystem.dll</c>): the block for this level is
+    /// found first (<c>0x180006740</c>) and its keys are read before the material's own (<c>0x180008d70</c>), and a key read before is not read
+    /// again. This test said that the later line wins, as the order of the file, which was a guess.
     /// </remarks>
     [Test]
-    public void Parse_AGatedKeyRestatedBelowTheBlock_TakesTheLaterValue()
+    public void Parse_AGatedKeyRestatedBelowTheBlock_TakesTheBlocks()
     {
         Material("""
             "VertexlitGeneric"
@@ -185,7 +185,7 @@ public sealed class VmtDxLevelBlockConformanceTests
 
             	"$envmap" "cubemaps/second"
             }
-            """).EnvMap.ShouldBe("cubemaps/second");
+            """).EnvMap.ShouldBe("cubemaps/first");
     }
 
     /// <remarks>

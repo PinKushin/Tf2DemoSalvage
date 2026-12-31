@@ -83,6 +83,30 @@ public sealed class VguiHudResizeConformanceTests
         gdi.Freed.ShouldBeGreaterThanOrEqualTo(100, "the control: each size made its own");
     }
 
+    /// <summary>B1326: the frames a seek passes undrawn are there for a material drawn first after it, with the clock and the player of each.</summary>
+    [Test]
+    public void Frame_UndrawnThenDrawn_AMaterialHasSeenEachOfThem()
+    {
+        VguiSurfaceHost host = Host(new OwnedGdi(), new VguiMaterials(_ => Content.Assets.VmtMaterial.Parse(
+            "UnlitGeneric { $basetexture a $color \"[0 0 0]\" $n 0.0 $k 0.1 $alpha 0.0 Proxies { PlayerSpeed { scale .001 resultVar $n } Add { srcVar1 $alpha srcVar2 $n resultVar $alpha } } }"u8.ToArray()), _ => 1));
+        VguiHud hud = new(host, new EntityModelSet());
+        host.BeginFrame(640, 480);
+
+        for (int at = 1; at <= 3; at++)
+        {
+            hud.Frame(Running(at), paint: false);
+        }
+
+        hud.Frame(Running(4));
+
+        host.Materials!.Bind("a").ShouldNotBeNull().Modulation.W.ShouldBe(0.4f, 1e-5f, "four frames at a speed of 100");
+
+        static HudState Running(int at) => Speaking("Ab") with
+        {
+            CurTime = at, LocalVelocity = new(0f, 100f, 0f), PlaceOf = static _ => new HudEntityPlace(default, default, 1f, false),
+        };
+    }
+
     /// <summary>A font icon is as big as its font at the new size (`RefreshHudTextures`, which `CBaseViewport::ReloadScheme` calls, baseviewport.cpp:748).</summary>
     [Test]
     public void Frame_AfterAResize_MeasuresTheFontIconsAgain()
@@ -220,7 +244,7 @@ public sealed class VguiHudResizeConformanceTests
     /// <summary>A scheme file of one font, so tall on a screen of 480.</summary>
     private static string Scheme(int tall) => $$""" Scheme { Colors { } Borders { } Fonts { "Default" { "1" { "name" "Tahoma" "tall" "{{tall}}" } } } } """;
 
-    private static VguiSurfaceHost Host(IVguiGdi gdi)
+    private static VguiSurfaceHost Host(IVguiGdi gdi, VguiMaterials? materials = null)
     {
         Dictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -235,7 +259,7 @@ public sealed class VguiHudResizeConformanceTests
             ["scripts/hud_textures.txt"] =
                 """ "sprites/640_hud" { TextureData { "voice_player" { "file" "voice/icntlk_pl" "x" "0" "y" "0" "width" "32" "height" "32" } "plus" { "font" "Default" "character" "+" } } } """,
         };
-        return new VguiSurfaceHost(path => files.TryGetValue(path, out string? text) ? Encoding.UTF8.GetBytes(text) : null, _ => null, gdi, _ => (32, 32));
+        return new VguiSurfaceHost(path => files.TryGetValue(path, out string? text) ? Encoding.UTF8.GetBytes(text) : null, _ => null, gdi, _ => (32, 32)) { Materials = materials };
     }
 
     /// <summary>A GDI that knows which fonts it was given back, and answers for no other: Windows reads freed memory there.</summary>

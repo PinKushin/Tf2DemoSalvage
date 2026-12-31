@@ -42,6 +42,25 @@ public sealed class VguiRendererTests
         (data[22], data[23], data[28], data[29]).ShouldBe((0.75f, 0.75f, far, far), "bottom-right");
     }
 
+    /// <summary>A material's own color multiplies the panel's in linear light, its alpha the corner's, and a transform moves each corner (B1326).</summary>
+    [Test]
+    public void BuildVertices_AMaterialsColorAndTransform_AreOnEachCorner()
+    {
+        VguiQuad quad = new(null, 0f, 0f, 1f, 1f, 0f, 0f, 1f, 1f, 255, 255, 0, 255, 255, 255, 51)
+        {
+            Modulation = new System.Numerics.Vector4(2f, 0.25f, 1f, 0.5f),
+            BaseTransform = MaterialProxies.TextureTransformOf((0f, 0f), (1f, 1f), 90f, (0f, 0f)),
+        };
+
+        float[] data = VguiRenderer.BuildVertices([quad, quad with { Triangle = (new(0f, 0f, 1f, 0f), new(1f, 0f, 0f, 0f), new(0f, 1f, 0f, 0f)) }], 1, 1);
+
+        (data[4], data[5], data[6], data[7]).ShouldBe((2f, 0.25f, 0f, 0.5f));
+        data[57].ShouldBe(0.1f, 1e-6f, "bottom-left, of its own alpha");
+        data[12].ShouldBe(0f, 1e-6f, "top-right, a quarter turn on");
+        data[13].ShouldBe(1f, 1e-6f);
+        (data[60 + 3], data[60 + 5], data[60 + 7]).ShouldBe((1f, 0.25f, 0.5f), "a polygon's corner");
+    }
+
     /// <remarks>
     /// **The vertices are written into the buffer the draw maps** (B574): a new array per frame was 99 MB per 20 s on
     /// the render thread (finding 89's measurement file), and the engine's mesh builder writes into its locked buffer.

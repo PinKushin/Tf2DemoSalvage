@@ -388,7 +388,7 @@ public class VguiSectionedListPanel : VguiPanel
     /// <summary>`ClearSelection` (`SetSelectedItem( (CItemButton *)NULL )`, :1674).</summary>
     public void ClearSelection() => _selectedItemId = -1;
 
-    /// <summary>`SetSectionFgColor` (:1407): a section's header text colour.</summary>
+    /// <summary>`SetSectionFgColor` (:1407): a section's header text and the line under it (`SectionedListPanelHeader::SetColor`, :97).</summary>
     /// <param name="sectionId">The section.</param>
     /// <param name="color">The colour.</param>
     public void SetSectionFgColor(int sectionId, (byte Red, byte Green, byte Blue, byte Alpha) color)
@@ -396,6 +396,7 @@ public class VguiSectionedListPanel : VguiPanel
         if (FindSection(sectionId) is { } section)
         {
             section.FgColor = color;
+            section.DividerColor = color;
         }
     }
 
@@ -606,7 +607,7 @@ public class VguiSectionedListPanel : VguiPanel
         if (section.DrawDividerBar)
         {
             surface.DrawSetColor(divider);
-            surface.DrawFilledRect(x + 1, y + tall - 2, x + wide - 1, y + tall - 1);
+            surface.DrawFilledRect(x + 1, y + tall - 2, x + wide - 2, y + tall - 1);
         }
     }
 

@@ -44,7 +44,11 @@ public readonly record struct VguiQuad(
     bool Additive = false,
     (VguiVertex A, VguiVertex B, VguiVertex C)? Triangle = null,
     (float S0, float T0, float S1, float T1)? DetailUvs = null,
-    TextureTransform? BaseTransform = null);
+    TextureTransform? BaseTransform = null)
+{
+    /// <summary>The material's own `$color`, in linear light, and `$alpha`, over the panel's (B1326); null for one that has none.</summary>
+    public System.Numerics.Vector4? Modulation { get; init; }
+}
 
 /// <summary>
 /// A panel's 3D paint: `Begin3DPaint` … `End3DPaint` (vguimatsurface `CMatSystemSurface_Begin3DPaint`, 0x180008db0) with
@@ -90,7 +94,8 @@ public readonly record struct VguiVertex(float X, float Y, float S, float T);
 /// </remarks>
 /// <param name="textureSize">Each texture's size in texels, zero when it did not load.</param>
 /// <param name="fonts">The font manager text is drawn through, or null for a list that draws no text.</param>
-public sealed class VguiDrawList(Func<string, (int Wide, int Tall)> textureSize, VguiFontManager? fonts = null) : IVguiSurface
+/// <param name="materials">What the materials say of how they are drawn, or null for each as its panel says.</param>
+public sealed class VguiDrawList(Func<string, (int Wide, int Tall)> textureSize, VguiFontManager? fonts = null, VguiMaterials? materials = null) : IVguiSurface
 {
     private readonly List<VguiQuad> _quads = [];
     private readonly List<VguiModelDraw> _models = [];
@@ -323,12 +328,49 @@ public sealed class VguiDrawList(Func<string, (int Wide, int Tall)> textureSize,
 
         polygon = Clip(polygon, _clip.X0, _clip.Y0, _clip.X1, _clip.Y1);
 
+        if (polygon.Count < 3)
+        {
+            return;
+        }
+
+        VguiQuad drawn = Dressed(new VguiQuad(
+            _texture, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, _color.Red, _color.Green, _color.Blue, _color.Alpha, _color.Alpha, _color.Alpha, _color.Alpha));
+
         for (int index = 1; index + 1 < polygon.Count; index++)
         {
-            _quads.Add(new VguiQuad(
-                _texture, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, _color.Red, _color.Green, _color.Blue,
-                _color.Alpha, _color.Alpha, _color.Alpha, _color.Alpha, Triangle: (polygon[0], polygon[index], polygon[index + 1])));
+            _quads.Add(drawn with { Triangle = (polygon[0], polygon[index], polygon[index + 1]) });
         }
+    }
+
+    /// <summary>
+    /// The draw call's material is bound: its proxies run, and what it says of its color, its picture and the panel's color goes on what is
+    /// drawn (B1326). `UnlitGeneric` multiplies by the vertex color only with `$vertexcolor`, and its alpha only with `$vertexalpha`
+    /// (vertexlit_and_unlit_generic_ps2x.fxc:345, :419), and by its own `$color` and `$alpha` always (:371-374).
+    /// </summary>
+    private VguiQuad Dressed(VguiQuad quad)
+    {
+        if (quad.Texture is not { } name || materials?.Bind(name) is not { } look)
+        {
+            return quad;
+        }
+
+        if (!look.VertexColor)
+        {
+            quad = quad with { Red = 255, Green = 255, Blue = 255 };
+        }
+
+        if (!look.VertexAlpha)
+        {
+            quad = quad with { AlphaTopLeft = 255, AlphaTopRight = 255, AlphaBottomRight = 255, AlphaBottomLeft = 255 };
+        }
+
+        // With no such frame the sampler keeps what was bound before it.
+        return quad with
+        {
+            Texture = materials.FrameName(name, look.Frame) ?? (_quads.Count > 0 ? _quads[^1].Texture : name),
+            BaseTransform = look.Transform,
+            Modulation = look.Modulation == System.Numerics.Vector4.One ? null : look.Modulation,
+        };
     }
 
     /// <summary>What of a polygon is in a rectangle (0x180003520), a fan of three corners or more; fewer are nothing.</summary>
@@ -559,9 +601,9 @@ public sealed class VguiDrawList(Func<string, (int Wide, int Tall)> textureSize,
 
         (byte topLeft, byte topRight, byte bottomRight, byte bottomLeft) = alphas;
 
-        _quads.Add(new VguiQuad(
+        _quads.Add(Dressed(new VguiQuad(
             texture, clippedLeft, clippedTop, clippedRight, clippedBottom, s0, t0, s1, t1,
-            colour.Red, colour.Green, colour.Blue, topLeft, topRight, bottomRight, bottomLeft, additive));
+            colour.Red, colour.Green, colour.Blue, topLeft, topRight, bottomRight, bottomLeft, additive)));
     }
 
     /// <summary>0x180003ca0: where <paramref name="at"/> falls between two edges, carried to their coordinates.</summary>

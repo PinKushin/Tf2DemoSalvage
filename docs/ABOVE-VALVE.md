@@ -39,6 +39,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | The HUD rebuilds after going back | D246 | `Seek_BackBeforeAChatLine_DrawsTheLineNoMore` |
 | A seek's HUD hears the HUD's whole reach before its target, a frame a tick | D275 | `ShowMoment_OnceTheHudExists_AsksTheWindowAtEachTickOfTheHudsReach` |
 | After a seek, a player dead since before it has the death flag and the gray portrait a watcher who saw the death has | D270 | `Update_APlayerDeadBeforeASeeksPreRoll_IsMarkedOnce`, `Update_APlayerDeadBeforeASeeksPreRoll_IsGreyAsOneSeenToDie` |
+| After a seek, a HUD picture that reckons from frame to frame, such as a speedometer, shows what playing there gives, and stays so while paused | D270, D279, B1326 | `Seek_AMaterialThatReckonsFromFrameToFrame_DrawsThePlaythroughs`, `Bind_AfterASeek_IsAsPlayingMadeIt`, `Bind_AFrameAtTheSameClock_IsDrawnAsBefore` |
 | After a seek, the payload bar shows a cart that was already rolling back | D270 | `Update_TheBarLaidOutAgainWhileTheCartRollsBack_ShowsTheArrowInAPreRoll` |
 | A seek's chat holds the older lines playing there left, faded, so the newest stand where they would | D270 | `Seek_AfterOneNoFrameLanded_DrawsThePlaythroughsChat` |
 | A seek holds the decals the playthrough placed: they are the host's, copied with a snapshot | D246, D270 | `Checkpoint_BetweenShots_HoldsThePlaythroughsDecals` |

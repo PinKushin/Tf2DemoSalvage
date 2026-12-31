@@ -30,6 +30,33 @@ public sealed class VguiSectionedListPanelConformanceTests
         list.GetItemData(itemId)?["name"].ShouldBe("ab");
     }
 
+    /// <summary>
+    /// `SectionedListPanelHeader::SetColor` (SectionedListPanel.cpp:97-101) sets the line under the header with its text; `SetDividerColor` after it
+    /// the line alone. The line goes from 1 to 2 short of the header's width (:80-94). *Seen* in TF2: white under the scoreboard's "Name".
+    /// </summary>
+    [TestCase(false, "color 1 2 3 255")]
+    [TestCase(true, "color 9 9 9 255")]
+    public void SetSectionFgColor_OfAHeader_ColorsItsLineToo(bool lineAfter, string expected)
+    {
+        VguiSectionedListPanel list = Build(out TextRecorder surface);
+        list.AddSection(1, "players");
+        list.AddColumnToSection(1, "name", "Name", 0, 60);
+        list.AddItem(1, new Dictionary<string, string> { ["name"] = "ab" });
+
+        list.SetSectionFgColor(1, (1, 2, 3, 255));
+
+        if (lineAfter)
+        {
+            list.SetSectionDividerColor(1, (9, 9, 9, 255));
+        }
+
+        list.Paint(surface, null!);
+
+        int line = surface.Calls.FindIndex(static call => call.StartsWith("fill ", System.StringComparison.Ordinal));
+        surface.Calls[line].ShouldBe($"fill 6 22 {5 + (list.Wide - 10) - 2} 23");
+        surface.Calls[line - 1].ShouldBe(expected);
+    }
+
     [Test]
     public void Paint_TwoColumns_OffsetsTheSecondByTheFirstsWidth()
     {
