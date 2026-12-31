@@ -48614,6 +48614,10 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1332 — Robot Destruction's points do not flash as they change, and its robots' pictures stay as they were first (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
+
+*Read*: `rd_team_points_changed` is made by the client from the user message `RDTeamPointsChanged` (clientmode_tf.cpp:2379), and `rd_rules_state_changed` as a group of robots comes, goes or is out of sight (tf_logic_robot_destruction.cpp:282, :517, :529). `TfHudRobotDestruction` listened for both and nothing of ours made either. Found by asking, after B1309's `restart_timer_time`, which events of the client's own our HUD waits for: of 23, these two had no maker; the rest have, or are asked of the state each think. **Open**: `teamplay_update_timer` in King of the Hill has the timers' layout loaded anew in TF2 and not here. *Not verified by looking*: no demo at hand has the message.
+
 ## B1329 — the line under the scoreboard's "Name" and "Score" is not seen (2026-12-31) — FIXED (branch `fix/b1326-hud-proxies`)
 
 *Seen* beside TF2 while comparing B1326: TF2 has it in white, ours had none in any version. `SetSectionFgColor` calls the header's `SetColor`, which sets the line's color with the text's (SectionedListPanel.cpp:97-101, :1407); ours set the text's alone, so the line kept the scheme's black. It also ran a pixel too far (:93). The list after a match has its team's color there too. Test: `SetSectionFgColor_OfAHeader_ColorsItsLineToo`.

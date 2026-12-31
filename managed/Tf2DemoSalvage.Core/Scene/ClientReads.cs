@@ -469,7 +469,7 @@ internal static partial class ClientReads
                 SceneUserMessage.MvmWaveFailed or SceneUserMessage.MvmServerKickTimeUpdate or SceneUserMessage.VoiceSubtitle or
                 SceneUserMessage.HudArenaNotify or SceneUserMessage.HudNotify or SceneUserMessage.HudNotifyCustom or
                 SceneUserMessage.HudMsg or SceneUserMessage.ResetHud or SceneUserMessage.HintText or SceneUserMessage.KeyHintText or
-                SceneUserMessage.ShowMenu
+                SceneUserMessage.ShowMenu or SceneUserMessage.RobotPointsChanged
         } named => new SceneUserMessage(tick, named.UserMessageType, named.Body) { Name = named.Name },
         _ => null,
     };

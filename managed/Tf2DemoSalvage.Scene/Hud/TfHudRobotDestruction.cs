@@ -674,6 +674,7 @@ public sealed class TfHudRobotDestruction : VguiEditablePanel, IVguiTickSignal
         }
 
         LoadControlSettings(logic.ResFile, context);
+        _shownGroups = [.. logic.Groups.Select(Identity)];
 
         foreach (SceneRobotGroup group in logic.Groups)
         {
@@ -734,6 +735,12 @@ public sealed class TfHudRobotDestruction : VguiEditablePanel, IVguiTickSignal
         if (logic is null)
         {
             return;
+        }
+
+        // `rd_rules_state_changed`, which each group makes on the client as it comes, goes, or is out of sight (tf_logic_robot_destruction.cpp:282, :517, :529, B1332).
+        if (_playingRd && !logic.Groups.Select(Identity).SequenceEqual(_shownGroups))
+        {
+            UpdateRobotElements();
         }
 
         IReadOnlyList<SceneFlag> flags = state.CaptureFlags?.Flags ?? [];
@@ -1078,6 +1085,11 @@ public sealed class TfHudRobotDestruction : VguiEditablePanel, IVguiTickSignal
 
         return new Parts(this);
     }
+
+    /// <summary>The groups the indicators were made of.</summary>
+    private (int Entity, int Serial, bool Dormant)[] _shownGroups = [];
+
+    private static (int Entity, int Serial, bool Dormant) Identity(SceneRobotGroup group) => (group.EntityIndex, group.SerialNumber, group.Dormant);
 
     /// <summary>`UpdateRobotElements` (:1006): the indicators deleted and the scheme applied again, which makes them anew.</summary>
     private void UpdateRobotElements()

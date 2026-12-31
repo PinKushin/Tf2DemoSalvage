@@ -239,6 +239,32 @@ public sealed class TfHudRobotDestructionConformanceTests
         robot.State.ShouldBe(TfRobotIndicator.StateShielded);
     }
 
+    /// <remarks>A group that comes, or goes out of sight, has the client make `rd_rules_state_changed`, and the indicators are made anew (tf_logic_robot_destruction.cpp:282, :517, :529, B1332).</remarks>
+    [Test]
+    public void Tick_AGroupComesOrGoesOutOfSight_MakesTheIndicatorsAnew()
+    {
+        HudViewport viewport = Viewport();
+        TfHudRobotDestruction panel = new(viewport, "ObjectiveStatusRobotDestruction");
+        SceneRobotGroup first = Group(TfRobotIndicator.StateActive), second = first with { EntityIndex = 126, GroupNumber = 2 };
+
+        Shown().ShouldBe(0);
+        Shown(first).ShouldBe(1);
+        TfRobotIndicator made = panel.RedRobots[0];
+        Shown(first with { State = TfRobotIndicator.StateShielded }).ShouldBe(1);
+        panel.RedRobots[0].ShouldBeSameAs(made, "the control: a group's state is its own indicator's");
+        Shown(first, second).ShouldBe(2);
+        Shown(first, second with { Dormant = true }).ShouldBe(1);
+
+        int Shown(params SceneRobotGroup[] groups)
+        {
+            HudState state = Playing() with { RobotDestruction = new SceneRobotDestruction(false, 300, 0, 0, 0, 0, 0f, 0f, 45f, string.Empty, 0f, groups) };
+            viewport.SetState(state);
+            panel.Tick(state);
+            VguiLayout.SolveTraverse(viewport, viewport.Context!);
+            return panel.RedRobots.Count;
+        }
+    }
+
     /// <remarks>`SetProgress` (:1139) puts the bar on the tick list, which steps it every frame by `curtime`.</remarks>
     [Test]
     public void OnTick_BarAfterSetProgress_ApproachesByServerTime()

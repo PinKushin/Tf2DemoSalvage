@@ -48,6 +48,28 @@ public sealed class VguiHudUserMessageTests
         hud.Chat.History.Text.ShouldContain("Caller");
     }
 
+    /// <summary>`RDTeamPointsChanged` becomes `rd_team_points_changed` on the client (clientmode_tf.cpp:2373, B1332): the team's bar blinks, and for a steal the other's reserve.</summary>
+    [TestCase(0, 0f)]
+    [TestCase(3, 7f)]
+    public void Frame_RobotDestructionsPointsChange_BlinksTheBars(int method, float escrow)
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        HudState state = new(true, true, 0, 100, true, 100, 150, 7f, 2, LocalIndex: 1)
+        {
+            ServerTime = 7f, RobotDestruction = new SceneRobotDestruction(false, 300, 7, 4, 0, 0, 0f, 0f, 45f, string.Empty, 0f, []),
+            Rules = SceneGameRules.Unsent with { Present = true, PlayingRobotDestruction = true },
+        };
+        host.BeginFrame(640, 480);
+        hud.Frame(state);
+
+        host.BeginFrame(640, 480);
+        hud.Frame(state, userMessages: [new SceneUserMessage(10, 51, new byte[] { 5, 0, 3, (byte)method }) { Name = SceneUserMessage.RobotPointsChanged }]);
+
+        TfHudRobotDestruction panel = hud.ObjectiveStatus.RobotDestruction.ShouldNotBeNull();
+        (panel.BlueProgressBar.LastScoreTime, panel.RedProgressBar.LastScoreTime, panel.RedProgressBarEscrow.LastScoreTime).ShouldBe((7f, 0f, escrow));
+    }
+
     /// <summary>`teamplay_broadcast_audio` (B1314) reaches the chat, which has the client mode's events, and is heard.</summary>
     [Test]
     public void Frame_ABroadcast_IsHeard()

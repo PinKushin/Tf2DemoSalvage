@@ -880,6 +880,19 @@ public sealed class VguiHud
                 PlayerStatus.PlayerClass.HandleGameEvent(pickup, heard);
                 ItemEffectMeters.HandleGameEvent(pickup, heard);
             }
+            else if (message is { Name: Core.Scene.SceneUserMessage.RobotPointsChanged, Body: { Length: >= 4 } points })
+            {
+                // `USER_MESSAGE( RDTeamPointsChanged )` fires `rd_team_points_changed` client-side (clientmode_tf.cpp:2373-2388, B1332).
+                SceneGameEvent changed = new(
+                    message.Tick, "rd_team_points_changed",
+                    new Dictionary<string, object?>
+                    {
+                        ["points"] = (int)System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(points.Span), ["team"] = (int)points.Span[2], ["method"] = (int)points.Span[3],
+                    },
+                    new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
+                ObjectiveStatus.RobotDestruction?.HandleGameEvent(
+                    new HudGameEvent(changed, heard.CurTime, heard.Players ?? [], heard.LocalIndex, heard.Rules, string.Empty, 0), heard);
+            }
             else if (message.Name == Core.Scene.SceneUserMessage.DamageName)
             {
                 DamageIndicator.HandleUserMessage(message, heard);
