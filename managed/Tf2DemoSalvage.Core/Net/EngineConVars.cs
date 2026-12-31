@@ -359,6 +359,7 @@ public static class EngineConVars
         new("r_drawviewmodel", "1", Replicated: false, Cheat: false),                        // viewrender.cpp:116
         new("pointworldtext_rainbowspeed_time", "100.0f", Replicated: false, Cheat: false),  // c_point_worldtext.cpp:785, B1201
         new("pointworldtext_rainbowspeed_char", "15.0f", Replicated: false, Cheat: false),   // c_point_worldtext.cpp:786
+        new("cl_flag_return_size", "20", Replicated: false, Cheat: true),                    // entity_capture_flag.cpp:27, B1351
         new("r_lightaverage", "1", Replicated: false, Cheat: false),                         // engine.dll, B676
         new("r_lightinterp", "5", Replicated: false, Cheat: true),                           // engine.dll, flags 0x4000, B676
         new("r_worldlights", "4", Replicated: false, Cheat: false),                          // engine.dll FUN_180010150, B676
@@ -459,6 +460,31 @@ public static class EngineConVars
         new("tf_flag_caps_per_round", "3", Replicated: true, Cheat: false), // tf_gamerules.cpp:1299
         new("tf_passtime_scores_per_round", "5", Replicated: true, Cheat: false), // passtime_convars.cpp:14
         new("tf_passtime_powerball_threshold", "80", Replicated: true, Cheat: false), // passtime_convars.cpp:71
+
+        // What the client's marks and the guess where a throw lands ask (B1349): passtime_convars.cpp:15, :21, :32-33 and :38-56.
+        new("tf_passtime_ball_damping_scale", "0.01f", Replicated: true, Cheat: false),
+        new("tf_passtime_ball_sphere_radius", "7.2f", Replicated: true, Cheat: false),
+        new("tf_passtime_player_reticles_enemies", "1", Replicated: true, Cheat: false),
+        new("tf_passtime_player_reticles_friends", "2", Replicated: true, Cheat: false),
+        new("tf_passtime_throwarc_scout", "0.1f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwarc_soldier", "0.1f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwarc_pyro", "0.1f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwarc_demoman", "0.15f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwarc_heavy", "0.175f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwarc_engineer", "0.2f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwarc_medic", "0.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwarc_sniper", "0.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwarc_spy", "0.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwspeed_scout", "700.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwspeed_soldier", "800.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwspeed_pyro", "750.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwspeed_demoman", "850.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwspeed_heavy", "850.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwspeed_engineer", "850.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwspeed_medic", "900.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwspeed_sniper", "900.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwspeed_spy", "900.0f", Replicated: true, Cheat: false),
+        new("tf_passtime_throwspeed_velocity_scale", "0.33f", Replicated: true, Cheat: false),
         new("tf_rd_points_approach_interval", "0.1f", Replicated: true, Cheat: false), // tf_logic_robot_destruction.cpp:56
         new("tf_rd_points_per_approach", "5", Replicated: true, Cheat: false), // tf_logic_robot_destruction.cpp:57
         new("tf_rd_min_points_to_steal", "25", Replicated: true, Cheat: false), // tf_logic_robot_destruction.cpp:58

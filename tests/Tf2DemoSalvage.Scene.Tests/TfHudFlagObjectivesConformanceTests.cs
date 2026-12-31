@@ -233,6 +233,13 @@ public sealed class TfHudFlagObjectivesConformanceTests
     public void Conditions_InMannVsMachine_AreTheBombs(int flags, string conditions) =>
         string.Join(' ', TfHudFlagObjectives.Conditions(flags, false, mannVsMachine: true)!).ShouldBe(conditions);
 
+    /// <remarks>`ApplySchemeSettings` (:401-468): the score boxes are hidden by `if_specialdelivery` (B1354).</remarks>
+    [TestCase(0, "if_no_flags if_specialdelivery")]
+    [TestCase(1, "if_hybrid_single if_specialdelivery")]
+    [TestCase(2, "if_hybrid_single if_specialdelivery")]
+    public void Conditions_InSpecialDelivery_AreItsOwn(int flags, string conditions) =>
+        string.Join(' ', TfHudFlagObjectives.Conditions(flags, false, specialDelivery: true)!).ShouldBe(conditions);
+
     /// <summary>In Mann vs. Machine the compass is gray, and near the hatch, while carried, gray and red by turns of a fifth of a second (:88-117).</summary>
     [Test]
     public void OnTick_TheBombNearTheHatch_FlashesWhileItIsCarried()

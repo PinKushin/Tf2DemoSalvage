@@ -1366,6 +1366,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Screen?.Think(this, entity, curtime);
             entity.Boss?.Think(this, entity, curtime, frameTime);
             entity.RobotLogic?.Think(this, entity, curtime);
+            entity.PasstimeLogic?.Think(this, resolve ?? (static _ => null));
 
             // `C_Func_Dust::ClientThink`, always from its creation (`c_func_dust.cpp:164`, `:180-202`).
             entity.Dust?.Think(this, frameTime);

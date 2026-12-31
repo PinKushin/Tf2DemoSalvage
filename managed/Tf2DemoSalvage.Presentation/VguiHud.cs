@@ -141,7 +141,7 @@ public sealed class VguiHud
 
         // A viewport panel too, last for its `MoveToFront` as it opens (tf_hud_arena_winpanel.cpp:400).
         ArenaWinPanel = new TfArenaWinPanel(Viewport);
-        MannVsMachineStatus.SpectatorGui = SpectatorGui;
+        MannVsMachineStatus.SpectatorGui = DeathNotice.SpectatorGui = SpectatorGui;
     }
 
     /// <summary>`CTFHudMannVsMachineStatus` (B1235).</summary>

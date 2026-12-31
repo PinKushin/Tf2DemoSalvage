@@ -90,6 +90,15 @@ public sealed class TfHudObjectiveStatus : VguiEditablePanel, IHudElement
         && rules.HudType != HudTypeCp
         && !rules.PlayingHybridCtfCp;
 
+    /// <summary>Whether a track per team shows on a payload map (:281-291): several trains, but none "while players are fighting in Helltower's hell".</summary>
+    /// <param name="rules">The game rules.</param>
+    /// <returns>Whether they do.</returns>
+    public static bool TracksVisible(Core.Scene.SceneGameRules rules) =>
+        rules.MultipleTrains && !(rules.HalloweenScenario == ScenarioHightower && rules.PlayersInHell);
+
+    /// <summary>`HALLOWEEN_SCENARIO_HIGHTOWER`.</summary>
+    private const int ScenarioHightower = 4;
+
     /// <summary>`m_pControlPointProgressBar`.</summary>
     public TfControlPointProgressBar ProgressBar { get; }
 
@@ -163,11 +172,11 @@ public sealed class TfHudObjectiveStatus : VguiEditablePanel, IHudElement
             Passtime.Visible = state.Rules.HudType != HudTypeTraining && state.Rules.GameType == GameTypePasstime;
             Training.Visible = state.Rules.HudType == HudTypeTraining || state.Rules.TrainingHudVisible;
 
-            // :286-325: one track, or one per team with several trains (Helltower's hell aside).
+            // :286-325: one track, or one per team with several trains.
             bool escort = EscortVisible(state.Rules);
 
             Escort.Visible = escort && !state.Rules.MultipleTrains;
-            MultipleEscort.Visible = escort && state.Rules.MultipleTrains;
+            MultipleEscort.Visible = escort && TracksVisible(state.Rules);
         }
 
         if (Escort.Visible)

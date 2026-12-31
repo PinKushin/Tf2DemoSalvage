@@ -321,6 +321,7 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
 
     private int _validFlags = -1;
     private bool _playingHybrid;
+    private bool _specialDelivery;
     private bool _mannVsMachine;
     private (int? Blue, int? Red, int CapsPerRound) _scores = (null, null, -1);
     private string? _specImageName;
@@ -363,15 +364,18 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
     /// <param name="flags">0, 1 or 2 — one when both point at the same flag.</param>
     /// <param name="hybrid">`IsPlayingHybrid_CTF_CP()`.</param>
     /// <param name="mannVsMachine">`IsMannVsMachineMode()`.</param>
+    /// <param name="specialDelivery">`IsPlayingSpecialDeliveryMode()`.</param>
     /// <returns>The conditions, or null for none.</returns>
-    public static string[]? Conditions(int flags, bool hybrid, bool mannVsMachine = false)
+    public static string[]? Conditions(int flags, bool hybrid, bool mannVsMachine = false, bool specialDelivery = false)
     {
+        const string SpecialDelivery = "if_specialdelivery";
+
         if (flags == 0)
         {
-            return ["if_no_flags"];
+            return specialDelivery ? ["if_no_flags", SpecialDelivery] : ["if_no_flags"];
         }
 
-        if (!hybrid && !mannVsMachine && flags != 1)
+        if (!hybrid && !mannVsMachine && !specialDelivery && flags != 1)
         {
             return null;
         }
@@ -383,11 +387,16 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
             conditions.Add("if_hybrid");
         }
 
-        conditions.Add(flags == 1 ? "if_hybrid_single" : "if_hybrid_double");
+        conditions.Add(flags == 1 || specialDelivery ? "if_hybrid_single" : "if_hybrid_double");
 
         if (mannVsMachine)
         {
             conditions.Add("if_mvm");
+        }
+
+        if (specialDelivery)
+        {
+            conditions.Add(SpecialDelivery);
         }
 
         return [.. conditions];
@@ -483,7 +492,8 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
             flags = 1;
         }
 
-        LoadControlSettings("resource/UI/HudObjectiveFlagPanel.res", context, Conditions(flags, _playingHybrid, HudViewport.Of(this)?.State.Rules.MannVsMachine is true));
+        LoadControlSettings("resource/UI/HudObjectiveFlagPanel.res", context, Conditions(
+            flags, _playingHybrid, HudViewport.Of(this)?.State.Rules.MannVsMachine is true, HudViewport.Of(this)?.State.Rules.PlayingSpecialDelivery is true));
 
         FindChildByName("OutlineImage")?.SetAlpha(0f);
         _scores = (null, null, -1);
@@ -533,8 +543,10 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
         }
 
         // Mann vs. Machine too, *ours*: the engine reads it at a scheme pass alone, and its HUD does not go from one demo to the next.
-        if (state.Rules.Present && (_playingHybrid != state.Rules.PlayingHybridCtfCp || _mannVsMachine != state.Rules.MannVsMachine))
+        if (state.Rules.Present && (_playingHybrid != state.Rules.PlayingHybridCtfCp || _mannVsMachine != state.Rules.MannVsMachine ||
+            _specialDelivery != state.Rules.PlayingSpecialDelivery))
         {
+            _specialDelivery = state.Rules.PlayingSpecialDelivery;
             _playingHybrid = state.Rules.PlayingHybridCtfCp;
             _mannVsMachine = state.Rules.MannVsMachine;
             InvalidateLayout(reloadScheme: true);
@@ -655,7 +667,7 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
     /// <summary>:636-667: flag captures against `tf_flag_caps_per_round`, else the straight score.</summary>
     private void UpdateScores(HudState state)
     {
-        if (state.Rules.PlayingHybridCtfCp || state.Rules.MannVsMachine)
+        if (state.Rules.PlayingHybridCtfCp || state.Rules.PlayingSpecialDelivery || state.Rules.MannVsMachine)
         {
             return;
         }

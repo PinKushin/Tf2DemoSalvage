@@ -257,6 +257,33 @@ public sealed class ImpactRenderables
         }
     }
 
+    /// <summary>The ring over a dropped flag, a renderable of its own (B1351).</summary>
+    /// <param name="flag">The flag it hangs over.</param>
+    /// <param name="roundState">`State_Get()`; null for no game rules.</param>
+    /// <param name="at">The ring's origin.</param>
+    /// <param name="right">The view's right.</param>
+    /// <param name="up">The view's up.</param>
+    /// <param name="seconds">`gpGlobals->curtime`.</param>
+    /// <param name="conVars">The watcher's console variables, or null for their defaults.</param>
+    /// <param name="sees">Whether the view collates a box; null collates every one.</param>
+    /// <param name="placeOf">The view's place for a collated box; null places none.</param>
+    public void Add(
+        in SceneFlag flag,
+        int? roundState,
+        Vector3 at,
+        Vector3 right,
+        Vector3 up,
+        float seconds,
+        Func<string, string?>? conVars,
+        Func<(Vector3 Min, Vector3 Max), bool>? sees,
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+    {
+        if (FlagReturnRing.Draws(flag, roundState, right) && Collates(FlagReturnRing.BoxOf(at), at, sees, placeOf))
+        {
+            FlagReturnRing.Build(flag, at, right, up, seconds, FlagReturnRing.SizeOf(conVars), _cornersFor);
+        }
+    }
+
     /// <summary>A dispenser's gauge, a renderable of its own (B1315).</summary>
     /// <param name="screen">The screen.</param>
     /// <param name="place">Its attachment, posed.</param>

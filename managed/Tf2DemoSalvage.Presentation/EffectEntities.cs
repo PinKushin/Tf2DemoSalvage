@@ -944,9 +944,9 @@ public sealed class EffectEntities
     }
 
     /// <summary>Where an entity stands that is not drawn: its `GetAbsOrigin()` and `GetAbsAngles()`.</summary>
-    private static ScenePose Held(ClientEntity named)
+    private ScenePose Held(ClientEntity named)
     {
-        (float x, float y, float z) = named.AbsOrigin;
+        (float x, float y, float z) = HeldPlace.OriginOf(_models, named);
         (float pitch, float yaw, float roll) = named.AbsAngles;
 
         return new ScenePose { X = x, Y = y, Z = z, Pitch = pitch, Yaw = yaw, Roll = roll };

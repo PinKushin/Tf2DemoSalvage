@@ -259,7 +259,8 @@ a coverage grid behind it: 153 cells, 5.1% of `cp_process_final`, covered only b
 None of them was it. The answer is `prop_static`.
 
 Invisible displacement is collision-only geometry laid over ground the mapper wants smooth to walk
-on; the engine never draws it, so skipping it is right. What a player actually sees standing there
+on, with a texture that is clear all over. It was skipped by name until 2026-12-31, and with it every overlay a mapper had
+laid on one (B1352): signs and stains on 20 of TF2's own maps. What a player actually sees standing there
 is a **model placed on top of it**. Skip the tool material, never read the props, and the hole is
 exactly prop-shaped.
 

@@ -317,6 +317,46 @@ public sealed class ImpactParticlesTests
         drawn.ShouldBe(shown ? expected : []);
     }
 
+    /// <summary>The ring over a dropped flag through a frame's own path (B1351): where its own entity is, of the flag that owns it, by the host's time.</summary>
+    [Test]
+    public void WithOver_AMapWithADroppedFlag_DrawsItsRing()
+    {
+        DemoMoments played = Timeline(
+            [
+                new(
+                    50,
+                    SceneFlags.FlagClass,
+                    new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                    {
+                        ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(3),
+                        ["DT_CaptureFlag.m_flResetTime"] = PropertyValue.FromFloat(60f),
+                        ["DT_CaptureFlag.m_flMaxResetTime"] = PropertyValue.FromFloat(60f),
+                    }),
+                new(
+                    51,
+                    "CCaptureFlagReturnIcon",
+                    new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                    {
+                        ["DT_CaptureFlagReturnIcon.m_vecOrigin"] = PropertyValue.FromVector(500f, 0f, 64f),
+                        ["DT_BaseEntity.m_hOwnerEntity"] = PropertyValue.FromInt(50 | (50 << 11)),
+                    }),
+            ],
+            [],
+            Effect(600, "CTETFBlood"));
+        (ImpactParticles impacts, _) = Presenter();
+        ImpactMap map = new Map().Data();
+        DemoHost host = new Hosted.Walk(Hosted.DemoOf(played)!).To(400);
+        ImpactFrame frame = Frame(played, 400) with { Host = host };
+
+        impacts.StepOver(frame, map);
+        List<DetailSpriteVertex> drawn = Quads(impacts.WithOver([], frame, map));
+
+        host.CurTime.ShouldBeLessThan(7.5f, "the control: the first eighth is not over");
+        drawn.Count.ShouldBe(6 + (8 * 3));
+        drawn.Select(static corner => (corner.Red, corner.Blue)).Distinct().ShouldBe([(0f, 1f)]);
+        drawn.ShouldAllBe(static corner => Math.Abs(corner.X - 500f) <= 20f && Math.Abs(corner.Z - 64f) <= 20f);
+    }
+
     /// <summary>The map is asked for a jet's light once, again when the jet samples again, and again with another map.</summary>
     [Test]
     public void LightOf_AJet_IsAskedOnceForWhatItSampled()

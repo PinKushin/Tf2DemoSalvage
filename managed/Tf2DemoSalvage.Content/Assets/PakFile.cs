@@ -457,8 +457,12 @@ public sealed class PakFile
         return -1;
     }
 
+    /// <remarks>
+    /// An open's `V_RemoveDotSlashes` too, as <see cref="GameArchives"/> has it: a panel asks for `vgui/../hud/x` (B1350). Asked first whether there is a `..` at
+    /// all, for a map load looks up thousands.
+    /// </remarks>
     private static string Normalise(string path) =>
-        path.Replace('\\', '/').Trim('/').ToUpperInvariant();
+        ((path.Contains("..", StringComparison.Ordinal) ? GameArchives.RemoveDotSlashes(path) : null) ?? path).Replace('\\', '/').Trim('/').ToUpperInvariant();
 
     private readonly record struct PakEntry(
         ushort Method, uint LocalHeader, uint Compressed, uint Uncompressed);

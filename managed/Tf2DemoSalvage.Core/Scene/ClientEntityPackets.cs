@@ -244,6 +244,8 @@ public sealed class ClientEntityPackets(
 
                 entity.Robot = ClientRobot.For(state.ClassName);
                 entity.RobotLogic = ClientRobotLogic.For(state.ClassName);
+                entity.PasstimeLogic = ClientPasstimeLogic.For(state.ClassName);
+                entity.IsFlagReturnIcon = string.Equals(state.ClassName, "CCaptureFlagReturnIcon", StringComparison.Ordinal);
                 entity.Sentry = state.ClassName == SceneBuilding.SentrygunClass ? new ClientSentry() : null;
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
@@ -563,6 +565,8 @@ public sealed class ClientEntityPackets(
         entity.Boss?.Receive(state);
         entity.Robot?.Receive(state);
         entity.RobotLogic?.Receive(state);
+        entity.PasstimeLogic?.Receive(state, table);
+        entity.BallCarrier = state.ClassName == "CPasstimeBall" ? state.Integer("DT_PasstimeBall.m_hCarrier") : null;
 
         if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {

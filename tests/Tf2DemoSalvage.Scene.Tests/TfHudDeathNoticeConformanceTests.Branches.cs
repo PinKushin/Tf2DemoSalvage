@@ -822,10 +822,10 @@ public sealed partial class TfHudDeathNoticeConformanceTests
         feed.Paint(surface, Context(surface, Files(), Font));
 
         surface.Calls.ShouldContain("color 46 43 42 220");
-        surface.Calls.Single(call => call.StartsWith("polygon ", System.StringComparison.Ordinal)).Split(' ')[1].ShouldBe("224,20");
-        surface.Glyphs.ShouldContain("S@234,18");
-        surface.SubRects.ShouldContain(rect => rect.StartsWith("294 17 336 31", System.StringComparison.Ordinal));
-        surface.Glyphs.ShouldContain("P@340,18");
+        surface.Calls.Single(call => call.StartsWith("polygon ", System.StringComparison.Ordinal)).Split(' ')[1].ShouldBe("224,6");
+        surface.Glyphs.ShouldContain("S@234,4");
+        surface.SubRects.ShouldContain(rect => rect.StartsWith("294 3 336 17", System.StringComparison.Ordinal));
+        surface.Glyphs.ShouldContain("P@340,4");
         surface.Runs.ShouldBe([("Scout", "153 204 255 255"), ("Pyro", "255 64 64 255")]);
     }
 
@@ -843,9 +843,9 @@ public sealed partial class TfHudDeathNoticeConformanceTests
         feed.Paint(surface, Context(surface, Files(), Font));
 
         surface.Calls.ShouldContain("color 245 229 196 200");
-        surface.SubRects.ShouldContain(rect => rect.StartsWith("62 17 76 31", System.StringComparison.Ordinal));
-        surface.Glyphs.ShouldContain("f@170,18");
-        surface.Glyphs.ShouldContain("R@80,18");
+        surface.SubRects.ShouldContain(rect => rect.StartsWith("62 3 76 17", System.StringComparison.Ordinal));
+        surface.Glyphs.ShouldContain("f@170,4");
+        surface.Glyphs.ShouldContain("R@80,4");
         surface.Runs.ShouldBe([("fell to a clumsy, painful death", "65 65 65 255"), ("Recorder", "255 64 64 255")]);
     }
 
@@ -865,15 +865,15 @@ public sealed partial class TfHudDeathNoticeConformanceTests
 
         // Runes 32 × 14/32 = 14; "Pyro" 50; "ks3" 30 − 10 = 20; streak 14; weapon 46; "Scout" 60; "end" 40; margins 20.
         // Total 14 + 50 + 20 + 14 + 46 + 60 + 14 + 40 + 20 = 278, from 600 − 278 = 322.
-        surface.SubRects.Take(1).Single().ShouldStartWith("332 17 346 31");
-        surface.Glyphs.ShouldContain("P@356,18");
-        surface.Glyphs.ShouldContain("k@416,18");
-        surface.SubRects[1].ShouldStartWith("436 17 450 31");
-        surface.SubRects[2].ShouldStartWith("460 17 502 31");
-        surface.SubRects[3].ShouldStartWith("460 17 502 31");
-        surface.Glyphs.ShouldContain("S@506,18");
-        surface.SubRects[4].ShouldStartWith("566 17 580 31");
-        surface.Glyphs.ShouldContain("e@590,18");
+        surface.SubRects.Take(1).Single().ShouldStartWith("332 3 346 17");
+        surface.Glyphs.ShouldContain("P@356,4");
+        surface.Glyphs.ShouldContain("k@416,4");
+        surface.SubRects[1].ShouldStartWith("436 3 450 17");
+        surface.SubRects[2].ShouldStartWith("460 3 502 17");
+        surface.SubRects[3].ShouldStartWith("460 3 502 17");
+        surface.Glyphs.ShouldContain("S@506,4");
+        surface.SubRects[4].ShouldStartWith("566 3 580 17");
+        surface.Glyphs.ShouldContain("e@590,4");
     }
 
     [TestCase(3, "112 176 74 255")]
@@ -932,9 +932,9 @@ public sealed partial class TfHudDeathNoticeConformanceTests
         feed.HandleGameEvent(Kill(13, 14));
         feed.Paint(surface, Context(surface, Files(), Font));
 
-        // The second line is LineHeight + LineSpacing = 20 below: y 36, text at 38.
-        surface.Glyphs.ShouldContain("S@10,18");
-        surface.Glyphs.ShouldContain("M@10,38");
+        // The second line is LineHeight + LineSpacing = 20 below: y 22, text at 24.
+        surface.Glyphs.ShouldContain("S@10,4");
+        surface.Glyphs.ShouldContain("M@10,24");
     }
 
     private static PlayerConditions Carrying(int condition)

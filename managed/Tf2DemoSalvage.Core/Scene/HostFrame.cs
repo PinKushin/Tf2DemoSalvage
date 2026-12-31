@@ -190,6 +190,9 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// <summary>`IsPlayingHybrid_CTF_CP()`: `m_bPlayingHybrid_CTF_CP`.</summary>
     public bool PlayingHybridCtfCp { get; init; }
 
+    /// <summary>`IsPlayingSpecialDeliveryMode()`: `m_bPlayingSpecialDeliveryMode`, of `sd_doomsday`.</summary>
+    public bool PlayingSpecialDelivery { get; init; }
+
     /// <summary>`GetCurrentMatchGroup()`: `m_nMatchGroupType` (tf_gamerules.cpp:1536), `k_eTFMatchGroup_Invalid` (-1) unsent.</summary>
     public int MatchGroup { get; init; } = -1;
 

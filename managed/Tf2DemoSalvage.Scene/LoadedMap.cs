@@ -76,6 +76,9 @@ public sealed class LoadedMap
     /// <summary>Every lump the map carries.</summary>
     public MapLevel Level { get; }
 
+    /// <summary>The files packed into the map, which its panels and their pictures are among (B1350).</summary>
+    public PakFile Pak { get; private init; } = PakFile.Read(ReadOnlyMemory<byte>.Empty);
+
     /// <summary>The textures and baked lighting, or null when the content would not load.</summary>
     public MapAssets? Assets { get; }
 
@@ -147,7 +150,8 @@ public sealed class LoadedMap
     }
 
     /// <summary>The materials the client's own quads draw with on any level: the impact effects' and a dispenser's gauge (B1315).</summary>
-    internal static IReadOnlyList<string> EffectMaterials { get; } = [.. ImpactEffects.Materials, .. VguiScreenDraw.Materials];
+    internal static IReadOnlyList<string> EffectMaterials { get; } =
+        [.. ImpactEffects.Materials, .. VguiScreenDraw.Materials, .. PasstimeReticles.Materials, .. FlagReturnRing.Materials];
 
     /// <summary>
     /// **The particle systems this demo precaches** (B415, B905), whose materials a map load resolves. Definitions for all
@@ -209,6 +213,7 @@ public sealed class LoadedMap
                 .. ClientDispenser.Systems,
                 .. ClientSentry.Systems,
                 .. ClientBoss.Systems,
+                ClientPasstimeLogic.Beam,
                 .. HitEffects.Systems,
 
                 // And what the models of a match list for themselves (B1026).
@@ -285,7 +290,8 @@ public sealed class LoadedMap
         assetLog.LogInformation("{Message}", $"{level.StaticProps.Count.ToString(CultureInfo.InvariantCulture)} solid static props for traces");
 
         // The pakfile ahead of the archives, as the material system finds a material (B683: each one's reflectivity).
-        Func<string, byte[]?> levelFile = PakFile.ReadFrom(bytes).AheadOf(game.Archives.Read);
+        PakFile pak = PakFile.ReadFrom(bytes);
+        Func<string, byte[]?> levelFile = pak.AheadOf(game.Archives.Read);
         LevelLighting lighting = LevelLighting.From(level, renderLog, levelFile);
         ColorTables colorTables = new(level.Entities, levelFile, assetLog);
 
@@ -452,6 +458,7 @@ public sealed class LoadedMap
             return new LoadedMap(outline, level, assets, lighting, game, null)
             {
                 Shots = shots with { Bodies = new HostBodies(assets.Geometry) },
+                Pak = pak,
                 ColorTables = colorTables,
                 ImpactDecals = impactDecals,
                 LightSamples = lightSamples,
@@ -470,6 +477,7 @@ public sealed class LoadedMap
                 "Map content unavailable: " + failure.Message)
             {
                 Shots = shots,
+                Pak = pak,
                 ColorTables = colorTables,
                 ImpactDecals = impactDecals,
                 LightSamples = lightSamples,

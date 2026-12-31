@@ -18,7 +18,14 @@ public readonly record struct ScenePasstimeGoal(int EntityIndex, int Team, bool 
 /// <param name="TargetedForPass">`m_bIsTargetedForPasstimePass`.</param>
 /// <param name="HasBall">`m_bHasPasstimeBall`.</param>
 /// <param name="Eye">`EyePosition()`: the origin plus `m_vecViewOffset`.</param>
-public readonly record struct ScenePasstimePlayer(int EntityIndex, float AskForBallTime, bool TargetedForPass, bool HasBall, (float X, float Y, float Z) Eye);
+public readonly record struct ScenePasstimePlayer(int EntityIndex, float AskForBallTime, bool TargetedForPass, bool HasBall, (float X, float Y, float Z) Eye)
+{
+    /// <summary>`m_hPasstimePassTarget`'s player, or 0.</summary>
+    public int PassTarget { get; init; }
+
+    /// <summary>`m_eThrowState` of the ball gun in his hands; null for any other weapon.</summary>
+    public int? ThrowState { get; init; }
+}
 
 /// <summary>`CTFPasstimeLogic` and its `CPasstimeBall` (`DT_TFPasstimeLogic`, `DT_PasstimeBall`), as the Pass Time HUD reads them.</summary>
 /// <param name="TrackPoints">`m_trackPoints`: the sixteen points of the progress track, zero past its end.</param>
@@ -194,7 +201,13 @@ public sealed record ScenePasstime(
                 player.Number("DT_TFPlayerShared.m_askForBallTime") ?? 0f,
                 player.Integer("DT_TFPlayerShared.m_bIsTargetedForPasstimePass") is > 0,
                 player.Integer("DT_TFPlayerShared.m_bHasPasstimeBall") is > 0,
-                (origin.X + offset.X, origin.Y + offset.Y, origin.Z + offset.Z)));
+                (origin.X + offset.X, origin.Y + offset.Y, origin.Z + offset.Z))
+            {
+                PassTarget = entities.Resolve(player.Integer("DT_TFPlayerShared.m_hPasstimePassTarget")) ?? 0,
+                ThrowState = entities.Resolve(player.ActiveWeaponHandle()) is { } held && entities.TryGet(held, out EntityState? gun)
+                    ? gun.Integer("DT_PasstimeGun.m_eThrowState")
+                    : null,
+            });
         }
 
         int carrier = Player(entities, ballState, "DT_PasstimeBall.m_hCarrier");

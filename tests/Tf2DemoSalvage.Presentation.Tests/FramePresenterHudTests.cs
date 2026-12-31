@@ -37,6 +37,31 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 [Parallelizable(ParallelScope.Self)]
 public sealed class FramePresenterHudTests
 {
+    /// <summary>
+    /// A map's packed layout stands before the install's, as player destruction's panel is only in its map (B1350); a scheme or the HUD's own layout, read before
+    /// any map is there, is the install's though a map packs one.
+    /// </summary>
+    [TestCase("resource/UI/WatergateHud.res", "map")]
+    [TestCase("resource\\ui\\watergatehud.res", "map")]
+    [TestCase("resource/UI/Other.res", "game")]
+    [TestCase("resource/ClientScheme.res", "game")]
+    [TestCase("scripts/HudLayout.res", "game")]
+    public void HudFile_OneTheMapPacks_IsTheMapsForAPanelsLayoutAlone(string path, string from)
+    {
+        using System.IO.MemoryStream packed = new();
+
+        using (System.IO.Compression.ZipArchive zip = new(packed, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (string name in (string[])["resource/ui/watergatehud.res", "resource/clientscheme.res", "scripts/hudlayout.res"])
+            {
+                using System.IO.Stream entry = zip.CreateEntry(name, System.IO.Compression.CompressionLevel.NoCompression).Open();
+                entry.Write("map"u8);
+            }
+        }
+
+        Encoding.UTF8.GetString(FramePresenter.HudFile(path, PakFile.Read(packed.ToArray()), static _ => [.. "game"u8])!).ShouldBe(from);
+    }
+
     private static readonly DemoMoments Timeline = Hosted.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
         [],

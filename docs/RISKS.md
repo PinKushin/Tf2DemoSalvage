@@ -2304,7 +2304,9 @@ lerps between the two textures.
 **Not blocking**, and the failure is honest — a dirt-coloured field is visibly wrong rather than
 subtly wrong, which is the right kind of missing feature to leave in place.
 
-## B40 — tool materials are identified by path, not by a flag — OPEN (accepted)
+## B40 — tool materials are identified by path, not by a flag — FIXED 2026-12-31 by B1352: none is left out now
+
+**Wrong, and kept for that**: the material states `$translucent` and its texture is one texel of alpha 0. It was black here only because the viewer of that day drew nothing translucent.
 
 **Found 2026-08-12.** 518 of `cp_process_final`'s 578 displacement faces are painted with
 `tools/toolsinvisibledisplacement`: collision-only terrain the engine never draws. Drawn here it
@@ -48617,6 +48619,37 @@ does not carry.
 *Seen* beside TF2 on a round of `arena_lumberyard`: three who die at once at the other end of the map are blue in TF2's feed, and here one is blue and two are white; arena's panel had no class for them either. *Read*: `g_PR->GetTeam` (c_playerresource.cpp:172) is the player resource's, which every client is sent whole, where a player's entity comes only once he is near. `HudGameEvent.Team` read the entity, and said so as an interpolation. A SourceTV recording has every player and was right.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
+
+## B1354 — payload race shows one cart's track, and Special Delivery shows scores it has not (2026-12-31) — FIXED (branch `fix/b1347-game-modes`)
+
+*Seen* beside TF2's films of recordings made for it on `plr_hightower` and `sd_doomsday` (`b1347pr1.dem`, `b1347sd1.dem`). **The race**: `HasMultipleTrains()` was asked as `DT_TFGameRules.m_bMultipleTrains`, and the table that declares it is `DT_TeamplayRoundBasedRules` (B442's fault again), so it was false in every race since the panel was written, with one large track, one team's cart, and the wrong words as a race is won. The tests of the panel set the rule by hand. Now also hidden in Helltower's hell (tf_hud_objectivestatus.cpp:281-291). **Special Delivery**: `m_bPlayingSpecialDeliveryMode` was not read, whose `if_specialdelivery` hides the score boxes and "Playing to" (tf_hud_flagstatus.cpp:437-471, :644). **So that no other name is wrong**: `Source_EveryWireName_IsInTodaysSchema` reads each `"DT_x.m_y"` out of the source and asks a live demo's own schema; that one was the only fault. Tests: also `TracksVisible_WithSeveralTrains_ButNotInHelltowersHell`, `Conditions_InSpecialDelivery_AreItsOwn`.
+
+## B1353 — the kill feed hangs 21 pixels too low (2026-12-31) — FIXED (branch `fix/b1347-game-modes`)
+
+*Seen* beside TF2's film at 1280 by 720. The feed began at `YRES(16)`, the base viewport's; TF2's own viewport says `YRES(2)`, and under the spectator's bar while that panel is shown (tf_viewport.cpp:397-412). So it was 14 units low for a player's own recording, and too high while one watches. Every version had it. Tests: `Paint_OneKill_DrawsItsRoundedBackgroundAgainstTheRightEdge`, `Paint_BesideTheSpectatorsPanel_HangsUnderItsBar`.
+
+## B1352 — a sign or a stain laid on invisible terrain is not drawn (2026-12-31) — FIXED (branch `fix/b1347-game-modes`)
+
+*Seen* beside TF2's film on `pd_watergate`: the board in the bar says "FREE BEER!" in chalk, where ours showed the old price sign behind it. The chalk is an overlay on a face of `tools/toolsinvisibledisplacement` alone, and `MapWorld` left that material's faces out by name (B40), so no view reached the face and nothing queued its overlays. It is no material the engine leaves out: it is translucent, and its texture is one texel of alpha 0. *Counted* over the 244 maps of the install: 98 overlays on 20 maps, every one of them wholly on such faces, `pl_patagonia` 24, `cp_holyhell` 14, and arrows, signs and patches on `cp_carrier`, `ctf_crasher`, `koth_shorelight` and others. **Fixed** by taking the exception out. No version had them. Test: `Build_ToolMaterialsWithNoFlag_AreKept`.
+
+## B1351 — a dropped flag has no ring that shows when it goes home (2026-12-31) — FIXED (branch `fix/b1347-game-modes`)
+
+*Seen* beside TF2's film on `pd_watergate`, over a dropped bottle; every capture-the-flag demo lacked it the same. *Read*: `item_teamflag_return_icon` is an entity of the server's that the flag makes as it is dropped (`CreateReturnIcon`, entity_capture_flag.cpp:2408), and its client class draws two materials facing the view: a whole ring dim, and over it what is left of the time, in the flag's team's color or a grey (`:2912-3040`). None in a round that is won or not begun. Nothing of ours named the class. **Fixed**: `FlagReturnRing`, a translucent renderable of its own. Tests: `FlagReturnRingConformanceTests`, `WithOver_AMapWithADroppedFlag_DrawsItsRing`.
+
+## B1350 — the HUD never reads what a map packs for it (2026-12-31) — FIXED (branch `fix/b1347-game-modes`)
+
+*Seen* beside TF2's film on `pd_watergate`: player destruction's panel was not there. Its logic names the layout (`m_iszResFile`, tf_hud_robot_destruction_status.cpp:417), and `resource/ui/watergatehud.res` and the panel's pictures are in the map's own pakfile, which the engine mounts before the game's files and the HUD was never given. **Fixed**: the map's files stand first for `resource/ui/` and for every HUD material (`FramePresenter.HudFile`). The schemes, the HUD's layout, its animations and its icons are read before a map is there, and stay the install's. A panel asks for `vgui/../hud/x`, and the lookup in a pakfile now takes a `..` as an open does (`V_RemoveDotSlashes`). *Left*: a picture that two maps pack under one name stays the first one's until the viewer is started again. Tests: `HudFile_OneTheMapPacks_IsTheMapsForAPanelsLayoutAlone`, `ReadFile_APathWithDots_IsFoundWhereItLeads`.
+
+## B1349 — Pass Time's marks in the world are not there (2026-12-31) — FIXED (branch `fix/b1347-game-modes`)
+
+*Seen* beside TF2's film of a recording made for it (`b1347pt1.dem`): no ring over the ball, no shield over a mate behind a wall, no yellow mark where a throw will land, no beam from the ball to those who run with its carrier, and a ball without its trail. *Read*:
+
+- **The marks** (tf_hud_passtime_reticle.cpp): six kinds, each a quad the client makes for itself; listed with their rules at `PasstimeReticles`.
+- **The beams** (c_tf_passtime_logic.cpp:135-178): `passtime_beam` from the ball to each of the carrier's pack; `ClientPasstimeLogic`.
+- **The trail**: ours was emptied as the ball changed its trail's material with whose it is (tf_passtime_ball.cpp:261-265) and once more as the demo's clock stepped back 0.09 seconds. Only the constructor empties it (SpriteTrail.cpp:118-124).
+- **Where a carried ball is**: it hangs from the carrier's `effect_hand_R` (tf_passtime_ball.cpp:702), undrawn, and what follows it stood at his feet; `HeldPlace`.
+
+*Compared* after it, frame beside frame: ring, shield, landing mark, beam and trail are as TF2's. *Not seen*: the marks at a goal, a pass that is aimed, and a mate who asks for the ball. After a jump a mark's turn about itself is not the playthrough's: it turns only while it is seen. Tests: `PasstimeReticlesConformanceTests`, `ClientPasstimeLogicConformanceTests`, `EntityTrailsConformanceTests`.
 
 ## B1348 — robot destruction's robots do not burn and show no health, and its last seconds are silent (2026-12-31) — FIXED (branch `fix/b1347-game-modes`)
 

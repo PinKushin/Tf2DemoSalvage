@@ -34,9 +34,9 @@ looking camera-side for days. **Pair every completeness count with one format-gu
 
 Black map-view areas were chased through shading and culling explanations before the cause was
 **static props** (`prop_static` in BSP game lump 35, `sprp`), unread entirely.
-`tools/toolsinvisibledisplacement` is collision-only terrain; skipping it is correct, but a prop
-(rock, crate) sits on top of it and was never drawn — skip the tool material, draw the props, the
-hole is prop-shaped.
+`tools/toolsinvisibledisplacement` is terrain with a clear texture, and a prop (rock, crate) sits on
+top of it and was never drawn: the hole is prop-shaped. Skipping that material by name was called
+correct here until B1352: it also dropped every overlay laid on it.
 
 **Why:** a coverage grid built from faces can report "no drawn face here" but not "the missing thing
 was never a face."
