@@ -44,6 +44,48 @@ public readonly record struct SceneControlPoint(
 
     /// <summary>`m_flCPTimerTimes`: when a `CCPTimerLogic` countdown on the point ends, or -1 with none.</summary>
     public float TimerTime { get; init; } = -1f;
+
+    /// <summary>`m_iTeamInZone`: the one team standing on the point.</summary>
+    public int TeamInZone { get; init; }
+
+    /// <summary>`m_bCPCapRateScalesWithPlayers`.</summary>
+    public bool ScalesWithPlayers { get; init; } = true;
+
+    /// <summary>`m_iWarnOnCap`: 0 warns as a capture begins, 1 while the last point is taken, 2 never (shareddefs.h:900-902).</summary>
+    public int WarnLevel { get; init; }
+
+    /// <summary>`m_iszWarnSound`, which the last point's warning plays.</summary>
+    public string? WarnSound { get; init; }
+
+    /// <summary>`m_flCapTimeLeft`: what is left of a capture in seconds, which the client counts down itself between the server's updates (B1336).</summary>
+    public float CapTimeLeft { get; init; }
+
+    /// <summary>`m_flCapLastThinkTime`.</summary>
+    public float CapLastThink { get; init; }
+
+    /// <summary>`m_bWarnedOnFinalCap`.</summary>
+    public bool WarnedOnFinalCap { get; init; }
+
+    /// <summary>`m_flLastCapWarningTime`.</summary>
+    public float LastCapWarning { get; init; }
+
+    /// <summary>`GetCPCapPercentage` (c_team_objectiveresource.cpp:263).</summary>
+    public float CapPercent
+    {
+        get
+        {
+            float length = CapTime[CappingTeam];
+
+            if (length <= 0f)
+            {
+                return 0f;
+            }
+
+            float elapsed = length - CapTimeLeft;
+
+            return elapsed > length ? 1f : elapsed / length;
+        }
+    }
 }
 
 /// <summary>The pulse `CControlPointIcon` starts, kept with the point so a seek lands on what playing accumulated.</summary>
@@ -137,7 +179,22 @@ public sealed record SceneObjectives(
     /// <summary>The string table `g_pStringTableMaterials` finds (cdll_client_int.cpp).</summary>
     public const string MaterialsTable = "Materials";
 
+    /// <summary>`GR_STATE_STALEMATE` (teamplayroundbased_gamerules.h:69).</summary>
+    public const int RoundStateStalemate = 7;
+
     private const string Table = "DT_BaseTeamObjectiveResource.";
+    private const int TeamRed = 2;
+
+    // `CP_WARN_NORMAL` and `CP_WARN_FINALCAP` (shareddefs.h:900-901).
+    private const int WarnNormal = 0;
+    private const int WarnFinalCap = 1;
+
+    private static readonly Dictionary<int, string> NoNames = [];
+
+    // `RESOURCE_THINK_TIME` (c_team_objectiveresource.cpp:16), and `mp_capdeteriorate_time`, which is for Valve's own builds
+    // (`FCVAR_DEVELOPMENTONLY`, teamplayroundbased_gamerules.cpp:201), so no server sets it either.
+    private const float ThinkTime = 0.1f;
+    private const float DeteriorateTime = 90f;
 
     /// <summary>`m_flCustomPositionX`: the icons' left as a share of the screen, or -1 for centred.</summary>
     public float CustomPositionX { get; init; } = -1f;
@@ -157,10 +214,97 @@ public sealed record SceneObjectives(
     /// </summary>
     public int UpdateCapHudParity { get; init; }
 
+    /// <summary>`SetNextClientThink`'s time while a capture has time left. The engine thinks on without one, to no effect, so here it stops until there is one.</summary>
+    public float? NextThink { get; init; }
+
+    /// <summary>
+    /// The sound of every warning of a capture the client has given the local player, in order: heard as they are added (B1337). A copy at each one,
+    /// of which a match has a few hundred at most.
+    /// </summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>`CTFGameRules::TeamMayCapturePoint` (tf_gamerules.cpp:16769). `tf_caplinear` is on, its default.</summary>
+    /// <param name="rules">The game rules.</param>
+    /// <param name="roundState">`State_Get()`.</param>
+    /// <param name="now">`gpGlobals->curtime`.</param>
+    /// <param name="team">The team.</param>
+    /// <param name="index">The point.</param>
+    /// <returns>Whether the team may capture it.</returns>
+    public bool TeamMayCapturePoint(SceneGameRules rules, int? roundState, float now, int team, int index)
+    {
+        SceneControlPoint point = Points[index];
+        int previous = team == TeamRed ? point.PreviousRed : point.PreviousBlue;
+        int needed = UnpackPrevious(previous, 0);
+
+        // "Points set to require themselves are always cappable."
+        if (needed == index)
+        {
+            return true;
+        }
+
+        if ((rules.Koth && rules.WaitingForPlayers) || point.Locked)
+        {
+            return false;
+        }
+
+        if (needed == -1)
+        {
+            // The client allows it five seconds early (:16796).
+            if (rules.GameType == SceneGameRules.GameTypeArena)
+            {
+                return rules.CapturePointEnableTime - 5f <= now && roundState == RoundStateStalemate;
+            }
+
+            // "No custom previous point, team must own all previous points."
+            return PlayingMiniRounds || Math.Abs(FarthestOwned(team) - index) <= 1;
+        }
+
+        for (int slot = 0; slot < MaxPreviousPoints; slot++)
+        {
+            int required = UnpackPrevious(previous, slot);
+
+            if (required >= 0 && required < Points.Count && Points[required].Owner != team)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>`GetFarthestOwnedControlPoint( iTeam, false )` (tf_gamerules.cpp).</summary>
+    private int FarthestOwned(int team)
+    {
+        int ownedEnd = team == TeamRed ? BaseRed : BaseBlue;
+
+        if (ownedEnd < 0 || ownedEnd >= Points.Count)
+        {
+            return -1;
+        }
+
+        int walk = ownedEnd != 0 ? -1 : 1;
+        int enemyEnd = ownedEnd != 0 ? 0 : Points.Count - 1;
+        int farthest = ownedEnd;
+
+        for (int point = ownedEnd; point != enemyEnd; point += walk)
+        {
+            if (Points[point].Owner != team)
+            {
+                break;
+            }
+
+            farthest = point;
+        }
+
+        return farthest;
+    }
+
     /// <inheritdoc/>
     public bool Equals(SceneObjectives? other) =>
         other is not null
         && UpdateCapHudParity == other.UpdateCapHudParity
+        && NextThink.Equals(other.NextThink)
+        && Warnings.Count == other.Warnings.Count
         && PlayingMiniRounds == other.PlayingMiniRounds
         && BaseRed == other.BaseRed
         && BaseBlue == other.BaseBlue
@@ -195,8 +339,11 @@ public sealed record SceneObjectives(
     /// <param name="materials">The `Materials` string table.</param>
     /// <param name="now">`gpGlobals->curtime`.</param>
     /// <param name="localTeam">The local player's team, which a pulse starting now fixes its delay by; null with no local player.</param>
+    /// <param name="rules">The game rules, by which a capture nobody stands on goes back.</param>
+    /// <param name="roundState">`State_Get()`.</param>
     /// <returns>The objectives, or null with no resource.</returns>
-    internal static SceneObjectives? Read(EntityState? resource, SceneObjectives? last, NameTable materials, float now, int? localTeam)
+    internal static SceneObjectives? Read(
+        EntityState? resource, SceneObjectives? last, NameTable materials, float now, int? localTeam, SceneGameRules rules = default, int? roundState = null)
     {
         if (resource is null)
         {
@@ -205,6 +352,8 @@ public sealed record SceneObjectives(
 
         int count = Math.Clamp(resource.Integer(Table + "m_iNumControlPoints") ?? 0, 0, MaxControlPoints);
         SceneControlPoint[] points = new SceneControlPoint[count];
+        IReadOnlyList<string> warnings = last?.Warnings ?? [];
+        float? nextThink = last?.NextThink;
 
         for (int index = 0; index < count; index++)
         {
@@ -237,11 +386,27 @@ public sealed record SceneObjectives(
             SceneControlPoint? before = last is not null && index < last.Points.Count ? last.Points[index] : null;
             CapPulse pulse = before?.Pulse ?? default;
 
-            points[index] = read with
+            read = read with
             {
                 TimerTime = resource.Number(ArrayKey.TimerTimes[index]) ?? -1f,
                 Pulse = pulse.Next(read.CappingTeam, read.Owner, read.CappingTeam != (before?.CappingTeam ?? 0), now, localTeam),
+                TeamInZone = resource.Integer(ArrayKey.TeamInZone[index]) ?? 0,
+                ScalesWithPlayers = resource.Integer(ArrayKey.ScalesWithPlayers[index]) is not 0,
+                WarnLevel = resource.Integer(ArrayKey.WarnOnCap[index]) ?? 0,
+                WarnSound = resource.TextElement(Table + "m_iszWarnSound", index),
             };
+
+            if (read.CappingTeam != (before?.CappingTeam ?? 0))
+            {
+                nextThink = now + ThinkTime;
+
+                if (before is { } was && WarnsOfStart(was, read, localTeam))
+                {
+                    warnings = [.. warnings, was.Owner != 0 ? "Announcer.ControlPointContested" : "Announcer.ControlPointContested_Neutral"];
+                }
+            }
+
+            points[index] = Received(read, before, now);
         }
 
         string layout = resource.Text(Table + "m_pszCapLayoutInHUD") ?? string.Empty;
@@ -265,8 +430,26 @@ public sealed record SceneObjectives(
         float customY = resource.Number(Table + "m_flCustomPositionY") ?? -1f;
         int parity = resource.Integer(Table + "m_iUpdateCapHudParity") ?? 0;
 
+        if (now >= nextThink)
+        {
+            // The rules ask of the points as this think finds them; it changes no owner.
+            SceneObjectives asked = new(points, layout, NoNames, miniRounds, baseRed, baseBlue);
+
+            for (int index = 0; index < count; index++)
+            {
+                points[index] = asked.Think(index, now, localTeam, rules, roundState, ref warnings);
+            }
+
+            nextThink = now + ThinkTime;
+        }
+
+        // The engine thinks on for good (:463); a share the server sends to a capture that was wiped has to be counted too.
+        nextThink = Array.TrueForAll(points, static point => point.CapTimeLeft == 0f) ? null : nextThink ?? (now + ThinkTime);
+
         // The table's size too: a name that arrives after its point would otherwise never be read.
         if (last is not null
+            && last.NextThink.Equals(nextThink)
+            && last.Warnings.Count == warnings.Count
             && last.UpdateCapHudParity == parity
             && last.PlayingMiniRounds == miniRounds
             && last.BaseRed == baseRed
@@ -292,7 +475,103 @@ public sealed record SceneObjectives(
             }
         }
 
-        return new SceneObjectives(points, layout, names, miniRounds, baseRed, baseBlue) { MaterialCount = materials.Count, CustomPositionX = customX, CustomPositionY = customY, Track = track, UpdateCapHudParity = parity };
+        return new SceneObjectives(points, layout, names, miniRounds, baseRed, baseBlue) { MaterialCount = materials.Count, CustomPositionX = customX, CustomPositionY = customY, Track = track, UpdateCapHudParity = parity, NextThink = nextThink, Warnings = warnings };
+    }
+
+    /// <summary>
+    /// `C_TFObjectiveResource::SetCappingTeam`'s warning (c_tf_objective_resource.cpp:136-158): a capture begins on a point with none of
+    /// it done, by a team other than the local player's.
+    /// </summary>
+    private static bool WarnsOfStart(SceneControlPoint was, SceneControlPoint read, int? localTeam) =>
+        read.WarnLevel == WarnNormal && was.CapPercent == 0f && read.CappingTeam != 0 && localTeam is { } team && team != read.CappingTeam;
+
+    /// <summary>
+    /// A point's countdown as an update leaves it: `SetCappingTeam` (c_team_objectiveresource.cpp:324-341), `SetOwningTeam` (:306-314), which the
+    /// receive proxies run, then `OnDataChanged` (:214-217), which takes the server's own share where it sent a new one.
+    /// </summary>
+    private static SceneControlPoint Received(SceneControlPoint read, SceneControlPoint? before, float now)
+    {
+        SceneControlPoint was = before ?? default;
+        SceneControlPoint next = read with
+        {
+            CapTimeLeft = was.CapTimeLeft, CapLastThink = was.CapLastThink, WarnedOnFinalCap = was.WarnedOnFinalCap, LastCapWarning = was.LastCapWarning,
+        };
+
+        if (read.CappingTeam != was.CappingTeam)
+        {
+            next = next with
+            {
+                CapTimeLeft = read.CappingTeam != was.Owner && read.CappingTeam > 1 ? read.CapTime[read.CappingTeam] : 0f,
+                WarnedOnFinalCap = false,
+                CapLastThink = now,
+            };
+        }
+
+        // The capping team comes before the owner in the server's table (team_objectiveresource.cpp:60, :63), so the owner's proxy finds the new one.
+        if (read.Owner != was.Owner && read.Owner == read.CappingTeam)
+        {
+            next = next with { CapTimeLeft = 0f, CapLastThink = 0f };
+        }
+
+        return SameBits(read.LazyCapPercent, was.LazyCapPercent) ? next : next with { CapTimeLeft = read.LazyCapPercent * read.CapTime[read.CappingTeam] };
+    }
+
+    /// <summary>`ClientThink` (c_team_objectiveresource.cpp:373-464) for one point. `mp_capstyle` is 1, its default, which no server can set (:198).</summary>
+    private SceneControlPoint Think(int index, float now, int? localTeam, SceneGameRules rules, int? roundState, ref IReadOnlyList<string> warnings)
+    {
+        SceneControlPoint point = Points[index];
+
+        if (point.CapTimeLeft == 0f)
+        {
+            return point;
+        }
+
+        if (point.Blocked)
+        {
+            return point with { CapLastThink = now };
+        }
+
+        float passed = now - point.CapLastThink;
+        int players = point.TeamMembers[point.TeamInZone];
+        float reduction = passed;
+
+        // "Diminishing returns for successive players."
+        for (int player = 1; point.ScalesWithPlayers && player < players; player++)
+        {
+            reduction += passed / (player + 1);
+        }
+
+        if (players > 0 && point.TeamInZone == point.CappingTeam)
+        {
+            point = point with { CapTimeLeft = point.CapTimeLeft - reduction, CapLastThink = now };
+
+            if (!point.WarnedOnFinalCap && point.CappingTeam != 0 && localTeam is { } team && team != point.CappingTeam
+                && point.WarnLevel == WarnFinalCap && now > point.LastCapWarning + 5f)
+            {
+                // A map that names none has `EmitSound( "" )`, which is silence.
+                warnings = string.IsNullOrEmpty(point.WarnSound) ? warnings : [.. warnings, point.WarnSound];
+                point = point with { WarnedOnFinalCap = true, LastCapWarning = now };
+            }
+
+            return point;
+        }
+
+        if (players > 0 && point.Owner == 0 && point.TeamInZone != 0)
+        {
+            return point with { CapTimeLeft = point.CapTimeLeft + reduction, CapLastThink = now };
+        }
+
+        // "Caps deteriorate over time", and "If we're not cappable at all right now, wipe all progress".
+        float left = 0f;
+
+        if (TeamMayCapturePoint(rules, roundState, now, point.CappingTeam, index))
+        {
+            float length = point.CapTime[point.CappingTeam];
+
+            left = point.CapTimeLeft + (length / (point.ScalesWithPlayers ? DeteriorateTime : length) * passed * (rules.Overtime ? 6f : 1f));
+        }
+
+        return point with { CapTimeLeft = left, WarnedOnFinalCap = false, CapLastThink = now };
     }
 
     // A decoded value is the same value only when its bits are: the comparison is of what arrived, not of nearness.
@@ -343,6 +622,9 @@ public sealed record SceneObjectives(
         public static readonly ElementKeys Locked = new("m_bCPLocked", Points);
         public static readonly ElementKeys Blocked = new("m_bBlocked", Points);
         public static readonly ElementKeys LazyCapPercent = new("m_flLazyCapPerc", Points);
+        public static readonly ElementKeys TeamInZone = new("m_iTeamInZone", Points);
+        public static readonly ElementKeys ScalesWithPlayers = new("m_bCPCapRateScalesWithPlayers", Points);
+        public static readonly ElementKeys WarnOnCap = new("m_iWarnOnCap", Points);
         public static readonly ElementKeys UnlockTimes = new("m_flUnlockTimes", Points);
         public static readonly ElementKeys InMiniRound = new("m_bInMiniRound", Points);
         public static readonly ElementKeys TimerTimes = new("m_flCPTimerTimes", Points);

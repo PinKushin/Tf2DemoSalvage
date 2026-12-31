@@ -19,8 +19,8 @@ namespace Tf2DemoSalvage.Presentation;
 /// </remarks>
 public static class HudSounds
 {
-    /// <summary>`SOUND_FROM_LOCAL_PLAYER` (shareddefs.h): entity 0, the same slot a world sound (`SOUND_FROM_WORLD`) uses.</summary>
-    public const int FromLocalPlayer = 0;
+    /// <summary>`SOUND_FROM_LOCAL_PLAYER`: at the ears, whatever soundlevel its script names (<see cref="SpeakerPan.FromLocalPlayer"/>, B1341).</summary>
+    public const int FromLocalPlayer = SpeakerPan.FromLocalPlayer;
 
     /// <summary>Resolves one script name, drawing its wave, volume and pitch from a stream seeded by the tick and name.</summary>
     /// <param name="tick">When it was asked for.</param>
@@ -52,6 +52,7 @@ public static class HudSounds
         return ExplosionSounds.FromWorldAt(entry, random, tick, (0f, 0f, 0f), emitted: true) with
         {
             EntityIndex = FromLocalPlayer,
+            SoundLevel = 0,
             Order = order,
         };
     }

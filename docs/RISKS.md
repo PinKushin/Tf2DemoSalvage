@@ -48618,9 +48618,61 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
-## B1332 — Robot Destruction's points do not flash as they change (2026-12-31) — OPEN, low
+## B1341 — what the HUD plays comes from the middle of the map (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
 
-*Read*: `rd_team_points_changed` is made by the client from the user message `RDTeamPointsChanged` (clientmode_tf.cpp:2379), and `TfHudRobotDestruction` listens for it, but nothing of ours makes it. Found by asking, after B1309's `restart_timer_time`, which events of the client's own our HUD waits for: of 23, this one and in part `rd_rules_state_changed` (tf_logic_robot_destruction.cpp:282, :517, :529) have no maker; the rest have, or are asked of the state each think. `teamplay_update_timer` in King of the Hill has the timers' layout loaded anew in TF2 and not here.
+*Measured* while proving that B1337's warning is heard: over the start of a capture on `cp_process_f12`, the announcer's voice file is in TF2's film at 0.90 of its loudness from the moment the point is touched, and in ours at 0.06, which nobody hears. `HudSounds` gave `SOUND_FROM_LOCAL_PLAYER` the number 0, the world's, at (0, 0, 0), so whatever has a soundlevel faded with the distance to there; only scripts with `SNDLVL_NONE`, as the countdown's, were right. It is -1 (IEngineSound.h:30), the listener's own, with no distance whatever its script says: three tries told the two apart. At the ears with the script's level it measured 0.45, with no distance from the world's middle 0.60, where the mixer's 0.72 and the panning give 0.47 and 0.65, so the measure reads 7 % low and TF2's 0.90 is full volume: both ears' 0.9 summed, at 0.72, and capped. So done, ours measures 0.93. `SpeakerPan.FromLocalPlayer`; the deck, which draws the level again, leaves it none. *Not read:* where the engine does so, and which entity's named channels it shares. Test: `Emit_AHudSoundFarFromTheWorldsMiddle_IsAsLoudAsInItsFile`. **How it was found**: by looking for the voice file itself in both films (cross-correlation), since a test that the sound is asked for says nothing of whether it is heard.
+
+## B1340 — the fill of a control point has the icon's round corners, where TF2's is a plain square (2026-12-31) — OPEN, low
+
+*Seen* in TF2's film beside ours (B1336): TF2's fill reaches two or three pixels past the icon's drawn edge, its own white line above and below, and a capture begins as a small tip outside the icon. Ours is cut by `icon_obj_cap_mask`, which the material names as `$detail` with `$detailblendmode 9` and `$separatedetailuvs 1` (`icon_obj_cap_blu.vmt`), as the SDK's shader reads it (common_ps_fxc.h:730). *Tried in TF2* with `mat_picmip 0` and `mat_alphacoverage 0`: the same. Why the shipped game does not cut it is not known: the shipped shader was not read. The sapper's and the upgrade's pictures are drawn the same way (`DrawTexturedQuadSeparateDetail`) and are to be looked at with it.
+
+## B1339 — a watched player's crosshair is three sides of a small square, not his weapon's (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
+
+*Seen* beside TF2's film of a match on `cp_process_f12`: TF2 has the rocket launcher's ring in the middle of a watched Soldier's view, ours three sides of a small square. Two faults, one over the other.
+
+**Whose weapon.** In eye `C_BasePlayer::GetActiveWeapon` answers with the watched player's (c_baseplayer.cpp:2223-2240), and so the crosshair is his weapon's, and a Spy's disguise kit or an Engineer's tool has none. Ours asked the local player's, who on SourceTV has none, and drew the default. `TfHudWeapon.Holder`. Test: `Paint_WatchingAnother_HasHisWeaponsInHisEyes`. *Looked at*: the same ring in the same place.
+
+**Which default.** `crosshair_default` is in Half-Life 2's `hud_textures.txt` and in TF2's `mod_textures.txt`, with another rectangle of the same sheet. `CHud::Init` keeps the first of a name; but `ClientModeShared::Enable` lays the screen out before anything is drawn (clientmode_shared.cpp:949, :977), which reloads the scheme and so runs `RefreshHudTextures`, where the last one stands. Ours refreshed from the second reload on, so it was right only after the window had been resized. It is the only name in both files. Test: `Frame_AnIconInBothFiles_IsTheGamesOwn`.
+
+## B1338 — sounds TF2's client plays by itself which nothing of ours plays (2026-12-31) — OPEN
+
+*Counted* by listing every sound script named in the SDK's client code and asking which ours names. A demo carries none of them. **Done**: a body turned to gold or to ice, and a shocked one, `Saxxy.TurnGold`, `Icicle.TurnToIce` and `TFPlayer.MedicChargedDeath` (c_tf_player.cpp:732, :738, :938), in `DecapitationSounds`. The others a demo can call for, most wanted first:
+
+- bullets on robots, giants and tanks: `MVM_Robot.BulletImpact`, `MVM_Giant.BulletImpact`, `MVM_Tank.BulletImpact` (tf_fx_impacts.cpp:97-126);
+- a call for a Medic as his own autocaller shows it: `Medic.AutoCallerAnnounce` (c_tf_player.cpp:8172), with the mark itself;
+- Halloween's bosses as they come, go and die (clientmode_tf.cpp:940-1302), the Horseless Headless Horsemann's steps, `Bombinomicon.Explode`, `Game.HappyBirthday`;
+- a vote's: `Vote.Created`, `Vote.Passed`, `Vote.Failed` (hud_vote.cpp), with the vote's panel;
+- the other text of training: `Hud.TrainingMsgUpdate`.
+
+## B1337 — the announcer never warns that a point is being taken (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
+
+*Read*: `C_TFObjectiveResource::SetCappingTeam` (c_tf_objective_resource.cpp:136-158) plays `Announcer.ControlPointContested`, or `…_Neutral` for a point nobody owns, as a team other than the local player's begins on a point whose warning level is normal; and `ClientThink` (c_team_objectiveresource.cpp:398-424) plays the map's own `m_iszWarnSound` as the last point is taken, at most every five seconds. On SourceTV the local player is a spectator, so both teams' captures are told. Payload maps say never. No version had either. `SceneObjectives.Warnings` lists them with the capture they come from (B1336). Tests: `SceneObjectivesCaptureConformanceTests`, `Frame_ACaptureWarningIsGiven_IsHeardOnce`.
+
+## B1336 — a capture's progress stands still and jumps every three seconds (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
+
+*Read*: the server sends `m_flLazyCapPerc` seldom, and the client counts `m_flCapTimeLeft` down itself ten times a second, by who stands on the point (c_team_objectiveresource.cpp:373-464). Ours drew the share last sent, and the comment there said "the client's run-down between two updates is not stepped", which nobody had filed. *Measured* on a match on `cp_process_f12`: one update every 200 ticks; and as a capture begins the last one's share still stands, so the middle point at tick 26343 began at 0.1 % by luck, and the next would have begun at 89 %. A capture nobody stands on went back in the same jumps, and the "blocked" sign asked the same stale share.
+
+**Fixed:** the count is kept with the point as TF2 keeps it, so a jump lands on what playing gives. `TeamMayCapturePoint` moved to `SceneObjectives`, which now asks it too, and in arena has the client's own five seconds early (tf_gamerules.cpp:16796), where it said never. Tests: `SceneObjectivesCaptureConformanceTests`.
+
+## B1335 — the bonus points a recorder earns are never shown over what earned them (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
+
+*Read*: the server sends the user message `PlayerBonusPoints` (tf_gamestats.cpp:946) and the client makes `player_bonuspoints` of it (clientmode_tf.cpp:2335-2350). `TfDamageAccountPanel` listened for the event (B1309) and nothing made it, so beta.77's notes promised numbers that never came. Found by listing every event the SDK's client fires itself and asking of each who makes ours. Test: the message's part of `Frame_WhatHurtsAndHeals_ReachesItsElements`, with another player's as the control.
+
+## B1334 — the announcer never says "Overtime!" (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
+
+*Read*: the client plays `Game.Overtime` itself as `m_bInOvertime` begins (teamplayroundbased_gamerules.cpp:3762, tf_gamerules.cpp:18541), and again at the server's `overtime_nag` in King of the Hill (:18326). A demo carries no sound for the first, and ours had neither. Test: `Frame_TheRulesChangeUnderOneTimer_ChangesTheTimersLabels`. No version had it.
+
+## B1333 — "SETUP", "OVERTIME" and "WAITING FOR PLAYERS" do not come or go while a demo plays (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
+
+*Read*: `CTeamplayRoundBasedRules::OnDataChanged` (teamplayroundbased_gamerules.cpp:3735-3747) has the client fire `teamplay_update_timer` as the rules come and as setup, overtime or the wait for players begins or ends, and only that has the timer's panel set its labels (tf_time_panel.cpp:361-373), but for a change of timer. *Measured*: a match on `pl_upward_f12` changes them five times after its start and carries the event not once. Nothing of ours made it, so a label stood as the last jump or the last change of timer left it. In King of the Hill TF2 also loads the panel's layout anew at it.
+
+**Fixed:** `VguiHud.TellTimersOfRules` makes it when the three change. Test: `Frame_TheRulesChangeUnderOneTimer_ChangesTheTimersLabels`. **Why nothing told of it**: the panel's own tests made the event themselves, and stills are taken after a jump, which sets the labels.
+
+## B1332 — Robot Destruction's points do not flash as they change, and its robots' pictures stay as they were first (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
+
+*Read*: `rd_team_points_changed` is made by the client from the user message `RDTeamPointsChanged` (clientmode_tf.cpp:2379), and `rd_rules_state_changed` as a group of robots comes, goes or is out of sight (tf_logic_robot_destruction.cpp:282, :517, :529). `TfHudRobotDestruction` listened for both and nothing of ours made either. Found by asking, after B1309's `restart_timer_time`, which events of the client's own our HUD waits for: these two and B1333's had no maker.
+
+**Fixed:** the message makes the first; for the second the groups themselves are compared at the panel's tick. One difference stays: a group being deleted is still in TF2's list as it reloads, so its hidden indicator holds a place in the row until the next reload, and here none does. A jump back now clears the bars' own times (three reviewers), which would have kept a bar bright, or moved it far the wrong way, until the clock came by again. *Not verified by looking*: no demo at hand has the message.
 
 ## B1331 — a jump early in a demo loses the chat lines and events of its first tick (2026-12-31) — FIXED (branch `fix/b1309-stopwatch-goal`)
 

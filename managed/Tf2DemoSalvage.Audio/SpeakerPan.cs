@@ -102,6 +102,21 @@ public static class SpeakerPan
         _ => 0,
     };
 
+    /// <summary><c>SOUND_FROM_LOCAL_PLAYER</c> (IEngineSound.h:30): what the HUD plays.</summary>
+    /// <remarks>
+    /// **The listener's own, and with no distance whatever soundlevel its script names** (B1341). *Measured in TF2*, over a SourceTV demo watched from a
+    /// player's eyes: the announcer's `Announcer.ControlPointContested_Neutral`, a script of `SNDLVL_NORM`, is in the film at full volume. By
+    /// `soundmixers.txt` it is mixed at 0.72, so only the sum of both ears, 0.9 + 0.9 for a local sound at mono weight 1, reaches that: from the
+    /// world's middle with no distance it would be 0.65, and local at its script's level 0.47. *Not read:* where the engine does so.
+    /// </remarks>
+    public const int FromLocalPlayer = -1;
+
+    /// <summary>Whether a channel's source is the listener himself.</summary>
+    /// <param name="entity">The channel's sound source.</param>
+    /// <param name="self">The entity he is, or null.</param>
+    /// <returns>Whether it is.</returns>
+    public static bool IsListener(int entity, int? self) => entity == FromLocalPlayer || entity == self;
+
     /// <summary>What <c>SND_Spatialize</c> knows a channel to be before it pans it.</summary>
     /// <param name="entity">The channel's sound source.</param>
     /// <param name="viewEntity">The view entity, or null.</param>
@@ -111,7 +126,8 @@ public static class SpeakerPan
     /// <remarks>
     /// FUN_180029440: local is <c>soundsource == -2 || soundsource == GetViewEntity()</c>, and a dry channel clears it,
     /// so a view entity's music is where it stands. Tool mode, which also clears it, is not ported: a viewer is never
-    /// in it.
+    /// in it. -1 is not in that test: that the engine has made it one of the two by then is measured, not read
+    /// (<see cref="FromLocalPlayer"/>).
     ///
     /// **The -2 half, <c>SOUND_FROM_UI_PANEL</c>, is deliberately absent** (D180): no demo message can carry it
     /// (<c>SoundInfo_t::WriteDelta</c> writes an index of 31 or less in 5 unsigned bits, soundinfo.h:167-171), the
@@ -127,7 +143,7 @@ public static class SpeakerPan
         {
             traits = ChannelTraits.Dry;
         }
-        else if (entity == viewEntity)
+        else if (IsListener(entity, viewEntity))
         {
             traits = ChannelTraits.Local;
         }

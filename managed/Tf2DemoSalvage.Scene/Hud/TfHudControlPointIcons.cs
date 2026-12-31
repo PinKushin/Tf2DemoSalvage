@@ -288,9 +288,6 @@ public sealed class TfControlPointIcon : VguiEditablePanel
     private const int LastGameTeam = 3;
     private const int TeamRed = 2;
 
-    /// <summary>The Arena value of `m_nGameType`, `TF_GAMETYPE_ARENA`.</summary>
-    private const int GameTypeArena = 4;
-
     private readonly TfControlPointPulseable _baseImage;
     private readonly TfControlPointCapArrow _capImage;
     private VguiImagePanel? _overlayImage;
@@ -454,7 +451,7 @@ public sealed class TfControlPointIcon : VguiEditablePanel
 
         for (int team = FirstGameTeam; team <= LastGameTeam; team++)
         {
-            if (point.Owner != team && point.CanCap[team] && TeamMayCapturePoint(state, objectives, team, index))
+            if (point.Owner != team && point.CanCap[team] && TeamMayCapture(state, objectives, team, index))
             {
                 return false;
             }
@@ -473,76 +470,7 @@ public sealed class TfControlPointIcon : VguiEditablePanel
     {
         ArgumentNullException.ThrowIfNull(objectives);
 
-        return TeamMayCapturePoint(state, objectives, team, index);
-    }
-
-    /// <summary>`CTFGameRules::TeamMayCapturePoint` (tf_gamerules.cpp:16770). `tf_caplinear` is on, its default.</summary>
-    private static bool TeamMayCapturePoint(HudState state, SceneObjectives objectives, int team, int index)
-    {
-        SceneControlPoint point = objectives.Points[index];
-        int previous = team == TeamRed ? point.PreviousRed : point.PreviousBlue;
-        int needed = SceneObjectives.UnpackPrevious(previous, 0);
-
-        // "Points set to require themselves are always cappable."
-        if (needed == index)
-        {
-            return true;
-        }
-
-        if ((state.Rules.Koth && state.Rules.WaitingForPlayers) || point.Locked)
-        {
-            return false;
-        }
-
-        if (needed == -1)
-        {
-            if (state.Rules.GameType == GameTypeArena)
-            {
-                return false;
-            }
-
-            // "No custom previous point, team must own all previous points."
-            return objectives.PlayingMiniRounds || Math.Abs(FarthestOwned(objectives, team) - index) <= 1;
-        }
-
-        for (int slot = 0; slot < SceneObjectives.MaxPreviousPoints; slot++)
-        {
-            int required = SceneObjectives.UnpackPrevious(previous, slot);
-
-            if (required >= 0 && required < objectives.Points.Count && objectives.Points[required].Owner != team)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>`GetFarthestOwnedControlPoint( iTeam, false )` (tf_gamerules.cpp).</summary>
-    private static int FarthestOwned(SceneObjectives objectives, int team)
-    {
-        int ownedEnd = team == TeamRed ? objectives.BaseRed : objectives.BaseBlue;
-
-        if (ownedEnd < 0 || ownedEnd >= objectives.Points.Count)
-        {
-            return -1;
-        }
-
-        int walk = ownedEnd != 0 ? -1 : 1;
-        int enemyEnd = ownedEnd != 0 ? 0 : objectives.Points.Count - 1;
-        int farthest = ownedEnd;
-
-        for (int point = ownedEnd; point != enemyEnd; point += walk)
-        {
-            if (objectives.Points[point].Owner != team)
-            {
-                break;
-            }
-
-            farthest = point;
-        }
-
-        return farthest;
+        return objectives.TeamMayCapturePoint(state.Rules, state.RoundState, state.ServerTime, team, index);
     }
 
     /// <summary>`UpdateImage` (:287), `UpdateCapImage` (:344) and the player count of `PerformLayout` (:523), from this tick's state.</summary>
@@ -594,7 +522,7 @@ public sealed class TfControlPointIcon : VguiEditablePanel
 
         bool capping = point.CappingTeam != 0 && point.CappingTeam != point.Owner;
 
-        _baseImage.Step(point.Pulse, state.CurTime, Math.Clamp(1f - point.LazyCapPercent, 0f, 1f));
+        _baseImage.Step(point.Pulse, state.CurTime, Math.Clamp(point.CapPercent, 0f, 1f));
 
         bool freezeCam = state.ObserverMode == ObserverModes.FreezeCam;
 
@@ -646,9 +574,7 @@ public sealed class TfControlPointIcon : VguiEditablePanel
             _capImage.SwipeUp = SwipeUp;
             _capImage.CappingTeam = point.CappingTeam;
 
-            // `m_flCapTimeLeft` starts each update from `m_flLazyCapPerc * m_flTeamCapTime` (c_team_objectiveresource.cpp), so
-            // the share elapsed is its complement. **Interpolated:** the client's run-down between two updates is not stepped.
-            _capImage.CapPercent = Math.Clamp(1f - point.LazyCapPercent, 0f, 1f);
+            _capImage.CapPercent = Math.Clamp(point.CapPercent, 0f, 1f);
         }
 
         int players = point.TeamMembers[point.CappingTeam];

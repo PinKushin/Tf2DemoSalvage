@@ -239,6 +239,31 @@ public sealed class VguiHudResizeConformanceTests
             ScoreboardPlayers = [new SceneScoreboardPlayer(3) { Connected = true, Valid = true, Alive = true, Team = 2 }],
         };
 
+    /// <summary>An icon that Half-Life 2's file and TF2's own both have is TF2's from the first frame on, as the game's first layout refreshes them (clientmode_shared.cpp:949, B1339).</summary>
+    [Test]
+    public void Frame_AnIconInBothFiles_IsTheGamesOwn()
+    {
+        static string Icon(int left, int top, int size) =>
+            $$""" x { TextureData { "crosshair_default" { "file" "sprites/crosshairs" "x" "{{left}}" "y" "{{top}}" "width" "{{size}}" "height" "{{size}}" } } } """;
+
+        VguiSurfaceHost host = new(
+            static path => path switch
+            {
+                ClientScheme => [],
+                "scripts/hud_textures.txt" => Encoding.UTF8.GetBytes(Icon(0, 48, 24)),
+                "scripts/mod_textures.txt" => Encoding.UTF8.GetBytes(Icon(32, 0, 32)),
+                _ => null,
+            },
+            static _ => null, new FpsPanelTests.SolidGdi(), static _ => (64, 64));
+        VguiHud hud = new(host, new EntityModelSet());
+
+        host.BeginFrame(640, 480);
+        hud.Frame(Speaking("x"));
+
+        hud.Viewport.Icons.ShouldNotBeNull().GetIcon("crosshair_default").ShouldNotBeNull().Rc.ShouldBe((32, 0, 64, 32));
+        hud.Crosshair.DefaultCrosshair.ShouldBeSameAs(hud.Viewport.Icons.GetIcon("crosshair_default"));
+    }
+
     private const string ClientScheme = "resource/ClientScheme.res", ChatScheme = "resource/ChatScheme.res";
 
     /// <summary>A scheme file of one font, so tall on a screen of 480.</summary>

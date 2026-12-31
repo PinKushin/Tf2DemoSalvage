@@ -79,7 +79,9 @@ public sealed class TfHudCrosshair : VguiPanel, IHudElement
             return false;
         }
 
-        if (state.WeaponClass is { } weapon && !TfHudWeapon.WeaponDrawsCrosshair(weapon, state, Settings, HudViewport.Of(this)?.Scripts))
+        HudState holder = TfHudWeapon.Holder(state);
+
+        if (holder.WeaponClass is { } weapon && !TfHudWeapon.WeaponDrawsCrosshair(weapon, holder, Settings, HudViewport.Of(this)?.Scripts))
         {
             return false;
         }
@@ -189,7 +191,7 @@ public sealed class TfHudCrosshair : VguiPanel, IHudElement
         // `GetDrawPosition`: the middle of the full-screen viewport.
         float x = _screenWide / 2f;
         float y = _screenTall / 2f;
-        float playerScale = WeaponCrosshairScale(state, viewport.WeaponAttribute) * Settings.Scale / 32f;
+        float playerScale = WeaponCrosshairScale(TfHudWeapon.Holder(state), viewport.WeaponAttribute) * Settings.Scale / 32f;
         (byte, byte, byte, byte) color = ((byte)Settings.Red, (byte)Settings.Green, (byte)Settings.Blue, 255);
         int centreX = (int)(x + 0.5f);
         int centreY = (int)(y + 0.5f);
@@ -247,6 +249,17 @@ public sealed class TfHudWeapon : VguiPanel, IHudElement
     /// <inheritdoc/>
     public int HiddenBits => HudVisibility.HideWeaponSelection;
 
+    /// <summary>
+    /// The state with whose weapon `GetActiveWeapon()` answers for the local player's: in eye it is the watched player's, his class and his
+    /// attributes with it (`C_BasePlayer::GetActiveWeapon`, c_baseplayer.cpp:2223, B1339).
+    /// </summary>
+    /// <param name="state">The local player.</param>
+    /// <returns>The state to ask of the weapon alone.</returns>
+    internal static HudState Holder(HudState state) =>
+        state.ObserverMode == Core.Scene.ObserverModes.InEye && state.Player(state.ObserverTarget) is { } watched
+            ? state with { WeaponClass = watched.WeaponClass, PlayerClass = watched.PlayerClass ?? 0, LocalIndex = watched.EntityIndex }
+            : state;
+
     /// <summary>`CTFWeaponBase::ShouldDrawCrosshair` (tf_weaponbase.cpp:3638): the script's `DrawCrosshair` unless `cl_crosshair_file` is set.</summary>
     /// <param name="weapon">The weapon's server class.</param>
     /// <param name="state">The local player, for the script's class.</param>
@@ -299,13 +312,15 @@ public sealed class TfHudWeapon : VguiPanel, IHudElement
             return;
         }
 
-        if (state.WeaponClass is not { } weapon)
+        HudState holder = Holder(state);
+
+        if (holder.WeaponClass is not { } weapon)
         {
             _crosshair.ResetCrosshair();
             return;
         }
 
-        if (!WeaponDrawsCrosshair(weapon, state, _crosshair.Settings, viewport.Scripts) || !TfHudCrosshair.ClientModeAllows(state, _crosshair.Settings))
+        if (!WeaponDrawsCrosshair(weapon, holder, _crosshair.Settings, viewport.Scripts) || !TfHudCrosshair.ClientModeAllows(state, _crosshair.Settings))
         {
             return;
         }
@@ -315,7 +330,7 @@ public sealed class TfHudWeapon : VguiPanel, IHudElement
 
         if (viewport.Scripts is { } scripts && viewport.Icons is { } icons)
         {
-            foreach (HudTexture icon in scripts.WeaponHud(weapon, state.PlayerClass).Icons)
+            foreach (HudTexture icon in scripts.WeaponHud(weapon, holder.PlayerClass).Icons)
             {
                 // `FindHudTextureInDict`: the first of each name.
                 if (crosshair is null && string.Equals(icon.ShortName, "crosshair", StringComparison.OrdinalIgnoreCase))

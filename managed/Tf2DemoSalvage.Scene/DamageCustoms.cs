@@ -23,6 +23,9 @@ internal static class DamageCustoms
     /// <summary><c>TF_DMG_CUSTOM_TAUNTATK_ENGINEER_GUITAR_SMASH</c>.</summary>
     public const int GuitarSmash = 33;
 
+    /// <summary><c>TF_DMG_CUSTOM_GOLD_WRENCH</c>, which an old demo's golden wrench kills by.</summary>
+    public const int GoldWrench = 35;
+
     /// <summary><c>TF_DMG_CUSTOM_DECAPITATION_BOSS</c>.</summary>
     public const int DecapitationBoss = 41;
 

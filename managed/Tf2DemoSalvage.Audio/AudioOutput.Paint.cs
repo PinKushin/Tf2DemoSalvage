@@ -451,7 +451,7 @@ public sealed partial class AudioOutput
             return 0f;
         }
 
-        bool local = voice.Entity == _viewEntity || voice.Level.Origin is null;
+        bool local = SpeakerPan.IsListener(voice.Entity, _viewEntity) || voice.Level.Origin is null;
 
         return voice.Level.Room.At(SpeakerPan.Distance(voice.Level.Origin ?? default, _listener, local));
     }

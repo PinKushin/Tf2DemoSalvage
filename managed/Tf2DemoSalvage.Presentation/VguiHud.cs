@@ -283,9 +283,11 @@ public sealed class VguiHud
             .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
             .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts, TfHudStalemate.Opens, TfHudArenaVsPanel.Shows, .. TfWaitingForPlayersPanel.ListensFor,
             .. TfHudCrosshair.ListensFor, .. TfHudFlagObjectives.ListensFor, .. TfHudRobotDestruction.ListensFor, TfHudHintDisplay.Tells, TfHudTeamSwitch.Tells,
-            .. TfHudTournament.ListensFor, .. StopWatchGoalClock.ListensFor,
+            .. TfHudTournament.ListensFor, .. StopWatchGoalClock.ListensFor, OvertimeNag,
         ],
         StringComparer.Ordinal);
+
+    private const string OvertimeNag = "overtime_nag";
 
     /// <summary>`CTFHudMatchStatus`, which carries the round timer.</summary>
     public TfHudMatchStatus MatchStatus { get; }
@@ -468,14 +470,14 @@ public sealed class VguiHud
         Chat.SchemeContext = _host.LoadScheme(ChatSchemePath);
         Chat.AchievementColor = _host.Read(SourceSchemePath) is null ? null : _host.LoadScheme(SourceSchemePath).Scheme.GetColor("SteamLightGreen", Chat.BgColor);
 
-        // `CHud::Init` loads the icons once; each reload after it refreshes them, below.
-        HudTextures? held = Viewport.Icons;
+        // `CHud::Init` loads the icons once, the first of a name; every reload refreshes them, below, to the last of a name. The game's first is
+        // `ClientModeShared::Enable`'s own `Layout` (clientmode_shared.cpp:949, :977), before anything is drawn, so TF2's own icons win (B1339).
         Viewport.Icons ??= HudTextures.Load(context);
 
         // `CBaseViewport::ReloadScheme`: the animation scripts, then the layout.
         Viewport.LoadHudAnimations(context);
         Viewport.LoadControlSettings(LayoutPath, context);
-        held?.Refresh(context);
+        Viewport.Icons.Refresh(context);
 
         // `InvalidateLayout( true, true )` (baseviewport.cpp:750): the scheme and the layout at once.
         Viewport.InvalidateLayout(layoutNow: true, reloadScheme: true, context);
@@ -690,6 +692,7 @@ public sealed class VguiHud
             }
 
             ObjectiveStatus.Passtime.BallStatus.SeekReset(state);
+            ObjectiveStatus.RobotDestruction?.SeekReset();
 
             // `ShowPanel` reads the viewport's state.
             Viewport.SetState(state);
@@ -722,6 +725,9 @@ public sealed class VguiHud
         // **Each with the ConVars its own tick read** (B839): a frame that played several ticks ran the console before
         // each, and `CL_ReadPackets` fires a tick's events straight after that tick's run, so a later tick's set is not
         // heard yet. The frame's own ConVars are put back after each.
+        TellTimersOfRules(state, reset);
+        SayCaptureWarnings(state, reset);
+
         foreach (HudGameEvent fired in events ?? [])
         {
             HudState heard = HeardAt(state, fired.Event.Tick, reset);
@@ -733,10 +739,13 @@ public sealed class VguiHud
 
             if (TfHudTimeStatus.ListensFor.Contains(fired.Event.Name))
             {
-                MatchStatus.TimePanel.HandleGameEvent(fired);
-                KothTimeStatus.BluePanel.HandleGameEvent(fired);
-                KothTimeStatus.RedPanel.HandleGameEvent(fired);
-                StopWatch.TimePanel.HandleGameEvent(fired);
+                TellTimers(fired);
+            }
+
+            // The server's reminder while a King of the Hill's overtime goes on (tf_gamerules.cpp:18326).
+            if (fired.Event.Name == OvertimeNag)
+            {
+                SayOvertime(heard);
             }
 
             if (TfHudChat.ListensFor.Contains(fired.Event.Name))
@@ -937,6 +946,24 @@ public sealed class VguiHud
                 PlayerStatus.PlayerClass.HandleGameEvent(pickup, heard);
                 ItemEffectMeters.HandleGameEvent(pickup, heard);
             }
+            else if (message is { Name: Core.Scene.SceneUserMessage.RobotPointsChanged, Body: { Length: >= 4 } points })
+            {
+                SceneGameEvent changed = RobotPointsChanged(message.Tick, points.Span);
+                ObjectiveStatus.RobotDestruction?.HandleGameEvent(
+                    new HudGameEvent(changed, heard.CurTime, heard.Players ?? [], heard.LocalIndex, heard.Rules, string.Empty, 0), heard);
+            }
+            else if (message is { Name: Core.Scene.SceneUserMessage.PlayerBonusPoints, Body: { Length: >= 3 } bonus })
+            {
+                // `USER_MESSAGE( PlayerBonusPoints )` fires `player_bonuspoints` client-side (clientmode_tf.cpp:2335-2350, B1335).
+                SceneGameEvent earned = ClientEvent(message.Tick, "player_bonuspoints") with
+                {
+                    Values = new Dictionary<string, object?>
+                    {
+                        ["points"] = (int)bonus.Span[0], ["player_entindex"] = (int)bonus.Span[1], ["source_entindex"] = (int)bonus.Span[2],
+                    },
+                };
+                DamageAccount.HandleGameEvent(new HudGameEvent(earned, heard.CurTime, heard.Players ?? [], heard.LocalIndex, heard.Rules, string.Empty, 0), heard);
+            }
             else if (message.Name == Core.Scene.SceneUserMessage.DamageName)
             {
                 DamageIndicator.HandleUserMessage(message, heard);
@@ -1095,6 +1122,85 @@ public sealed class VguiHud
     }
 
     private readonly Dictionary<string, string> _cardParts = new(StringComparer.Ordinal);
+
+    /// <summary>`m_bOldInWaitingForPlayers`, `m_bOldInOvertime` and `m_bOldInSetup` (teamplayroundbased_gamerules.cpp:3725-3730), null while there are no rules.</summary>
+    private (bool Waiting, bool Overtime, bool Setup)? _timerRules;
+
+    /// <summary>
+    /// `CTeamplayRoundBasedRules::OnDataChanged` (teamplayroundbased_gamerules.cpp:3735-3747): the client fires `teamplay_update_timer`
+    /// itself as the rules come, and as setup, overtime or the wait for players begins or ends. No demo carries it (B1333).
+    /// </summary>
+    private void TellTimersOfRules(HudState state, bool reset)
+    {
+        (bool, bool, bool)? rules = state.Rules.Present ? (state.Rules.WaitingForPlayers, state.Rules.Overtime, state.Rules.Setup) : null;
+
+        if (rules == _timerRules)
+        {
+            return;
+        }
+
+        // Not where a jump lands: it began before.
+        bool overtimeBegins = !reset && state.Rules.Overtime && _timerRules?.Overtime != true;
+        _timerRules = rules;
+
+        if (rules is not null)
+        {
+            TellTimers(new HudGameEvent(ClientEvent(0, "teamplay_update_timer"), state.CurTime, state.Players ?? [], state.LocalIndex, state.Rules, string.Empty, 0));
+
+            // :3762-3765.
+            if (overtimeBegins)
+            {
+                SayOvertime(state);
+            }
+        }
+    }
+
+    /// <summary>How many warnings of a capture the last frame had seen; null before the first and while there is no objective resource.</summary>
+    private int? _captureWarnings;
+
+    /// <summary>The announcer's warnings that a point is being taken, which the client's objective resource plays (c_tf_objective_resource.cpp:136, c_team_objectiveresource.cpp:417, B1337).</summary>
+    private void SayCaptureWarnings(HudState state, bool reset)
+    {
+        IReadOnlyList<string>? warnings = state.Objectives?.Warnings;
+
+        for (int index = reset ? int.MaxValue : _captureWarnings ?? int.MaxValue; index < warnings?.Count; index++)
+        {
+            Viewport.SoundEmitter?.Invoke(warnings[index]);
+        }
+
+        _captureWarnings = warnings?.Count;
+    }
+
+    /// <summary>`CTFGameRules::HandleOvertimeBegin` (tf_gamerules.cpp:18541): the announcer, which the client plays itself (B1334).</summary>
+    private void SayOvertime(HudState state)
+    {
+        if (state.HasLocalPlayer)
+        {
+            Viewport.SoundEmitter?.Invoke("Game.Overtime");
+        }
+    }
+
+    /// <summary>Every `CTFHudTimeStatus` hears an event of the timers'.</summary>
+    private void TellTimers(HudGameEvent fired)
+    {
+        MatchStatus.TimePanel.HandleGameEvent(fired);
+        KothTimeStatus.BluePanel.HandleGameEvent(fired);
+        KothTimeStatus.RedPanel.HandleGameEvent(fired);
+        StopWatch.TimePanel.HandleGameEvent(fired);
+    }
+
+    /// <summary>`USER_MESSAGE( RDTeamPointsChanged )` fires `rd_team_points_changed` client-side (clientmode_tf.cpp:2373-2388, B1332).</summary>
+    /// <param name="tick">The message's tick.</param>
+    /// <param name="body">Its body: a short, then two bytes.</param>
+    /// <returns>The event.</returns>
+    public static SceneGameEvent RobotPointsChanged(int tick, ReadOnlySpan<byte> body) =>
+        ClientEvent(tick, "rd_team_points_changed") with
+        {
+            Values = new Dictionary<string, object?>
+            {
+                ["points"] = (int)System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(body), ["team"] = (int)body[2], ["method"] = (int)body[3],
+            },
+        };
 
     /// <summary>An event the client fires itself, with no fields — `FireEventClientSide`.</summary>
     private static SceneGameEvent ClientEvent(int tick, string name) =>

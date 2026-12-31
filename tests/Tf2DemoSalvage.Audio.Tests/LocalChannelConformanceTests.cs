@@ -30,7 +30,8 @@ namespace Tf2DemoSalvage.Audio.Tests;
 ///                 outputs × 1.
 /// </code>
 /// The -2 half of local, <c>SOUND_FROM_UI_PANEL</c> (IEngineSound.h:29), is not ported: no demo carries it and nothing
-/// here emits it (D180; <c>SpeakerPan.Traits</c>).
+/// here emits it (D180; <c>SpeakerPan.Traits</c>). -1, <c>SOUND_FROM_LOCAL_PLAYER</c> (:30), is local by measure, not by
+/// this reading: the announcer is as loud in TF2's film as a sound at the ears (B1341).
 /// </remarks>
 public sealed class LocalChannelConformanceTests
 {
@@ -51,7 +52,8 @@ public sealed class LocalChannelConformanceTests
     [TestCase(Entity, Entity, false, false, ChannelTraits.Local)]
     [TestCase(Entity, 5, false, false, ChannelTraits.None)]
     [TestCase(Entity, null, false, false, ChannelTraits.None)]
-    [TestCase(-1, null, false, false, ChannelTraits.None)]
+    [TestCase(-1, null, false, false, ChannelTraits.Local, Description = "SOUND_FROM_LOCAL_PLAYER, heard at the ears in TF2's own film (B1341)")]
+    [TestCase(-1, 5, false, false, ChannelTraits.Local)]
     [TestCase(Entity, Entity, true, false, ChannelTraits.Dry)]
     [TestCase(Entity, Entity, false, true, ChannelTraits.Local | ChannelTraits.Speaker)]
     [TestCase(Entity, 5, false, true, ChannelTraits.Speaker)]

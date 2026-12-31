@@ -159,7 +159,7 @@ public sealed class DemoSystems
             .. MedigunSounds.Precached,
 
             // `CTFPlayer::Precache` (`tf_player.cpp:2950`): the server's precache, which the client loads with the level.
-            DecapitationSounds.Name,
+            .. DecapitationSounds.Precached,
 
             // `ClientPrecache` (`client.cpp:412`), for `ImpactCallback`'s ricochet; the surfaces' own impact sounds are
             // `PrecachePhysicsSounds`' at level init (`physics.cpp:385`, `DemoSounds.SurfaceWaves`).

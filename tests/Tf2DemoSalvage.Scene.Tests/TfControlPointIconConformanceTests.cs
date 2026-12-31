@@ -335,6 +335,21 @@ public sealed class TfControlPointIconConformanceTests
         TfHudObjectiveStatus.ControlPointsVisible(new Core.Scene.SceneGameRules(false, 0, false) { GameType = gameType, HudType = hudType, PlayingHybridCtfCp = hybrid })
             .ShouldBe(visible);
 
+    /// <summary>The icon fills by the client's own countdown (`GetCPCapPercentage`), not by the share the server last sent (B1336).</summary>
+    [Test]
+    public void Update_ACaptureUnderWay_FillsByTheTimeLeft()
+    {
+        TfControlPointIcon icon = new(new VguiPanel(null, "Icons"), "Icon");
+        SceneControlPoint taken = Point(Red) with { CappingTeam = Blue, LazyCapPercent = 0.9f, CapTime = new(0f, 0f, 20f, 20f), CapTimeLeft = 5f };
+
+        icon.Update(Running(10f) with { Objectives = FivePoints() with { Points = [taken] } }, 0);
+
+        icon.FindChildByName("CapImage").ShouldBeOfType<TfControlPointCapArrow>().CapPercent.ShouldBe(0.75f);
+        TfControlPointProgressBar.CapIsBlocked(taken).ShouldBeTrue("time left, and none of its team on the point");
+        TfControlPointProgressBar.CapIsBlocked(taken with { TeamMembers = new(0, 0, 0, 1) }).ShouldBeFalse();
+        TfControlPointProgressBar.CapIsBlocked(taken with { CapTimeLeft = 0f }).ShouldBeFalse();
+    }
+
     /// <remarks>`UpdateBarText` (hud_controlpointicons.cpp:1585-1599): a point of the recorder's own the enemy can take back.</remarks>
     [Test]
     public void BarText_OnAnOwnPointTheEnemyCanTake_AsksToDefendIt() =>
