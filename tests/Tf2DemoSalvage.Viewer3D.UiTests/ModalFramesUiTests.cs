@@ -56,7 +56,8 @@ public sealed partial class ModalFramesUiTests
             {
                 Assert.Fail(
                     $"the loop never began, so frames going on would prove nothing. Viewer: {viewer.Count(MainForm.OwnLoopBegan) - began} began, " +
-                    $"{viewer.Count(MainForm.OwnLoopEnded) - ended} ended. Windows: flags {LoopOf(thread):X}. The viewer's last words:" +
+                    $"{viewer.Count(MainForm.OwnLoopEnded) - ended} ended. Windows: flags {LoopOf(thread):X}. " +
+                    $"Told: window {window:X} \"{viewer.Window.Name}\" of {viewer.Window.ClassName}, now {viewer.Window.Properties.NativeWindowHandle.Value:X}. The viewer's last words:" +
                     $"{Environment.NewLine}{string.Join(Environment.NewLine, viewer.Tail(20))}");
             }
 
