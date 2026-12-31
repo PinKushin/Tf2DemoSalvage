@@ -70,7 +70,7 @@ public sealed class VguiHudUserMessageTests
         }
 
         said.ShouldBe(["Announcer.RoundBegins5Seconds", "Announcer.RoundBegins4Seconds", "Announcer.RoundBegins3Seconds", "Announcer.RoundBegins1Seconds"]);
-        hud.Crosshair.TimeToHideUntil.ShouldBe(-1f, "no competitive match");
+        hud.MatchStatus.DialogVariable("countdown").ShouldBe("0", "the match's own count hears it too");
 
         state = state with { Rules = state.Rules with { MatchGroup = 2 } };
         Frame(6.5f, true);

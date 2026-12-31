@@ -76,13 +76,13 @@ public sealed class TfHudTournamentConformanceTests
         TfHudTournament panel = Ticked(state with { Rules = state.Rules with { TeamReady = (true, false) } }, out List<string> sounds);
         sounds.ShouldBe(["Hud.Hint"], "the control: as it changed");
 
-        panel.SeekReset((true, false));
+        panel.SeekReset((true, false), begins: false);
         panel.OnTick();
 
         sounds.ShouldBe(["Hud.Hint"]);
         panel.DialogVariable("redstate").ShouldBe("READY");
 
-        panel.SeekReset((true, true));
+        panel.SeekReset((true, true), begins: false);
         panel.OnTick();
 
         sounds.Count.ShouldBe(2, "what the playthrough had last told of was not this");
@@ -149,19 +149,55 @@ public sealed class TfHudTournamentConformanceTests
     }
 
     /// <summary>A skip into the last ten seconds of a first competitive round has its numbers down there at once, as playing has (D270).</summary>
-    [TestCase(18f, true)]
-    [TestCase(40f, false)]
-    public void SeekReset_IntoTheCountdown_HasItsNumbersWherePlayingHas(float restarts, bool down)
+    /// <remarks>Not where the demo begins there: no tenth second ever passed.</remarks>
+    [TestCase(18f, false, true)]
+    [TestCase(18f, true, false)]
+    [TestCase(40f, false, false)]
+    public void SeekReset_IntoTheCountdown_HasItsNumbersWherePlayingHas(float restarts, bool begins, bool down)
     {
         HudState state = ReadyMode();
         TfHudTournament panel = Ticked(
             state with { Rules = state.Rules with { MatchGroup = 2, AwaitingReadyRestart = false, RestartRoundTime = restarts } }, out _, out List<string> played);
         Animated(panel, played).ShouldNotContain("HudTournament_MoveTimerDown", "the control: which played, its event says so");
 
-        panel.SeekReset(default);
+        panel.SeekReset(default, begins);
         panel.OnTick();
 
         Animated(panel, played).Contains("HudTournament_MoveTimerDown").ShouldBe(down);
+    }
+
+    /// <summary>A countdown that begins as a skip's landing is long past is played as it is, with no tenth second of its own.</summary>
+    [Test]
+    public void OnTick_ACountdownLongAfterASeek_KeepsItsNumbers()
+    {
+        HudState state = ReadyMode();
+        state = state with { Rules = state.Rules with { MatchGroup = 2 } };
+        TfHudTournament panel = Ticked(state, out _, out List<string> played);
+        panel.SeekReset(default, begins: false);
+        panel.OnTick();
+
+        HudViewport.Of(panel)!.SetState(state with { Rules = state.Rules with { AwaitingReadyRestart = false, RestartRoundTime = 15f } });
+        panel.OnTick();
+
+        Animated(panel, played).ShouldContain("HudTournament_ShowTimerCompetitive", "the control");
+        panel.HandleGameEvent(Made(TfHudTournament.Respawn), state);
+        Animated(panel, played).ShouldNotContain("HudTournament_MoveTimerDown");
+    }
+
+    /// <summary>A card whose player is of neither team any more has no place among theirs (:1006): at the left of nothing, where any card begins.</summary>
+    [Test]
+    public void OnTick_APlayerOfNoTeam_LeavesTheRestInOrder()
+    {
+        HudState state = ReadyMode();
+        TfHudTournament panel = Ticked(state);
+        HudViewport viewport = HudViewport.Of(panel)!;
+        viewport.SetState(state with { ScoreboardPlayers = [Player(1, SceneTeams.Spectator), Player(2, Red), Player(3, Blu)] });
+
+        // `PerformLayout`'s own pass, before the next tick deals the cards again.
+        panel.InvalidateLayout();
+        VguiLayout.SolveTraverse(viewport, viewport.Context!);
+
+        (panel.Players[0].X, panel.Players[1].X, panel.Players[2].X).ShouldBe((0, 320 - 52, 320));
     }
 
     /// <summary>In Mann vs. Machine his own team alone, in the middle; in a competitive match blue at the left, with a gap for the picture between (:845-900, :939-1017).</summary>
@@ -176,7 +212,7 @@ public sealed class TfHudTournamentConformanceTests
         panel.FindChildByName("TournamentConditionLabel")!.Visible.ShouldBeFalse();
     }
 
-    /// <summary>In a casual match nobody says he is ready: the seconds alone (:345-360, tf_match_description_casual.cpp:41).</summary>
+    /// <summary>In a casual match nobody says he is ready: the seconds alone (:339-344, tf_match_description_casual.cpp:41).</summary>
     [Test]
     public void OnTick_ACasualMatch_CountsAndAsksNobody()
     {
@@ -187,7 +223,7 @@ public sealed class TfHudTournamentConformanceTests
         panel.Players.ShouldBeEmpty();
     }
 
-    /// <summary>One who leaves has no card, and the rest close up (:889-896).</summary>
+    /// <summary>One who leaves has no card, and the rest close up (:893-897).</summary>
     [Test]
     public void OnTick_APlayerLeaves_HasNoCardLeft()
     {

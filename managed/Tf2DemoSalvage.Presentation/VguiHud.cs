@@ -31,7 +31,7 @@ public sealed class VguiHud
     /// <summary>`m_nLastEventFiredTime` (teamplayroundbased_gamerules.cpp:500).</summary>
     private int _secondsToStart;
 
-    /// <summary>The clock at a demo's first tick, where nothing is heard yet: its second is called with the first frame that goes on from there.</summary>
+    /// <summary>The clock at a demo's first tick, where nothing is heard yet: its second is called a moment on from there.</summary>
     private float? _startsAfter;
 
     /// <summary>Whether the frame is a demo's first, so a reset at it skips nothing (B1309).</summary>
@@ -661,7 +661,7 @@ public sealed class VguiHud
             ArenaWinPanel.Restore(carry?.ArenaWinPanel is { } arena ? HudEventFeed.ResolveFrame([arena], string.Empty)[0] : null, state);
             Stalemate.Show(carry?.Stalemate, state);
             WaitingForPlayers.HandleGameEvent(carry?.Waiting);
-            Tournament.SeekReset(carry?.TeamsReady ?? default);
+            Tournament.SeekReset(carry?.TeamsReady ?? default, AtDemosStart);
             _secondsToStart = 0;
             _startsAfter = AtDemosStart ? state.CurTime : null;
             ArenaVs.Reset();
@@ -859,8 +859,8 @@ public sealed class VguiHud
         // hides the crosshair and is silent.
         int seconds = TfHudTournament.SecondsToStart(state);
 
-        // A landing's own frames run up to a tick past where it lands, and the first pass of the sound after it starts nothing the view asked for: three
-        // ticks on, all of that is over, and nobody hears the difference.
+        // A landing's own frames run up to a tick past where it lands, and the first pass of the sound after it starts nothing the view asked for: so
+        // long after, all of that is over, and nobody hears the difference.
         const float PastTheStart = 0.05f;
         bool unheard = state.CurTime <= _startsAfter + PastTheStart;
 

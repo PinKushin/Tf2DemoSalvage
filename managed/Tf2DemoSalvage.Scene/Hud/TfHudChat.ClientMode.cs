@@ -333,7 +333,9 @@ public sealed partial class TfHudChat
         return state.Team == team ? "Announcer.YourTeamWiped" : "Announcer.TheirTeamWiped";
     }
 
-    private static string NameOf(int player, HudState state) => state.Names?.GetValueOrDefault(player) ?? "unconnected";
+    /// <summary>`g_PR->GetPlayerName` (c_playerresource.cpp:145).</summary>
+    private static string NameOf(int player, HudState state) =>
+        player is < 1 or > HudGameEvent.MaxPlayers ? "ERRORNAME" : state.Names?.GetValueOrDefault(player) ?? "unconnected";
 
     /// <summary>`ConvertUnicodeToANSI` into a buffer of <paramref name="room"/> bytes.</summary>
     private static string Bytes(string text, int room)

@@ -321,6 +321,7 @@ public sealed class TfHudChatClientModeConformanceTests
     [TestCase(2, 0, 0, "Blue", " changed team state to ", "Not Ready ")]
     [TestCase(2, 1, 0, "Blue", " changed team name to ", "Froyotech ")]
     [TestCase(9, 0, 1, "unconnected", " changed team state to ", "Ready ")]
+    [TestCase(0, 0, 1, "ERRORNAME", " changed team state to ", "Ready ")]
     public void HandleGameEvent_ATeamsStateBeforeAMatch_IsWritten(int player, int renamed, int ready, string name, string says, string what)
     {
         TfHudChat chat = Built();

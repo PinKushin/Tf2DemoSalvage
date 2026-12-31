@@ -198,6 +198,9 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
                 _shouldBeVisible = state.Rules.GameType == SceneGameRules.GameTypeArena || state.Alive;
             }
 
+            // Once looked at in the match's own mode, what it is like has been settled.
+            _sought &= _readyStatusMode != UsesPlayerReadyStatus(state) || _competitiveMode != state.Rules.IsCompetitiveMode;
+
             if (UsesPlayerReadyStatus(state) != _readyStatusMode)
             {
                 _readyStatusMode = !_readyStatusMode;
@@ -297,8 +300,6 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
                 MoveTimerDown(viewport);
             }
         }
-
-        _sought = false;
 
         (bool red, bool blue) = (rules.TeamReady.Red, rules.TeamReady.Blue);
         SetDialogVariable("bluenamelabel", TfTeamNames.Localized(SceneTeams.Blu, state, Find));
@@ -552,10 +553,11 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
     }
 
     /// <summary>What a seek leaves behind: a panel begun afresh, whose next tick finds what is so then.</summary>
-    /// <param name="teamReady">The readiness it had last told of in the playthrough, whose change is heard.</param>
-    public void SeekReset((bool Red, bool Blue) teamReady)
+    /// <param name="teamReady">The readiness the playthrough has told of by now, whose next change is heard.</param>
+    /// <param name="begins">Whether it is a demo's first tick, before which nothing moved.</param>
+    public void SeekReset((bool Red, bool Blue) teamReady, bool begins)
     {
-        (_shouldBeVisible, _readyTextBlinking, _countdownVisible, _shown, _sought) = (false, false, false, false, true);
+        (_shouldBeVisible, _readyTextBlinking, _countdownVisible, _shown, _sought) = (false, false, false, false, !begins);
         _teamReady = teamReady;
         FindChildByName("CountdownBG")?.Visible = false;
         FindChildByName("CountdownLabel")?.Visible = false;

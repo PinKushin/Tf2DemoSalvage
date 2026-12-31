@@ -2942,8 +2942,9 @@ internal static class SyntheticPlayer
     /// and that `CTeamRoundTimer`.
     /// </summary>
     /// <param name="paused">`m_bTimerPaused`.</param>
+    /// <param name="redReady">Whether RED has said it is ready, `m_bTeamReady[ 2 ]`.</param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoWithRoundTimer(bool paused)
+    public static byte[] DemoWithRoundTimer(bool paused, bool redReady = false)
     {
         const int RulesClassId = 1;
         const int ObjectiveClassId = 2;
@@ -2957,8 +2958,9 @@ internal static class SyntheticPlayer
                 NeedsDecoder: true,
                 [
                     UnsignedInt("m_bInWaitingForPlayers", bits: 1), UnsignedInt("m_bInOvertime", bits: 1),
-                    UnsignedInt("m_bInSetup", bits: 1), UnsignedInt("m_bStopWatch", bits: 1),
+                    UnsignedInt("m_bInSetup", bits: 1), UnsignedInt("m_bStopWatch", bits: 1), Table("m_bTeamReady", "m_bTeamReady"),
                 ]),
+            ArrayTable("m_bTeamReady"),
             new SendTable(
                 "DT_TFGameRules",
                 NeedsDecoder: true,
@@ -3009,6 +3011,7 @@ internal static class SyntheticPlayer
                 ["m_bInOvertime"] = PropertyValue.FromInt(1),
                 ["m_bInSetup"] = PropertyValue.FromInt(1),
                 ["m_bStopWatch"] = PropertyValue.FromInt(1),
+                ["m_bTeamReady.002"] = PropertyValue.FromInt(redReady ? 1 : 0),
                 ["m_nGameType"] = PropertyValue.FromInt(4),
                 ["m_bPlayingKoth"] = PropertyValue.FromInt(1),
                 ["m_bShowMatchSummary"] = PropertyValue.FromInt(1),
