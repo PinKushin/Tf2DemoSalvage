@@ -555,6 +555,7 @@ internal static partial class ClientReads
                 WaitingForPlayers = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInWaitingForPlayers") is > 0,
                 AwaitingReadyRestart = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bAwaitingReadyRestart") is > 0,
                 RestartRoundTime = gameRules?.Number("DT_TeamplayRoundBasedRules.m_flRestartRoundTime") ?? -1f,
+                CountdownTime = gameRules?.Number("DT_TeamplayRoundBasedRules.m_flCountdownTime") ?? -1f,
                 TeamReady = (gameRules?.Integer("m_bTeamReady.002") is > 0, gameRules?.Integer("m_bTeamReady.003") is > 0),
                 PlayersReady = PlayersReady(gameRules),
                 HaveMinPlayersToEnableReady = gameRules?.Integer("DT_TFGameRules.m_bHaveMinPlayersToEnableReady") is > 0,

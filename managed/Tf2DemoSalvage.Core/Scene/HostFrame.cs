@@ -94,6 +94,9 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// <summary>`GetRoundRestartTime()`: `m_flRestartRoundTime` (:94), when a match begins; below 0, the constructor's (:444), for not set (B1309).</summary>
     public float RestartRoundTime { get; init; } = -1f;
 
+    /// <summary>`m_flCountdownTime` (:104), when a competitive round's doors open; below 0, the constructor's (:450), for not set (B1309).</summary>
+    public float CountdownTime { get; init; } = -1f;
+
     /// <summary>`IsTeamReady( iTeam )`: `m_bTeamReady` (:99), B1309.</summary>
     public (bool Red, bool Blue) TeamReady { get; init; }
 

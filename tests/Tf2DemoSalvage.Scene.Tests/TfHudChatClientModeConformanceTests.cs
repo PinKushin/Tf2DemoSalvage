@@ -52,7 +52,7 @@ public sealed class TfHudChatClientModeConformanceTests
         ["TF_Pistol"] = "Pistol",
         ["TF_Hat"] = "Hat",
         ["TF_Arena_MaxStreak"] = "Team %s1 reached %s2 wins!",
-        ["Tournament_TeamName_Change"] = "%s1 changed team name to %s2", ["Tournament_ReadyState_Change"] = "%s1 changed team state to %s2",
+        ["Tournament_TeamName_Change"] = "\u0003%s1\u0001 changed team name to \u0005%s2", ["Tournament_ReadyState_Change"] = "\u0003%s1\u0001 changed team state to \u0005%s2",
         ["Tournament_TeamReady"] = "Ready", ["Tournament_TeamNotReady"] = "Not Ready",
         ["TF_PVE_Player_BuyBack"] = "\u0003%player%\u0001 has bought back for '%credits%' credits!",
         ["TF_PVE_Player_UsedUberBottle"] = "\u0003%player%\u0001 has used their \u0004UBERCHARGE\u0001 Power Up Canteen!",
@@ -317,16 +317,22 @@ public sealed class TfHudChatClientModeConformanceTests
     }
 
     /// <summary>A team that says it is ready, or takes a name, is written with a space after it (tf_hud_tournament.cpp:493-523); its `userid` is an entity's number.</summary>
-    [TestCase(0, 1, "\nBlue changed team state to Ready ")]
-    [TestCase(0, 0, "\nBlue changed team state to Not Ready ")]
-    [TestCase(1, 0, "\nBlue changed team name to Froyotech ")]
-    public void HandleGameEvent_ATeamsStateBeforeAMatch_IsWritten(int renamed, int ready, string written)
+    [TestCase(2, 0, 1, "Blue", " changed team state to ", "Ready ")]
+    [TestCase(2, 0, 0, "Blue", " changed team state to ", "Not Ready ")]
+    [TestCase(2, 1, 0, "Blue", " changed team name to ", "Froyotech ")]
+    [TestCase(9, 0, 1, "unconnected", " changed team state to ", "Ready ")]
+    public void HandleGameEvent_ATeamsStateBeforeAMatch_IsWritten(int player, int renamed, int ready, string name, string says, string what)
     {
         TfHudChat chat = Built();
+        chat.AchievementColor = (157, 194, 80, 255);
 
-        chat.HandleGameEvent(Event("tournament_stateupdate", ["userid", 2, "namechange", renamed, "readystate", ready, "newname", "Froyotech"]), TfHudChatConformanceTests.State());
+        chat.HandleGameEvent(
+            Event("tournament_stateupdate", ["userid", player, "namechange", renamed, "readystate", ready, "newname", "Froyotech"]), TfHudChatConformanceTests.State());
 
-        chat.History.Text.ShouldBe(written);
+        List<(string Text, string Colour)> painted = TfHudChatConformanceTests.Painted(chat);
+        string.Concat(painted.Select(static run => run.Text)).ShouldBe(name + says + what);
+        painted[0].Text.ShouldBe(name);
+        painted[^1].ShouldBe((what, "157 194 80 255"));
     }
 
     /// <summary>A broadcast is for its team, for who watches one of it, or with 255 for all; one of team 0 reaches nobody (`clientmode_shared.cpp:1178-1217`).</summary>

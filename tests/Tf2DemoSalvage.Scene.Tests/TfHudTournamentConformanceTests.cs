@@ -8,7 +8,7 @@ using Tf2DemoSalvage.Scene.Hud;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
-/// <summary>`CHudTournament` (tf_hud_tournament.cpp:60-1010), B1309.</summary>
+/// <summary>`CHudTournament` (tf_hud_tournament.cpp:71-1017), B1309.</summary>
 /// <remarks>Two of RED, 1 and 2, and one of BLU, 3; the recorder is 1. The panel is 640 wide, so its middle is at 320, and a card's step is 52.</remarks>
 public sealed class TfHudTournamentConformanceTests
 {
@@ -25,7 +25,7 @@ public sealed class TfHudTournamentConformanceTests
         ["Tournament_WinConditionsRounds"] = "rounds",
     };
 
-    /// <summary>It is there while a tournament waits for its players and the recorder lives, but in arena whether he does or not (:622-641, :747).</summary>
+    /// <summary>It is there while a tournament waits for its players and the recorder lives, but in arena whether he does or not (:575-600, :688).</summary>
     [TestCase("1", true, true, 0, 4, true)]
     [TestCase("0", true, true, 0, 4, false)]
     [TestCase("1", false, true, 0, 4, false)]
@@ -40,7 +40,7 @@ public sealed class TfHudTournamentConformanceTests
         Ticked(state).ShouldDraw(state).ShouldBe(draws);
     }
 
-    /// <summary>What the teams are waited for with, and the seconds once all are ready (:300-400).</summary>
+    /// <summary>What the teams are waited for with, and the seconds once all are ready (:280-388).</summary>
     [TestCase(true, -1f, "the teams", "F4")]
     [TestCase(false, -1f, "the teams", "F4")]
     [TestCase(false, 15f, "in 5 seconds", "")]
@@ -65,7 +65,7 @@ public sealed class TfHudTournamentConformanceTests
 
         (panel.DialogVariable("redstate"), panel.DialogVariable("bluestate")).ShouldBe((redSays, blueSays));
         (panel.DialogVariable("rednamelabel"), panel.DialogVariable("bluenamelabel")).ShouldBe(("RED", "BLU"));
-        sounds.Count(static sound => sound == "Hud.Hint").ShouldBe(red || blue ? 1 : 0, "once as it changes (:412-420)");
+        sounds.Count(static sound => sound == "Hud.Hint").ShouldBe(red || blue ? 1 : 0, "once as it changes (:420-433)");
     }
 
     /// <summary>A skip to where a team is ready is silent, and the next change is heard (D270).</summary>
@@ -76,22 +76,141 @@ public sealed class TfHudTournamentConformanceTests
         TfHudTournament panel = Ticked(state with { Rules = state.Rules with { TeamReady = (true, false) } }, out List<string> sounds);
         sounds.ShouldBe(["Hud.Hint"], "the control: as it changed");
 
-        panel.SeekReset();
+        panel.SeekReset((true, false));
         panel.OnTick();
 
         sounds.ShouldBe(["Hud.Hint"]);
         panel.DialogVariable("redstate").ShouldBe("READY");
+
+        panel.SeekReset((true, true));
+        panel.OnTick();
+
+        sounds.Count.ShouldBe(2, "what the playthrough had last told of was not this");
     }
 
-    /// <summary>*Seen* in TF2: "Win Conditions: 2 rounds" (:425-480).</summary>
+    /// <summary>`CTeamplayRoundBasedRules::Update` (teamplayroundbased_gamerules.cpp:3530): the match first, then a round's doors, at time 10.</summary>
+    [TestCase(15f, -1f, true, 5)]
+    [TestCase(10.2f, -1f, true, 1)]
+    [TestCase(10f, -1f, true, 0)]
+    [TestCase(-1f, 12.5f, true, 3)]
+    [TestCase(12f, 20f, true, 2)]
+    [TestCase(9f, 20f, true, 10)]
+    [TestCase(15f, -1f, false, 0)]
+    public void SecondsToStart_TheRulesTimes_AreWholeSeconds(float restarts, float countdown, bool rules, int expected) =>
+        TfHudTournament.SecondsToStart(Waiting() with
+        {
+            Rules = SceneGameRules.Unsent with { Present = rules, RestartRoundTime = restarts, CountdownTime = countdown },
+        }).ShouldBe(expected);
+
+    /// <summary>"F4" turns red until he is ready (:636-648), and begins that again as he spawns (:534) and as the panel comes up (:680).</summary>
+    [Test]
+    public void OnTick_AsHeGetsReady_StopsItsPulse()
+    {
+        HudState state = ReadyMode();
+        TfHudTournament panel = Ticked(state, out _, out List<string> played);
+        Played().ShouldBe(["HudReadyPulse"], "the control");
+
+        panel.HandleGameEvent(Made(TfHudTournament.Respawn), state);
+        Played().ShouldBe(["HudReadyPulse"]);
+
+        panel.ShouldDraw(state).ShouldBeTrue();
+        Played().ShouldBe(["HudReadyPulse"]);
+
+        state = state with { Rules = state.Rules with { PlayersReady = (System.UInt128)1 << 1 } };
+        HudViewport.Of(panel)!.SetState(state);
+        panel.OnTick();
+        Played().ShouldBe(["HudReadyPulseEnd"]);
+
+        panel.HandleGameEvent(Made(TfHudTournament.Respawn), state);
+        Played().ShouldBeEmpty();
+
+        List<string> Played() => Animated(panel, played);
+    }
+
+    /// <summary>The numbers come up and go with the countdown (:392-402), by the kind of match, and in a first competitive round move down at ten (:547-557).</summary>
+    [TestCase(-1, "HudTournament_ShowTimerDefault")]
+    [TestCase(2, "HudTournament_ShowTimerCompetitive")]
+    public void OnTick_TheCountdown_ShowsItsNumbers(int group, string shows)
+    {
+        HudState state = ReadyMode();
+        state = state with { Rules = state.Rules with { MatchGroup = group, AwaitingReadyRestart = false, RestartRoundTime = 40f } };
+        TfHudTournament panel = Ticked(state, out _, out List<string> played);
+        Animated(panel, played).ShouldContain(shows);
+
+        panel.HandleGameEvent(Seconds(10), state);
+        Animated(panel, played).ShouldBe(group == 2 ? ["HudTournament_MoveTimerDown"] : []);
+
+        HudViewport.Of(panel)!.SetState(state with { Rules = state.Rules with { AwaitingReadyRestart = true, RestartRoundTime = -1f } });
+        panel.OnTick();
+        Animated(panel, played).ShouldBe(["HudTournament_HideTimer"]);
+
+        panel.HandleGameEvent(Made("competitive_victory"), state);
+        Animated(panel, played).ShouldBe(["HudTournament_DoorsCloseEndRound"]);
+    }
+
+    /// <summary>A skip into the last ten seconds of a first competitive round has its numbers down there at once, as playing has (D270).</summary>
+    [TestCase(18f, true)]
+    [TestCase(40f, false)]
+    public void SeekReset_IntoTheCountdown_HasItsNumbersWherePlayingHas(float restarts, bool down)
+    {
+        HudState state = ReadyMode();
+        TfHudTournament panel = Ticked(
+            state with { Rules = state.Rules with { MatchGroup = 2, AwaitingReadyRestart = false, RestartRoundTime = restarts } }, out _, out List<string> played);
+        Animated(panel, played).ShouldNotContain("HudTournament_MoveTimerDown", "the control: which played, its event says so");
+
+        panel.SeekReset(default);
+        panel.OnTick();
+
+        Animated(panel, played).Contains("HudTournament_MoveTimerDown").ShouldBe(down);
+    }
+
+    /// <summary>In Mann vs. Machine his own team alone, in the middle; in a competitive match blue at the left, with a gap for the picture between (:845-900, :939-1017).</summary>
+    [TestCase(true, -1, "1@270 2@320")]
+    [TestCase(false, 2, "1@350 2@390 3@250")]
+    public void OnTick_AnotherKindOfMatch_HasItsOwnOrder(bool mannVsMachine, int group, string cards)
+    {
+        HudState state = ReadyMode();
+        TfHudTournament panel = Ticked(state with { Rules = state.Rules with { MannVsMachine = mannVsMachine, MatchGroup = group } });
+
+        string.Join(' ', panel.Players.Where(static card => card.PlayerIndex > 0).Select(static card => $"{card.PlayerIndex}@{card.X}")).ShouldBe(cards);
+        panel.FindChildByName("TournamentConditionLabel")!.Visible.ShouldBeFalse();
+    }
+
+    /// <summary>In a casual match nobody says he is ready: the seconds alone (:345-360, tf_match_description_casual.cpp:41).</summary>
+    [Test]
+    public void OnTick_ACasualMatch_CountsAndAsksNobody()
+    {
+        HudState state = ReadyMode();
+        TfHudTournament panel = Ticked(state with { Rules = state.Rules with { MatchGroup = 7, RestartRoundTime = 40f } });
+
+        (panel.DialogVariable("tournamentstatelabel"), panel.DialogVariable("readylabel")).ShouldBe(("30", string.Empty));
+        panel.Players.ShouldBeEmpty();
+    }
+
+    /// <summary>One who leaves has no card, and the rest close up (:889-896).</summary>
+    [Test]
+    public void OnTick_APlayerLeaves_HasNoCardLeft()
+    {
+        HudState state = ReadyMode();
+        TfHudTournament panel = Ticked(state);
+
+        HudViewport.Of(panel)!.SetState(state with { ScoreboardPlayers = [Player(2, Red), Player(3, Blu)] });
+        panel.OnTick();
+
+        panel.Players.Select(static card => card.PlayerIndex).ShouldBe([2, 3, 0]);
+        panel.Players[2].Visible.ShouldBeFalse();
+    }
+
+    /// <summary>*Seen* in TF2: "Win Conditions: 2 rounds" (:435-485).</summary>
     [TestCase("0", "0", "0", "Win: none")]
+    [TestCase("0", "0", "-1", "Win: ")]
     [TestCase("0", "0", "2", "Win: 2 rounds")]
     [TestCase("30", "5", "0", "Win: 30 minutes, 5 wins")]
     [TestCase("1", "1", "1", "Win: 1 minute, 1 win, 1 round")]
     public void OnTick_TheServersLimits_AreTheWinConditions(string time, string wins, string rounds, string says) =>
         Ticked(Waiting(("mp_tournament", "1"), ("mp_timelimit", time), ("mp_winlimit", wins), ("mp_maxrounds", rounds))).DialogVariable("winconditions").ShouldBe(says);
 
-    /// <summary>Under `mp_tournament_readymode` each has a card, his own team's at the left of the middle, with his mark (:955-1010, tf_playerpanel.cpp:266-300).</summary>
+    /// <summary>Under `mp_tournament_readymode` each has a card, his own team's at the left of the middle, with his mark (:939-1017, tf_playerpanel.cpp:266-300).</summary>
     [Test]
     public void OnTick_WhereEachPlayerSaysForHimself_HasACardForEach()
     {
@@ -108,7 +227,7 @@ public sealed class TfHudTournamentConformanceTests
     [Test]
     public void OnTick_WithTooFewPlayers_SaysSo() => Ticked(ReadyMode()).DialogVariable("readylabel").ShouldBe("too few");
 
-    /// <summary>In the last ten seconds nobody can go back on it, and the cards go (:938-945).</summary>
+    /// <summary>In the last ten seconds nobody can go back on it, and the cards go (:918-923).</summary>
     [TestCase(20.5f, true, "11", "press F4")]
     [TestCase(20f, false, "10", "")]
     public void OnTick_TheLastTenSeconds_HaveNoCards(float restarts, bool cards, string says, string ready)
@@ -133,7 +252,7 @@ public sealed class TfHudTournamentConformanceTests
         panel.ShouldDraw(state).ShouldBeFalse();
     }
 
-    /// <summary>`PlaySounds` (:138-272).</summary>
+    /// <summary>`PlaySounds` (:136-254).</summary>
     [TestCase(60, 0, null)]
     [TestCase(60, 2, "Announcer.CompGame1Begins60Seconds")]
     [TestCase(30, 2, "Announcer.CompGame1Begins30Seconds")]
@@ -154,9 +273,9 @@ public sealed class TfHudTournamentConformanceTests
         sounds.ShouldBe(expected is null ? [] : [expected]);
     }
 
-    /// <summary>In Mann vs. Machine by which wave it is (:172-243).</summary>
+    /// <summary>In Mann vs. Machine by which wave it is (:163-232).</summary>
     [TestCase(10, 1, 6, -1, "", "Announcer.MVM_First_Wave_Start")]
-    [TestCase(10, 1, 6, 1, "", "Announcer.MVM_Manned_Up")]
+    [TestCase(10, 1, 6, 1, "", "Announcer.MVM_First_Wave_Start")]
     [TestCase(10, 3, 6, -1, "", "Announcer.MVM_Wave_Start")]
     [TestCase(10, 6, 6, -1, "", "Announcer.MVM_Final_Wave_Start")]
     [TestCase(9, 6, 6, -1, "tank", "music.mvm_start_last_wave")]
@@ -189,15 +308,43 @@ public sealed class TfHudTournamentConformanceTests
     private static SceneScoreboardPlayer Player(int index, int team) =>
         new(index) { Connected = true, Valid = true, Alive = true, Team = team, PlayerClass = 1, Health = 100, MaxHealth = 125 };
 
+    private static SceneGameEvent Made(string name) =>
+        new(1, name, new Dictionary<string, object?>(), new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
+
+    /// <summary>What animations have begun since it was last asked; each plays a sound of its own name.</summary>
+    private static List<string> Animated(TfHudTournament panel, List<string> played)
+    {
+        HudViewport viewport = HudViewport.Of(panel)!;
+        viewport.Animations.UpdateAnimations(viewport.State.CurTime, viewport.Context!);
+        List<string> since = [.. played];
+        played.Clear();
+        return since;
+    }
+
     private static TfHudTournament Ticked(HudState state) => Ticked(state, out _);
 
-    private static TfHudTournament Ticked(HudState state, out List<string> sounds)
+    private static TfHudTournament Ticked(HudState state, out List<string> sounds) => Ticked(state, out sounds, out _);
+
+    private static TfHudTournament Ticked(HudState state, out List<string> sounds, out List<string> played)
     {
+        const string Script = """
+            event HudReadyPulse { PlaySound 0 HudReadyPulse }
+            event HudReadyPulseEnd { PlaySound 0 HudReadyPulseEnd }
+            event HudTournament_ShowTimerDefault { PlaySound 0 HudTournament_ShowTimerDefault }
+            event HudTournament_ShowTimerCompetitive { PlaySound 0 HudTournament_ShowTimerCompetitive }
+            event HudTournament_HideTimer { PlaySound 0 HudTournament_HideTimer }
+            event HudTournament_MoveTimerDown { PlaySound 0 HudTournament_MoveTimerDown }
+            event HudTournament_DoorsCloseEndRound { PlaySound 0 HudTournament_DoorsCloseEndRound }
+            """;
+
         KeyValuesTree scheme = KeyValuesTree.Load(Encoding.UTF8.GetBytes("Scheme { Colors { } Borders { } Fonts { } }"), "scheme.res", static _ => null);
         VguiScheme colors = VguiScheme.Load(scheme);
         const string Layout = """
             R {
-                HudTournament { wide 250 tall 480 team2_player_delta_x 47 if_readymode { wide 640 team1_player_base_y 66 team2_player_delta_x 52 } }
+                HudTournament {
+                    wide 250 tall 480 team2_player_delta_x 47 if_readymode { wide 640 team1_player_base_y 66 team2_player_delta_x 52 }
+                    if_mvm { wide 640 team2_player_delta_x 50 } if_competitive { wide 640 teams_player_delta_x_comp 40 }
+                }
                 playerpanels_kv { visible 0 wide 50 tall 33 }
             }
             """;
@@ -206,10 +353,19 @@ public sealed class TfHudTournamentConformanceTests
             Wide = 640, Tall = 480,
             Context = new VguiContext(colors, VguiBorders.Load(scheme, colors, 480), scheme.Find("Fonts")!, 640, 480, "english")
             {
-                Surface = new TextRecorder(), Read = static path => path == "resource/UI/HudTournament.res" ? Encoding.UTF8.GetBytes(Layout) : null,
-                Localize = Words.GetValueOrDefault,
+                Surface = new TextRecorder(), Localize = Words.GetValueOrDefault,
+                Read = static path => path switch
+                {
+                    "resource/UI/HudTournament.res" => Encoding.UTF8.GetBytes(Layout),
+                    "scripts/ready.txt" => Encoding.UTF8.GetBytes(Script),
+                    _ => null,
+                },
             },
         };
+        viewport.Animations.SetScriptFile(viewport, "scripts/ready.txt", wipeAll: true, viewport.Context).ShouldBeTrue();
+        List<string> animated = [];
+        played = animated;
+        viewport.Animations.SoundPlayed = animated.Add;
         List<string> heard = [];
         sounds = heard;
         viewport.SoundEmitter = heard.Add;

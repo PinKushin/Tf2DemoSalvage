@@ -9,7 +9,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Scene.Hud;
 
 /// <summary>
-/// `CHudTournament` (tf_hud_tournament.cpp:60-1010): before a match in tournament mode, both teams with who is ready, what wins the match, and the
+/// `CHudTournament` (tf_hud_tournament.cpp:71-1017): before a match in tournament mode, both teams with who is ready, what wins the match, and the
 /// countdown; under `mp_tournament_readymode` a card for each player with his mark (B1309).
 /// </summary>
 /// <remarks>
@@ -21,7 +21,13 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
     /// <summary>`TOURNAMENT_NOCANCEL_TIME` (tf_shareddefs.h).</summary>
     private const int NoCancelTime = 10;
 
-    private const string StartTimer = "restart_timer_time", Victory = "competitive_victory";
+    /// <summary>`restart_timer_time`, made here as <see cref="SecondsToStart"/> changes.</summary>
+    public const string StartTimer = "restart_timer_time";
+
+    /// <summary>`localplayer_respawn`, which the client makes too.</summary>
+    public const string Respawn = "localplayer_respawn";
+
+    private const string Victory = "competitive_victory";
 
     private static readonly string[] LayoutVariables =
     [
@@ -34,10 +40,10 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
     private readonly VguiImagePanel _modeImage;
     private readonly TfExLabel _conditions;
     private KeyValuesTree? _playerPanelKvs;
-    private (bool Red, bool Blue)? _teamReady = (false, false);
-    private bool _reapplyPlayerPanelKvs, _shouldBeVisible, _readyStatusMode, _competitiveMode, _readyTextBlinking, _countdownVisible, _shown;
+    private (bool Red, bool Blue) _teamReady;
+    private bool _reapplyPlayerPanelKvs, _shouldBeVisible, _readyStatusMode, _competitiveMode, _readyTextBlinking, _countdownVisible, _shown, _sought;
 
-    /// <summary>`CHudTournament( pElementName )` (:69).</summary>
+    /// <summary>`CHudTournament( pElementName )` (:71).</summary>
     /// <param name="viewport">The viewport.</param>
     public TfHudTournament(HudViewport viewport)
         : base(viewport, "HudTournament")
@@ -50,15 +56,15 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
         _ = new VguiScalableImagePanel(this, "HudTournamentBG");
         _conditions = new TfExLabel(this, "TournamentConditionLabel");
 
-        // `CPanelAnimationVarAliasType( int, …, "proportional_int" )` (tf_hud_tournament.h:75-85).
+        // `CPanelAnimationVarAliasType( int, …, "proportional_int" )` (tf_hud_tournament.h:85-95).
         foreach (string variable in LayoutVariables)
         {
             DeclareAnimationVar(variable, VguiPanelVarType.ProportionalInt, "0");
         }
     }
 
-    /// <summary>What it listens for (:120-126); of `tournament_stateupdate` it writes the chat's line, which is <see cref="TfHudChat"/>'s here.</summary>
-    public static IReadOnlySet<string> ListensFor { get; } = new HashSet<string>([StartTimer, Victory], StringComparer.Ordinal);
+    /// <summary>What it listens for (:121-125) of what a demo has; of `tournament_stateupdate` it writes the chat's line, which is <see cref="TfHudChat"/>'s here.</summary>
+    public static IReadOnlySet<string> ListensFor { get; } = new HashSet<string>([Victory], StringComparer.Ordinal);
 
     /// <summary>`m_PlayerPanels`.</summary>
     public IReadOnlyList<TfPlayerPanel> Players => _players;
@@ -72,7 +78,7 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
     /// <inheritdoc/>
     public IReadOnlyList<string> RenderGroups { get; } = ["global"];
 
-    /// <summary>`ShouldDraw` (tf_hud_tournament.h:36), which asks no hidden bits, and `SetVisible`, which shows it in the pre-match alone (:747).</summary>
+    /// <summary>`ShouldDraw` (tf_hud_tournament.h:42), which asks no hidden bits, and `SetVisible`, which shows it in the pre-match alone (:675).</summary>
     /// <param name="state">The game state.</param>
     /// <returns>Whether it draws.</returns>
     public bool ShouldDraw(HudState state)
@@ -91,6 +97,11 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
     /// <summary>`IsInPreMatch()` (teamplayroundbased_gamerules.h:216).</summary>
     private static bool IsInPreMatch(HudState state) => state.ConVars.GetBool("mp_tournament") && state.Rules.WaitingForPlayers;
 
+    /// <summary>Whether `OnTick` prepares the panel (:577-582), seen or not.</summary>
+    /// <param name="state">The game state.</param>
+    /// <returns>Whether a match is waited for.</returns>
+    public static bool Prepares(HudState state) => IsInPreMatch(state) && state.RoundState != HudState.RoundStateGameOver;
+
     /// <summary>`CTFGameRules::UsePlayerReadyStatusMode` (tf_gamerules.cpp:2823).</summary>
     /// <param name="state">The game state.</param>
     /// <returns>Whether each player says for himself that he is ready.</returns>
@@ -102,7 +113,7 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
         TfMatchGroupDescription.For(state.Rules.MatchGroup)?.MatchType == TfMatchGroupDescription.MatchTypeCasual;
 
     /// <inheritdoc/>
-    /// <remarks>`ApplySettings` (:806): the players' block kept for every card.</remarks>
+    /// <remarks>`ApplySettings` (:733): the players' block kept for every card.</remarks>
     public override void ApplySettings(KeyValuesTree block, VguiContext context)
     {
         ArgumentNullException.ThrowIfNull(block);
@@ -112,7 +123,7 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
     }
 
     /// <inheritdoc/>
-    /// <remarks>`ApplySchemeSettings` (:765).</remarks>
+    /// <remarks>`ApplySchemeSettings` (:698).</remarks>
     public override void ApplySchemeSettings(VguiContext context)
     {
         base.ApplySchemeSettings(context);
@@ -137,7 +148,7 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
     }
 
     /// <inheritdoc/>
-    /// <remarks>`PerformLayout` (:826).</remarks>
+    /// <remarks>`PerformLayout` (:752).</remarks>
     protected override void PerformLayout()
     {
         base.PerformLayout();
@@ -167,7 +178,7 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
         UpdatePlayers(viewport.State);
     }
 
-    /// <summary>`OnTick` (:616).</summary>
+    /// <summary>`OnTick` (:567).</summary>
     public void OnTick()
     {
         if (HudViewport.Of(this) is not { State: HudState state } viewport || !(state.HasLocalPlayer || state.IsHltv))
@@ -177,7 +188,7 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
 
         if (state.ConVars.GetBool("mp_tournament"))
         {
-            _shouldBeVisible = state.Rules.WaitingForPlayers && state.RoundState != HudState.RoundStateGameOver;
+            _shouldBeVisible = Prepares(state);
 
             if (_shouldBeVisible)
             {
@@ -224,12 +235,12 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
         _shouldBeVisible &= !ScoreboardVisible;
     }
 
-    /// <summary>`m_pScoreboard->IsVisible()` (:713).</summary>
+    /// <summary>`m_pScoreboard->IsVisible()` (:654).</summary>
     public bool ScoreboardVisible { get; set; }
 
     private string Find(string token) => HudViewport.Of(this)?.Context?.Localize?.Invoke(token) ?? string.Empty;
 
-    /// <summary>`PreparePanel` (:277).</summary>
+    /// <summary>`PreparePanel` (:259).</summary>
     private void Prepare(HudViewport viewport, HudState state)
     {
         SceneGameRules rules = state.Rules;
@@ -279,7 +290,15 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
             _countdownVisible = countdown;
             string shown = _competitiveMode ? "HudTournament_ShowTimerCompetitive" : "HudTournament_ShowTimerDefault";
             viewport.Animations?.StartAnimationSequence(this, countdown ? shown : "HudTournament_HideTimer", canBeCancelled: false);
+
+            // A skip into a first competitive round's last seconds: the numbers had moved down before (D270).
+            if (countdown && _sought && FirstCompetitiveRound(state) && rules.RestartRoundTime - state.CurTime <= NoCancelTime)
+            {
+                MoveTimerDown(viewport);
+            }
         }
+
+        _sought = false;
 
         (bool red, bool blue) = (rules.TeamReady.Red, rules.TeamReady.Blue);
         SetDialogVariable("bluenamelabel", TfTeamNames.Localized(SceneTeams.Blu, state, Find));
@@ -289,19 +308,14 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
 
         if (_teamReady != (red, blue))
         {
-            // What a skip passed over was heard in the playthrough's own time (D270).
-            if (_teamReady is not null)
-            {
-                viewport.SoundEmitter?.Invoke("Hud.Hint");
-            }
-
             _teamReady = (red, blue);
+            viewport.SoundEmitter?.Invoke("Hud.Hint");
         }
 
         SetDialogVariable("winconditions", WinConditions(state));
     }
 
-    /// <summary>What ends the match (:425-480): the time, the wins and the rounds the server asks for.</summary>
+    /// <summary>What ends the match (:435-485): the time, the wins and the rounds the server asks for.</summary>
     private string WinConditions(HudState state)
     {
         List<string> parts = [];
@@ -321,10 +335,12 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
             }
         }
 
-        return Find("Tournament_WinConditions") + (parts.Count > 0 ? string.Join(", ", parts) : Find("Tournament_WinConditionsNone"));
+        // A round limit below 0 is one, and has no words (:438).
+        return Find("Tournament_WinConditions") +
+            (parts.Count > 0 || state.ConVars.GetInt("mp_maxrounds") != 0 ? string.Join(", ", parts) : Find("Tournament_WinConditionsNone"));
     }
 
-    /// <summary>`FireGameEvent` (:483), but for the chat's line.</summary>
+    /// <summary>`FireGameEvent` (:493), but for the chat's line.</summary>
     /// <param name="fired">The event.</param>
     /// <param name="state">The game state at it.</param>
     public void HandleGameEvent(SceneGameEvent fired, HudState state)
@@ -349,14 +365,36 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
                 viewport.SoundEmitter?.Invoke(sound);
             }
 
-            if (seconds == 10 && _competitiveMode && state.Rules.RoundsPlayed == 0)
+            if (seconds == 10 && FirstCompetitiveRound(state))
             {
-                viewport.Animations?.StartAnimationSequence(this, "HudTournament_MoveTimerDown", canBeCancelled: false);
+                MoveTimerDown(viewport);
             }
+        }
+        else if (fired.Name == Respawn && _readyStatusMode && _readyTextBlinking)
+        {
+            viewport.Animations?.StartAnimationSequence("HudReadyPulse");
         }
     }
 
-    /// <summary>`PlaySounds` (:138-272): the announcer's seconds before a match, and Mann vs. Machine's music.</summary>
+    private bool FirstCompetitiveRound(HudState state) => _competitiveMode && state.Rules.RoundsPlayed == 0;
+
+    private void MoveTimerDown(HudViewport viewport) =>
+        viewport.Animations?.StartAnimationSequence(this, "HudTournament_MoveTimerDown", canBeCancelled: false);
+
+    /// <summary>
+    /// `CTeamplayRoundBasedRules::Update` (teamplayroundbased_gamerules.cpp:3530), a frame: the whole seconds to the match, or to a competitive round, whose
+    /// change is `restart_timer_time`, an event the client makes and no demo has.
+    /// </summary>
+    /// <param name="state">The game state.</param>
+    /// <returns>The seconds, 0 for none.</returns>
+    public static int SecondsToStart(HudState state)
+    {
+        float left = Math.Max(state.Rules.RestartRoundTime - state.CurTime, 0f);
+        left = left > 0f ? left : Math.Max(state.Rules.CountdownTime - state.CurTime, 0f);
+        return state.Rules.Present ? (int)MathF.Ceiling(left) : 0;
+    }
+
+    /// <summary>`PlaySounds` (:136-254): the announcer's seconds before a match, and Mann vs. Machine's music.</summary>
     /// <param name="seconds">The seconds left.</param>
     /// <param name="state">The game state.</param>
     /// <returns>The sound, or null for none.</returns>
@@ -381,11 +419,11 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
 
         if (seconds == 10)
         {
-            return (wave.Count >= wave.MaxCount, wave.Count <= 1, state.Rules.MatchGroup == 1) switch
+            // "Announcer.MVM_Manned_Up" is for who sits in such a lobby of the item server (:173), as nobody who plays a demo does.
+            return (wave.Count >= wave.MaxCount, wave.Count <= 1) switch
             {
-                (true, _, _) => "Announcer.MVM_Final_Wave_Start",
-                (_, true, true) => "Announcer.MVM_Manned_Up",
-                (_, true, _) => "Announcer.MVM_First_Wave_Start",
+                (true, _) => "Announcer.MVM_Final_Wave_Start",
+                (_, true) => "Announcer.MVM_First_Wave_Start",
                 _ => "Announcer.MVM_Wave_Start",
             };
         }
@@ -411,7 +449,7 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
         }
     }
 
-    /// <summary>`RecalculatePlayerPanels` (:872), the lobby aside.</summary>
+    /// <summary>`RecalculatePlayerPanels` (:827), the lobby aside.</summary>
     private void RecalculatePlayers(HudViewport viewport, HudState state)
     {
         int localTeam = TfSpectatorGui.LocalTeam(state);
@@ -449,7 +487,7 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
         UpdatePlayers(state);
     }
 
-    /// <summary>`UpdatePlayerPanels` (:927).</summary>
+    /// <summary>`UpdatePlayerPanels` (:905).</summary>
     private void UpdatePlayers(HudState state)
     {
         if (!(state.HasLocalPlayer || state.IsHltv))
@@ -476,7 +514,7 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
             return;
         }
 
-        // His own team stands at the left, and blue always in a competitive match (:960).
+        // His own team stands at the left, and blue always in a competitive match (:939-946).
         int localTeam = TfSpectatorGui.LocalTeam(state);
         int first = localTeam == SceneTeams.Red && !state.Rules.IsCompetitiveMode ? SceneTeams.Red : SceneTeams.Blu;
         int size = (state.ScoreboardPlayers ?? []).Count(player => player.Connected && player.Team == first);
@@ -502,7 +540,7 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
                 panel.SetSpecIndex(6 - left);
                 left++;
             }
-            else
+            else if (panel.Team == SceneTeams.Opposite(first))
             {
                 x = center + (right * offset) + gap;
                 panel.SetSpecIndex(7 + right);
@@ -514,10 +552,11 @@ public sealed class TfHudTournament : VguiEditablePanel, IHudElement, IVguiTickS
     }
 
     /// <summary>What a seek leaves behind: a panel begun afresh, whose next tick finds what is so then.</summary>
-    public void SeekReset()
+    /// <param name="teamReady">The readiness it had last told of in the playthrough, whose change is heard.</param>
+    public void SeekReset((bool Red, bool Blue) teamReady)
     {
-        (_shouldBeVisible, _readyTextBlinking, _countdownVisible, _shown) = (false, false, false, false);
-        _teamReady = null;
+        (_shouldBeVisible, _readyTextBlinking, _countdownVisible, _shown, _sought) = (false, false, false, false, true);
+        _teamReady = teamReady;
         FindChildByName("CountdownBG")?.Visible = false;
         FindChildByName("CountdownLabel")?.Visible = false;
         FindChildByName("CountdownLabelShadow")?.Visible = false;

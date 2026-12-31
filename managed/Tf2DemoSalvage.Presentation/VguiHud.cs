@@ -28,6 +28,15 @@ public sealed class VguiHud
     private VguiContext? _context;
     private ScenePlayer? _lastLocal;
 
+    /// <summary>`m_nLastEventFiredTime` (teamplayroundbased_gamerules.cpp:500).</summary>
+    private int _secondsToStart;
+
+    /// <summary>The clock at a demo's first tick, where nothing is heard yet: its second is called with the first frame that goes on from there.</summary>
+    private float? _startsAfter;
+
+    /// <summary>Whether the frame is a demo's first, so a reset at it skips nothing (B1309).</summary>
+    public bool AtDemosStart { get; set; }
+
     /// <summary>`m_iPreviousMetal`.</summary>
     private int _lastMetal;
     private float _lastCurTime;
@@ -453,7 +462,7 @@ public sealed class VguiHud
 
         // The chat's own scheme, which `CBaseHudChat` loads and sets on itself and its history (hud_basechat.cpp:611).
         Chat.SchemeContext = _host.LoadScheme(ChatSchemePath);
-        Chat.AchievementColor = _host.Read(SourceSchemePath) is null ? null : _host.LoadScheme(SourceSchemePath).Scheme.GetColor("SteamLightGreen", default);
+        Chat.AchievementColor = _host.Read(SourceSchemePath) is null ? null : _host.LoadScheme(SourceSchemePath).Scheme.GetColor("SteamLightGreen", Chat.BgColor);
 
         // `CHud::Init` loads the icons once; each reload after it refreshes them, below.
         HudTextures? held = Viewport.Icons;
@@ -652,7 +661,9 @@ public sealed class VguiHud
             ArenaWinPanel.Restore(carry?.ArenaWinPanel is { } arena ? HudEventFeed.ResolveFrame([arena], string.Empty)[0] : null, state);
             Stalemate.Show(carry?.Stalemate, state);
             WaitingForPlayers.HandleGameEvent(carry?.Waiting);
-            Tournament.SeekReset();
+            Tournament.SeekReset(carry?.TeamsReady ?? default);
+            _secondsToStart = 0;
+            _startsAfter = AtDemosStart ? state.CurTime : null;
             ArenaVs.Reset();
             ArenaNotification.Reset();
             Notifications.Restore(carry?.Notice, state);
@@ -842,6 +853,26 @@ public sealed class VguiHud
                     RealTime = state.RealTime,
                 },
                 state);
+        }
+
+        // `restart_timer_time` is the client's own too (teamplayroundbased_gamerules.cpp:3530, B1309). After a seek the second it landed in is told of, which
+        // hides the crosshair and is silent.
+        int seconds = TfHudTournament.SecondsToStart(state);
+
+        // A landing's own frames run up to a tick past where it lands, and the first pass of the sound after it starts nothing the view asked for: three
+        // ticks on, all of that is over, and nobody hears the difference.
+        const float PastTheStart = 0.05f;
+        bool unheard = state.CurTime <= _startsAfter + PastTheStart;
+
+        if (seconds != _secondsToStart && !unheard)
+        {
+            _secondsToStart = seconds;
+            SceneGameEvent made = new(
+                0, TfHudTournament.StartTimer, new Dictionary<string, object?> { ["time"] = seconds }, new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
+            HudGameEvent countdown = new(made, state.CurTime, state.Players ?? [], state.LocalIndex, state.Rules, string.Empty, 0) { RealTime = state.RealTime };
+            MatchStatus.HandleGameEvent(countdown);
+            Crosshair.HandleGameEvent(countdown);
+            Tournament.HandleGameEvent(made, state);
         }
 
         partAt = Part("hud gameevents", partAt);
@@ -1097,7 +1128,8 @@ public sealed class VguiHud
         if ((player.SpawnCounter ?? 0) != _lastSpawnCounter)
         {
             _lastSpawnCounter = player.SpawnCounter ?? 0;
-            ItemEffectMeters.HandleGameEvent(ClientEvent(0, "localplayer_respawn"), state);
+            ItemEffectMeters.HandleGameEvent(ClientEvent(0, TfHudTournament.Respawn), state);
+            Tournament.HandleGameEvent(ClientEvent(0, TfHudTournament.Respawn), state);
 
             // `CTFHudEscort::FireGameEvent` (tf_hud_escort.cpp:988): the alarm reset on the local player's respawn.
             ObjectiveStatus.Escort.ResetAlarm();

@@ -333,7 +333,7 @@ public sealed partial class TfHudChat
         return state.Team == team ? "Announcer.YourTeamWiped" : "Announcer.TheirTeamWiped";
     }
 
-    private static string NameOf(int player, HudState state) => state.Names?.GetValueOrDefault(player) ?? string.Empty;
+    private static string NameOf(int player, HudState state) => state.Names?.GetValueOrDefault(player) ?? "unconnected";
 
     /// <summary>`ConvertUnicodeToANSI` into a buffer of <paramref name="room"/> bytes.</summary>
     private static string Bytes(string text, int room)

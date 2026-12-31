@@ -325,6 +325,7 @@ public sealed partial class FramePresenter
         _preRollHud = window;
         _hudReplaying = reset || !window;
         hud.Viewport.PreRolls = true;
+        hud.AtDemosStart = tick == demo.FirstTick;
 
         try
         {
@@ -693,6 +694,7 @@ public sealed partial class FramePresenter
         partAt = Part("hud state", partAt);
 
         _hudReplaying = hudReset;
+        _vguiHud.AtDemosStart = hudTick == _overlay.Demo?.FirstTick;
 
         // An exact reset here had no pre-roll, so it is the demo's first tick, before which nothing was said (B1012).
         if (hudReset && !_hudApproximate)
