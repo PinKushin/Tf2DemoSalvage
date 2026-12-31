@@ -43,6 +43,7 @@ public sealed class TfHudBuilderMenusConformanceTests
     /// <summary>`CalculateObjectCost` (tf_player_shared.cpp:11519): 30 less for a mini-sentry, a share for a teleporter, and nothing before a wave.</summary>
     [TestCase("wrench_builds_minisentry", 1f, "100 100 50 50")]
     [TestCase("mod_teleporter_cost", 0.5f, "130 100 25 25")]
+    [TestCase("building_cost_reduction", 60f, "60 60 60 60")]
     [TestCase("setup", 0f, "0 0 0 0")]
     [TestCase("waves", 0f, "0 0 0 0")]
     [TestCase("cheap", 0f, "0 0 0 0")]
@@ -132,8 +133,25 @@ public sealed class TfHudBuilderMenusConformanceTests
         viewport.IsRenderGroupLockedFor(lesser, "mid").ShouldBeFalse();
     }
 
+    /// <summary>After `spy_pda_reset` it shows the nine of the team it named (:607-625), and a seek has it open again.</summary>
+    [TestCase(SceneTeams.Blu, "blue")]
+    [TestCase(SceneTeams.Red, "red")]
+    public void Disguise_AfterItsReset_ShowsThatTeamsNine(int team, string side)
+    {
+        HudViewport viewport = Viewport();
+        TfHudMenuSpyDisguise menu = Shown(new TfHudMenuSpyDisguise(viewport), viewport);
+        HudState state = Holding(BuilderMenus.Disguise) with { DisguiseMenuTeam = team };
+        menu.ShouldDraw(state).ShouldBeTrue();
+        menu.Children.Where(static panel => panel.Visible && panel.Name.StartsWith("class_item", StringComparison.Ordinal)).Select(static panel => panel.Name)
+            .ShouldBe(Enumerable.Range(1, 9).Select(at => $"class_item_{side}_{at}"));
+        menu.SeekReset();
+        viewport.IsRenderGroupLocked("mid").ShouldBeFalse();
+        menu.ShouldDraw(state).ShouldBeTrue();
+        viewport.IsRenderGroupLocked("mid").ShouldBeTrue();
+    }
+
     /// <summary>
-    /// The Spy's nine are RED's whatever his team, since the client's prediction turns them (tf_weapon_pda.cpp:323) and none runs in a demo; each has its key, or
+    /// Before any reset the Spy's nine are as the layout has them, RED's in TF2's whatever his team; each has its key, or
     /// with `tf_simple_disguise_menu` each three (:481); and none while he taunts (:169).
     /// </summary>
     [TestCase(false)]

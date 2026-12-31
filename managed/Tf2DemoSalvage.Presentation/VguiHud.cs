@@ -638,9 +638,12 @@ public sealed class VguiHud
             Notifications.Restore(carry?.Notice, state);
             Message.Slots.Take(carry?.Words);
             carriedWords = carry?.Words;
-            Hint.Reset();
-            KeyHint.Reset();
+            Hint.SeekReset();
+            KeyHint.SeekReset();
             Menu.SeekReset();
+            MenuEngyBuild.SeekReset();
+            MenuEngyDestroy.SeekReset();
+            MenuSpyDisguise.SeekReset();
             TeamSwitch.Reset();
             TeamGoal.Restore(carry?.TeamGoal ?? default);
             Chat.CenterPrint?.Invoke(null, 0f);

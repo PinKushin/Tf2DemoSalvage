@@ -92,8 +92,8 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     public string? Waiting { get; private set; }
 
     /// <summary>
-    /// Since when what the recorder's team has to do is up (<see cref="TfHudTeamGoal"/>, B1309). *Interpolated*: as of a HUD nothing hides, since what hides it is the
-    /// watcher's or lasts less than its fifteen seconds.
+    /// Since when what the recorder's team has to do is up (<see cref="TfHudTeamGoal"/>, B1309). *Interpolated*: as of a HUD nothing hides; where something
+    /// did, playing counts its fifteen seconds anew and a seek does not.
     /// </summary>
     public TeamGoalClock TeamGoal { get; private set; }
 
@@ -216,7 +216,7 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
 
             if (events[at].Name == TfHudTeamSwitch.Tells && events[at].GetInt("player") == host.LocalPlayer)
             {
-                _switchedUntil = state.CurTime + TfHudTeamSwitch.Seconds;
+                _switchedUntil = (events[at].World?.CurTime ?? state.CurTime) + TfHudTeamSwitch.Seconds;
             }
         }
 

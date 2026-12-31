@@ -32,6 +32,18 @@ public abstract class TfHintPanel : VguiPanel, IHudElement
     /// <returns>Whether it draws.</returns>
     public virtual bool ShouldDraw(HudState state) => HudVisibility.ShouldDraw(state, this);
 
+    /// <summary>A seek: none until it is heard of again, and none that still goes out.</summary>
+    /// <param name="shows">The animation that shows it.</param>
+    private protected void SeekReset(string shows)
+    {
+        if (HudViewport.Of(this) is { } viewport)
+        {
+            viewport.Animations.StopAnimationSequence(viewport, shows);
+        }
+
+        DropLabels();
+    }
+
     /// <summary>`m_Labels[i]->MarkForDeletion()` for each.</summary>
     private protected void DropLabels()
     {
@@ -101,6 +113,14 @@ public sealed class TfHudHintDisplay : TfHintPanel
         _again = true;
     }
 
+    /// <summary>A seek: none until it is heard of again.</summary>
+    public void SeekReset()
+    {
+        SeekReset("HintMessageShow");
+        SetAnimationValue("HintSize", 0f);
+        _again = true;
+    }
+
     /// <inheritdoc/>
     public override void ApplySchemeSettings(VguiContext context)
     {
@@ -147,9 +167,14 @@ public sealed class TfHudHintDisplay : TfHintPanel
         DropLabels();
 
         // `SetHintText` (:117).
-        foreach (string line in text.Split('\n'))
+        for (int at = 0; at <= text.Length;)
         {
+            int end = text.IndexOf('\n', at) is >= 0 and int found ? found : text.Length;
+
+            // An empty line has a length of 0, which `UTIL_ReplaceKeyBindings` takes for none given (cdll_util.cpp:879): all the rest.
+            string line = end > at ? text[at..end] : text[at..];
             AddLabel(TfKeyBindings.Replace(line, state.KeyLookupBinding, context.Localize), _font, context);
+            at = end + 1;
         }
 
         PerformLayout();
@@ -229,6 +254,13 @@ public sealed class TfHudHintKeyDisplay : TfHintPanel
 
     /// <summary>`Reset` (:402).</summary>
     public void Reset() => SetAnimationValue("alpha", 0f);
+
+    /// <summary>A seek: none until it is heard of again.</summary>
+    public void SeekReset()
+    {
+        SeekReset("KeyHintMessageShow");
+        Reset();
+    }
 
     /// <summary>`ShouldDraw` (:424): while there is any of it to see.</summary>
     /// <param name="state">The game state.</param>

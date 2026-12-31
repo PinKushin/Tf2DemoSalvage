@@ -10,12 +10,12 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <summary>`CHudMenu` (menu.cpp): the list at the left a server's plugin has the recorder choose from, `ShowMenu`, B1309.</summary>
 /// <remarks>
 /// It is gone five seconds after it came, whatever the server asks (:112, menu.h:18), so a seek hears of it again. *Not here*: what he chose, which his own keys tell
-/// (`SelectMenuItem`, :248) and running those is B901's question; the list goes as the server's next word says, or in time. *Differs*: it closes by the demo's clock
+/// (`SelectMenuItem`, :248) and running those is B901's question; the list goes as the server's next word says, or in time; and the names of `titles.txt` in it (:494), a file TF2 has not. *Differs*: it closes by the demo's clock
 /// where TF2's asks the wall's, so a paused picture keeps it (D279).
 /// </remarks>
 public sealed class TfHudMenu : VguiPanel, IHudElement
 {
-    /// <summary>`MAX_MENU_STRING` and `MENU_SELECTION_TIMEOUT` (menu.h:18).</summary>
+    /// <summary>`MAX_MENU_STRING` (menu.cpp:25), of bytes there, and `MENU_SELECTION_TIMEOUT` (menu.h:18).</summary>
     private const int MostCharacters = 512;
 
     private const float Timeout = 5f;

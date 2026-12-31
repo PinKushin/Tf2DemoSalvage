@@ -160,6 +160,25 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `CTFWeaponPDA_Spy::Deploy` (`tf_weapon_pda.cpp:316-329`): the kit taken out by a command has the menu show the other team's classes, the first time the
+    /// command is run; any other weapon leaves it as it was (B1309).
+    /// </summary>
+    [TestCase("CTFWeaponPDA_Spy", SceneTeams.Red, true, SceneTeams.Blu)]
+    [TestCase("CTFWeaponPDA_Spy", SceneTeams.Blu, true, SceneTeams.Red)]
+    [TestCase("CTFWeaponPDA_Spy", SceneTeams.Red, false, null)]
+    [TestCase("CTFKnife", SceneTeams.Red, true, null)]
+    public void Run_ASwitchToTheDisguiseKit_TurnsItsMenu(string selected, int team, bool firstTime, int? shows)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRevolver", reloadsSingly: false);
+        player.Team = team;
+        list.Get(OtherWeapon)!.Item = weapon.Item! with { EntityIndex = OtherWeapon, ClassName = selected };
+
+        Prediction().Run(list, Command(10f, 0, select: OtherWeapon), firstTime);
+
+        list.DisguiseMenuTeam.ShouldBe(shows);
+    }
+
+    /// <summary>
     /// `CTFWeaponBaseMelee::Holster` (`tf_weaponbase_melee.cpp:140-161`): the swing in the air is forgotten and the crit owed to the next
     /// one with it, so a switch away and back lands nothing. The control is the same command with no switch between.
     /// </summary>

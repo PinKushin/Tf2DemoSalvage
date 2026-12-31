@@ -215,7 +215,8 @@ public class VguiPanel
     {
         get
         {
-            if (_pinSibling is null && PinToSibling is { } name)
+            // `m_pinSibling` is a handle: one deleted since is looked for again (B1309).
+            if (_pinSibling?.Parent is null && PinToSibling is { } name)
             {
                 _pinSibling = FindSiblingByName(name);
             }

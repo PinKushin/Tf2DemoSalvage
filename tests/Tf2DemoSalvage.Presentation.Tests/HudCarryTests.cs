@@ -623,9 +623,18 @@ public sealed class HudCarryTests
                 new SceneGameEvent(0, TfHudHintDisplay.Tells, new Dictionary<string, object?> { ["hintmessage"] = "d" }, new Dictionary<int, PlayerInfo>()) { Read = 0 },
                 10f, [], 1, default, string.Empty, 0)]);
         (Said(hud.Hint), heard.Count(static sound => sound == "Hud.Hint")).ShouldBe(("d", 2));
+        Frame(
+            false,
+            [new HudGameEvent(
+                new SceneGameEvent(0, TfHudTeamSwitch.Tells, new Dictionary<string, object?> { ["player"] = 1, ["team"] = 3 }, new Dictionary<int, PlayerInfo>()) { Read = 0 },
+                10f, [], 1, default, string.Empty, 0)]);
+        hud.TeamSwitch.ShouldDraw(state).ShouldBeTrue();
+        VguiHud.ListensFor.ShouldContain(TfHudTeamSwitch.Tells);
         Frame(true, []);
         hud.Menu.ShouldDraw(state).ShouldBeFalse();
         hud.KeyHint.ShouldDraw(state).ShouldBeFalse();
+        hud.TeamSwitch.ShouldDraw(state).ShouldBeFalse();
+        hud.Hint.Children.Count.ShouldBe(1, "nothing of the hint goes on fading out");
 
         static string Said(VguiPanel panel) => panel.Children.OfType<VguiLabel>().Last().Text;
 

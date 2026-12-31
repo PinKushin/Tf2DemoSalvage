@@ -43,6 +43,7 @@ public sealed class TfHudTeamGoalConformanceTests
     [TestCase("none", false)]
     [TestCase("viewed 15", true)]
     [TestCase("viewed 16", false)]
+    [TestCase("setup", true)]
     [TestCase("setup in training", false)]
     [TestCase("hidden", false)]
     public void ShouldDraw_WhoHasOne_IsAsItsRulesSay(string what, bool shows)
@@ -56,6 +57,7 @@ public sealed class TfHudTeamGoalConformanceTests
             "tournament" => state with { ConVars = new HudConVars(static name => name == "mp_tournament" ? "1" : null) },
             "casual" => state with { ConVars = new HudConVars(static name => name == "mp_tournament" ? "1" : null), Rules = state.Rules with { MatchGroup = 7 } },
             "none" => state with { Rules = state.Rules with { TeamGoals = (string.Empty, "x") } },
+            "setup" => state with { RoundState = HudState.RoundStatePregame, Rules = state.Rules with { Setup = true } },
             "setup in training" => state with { RoundState = HudState.RoundStatePregame, Rules = state.Rules with { Setup = true, InTraining = true } },
             "hidden" => state with { HideHud = HudVisibility.HideMiscStatus },
             _ => state,

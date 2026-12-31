@@ -157,6 +157,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>The menus of an Engineer's and a Spy's tools that are open (<see cref="ClientBuilderTool"/>).</summary>
     public BuilderMenus BuilderMenus { get; internal set; }
 
+    /// <summary>
+    /// `m_iShowingTeam` of the Spy's menu once `spy_pda_reset` has set it, as whose nine classes it shows (tf_hud_menu_spy_disguise.cpp:607-625); null until then,
+    /// when it is as its layout has it. The client fires it as his own prediction takes the tool out (tf_weapon_pda.cpp:316-329): by a key of his and by nothing else.
+    /// </summary>
+    public int? DisguiseMenuTeam { get; set; }
+
     /// <summary>`snd_soundmixer` as the local player's data left it (B1019), copied with the list.</summary>
     public SoundMixerChoice SoundMixer { get; private set; }
 
@@ -308,7 +314,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// every member here standing for an engine global: `CClientState`'s `cl.viewangles` and `last_command_ack`;
     /// `CPrediction`'s `m_bOldCLPredictValue`, `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
     /// `m_bPreviousAckHadErrors` and what this port keeps of `m_EntsWithPredictionErrorsInLastAck` (`prediction.h:130-148`);
-    /// vstdlib's stream; `snd_soundmixer`; the kill streak eyes' `static bool`; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
+    /// vstdlib's stream; `snd_soundmixer`; the kill streak eyes' `static bool`; what the HUD's menus of his tools keep; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
     /// host (`gpGlobals->framecount` among them); `ClientEntityListClientStateConformanceTests` holds that partition.
     /// </summary>
     /// <param name="previous">The list being replaced.</param>
@@ -330,6 +336,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         SoundMixer = previous.SoundMixer;
         SoundMixerWrites = previous.SoundMixerWrites;
         EyeColorsTurn = previous.EyeColorsTurn;
+        BuilderMenus = previous.BuilderMenus;
+        DisguiseMenuTeam = previous.DisguiseMenuTeam;
     }
 
     /// <summary>

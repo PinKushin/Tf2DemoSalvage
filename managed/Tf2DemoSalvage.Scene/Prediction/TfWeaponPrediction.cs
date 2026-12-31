@@ -263,6 +263,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
         }
 
+        // `CTFWeaponPDA_Spy::Deploy` (`tf_weapon_pda.cpp:316-329`): `spy_pda_reset`, at which the menu shows the other team's nine (B1309).
+        if (switches && firstTime && list.Get(usercmd.WeaponSelect)?.Item?.ClassName == "CTFWeaponPDA_Spy")
+        {
+            list.DisguiseMenuTeam = player.Team == SceneTeams.Red ? SceneTeams.Blu : SceneTeams.Red;
+        }
+
         // `UpdateButtonState` (`baseplayer_shared.cpp:752-765`), which every command runs.
         ref PlayerHeld buttons = ref player.PlayerLocal;
         buttons.ButtonLast = buttons.Buttons;

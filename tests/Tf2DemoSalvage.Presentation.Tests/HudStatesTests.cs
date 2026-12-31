@@ -300,6 +300,23 @@ public sealed class HudStatesTests
         HudStates.For(null).ChargeBeginTime.ShouldBe(0f);
     }
 
+    /// <summary>The open menus of his tools and whose classes the Spy's shows are the host's, and none is open with no weapon in his hand (tf_hud_base_build_menu.h:41-48, B1309).</summary>
+    [TestCase(59, BuilderMenus.Build)]
+    [TestCase(null, BuilderMenus.None)]
+    public void For_HisToolsMenus_AreTheHosts(int? weapon, BuilderMenus menus)
+    {
+        DemoHost host = Hosted.At(
+            SyntheticPlayer.DemoOfGestures(
+                0.015f, team: 2, playerClass: 9, rules: null, alwaysLoser: false,
+                new SyntheticPlayer.GestureSnapshot(100, 0f, 0) { RecorderSlot = 0, WeaponItem = weapon },
+                new SyntheticPlayer.GestureSnapshot(101, 0f, 0) { RecorderSlot = 0, WeaponItem = weapon }),
+            101);
+        ClientEntityList entities = host.Entities.ShouldNotBeNull();
+        (entities.BuilderMenus, entities.DisguiseMenuTeam) = (BuilderMenus.Build, SceneTeams.Blu);
+
+        (HudStates.For(host).BuilderMenus, HudStates.For(host).DisguiseMenuTeam).ShouldBe((menus, SceneTeams.Blu));
+    }
+
     /// <summary>
     /// An Engineer's `m_aObjects` is `player_object_array`, sent to him alone (tf_player.cpp:723), less what the client has dormant or no more
     /// (c_tf_player.cpp:7678-7686); where it was never sent there is none, which is not the same as an empty one (B1309).

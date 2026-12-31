@@ -66,11 +66,23 @@ public sealed class TfHudHintsConformanceTests
         (ground.Wide, ground.X).ShouldBe((23, 228));
         Solve(11f);
         Solve(11.1f);
-        (ground.Wide, ground.X, ground.Tall - 16).ShouldBe((46, 217, ground.Tall - 16));
-        int line = (ground.Tall - 16) / 2;
+        int line = _viewport.Context!.GetFont("HudHintText", proportional: true)!.Height;
+        line.ShouldBeGreaterThan(0);
+        (ground.Wide, ground.X, ground.Tall).ShouldBe((46, 217, (2 * line) + 16));
         hint.Children.OfType<VguiLabel>().Where(label => label != ground).Select(static label => (label.Text, label.X, label.Y))
             .ShouldBe([("go", 230, ground.Y + 8), ("now", 225, ground.Y + 8 + line)]);
         _heard.ShouldBe(["Hud.Hint"]);
+    }
+
+    /// <summary>It is heard only where the server and the watcher have it so (:324), and an empty line has all the rest in it (cdll_util.cpp:879).</summary>
+    [TestCase("sv_hudhint_sound")]
+    [TestCase("cl_hudhint_sound")]
+    public void HintText_WithItsSoundOff_IsNotHeard(string off)
+    {
+        TfHudHintDisplay hint = Shown(new TfHudHintDisplay(_viewport), 480, 100);
+        hint.Show("a\n\nb", State(10f) with { ConVars = new HudConVars(name => name == off ? "0" : null, name => name == off ? "0" : null) });
+        _heard.ShouldBeEmpty();
+        hint.Children.OfType<VguiLabel>().Skip(1).Select(static label => label.Text).ShouldBe(["a", "\nb", "b"]);
     }
 
     /// <summary>A text of nothing takes the hint away and is not heard (:340), and one that is no name is itself, 127 letters of it (:290).</summary>

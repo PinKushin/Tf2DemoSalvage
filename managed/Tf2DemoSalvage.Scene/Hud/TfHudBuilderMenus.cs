@@ -63,6 +63,13 @@ public abstract class TfHudBuilderMenu : VguiEditablePanel, IHudElement
         return draws;
     }
 
+    /// <summary>A seek: it opens again where it lands, with the costs and the look of there.</summary>
+    public void SeekReset()
+    {
+        _open = false;
+        HudViewport.Of(this)?.UnlockRenderGroup("mid", this);
+    }
+
     /// <summary>The rest of `SetVisible( true )`.</summary>
     /// <param name="state">The game state.</param>
     /// <param name="viewport">The viewport.</param>
@@ -151,7 +158,7 @@ public abstract class TfHudEngineerMenu : TfHudBuilderMenu
     private protected override void Open(HudState state, HudViewport viewport)
     {
         // `CalcCustomBuildMenuLayout` (tf_hud_menu_engy_build.cpp:736).
-        bool pipboy = state.Player(state.LocalIndex) is { } player && viewport.PlayerAttribute?.Invoke(player, "set_custom_buildmenu", 0f) is > 0.5f;
+        bool pipboy = state.Player(state.LocalIndex) is { } player && viewport.PlayerAttribute?.Invoke(player, "set_custom_buildmenu", 0f) is > 0.5f and < 1.5f;
 
         if (pipboy != _pipboy && viewport.Context is { } context)
         {
@@ -270,12 +277,13 @@ public sealed class TfHudMenuEngyBuild(HudViewport parent) : TfHudEngineerMenu(
     /// <summary>`CTFPlayerShared::CalculateObjectCost` (tf_player_shared.cpp:11519).</summary>
     private static int CostOf(int type, HudState state, HudViewport viewport)
     {
-        if ((state.Rules.MannVsMachine && (state.Rules.Setup || state.Wave is { BetweenWaves: true })) || state.ConVars.GetInt("tf_cheapobjects") != 0)
+        if (state.Rules.MannVsMachine && (state.Rules.Setup || state.Wave is { BetweenWaves: true }))
         {
             return 0;
         }
 
-        int cost = viewport.Scripts?.ObjectCost(type) ?? 0;
+        // `InternalCalculateObjectCost` (tf_shareddefs.cpp:1561).
+        int cost = state.ConVars.GetInt("tf_cheapobjects") != 0 ? 0 : viewport.Scripts?.ObjectCost(type) ?? 0;
 
         if (state.Player(state.LocalIndex) is not { } player || viewport.PlayerAttribute is not { } attribute)
         {
@@ -341,8 +349,8 @@ public sealed class TfHudMenuEngyDestroy(HudViewport parent) : TfHudEngineerMenu
 
 /// <summary>`CHudMenuSpyDisguise` (tf_hud_menu_spy_disguise.cpp): the nine classes a Spy can go as.</summary>
 /// <remarks>
-/// **It shows RED's nine, whatever his team**: the event that turns them to the other team's, `spy_pda_reset`, is fired by the client's own prediction
-/// (tf_weapon_pda.cpp:323), which does not run while a demo plays. *Seen* in TF2.
+/// The other team's nine once he has taken the kit out by a key, which `spy_pda_reset` tells (<see cref="ClientEntityList.DisguiseMenuTeam"/>); before that, as where
+/// the server put it in his hand, RED's, as the layout has it. *Seen* both in TF2. *Not here*: the key that turns them over, which a demo has not.
 /// </remarks>
 public sealed class TfHudMenuSpyDisguise : TfHudBuilderMenu
 {
@@ -351,7 +359,7 @@ public sealed class TfHudMenuSpyDisguise : TfHudBuilderMenu
     private static readonly string[] Teams = ["red", "blue"];
 
     private readonly List<(VguiEditablePanel Panel, string File)> _items = [];
-    private readonly List<VguiPanel> _keys = [], _groupKeys = [];
+    private readonly List<VguiPanel> _keys = [], _groupKeys = [], _pickKeys = [];
 
     /// <summary>`CHudMenuSpyDisguise( pElementName )` (:40).</summary>
     /// <param name="viewport">The viewport.</param>
@@ -368,7 +376,7 @@ public sealed class TfHudMenuSpyDisguise : TfHudBuilderMenu
                 _keys.Add(new TfExLabel(item, "NumberLabel"));
 
                 // `m_pKeyLabelsNew_…`, for a group he has picked, which his keys alone do.
-                _ = new TfExLabel(item, "NewNumberLabel") { Visible = false };
+                _pickKeys.Add(new TfExLabel(item, "NewNumberLabel"));
             }
         }
 
@@ -420,5 +428,19 @@ public sealed class TfHudMenuSpyDisguise : TfHudBuilderMenu
         bool simple = HudViewport.ConVarsOf(this).GetBool("tf_simple_disguise_menu");
         _keys.ForEach(key => key.Visible = !simple);
         _groupKeys.ForEach(key => key.Visible = simple);
+        _pickKeys.ForEach(static key => key.Visible = false);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>`FireGameEvent( "spy_pda_reset" )` (:607).</remarks>
+    private protected override void Update(HudState state)
+    {
+        if (state.DisguiseMenuTeam is { } team)
+        {
+            for (int at = 0; at < _items.Count; at++)
+            {
+                _items[at].Panel.Visible = at % Teams.Length == (team == SceneTeams.Blu ? 1 : 0);
+            }
+        }
     }
 }

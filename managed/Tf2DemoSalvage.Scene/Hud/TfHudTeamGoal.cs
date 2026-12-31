@@ -23,7 +23,7 @@ public readonly record struct TeamGoalClock(float HideAt, bool Shows)
     /// <returns>The clock after it.</returns>
     public TeamGoalClock Step(HudState state, int team, bool alive, bool hidden, bool switching)
     {
-        // `ShouldShowTeamGoal` (tf_gamerules.cpp:18553); `MATCH_TYPE_CASUAL` is the group 7 alone.
+        // `ShouldShowTeamGoal` (tf_gamerules.cpp:18553), less `IsInItemTestingMode`, a developer's; `MATCH_TYPE_CASUAL` is the group 7 alone.
         bool could = state.Rules.Present
             && (state.RoundState is HudState.RoundStatePreround or HudState.RoundStateRunning || (state.Rules.Setup && !state.Rules.InTraining))
             && (!state.ConVars.GetBool("mp_tournament") || state.Rules.MatchGroup == Casual);

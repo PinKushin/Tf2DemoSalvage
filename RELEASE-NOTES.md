@@ -1604,7 +1604,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   effects TF2's client makes by itself that are still missing: the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
 - **The HUD (beta.77), open:**
-  what is still missing: in a player's own recording the list of his weapons as he switches; before a competitive match the panel of both teams with who is ready and the countdown; and, seen in few demos, a medic's list of callers, a duel and training (B1309, B1310).
+  what is still missing: in a player's own recording the list of his weapons as he switches; before a competitive match the panel of both teams with who is ready and the countdown; in a custom HUD pictures that work something out by themselves, such as a speedometer, stand still (B1326); and, seen in few demos, a medic's list of callers, a duel and training (B1309, B1310).
 - **Effects, hats and corpses (beta.72), open:**
   a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);
