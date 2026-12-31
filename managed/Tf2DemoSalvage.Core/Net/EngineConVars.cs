@@ -444,6 +444,8 @@ public static class EngineConVars
         // src/game/shared/teamplayroundbased_gamerules.cpp:202 and :227,
         // src/game/shared/tf/tf_gamerules.cpp:797.
         new("mp_tournament", "0", Replicated: true, Cheat: false),
+        new("mp_tournament_readymode", "0", Replicated: true, Cheat: false),                   // tf/tf_gamerules.cpp:802
+        new("mp_maxrounds", "0", Replicated: true, Cheat: false),                              // teamplayroundbased_gamerules.cpp:225
 
         // `ShouldShowNemesisIcon` and `ShouldShowDuelingIcon` hide their icons in a tournament with it (c_tf_player.cpp:9352,
         // :9378; tf_player_shared.cpp:169), B765.
