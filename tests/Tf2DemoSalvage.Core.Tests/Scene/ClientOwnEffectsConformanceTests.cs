@@ -164,6 +164,22 @@ public sealed class ClientOwnEffectsConformanceTests
         before.Count.ShouldBe(1, "a checkpoint's list is its own");
     }
 
+    /// <summary>`!m_hEntity`: with the caller's entity gone the sign goes, and the next player of his number has none. With no local player it stands (`:271`).</summary>
+    [Test]
+    public void Think_ASignWhoseCallerIsGone_IsNotTheNextPlayers()
+    {
+        Client client = new();
+        client.Player(90, Watcher, Blue, Medic);
+        client.Player(100, Mate, Blue, called: true);
+        client.List.LocalPlayer = 0;
+        client.Player(110, Mate, Blue, called: true);
+        client.List.MedicCallers.Count.ShouldBe(1, "the control");
+
+        client.List.Remove(Mate);
+
+        client.List.MedicCallers.ShouldBeEmpty();
+    }
+
     /// <summary>An enemy Spy dressed as the Medic's team has a sign, until he is undressed.</summary>
     [TestCase(true, 1)]
     [TestCase(false, 0)]

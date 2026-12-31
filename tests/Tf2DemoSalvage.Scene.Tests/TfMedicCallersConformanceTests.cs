@@ -60,6 +60,26 @@ public sealed class TfMedicCallersConformanceTests
         (sign.Shown, sign.X, sign.Y, sign.Arrow, Alpha(sign)).ShouldBe((true, 320 - HalfWide, 136 - HalfTall, 0, 92f));
     }
 
+    /// <summary>`m_vecOffset` is his head's place as he called and 18 above, and moves with his feet alone.</summary>
+    [Test]
+    public void OnTick_OneWhoseHeadIsKnown_IsOverItAsItWas()
+    {
+        Vector3 head = new(20f, 200f, 60f);
+        HudState state = State(new Vector3(0f, 200f, 0f), inSight: false) with { HeadOf = _ => head };
+        HudViewport viewport = Viewport();
+        viewport.SetState(state);
+        TfMedicCallers signs = new(viewport);
+        signs.Update([new MedicCaller(Mate, 15f)]);
+        TfMedicCallerPanel sign = signs.Panels.ShouldHaveSingleItem();
+
+        // 20 right and 78 up at 200 ahead.
+        (sign.X, sign.Y).ShouldBe((352 - HalfWide, 146 - HalfTall));
+
+        head = new Vector3(-20f, 200f, 10f);
+        sign.OnTick();
+        (sign.X, sign.Y).ShouldBe((352 - HalfWide, 146 - HalfTall));
+    }
+
     [Test]
     public void OnTick_OneInSight_ShowsNothing()
     {
@@ -100,6 +120,7 @@ public sealed class TfMedicCallersConformanceTests
 
         (sign.FindChildByName("CallerBurning")!.Visible, sign.FindChildByName("CallerBleeding")!.Visible).ShouldBe((burns, bleeds));
         sign.FindChildByName("CallerBG")!.Visible.ShouldBeTrue();
+        sign.FindChildByName("CallerAuto")!.Visible.ShouldBeFalse("whatever its file says");
     }
 
     /// <summary>Half as large at 2000 units and past it, about the middle of the sign.</summary>
@@ -191,7 +212,8 @@ public sealed class TfMedicCallersConformanceTests
             System.Globalization.CultureInfo.InvariantCulture,
             $"\"{name}\" {{ \"ControlName\" \"CTFImagePanel\" \"fieldName\" \"{name}\" \"wide\" \"{side}\" \"tall\" \"{side}\" \"visible\" \"0\" }} ");
         byte[] layout = Encoding.UTF8.GetBytes(
-            "R { " + Picture("CallerBG", 30) + Picture("CallerBurning", 45) + Picture("CallerHealth", 30) + Picture("CallerBleeding", 45) + "}");
+            "R { " + Picture("CallerBG", 30) + Picture("CallerBurning", 45) + Picture("CallerHealth", 30) + Picture("CallerBleeding", 45)
+            + Picture("CallerAuto", 30).Replace("\"visible\" \"0\"", "\"visible\" \"1\"", StringComparison.Ordinal) + "}");
         KeyValuesTree scheme = KeyValuesTree.Load(Encoding.UTF8.GetBytes("Scheme { Colors { } Borders { } Fonts { } }"), "scheme.res", _ => null);
         VguiScheme colors = VguiScheme.Load(scheme);
 

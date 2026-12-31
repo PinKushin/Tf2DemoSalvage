@@ -39,6 +39,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<SoundMixer>k__BackingField", // `snd_soundmixer`, a ConVar (engine.dll `0x180001ea0`, B1019)
         "<SoundMixerWrites>k__BackingField", // and how often it was written (B1022)
         "<EyeColorsTurn>k__BackingField", // `ClientKillStreakBuffThink`'s `static bool` (`tf_player_shared.cpp:6536`, B1056)
+        "<RobotImpacts>k__BackingField", // `g_MvMRobotImpactCount` (`tf_fx_impacts.cpp:21`, B1338)
+        "<TankImpacts>k__BackingField", // `g_MvMTankImpactCount` (`:22`)
         "<BuilderMenus>k__BackingField", // `m_bBuilderEquipped` of the HUD's menus (`tf_hud_base_build_menu.h:63`, B1309)
         "<DisguiseMenuTeam>k__BackingField", // `CHudMenuSpyDisguise::m_iShowingTeam` (B1309)
     ];
@@ -54,6 +56,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_teleportList",
         "_clientSideAnimationList",
         "<Gestures>k__BackingField",
+        "<MedicCallers>k__BackingField", // panels whose `m_hEntity` goes with the entities (B1342)
         "<Hits>k__BackingField", // the words over who is hit, particles of a level, which goes with it (B1308)
         "_pausedHold", // the viewer's pause drawn on these entities, given back before any frame runs (B944)
         "_landings", // the landing sounds this frame's prediction played, read the frame they were made

@@ -472,7 +472,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             // Into water: a splash and nothing else (`BulletWater`).
             if (bullet.WaterEntry is null && LandingOf(host, list, at, surfaces, bullet) is { } landing)
             {
-                Land(OnMetal(host, (bullet.Struck ?? bullet.Solid?.Entity) is { } struck ? list.Get(struck) : null, landing), bullet, at);
+                Land(OnMetal(host, list, (bullet.Struck ?? bullet.Solid?.Entity) is { } struck ? list.Get(struck) : null, landing), bullet, at);
             }
         }
 
@@ -533,7 +533,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
                 };
 
                 // The dispatch's number among every dispatch fired, as a server impact on the world draws by (`ShotImpact.Shot`).
-                _frame.AddRange(ImpactSounds.For(OnMetal(host, list.Get(impact.Entity), landing), ImpactSounds.SeedFor((-1 - index) * 32), at.Scripts));
+                _frame.AddRange(ImpactSounds.For(OnMetal(host, list, list.Get(impact.Entity), landing), ImpactSounds.SeedFor((-1 - index) * 32), at.Scripts));
             }
         }
     }
@@ -546,10 +546,6 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     /// <summary>What a bullet on a robot or a tank plays, for the level's precache.</summary>
     public static IReadOnlyList<string> MetalScripts { get; } = [RobotScript, GiantScript, TankScript];
 
-    /// <summary>`g_MvMRobotImpactCount` and `g_MvMTankImpactCount` (`tf_fx_impacts.cpp:21-22`).</summary>
-    private int _robotImpacts;
-    private int _tankImpacts;
-
     /// <summary>
     /// What a landing on one of Mann vs. Machine's robots or on a tank sounds as instead of its surface (`ImpactCallback`, `tf_fx_impacts.cpp:55-131`,
     /// B1338): "every other one of the mvm impacts are emitted from the world to allow for ~2 impacts playing at a time", which is three of four, and the
@@ -557,10 +553,11 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     /// </summary>
     /// <remarks>*Interpolated:* a tank's is counted however far the camera is, where the engine counts those within 1024 units.</remarks>
     /// <param name="host">The host.</param>
+    /// <param name="list">The client's entities, which keep both counts.</param>
     /// <param name="struck">What it landed on, or null for the world.</param>
     /// <param name="landing">The landing as any other's.</param>
     /// <returns>The landing as it sounds.</returns>
-    private BulletLanding OnMetal(DemoHost host, ClientEntity? struck, BulletLanding landing)
+    private static BulletLanding OnMetal(DemoHost host, ClientEntityList list, ClientEntity? struck, BulletLanding landing)
     {
         if (struck is null || host.Frame?.Rules.MannVsMachine != true)
         {
@@ -575,7 +572,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
                 return landing;
             }
 
-            bool own = _robotImpacts++ % 4 == 0;
+            bool own = list.RobotImpacts++ % 4 == 0;
 
             return landing with
             {
@@ -587,7 +584,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         return struck.ClassName == TankClass
-            ? landing with { ImpactSound = TankScript, Source = _tankImpacts++ % 4 == 0 ? struck.Index : ExplosionSounds.FromWorld, Ungrouped = true }
+            ? landing with { ImpactSound = TankScript, Source = list.TankImpacts++ % 4 == 0 ? struck.Index : ExplosionSounds.FromWorld, Ungrouped = true }
             : landing;
     }
 

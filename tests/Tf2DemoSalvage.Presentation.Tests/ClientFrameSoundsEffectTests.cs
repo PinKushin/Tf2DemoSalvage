@@ -280,6 +280,37 @@ public sealed class ClientFrameSoundsEffectTests
         made.ShouldAllBe(sound => sound.AudibleWithin == (expected.StartsWith("flesh", StringComparison.Ordinal) ? ImpactSounds.AudibleWithin : 0f));
     }
 
+    /// <summary>
+    /// The client's own bullet on a robot is metal as a server's, and each pellet sounds, where another man's shot sounds once on a spot. A RED man, and a
+    /// robot Spy dressed as one (`nApparentTeam`), is flesh.
+    /// </summary>
+    [TestCase(Blue, 0, "MVM_Robot@2 MVM_Robot@0")]
+    [TestCase(Blue, Red, "flesh")]
+    public void Frame_AClientShotOnARobot_IsMetalForEachPellet(int team, int dressedAs, string expected)
+    {
+        Dictionary<string, PropertyValue> man = new(SyntheticEffects.Standing(300f, 0f, 0f, team), StringComparer.Ordinal)
+        {
+            ["DT_TFPlayerShared.m_nPlayerCond"] = PropertyValue.FromInt(dressedAs == 0 ? 0 : 1 << PlayerConditions.Disguised),
+            ["DT_TFPlayerShared.m_nDisguiseTeam"] = PropertyValue.FromInt(dressedAs),
+        };
+        using DemoHost host = Played(
+            SyntheticEffects.Demo(
+                [
+                    new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, Red)),
+                    new(Scout, SyntheticEffects.PlayerClass, man),
+                    new(Rules, SyntheticEffects.RulesClass, Values(("m_bPlayingMannVsMachine", PropertyValue.FromInt(1)))),
+                ],
+                [],
+                [],
+                [],
+                Shot(100)),
+            pellets: 2);
+
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.Count.ShouldBe(2, "the control: both landed on him");
+        string.Join(' ', SoundsOf(host).Made.Select(static sound =>
+            sound.WaveDraw!.Script == FleshScript ? "flesh" : $"{sound.WaveDraw.Script.Split('.')[0]}@{sound.EntityIndex}")).ShouldBe(expected);
+    }
+
     /// <summary>A tank's is metal too, but silent from afar as any other's (`tf_fx_impacts.cpp:117-131`, B1338).</summary>
     [Test]
     public void Frame_ServerImpactsOnATank_AreMetalAndEveryFourthItsOwn()

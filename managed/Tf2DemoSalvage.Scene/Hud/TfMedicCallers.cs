@@ -14,10 +14,10 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// OnTick           he is dead, five seconds are over, the Medic heals him or is dead, or an enemy Spy's disguise is off → deleted      :260-292
 ///                  (the client's list does it, ClientEntityList.MedicCallers, so that a seek lands on the signs playing would show)
 ///                  he burns, bleeds, how hurt he is                                                        :294-325
-/// PaintBackground  off the screen → on a circle of YRES( 100 ) about its middle, with an arrow to his side            :352-381
-///                  on it and behind something → over him, at alpha 92; in sight → nothing, his bubble does it             :383-400
+/// PaintBackground  off the screen → on a circle of YRES( 100 ) about its middle, with an arrow to his side            :352-378
+///                  on it and behind something → over him, at alpha 92; in sight → nothing, his bubble does it             :379-395
 /// </code>
-/// *Interpolated*: the height of his `head` attachment is his eyes', since the client's players are not posed for it here. *Not here*: the automatic callers
+/// *Interpolated*: after a jump the head's place and the distance are those of the landing, not of the call. *Not here*: the automatic callers
 /// (`hud_medicautocallers`, off unless set) and Mann vs. Machine's fallen (`CTFReviveMarker`, tf_revive.cpp:167).
 /// </remarks>
 public sealed class TfMedicCallerPanel : VguiEditablePanel, IVguiTickSignal
@@ -26,6 +26,9 @@ public sealed class TfMedicCallerPanel : VguiEditablePanel, IVguiTickSignal
     private const float OverHead = 18f;
 
     private const float EyeHeight = 68f;
+
+    /// <summary>`m_vecOffset`, but for what is over the head.</summary>
+    private Vector3? _offset;
 
     private int _arrow;
 
@@ -82,6 +85,12 @@ public sealed class TfMedicCallerPanel : VguiEditablePanel, IVguiTickSignal
         Lay("CallerBurning", conditions.Has(PlayerConditions.Burning), scale);
         Lay("CallerBleeding", conditions.Has(PlayerConditions.Bleeding), scale);
         Lay("CallerHealth", true, scale);
+
+        // The other callers' (:91-105, :175-222), whatever a HUD's file says.
+        foreach (string other in (string[])["CallerAuto", "CallerReviveEasy", "CallerReviveMedium", "CallerReviveHard"])
+        {
+            Lay(other, false, scale);
+        }
     }
 
     private void Lay(string name, bool visible, float scale)
@@ -135,7 +144,9 @@ public sealed class TfMedicCallerPanel : VguiEditablePanel, IVguiTickSignal
             return;
         }
 
-        Vector3 target = his.Origin + new Vector3(0f, 0f, (caller.ViewOffsetZ ?? EyeHeight) + OverHead);
+        // As he called: `GetAttachmentLocal`, whose axes are the world's, since a player's entity does not turn.
+        _offset ??= state.HeadOf?.Invoke(Caller) is { } head ? head - his.Origin : null;
+        Vector3 target = his.Origin + (_offset ?? new Vector3(0f, 0f, caller.ViewOffsetZ ?? EyeHeight)) + new Vector3(0f, 0f, OverHead);
         Vector3 eye = new(view.Origin.X, view.Origin.Y, view.Origin.Z);
         (bool onScreen, int x, int y) = HudSpace.GetVectorInHudSpace(matrix, (target.X, target.Y, target.Z), viewport.Wide, viewport.Tall);
         int half = Wide / 2;
@@ -145,7 +156,7 @@ public sealed class TfMedicCallerPanel : VguiEditablePanel, IVguiTickSignal
             (float sin, float cos) = MathF.SinCos(view.Angles.Yaw * (MathF.PI / 180f));
             Vector3 forward = new(cos, sin, 0f), right = new(sin, -cos, 0f);
 
-            // `GetCallerPosition` (:189): round the circle by how far he is turned from ahead.
+            // `GetCallerPosition` (:228): round the circle by how far he is turned from ahead.
             float turned = MathF.Atan2(Vector3.Dot(target - eye, right), Vector3.Dot(target - eye, forward));
             float radius = 100f * viewport.Tall / 480f;
 
@@ -170,7 +181,7 @@ public sealed class TfMedicCallerPanel : VguiEditablePanel, IVguiTickSignal
     }
 
     /// <inheritdoc/>
-    /// <remarks>:409-476: the arrow, at the side he is on.</remarks>
+    /// <remarks>:404-466: the arrow, at the side he is on.</remarks>
     public override void Paint(IVguiSurface surface, VguiContext context)
     {
         ArgumentNullException.ThrowIfNull(surface);

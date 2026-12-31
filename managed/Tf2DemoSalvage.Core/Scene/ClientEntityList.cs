@@ -162,6 +162,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>The menus of an Engineer's and a Spy's tools that are open (<see cref="ClientBuilderTool"/>).</summary>
     public BuilderMenus BuilderMenus { get; internal set; }
 
+    /// <summary>`g_MvMRobotImpactCount`: how many bullets have sounded on Mann vs. Machine's robots (`tf_fx_impacts.cpp:21`, B1338).</summary>
+    public int RobotImpacts { get; set; }
+
+    /// <summary>`g_MvMTankImpactCount` (`:22`).</summary>
+    public int TankImpacts { get; set; }
+
     /// <summary>
     /// The signs that stand of those who called while the local player was a living Medic, in order: each `CTFMedicCallerPanel` with its
     /// `m_hEntity` and `m_flRemoveAt` (c_tf_player.cpp:8184-8193, B1342). Never changed in place, so a host's copy keeps its own.
@@ -371,7 +377,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         EyeColorsTurn = previous.EyeColorsTurn;
         BuilderMenus = previous.BuilderMenus;
         DisguiseMenuTeam = previous.DisguiseMenuTeam;
-        MedicCallers = previous.MedicCallers;
+        RobotImpacts = previous.RobotImpacts;
+        TankImpacts = previous.TankImpacts;
     }
 
     /// <summary>
@@ -506,6 +513,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 Shields.Removed(this, entity);
                 Hits.Removed(entity.Index);
                 entity.Kart?.Removed(this, entity);
+
+                // `!m_hEntity`: the next player of his number is not him.
+                MedicCallers = MedicCallers.Any(sign => sign.Caller == entity.Index)
+                    ? [.. MedicCallers.Where(sign => sign.Caller != entity.Index)]
+                    : MedicCallers;
             }
 
             if (entity.Item is not null)

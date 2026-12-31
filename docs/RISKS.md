@@ -48620,7 +48620,7 @@ does not carry.
 
 ## B1343 — Halloween's bosses stand without what TF2's client gives them (2026-12-31) — OPEN
 
-*Read*, and nothing of ours names any of it but the shadows (`ShadowEntities`):
+*Read*, and nothing of ours names any of the four but the shadows (`ShadowEntities`):
 
 - **Monoculus** (c_eyeball_boss.cpp): his client turns him itself each frame toward `m_lookAtSpot`, three times a second's share of the way, and draws him at those angles and not at the server's; `left_right` and `up_down` aim his pupil. `ghost_pumpkin` when he is of no team, and an aura by team or, for the map's own, by `m_attitude`: `eyeboss_team_red`, `_blue`, `eyeboss_aura_calm`, `_grumpy`, `_angry`. He fires no animation event.
 - **The Horseless Headless Horsemann** (c_headless_hatman.cpp): a second after he comes, `halloween_boss_eye_glow` at each eye and `ghost_pumpkin`; at event 7001 the sound `Halloween.HeadlessBossFootfalls` and `halloween_boss_foot_impact`, and no other event.
@@ -48633,7 +48633,9 @@ What ours shows of each has not been looked at.
 
 *Read*: `CreateSaveMeEffect` gives a living local Medic a sign for each call (c_tf_player.cpp:8184-8193), a `CTFMedicCallerPanel` of five seconds (tf_hud_mediccallers.cpp): on a circle about the middle of the screen with an arrow to the caller's side when he is off it, over him and seen through when he is behind a wall, and nothing when he is in sight, where his bubble does it. It has fire or blood round it when he burns or bleeds, its picture of a hurt one the plainer the less health he has, and it is smaller the farther he is. No version had it. The signs that stand are kept with the client's entities (`ClientEntityList.MedicCallers`), which also takes them off, so a jump lands on those playing would show; `TfMedicCallers` draws them. Tests: `TfMedicCallersConformanceTests`, `Call_BeforeALivingMedic_IsASign`, `Think_ASign_StandsUntilItIsAnswered`, `Think_ASpysSign_GoesWithHisDisguise`.
 
-*Interpolated*: the sign over a head is at his eyes' height and 18 above, where TF2 asks the model's `head` as he called. *Left*, and filed with B1338: the automatic callers, off unless `hud_medicautocallers` is set; and Mann vs. Machine's fallen, which wait for revival (`CTFReviveMarker`, tf_revive.cpp:167).
+*Compared* on a recording made in TF2 for it (`b1342medic.dem`: a caller to the right behind, a hurt one to the left behind, one behind a wall). The colors are the same to the digit. The first build put the sign over his feet at eye height; TF2 has it over the model's `head`, which stood 22 units before them and turned the sign a few degrees round the circle, so the head is asked now. *Not explained*: in one of the three TF2 pictures the hurt sign's cross is a plain red, 214 24 0, where ours and TF2's own third picture have a dark one.
+
+*Interpolated*: after a jump the head's place and the sign's size are those of the landing, not of the call. *Left*, and filed with B1338: the automatic callers, off unless `hud_medicautocallers` is set; and Mann vs. Machine's fallen, which wait for revival (`CTFReviveMarker`, tf_revive.cpp:167).
 
 ## B1341 — what the HUD plays comes from the middle of the map (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
 
@@ -48651,7 +48653,7 @@ What ours shows of each has not been looked at.
 
 **Which default.** `crosshair_default` is in Half-Life 2's `hud_textures.txt` and in TF2's `mod_textures.txt`, with another rectangle of the same sheet. `CHud::Init` keeps the first of a name; but `ClientModeShared::Enable` lays the screen out before anything is drawn (clientmode_shared.cpp:949, :977), which reloads the scheme and so runs `RefreshHudTextures`, where the last one stands. Ours refreshed from the second reload on, so it was right only after the window had been resized. It is the only name in both files. Test: `Frame_AnIconInBothFiles_IsTheGamesOwn`.
 
-## B1338 — sounds TF2's client plays by itself which nothing of ours plays (2026-12-31) — OPEN
+## B1338 — sounds TF2's client plays by itself which nothing of ours plays (2026-12-31) — OPEN, gated parts merge (D278)
 
 *Counted* by listing every sound script named in the SDK's client code and asking which ours names. A demo carries none of them. **Done**: a body turned to gold or to ice, and a shocked one, `Saxxy.TurnGold`, `Icicle.TurnToIce` and `TFPlayer.MedicChargedDeath` (c_tf_player.cpp:732, :738, :938), in `DecapitationSounds`; and a bullet on a robot, a giant or a tank, `MVM_Robot.BulletImpact`, `MVM_Giant.BulletImpact` and `MVM_Tank.BulletImpact` (tf_fx_impacts.cpp:97-131), in `ClientFrameSounds.OnMetal`. The others a demo can call for, most wanted first:
 

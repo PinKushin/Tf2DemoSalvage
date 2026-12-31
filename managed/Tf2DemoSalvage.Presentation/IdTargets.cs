@@ -218,6 +218,9 @@ public sealed class IdTargets
         // Made by the first who asks, which is nobody while outlines are off, and nobody hits anyone.
         Func<Vector3, Vector3, float>? sight = null, opaque = null, brushes = null;
 
+        // `MainViewOrigin()`, which a view that has left his eyes has elsewhere.
+        Vector3 main = state.View is { } view ? new(view.Origin.X, view.Origin.Y, view.Origin.Z) : from;
+
         return state with
         {
             // The Pass Time notice's `UTIL_TraceLine` with `CTraceFilterIgnorePlayers` (tf_hud_passtime.cpp:400): the world
@@ -230,7 +233,10 @@ public sealed class IdTargets
             WeaponPickupTraceHit = traces.Solid(from, from + (forward * 150f), state.LocalIndex).Entity,
             EyePosition = (eye.Origin.X, eye.Origin.Y, eye.Origin.Z),
             InSight = to => (sight ??= level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskVisible))(from, to) >= 1f,
-            NothingOpaqueTo = to => (opaque ??= level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskOpaque))(from, to) >= 1f,
+            NothingOpaqueTo = to => (opaque ??= level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskOpaque))(to, main) >= 1f,
+            HeadOf = player => _models.AttachmentIndex(player, "head") is > 0 and int head && _models.AttachmentPositionOnDemand(player, head) is { } at
+                ? new Vector3(at.X, at.Y, at.Z)
+                : null,
             NoBrushBetween = (place, to) => (brushes ??= level.SightTrace(demo.DoorsOn(level.BrushModels), MapLevel.MaskSolidBrushOnly))(place, to) >= 1f,
         };
     }

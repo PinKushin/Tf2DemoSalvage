@@ -24,7 +24,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// player_buyback, player_used_powerup_bottle                    unfiltered, each with a sound
 /// teamplay_broadcast_audio   the sound, to its team, to who watches one of it, or to everyone (255)
 /// player_death               the last of a team, in Mann vs. Machine and in matchmaking: the announcer
-/// pumpkin_lord_*, eyeball_boss_*, merasmus_*                    each its sound, and of the last two who stunned or killed it and when it goes, in its color
+/// pumpkin_lord_*, eyeball_boss_*, merasmus_*                    each its sound; who stunned or killed Monoculus, and when he or Merasmus goes, in its color
 /// arena_match_maxstreak      "Team %s1 reached %s2 wins! …"     unfiltered; `CHudArenaNotification`'s (tf_hud_arena_notification.cpp:118)
 /// </code>
 /// `player_changename` is TF's to refuse: "server sends a colorized text string for this" (`:673`).
