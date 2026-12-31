@@ -20,8 +20,9 @@ internal static class VtfFixture
     /// <param name="height">The header's height.</param>
     /// <param name="mips">How many mip levels the header declares.</param>
     /// <param name="images">Every level's bytes, smallest first.</param>
+    /// <param name="frames">How many frames the header declares.</param>
     /// <returns>The file's bytes.</returns>
-    public static byte[] Build(VtfFormat format, int width, int height, int mips, byte[] images)
+    public static byte[] Build(VtfFormat format, int width, int height, int mips, byte[] images, int frames = 1)
     {
         byte[] file = new byte[HeaderSize + images.Length];
 
@@ -34,7 +35,7 @@ internal static class VtfFixture
         WriteShort(file, 16, width);
         WriteShort(file, 18, height);
         WriteInt(file, 20, 0);
-        WriteShort(file, 24, 1);
+        WriteShort(file, 24, frames);
         WriteInt(file, 52, (int)format);
         file[56] = (byte)mips;
         WriteInt(file, 57, -1);

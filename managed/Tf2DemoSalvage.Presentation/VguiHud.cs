@@ -343,6 +343,16 @@ public sealed class VguiHud
     {
         FrameStarted?.Invoke();
 
+        // The materials' proxies run as their pictures are drawn, and a seek's frames draw none (B1326).
+        if (paint)
+        {
+            _host.Materials?.Begin(state.MaterialWorld, state.AnimationHeld);
+        }
+        else
+        {
+            _host.Materials?.Pass(state.MaterialWorld);
+        }
+
         if (Think(state, events, reset, userMessages, showScoreboard, paint))
         {
             Paint(state, reset);

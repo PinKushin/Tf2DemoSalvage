@@ -41004,6 +41004,8 @@ panel's order was relying on the missing step, which the 31 main-first and 10 sh
 
 ## B553 — a VGUI material's texture transforms, sampler addressing and `$vertexcolor` are not read — OPEN, gap
 
+**2026-12-31, by B1326**: `$vertexcolor`, `$vertexalpha`, `$color`, `$color2`, `$alpha`, `$frame` and the base's `$basetexturetransform` are read, and B1003 had the addressing. Left: the detail's coordinates, `$detailtexturetransform` or the base's transform.
+
 **Filed 2026-10-18 while porting the detail combine for every VGUI `$detail` material** (finding 78, follow-ups). Four
 things `UnlitGeneric` does that `VguiRenderer` does not, none reachable by a stock TF2 HUD material as shipped:
 
@@ -48612,9 +48614,36 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
-## B1326 — a custom HUD's pictures that change by material proxies stand still (2026-12-31) — OPEN
+## B1329 — the line under the scoreboard's "Name" and "Score" is not seen (2026-12-31) — FIXED (branch `fix/b1326-hud-proxies`)
 
-*Read*, not run: the HUD's surface draws a picture's texture and evaluates none of its material's `Proxies`; the world's renderer evaluates its own few (`WorldRenderer`). TF2's own HUD files use none that show, but custom HUDs do. The case at hand, from a video the owner sent (KNISH, "TF2 HUDs Can't Do This", 2026-12-29): [a speedometer](https://github.com/fishcrit/tf2-hud-speedometer), which works out the player's speed from his place frame by frame and picks a digit by `$frame`, and [a display of the keys held](https://github.com/fishcrit/tf2-hud-inputdisplay), which takes a number out of the decimals of `r_cheapwaterstart` and `r_cheapwaterend` by the `WaterLOD` proxy.
+*Seen* beside TF2 while comparing B1326: TF2 has it in white, ours had none in any version. `SetSectionFgColor` calls the header's `SetColor`, which sets the line's color with the text's (SectionedListPanel.cpp:97-101, :1407); ours set the text's alone, so the line kept the scheme's black. It also ran a pixel too far (:93). The list after a match has its team's color there too. Test: `SetSectionFgColor_OfAHeader_ColorsItsLineToo`.
+
+## B1328 — a custom HUD's pictures drawn by `screenspace_general` are not drawn as TF2 draws them (2026-12-31) — OPEN, low
+
+*Counted*: eleven of JumpHUD's 1064 materials, for its menu and its shader tests, none of its speedometers; seventeen of TF2's own, all of its old start menu. They name a pixel shader file of their own. What ours makes of them was not looked at.
+
+## B1327 — a material with two blocks for this DirectX level is read with both (2026-12-31) — OPEN, low
+
+*Read in disassembly* (`materialsystem.dll` `0x180006740`) for B1326: TF2 takes the first it finds of `>=DX90_20b`, `<=DX90`, `>=DX90`, `>DX90`, then those named for HDR, sRGB and the shader's `_DX9`, and reads that one alone. `VmtMaterial.Parse` lays every block over the material whose condition holds. *Counted*: none of TF2's own 31,349 materials has two of the first four, so it takes a map's or a user's own.
+
+## B1326 — a custom HUD's pictures that change by material proxies stand still (2026-12-31) — FIXED (branch `fix/b1326-hud-proxies`)
+
+**Fixed**: `VguiMaterialVars` holds one HUD material's variables and runs its proxies at each draw, `VguiMaterials` keeps them from frame to frame, and the draw list puts the result on what it draws. *Compared with TF2* on 2026-12-31, on a recording made for it (`b1326.dem`, a Scout running in circles on `ctf_2fort`), with a HUD of eighteen test squares, KNISH's speedometer and JumpHUD's horizontal one: all alike, "0400" and "400" in the same places and colors, straight after a jump into the demo. The number while the speed changes was not compared.
+
+What the squares told, TF2 drawing each:
+
+- A parameter written twice in a file keeps its **first** value ("Error! Variable "$color" is multiply defined"), and a key over its `#base`'s is one key whatever the case of either. `VmtMaterial` took the last, and `KeyValuesTree` held names of another case for two, from the `Q_strcmp` in `RecursiveMergeKeyValues` (KeyValues.cpp:2164); a test of ours said so too. *Read in disassembly* with it (`0x180006740`, `0x180008d70`): the block for this DirectX level stands over the material's own keys even where it comes first in the file, where another test of ours said that the later line wins. *Counted* over TF2's own 31,349 materials: it changes the shine of two hats (`sum26_surgical_shroud`, `$envmaptint` twice), and can change 43 lamps' texture (`…_noalpha` in their `>=DX90`), where that block stands before the material's own.
+- Without `$vertexcolor` and `$vertexalpha` the panel's color and alpha do not reach the picture (B553).
+- `$color "$other"` is text and draws black, and yet a proxy may write to it; to a variable of the material's own that is text it may not.
+- `$frame` past the last frame binds nothing, so what was drawn before shows; below 0 it is the first.
+
+**It was no matter of custom HUDs alone.** *Counted* over TF2's own 3410 materials under `vgui/` and `hud/`: 44 have a `$color2`, 131 an `$alpha` and 1644 no `$vertexcolor`. So the scoreboard's class and ping pictures of the dead were as bright as those of the living, since the day they were there; in TF2 they are half as bright. *Compared* on `upf12.dem`. The sentence below, that TF2's own files use none that show, was of the proxies alone, and three do: a turning speaker, an hourglass and a leaderboard's mark (`AnimatedTexture`), which no panel here draws.
+
+**`"#base"` in quotes was no `#base`** (KeyValues.cpp:2295 asks nothing of quotes), in a HUD's `.res` files as in its materials; JumpHUD writes it so in every one.
+
+*Interpolated*: after a seek a material has been drawn once in each frame passed; `UniformNoise` and `GaussianNoise` are drawn from the moment, where TF2 takes them from the client's one stream. *Not here*: the keys and the class both HUD parts take from `r_cheapwaterstart` and `r_cheapwaterend`, which the recorder's config sets by commands (B901), so the key display stays empty and the speedometer takes its color for a plain running speed; the detail's coordinates under a moved `$basetexturetransform` (B553).
+
+*As filed*: *Read*, not run: the HUD's surface draws a picture's texture and evaluates none of its material's `Proxies`; the world's renderer evaluates its own few (`WorldRenderer`). TF2's own HUD files use none that show, but custom HUDs do. The case at hand, from a video the owner sent (KNISH, "TF2 HUDs Can't Do This", 2026-12-29): [a speedometer](https://github.com/fishcrit/tf2-hud-speedometer), which works out the player's speed from his place frame by frame and picks a digit by `$frame`, and [a display of the keys held](https://github.com/fishcrit/tf2-hud-inputdisplay), which takes a number out of the decimals of `r_cheapwaterstart` and `r_cheapwaterend` by the `WaterLOD` proxy.
 
 **[JumpHUD](https://github.com/itsmmarc/jumphud) is the larger case**: 1064 materials, a family of speedometers for jumpers, and the better way to measure (`CurrentTime` for the frame's length, where the first one works it out of the speed; its author's own word, in the video's comments).
 

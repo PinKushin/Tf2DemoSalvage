@@ -32,7 +32,8 @@ public sealed record MaterialProxy(string Name)
         _arguments.TryGetValue(key, out string? value) ? value : null;
 
     /// <summary>Records an argument while parsing.</summary>
-    internal void Add(string key, string value) => _arguments[key] = value;
+    /// <remarks>Of two with one name the first is read: `KeyValues::FindKey` goes from the top.</remarks>
+    internal void Add(string key, string value) => _arguments.TryAdd(key, value);
 }
 
 /// <summary>
@@ -1603,6 +1604,17 @@ public sealed class VmtMaterial
         List<KeyValuePair<string, string>> inserts = [];
         List<KeyValuePair<string, string>> replaces = [];
 
+        // **A parameter written twice keeps its first value** (B1326): "Error! Variable "%s" is multiply defined", and the second is
+        // passed over (materialsystem.dll `0x180008d70`). The block for this DirectX level is read before the rest and stands
+        // over it, a key with a condition takes the place of one without, and a flag is no variable: each `$translucent` sets it anew.
+        HashSet<string> own = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> levels = new(StringComparer.OrdinalIgnoreCase);
+
+        bool Stands(string parameter) =>
+            MaterialFlagNames.Contains(parameter) || !parameter.Equals(pendingKey, StringComparison.OrdinalIgnoreCase) ||
+            (blocks.Count == 2 && (blocks[1].Equals("insert", StringComparison.OrdinalIgnoreCase) || blocks[1].Equals("replace", StringComparison.OrdinalIgnoreCase))) ||
+            (blocks.Count > 1 ? levels.Add(parameter) : own.Add(parameter) && !levels.Contains(parameter));
+
         while (tokens.Next() is { } token)
         {
             if (token.Opens)
@@ -1678,7 +1690,10 @@ public sealed class VmtMaterial
 
                 if (surface && Conditioned(pendingKey) is { } parameter)
                 {
-                    values[parameter] = token.Text;
+                    if (Stands(parameter))
+                    {
+                        values[parameter] = token.Text;
+                    }
 
                     if (blocks.Count == 2 && blocks[1].Equals("insert", StringComparison.OrdinalIgnoreCase))
                     {
@@ -2021,11 +2036,17 @@ public sealed class VmtMaterial
     /// **An include that is not found leaves the patch as it is**, the same answer the world path gave
     /// before this was shared, so nothing it resolved changes.
     /// </remarks>
-    public static VmtMaterial Load(ReadOnlyMemory<byte> content, Func<string, byte[]?> find)
+    /// <param name="path">The file's own path, which its `#base` files are found beside.</param>
+    public static VmtMaterial Load(ReadOnlyMemory<byte> content, Func<string, byte[]?> find, string path = "")
     {
         ArgumentNullException.ThrowIfNull(find);
+        ArgumentNullException.ThrowIfNull(path);
 
-        VmtMaterial material = Parse(content);
+        // `#base` (B1326), as custom HUDs build one material out of several files: `KeyValues` lays them together before the material
+        // system reads a key. No file of TF2's own has one.
+        VmtMaterial material = Parse(content.Span.IndexOf("#base"u8) >= 0
+            ? System.Text.Encoding.UTF8.GetBytes(KeyValuesTree.Load(content.Span, path, find).ToText())
+            : content);
 
         for (int followed = 0; followed < MostPatches && material.IsPatch && material.Include is { } include && find(include) is { } file; followed++)
         {
@@ -2076,7 +2097,7 @@ public sealed class VmtMaterial
     /// <param name="Y">The second; zero past a vector's last component.</param>
     /// <param name="Z">The third.</param>
     /// <param name="W">The fourth.</param>
-    private readonly record struct MaterialVarValue(float X, float Y, float Z, float W);
+    internal readonly record struct MaterialVarValue(float X, float Y, float Z, float W);
 
     /// <summary>The var the material system makes of a VMT value, or null where it makes none (B728).</summary>
     /// <param name="text">The value as written, or null when the key is absent.</param>
@@ -2090,8 +2111,13 @@ public sealed class VmtMaterial
     /// (<c>FUN_180020040</c>) whose four components are all <c>atof</c> of the text and whose integer is <c>(int)</c> of
     /// that. KeyValues' int and float types give the same numbers. Not modelled: the CRT's <c>inf</c>/<c>nan</c>/hex forms.
     /// </remarks>
-    private static MaterialVarValue? VarOf(string? text)
+    private static MaterialVarValue? VarOf(string? text) => Components(text, out _);
+
+    /// <summary><see cref="VarOf"/>, with how many elements a vector was written with; 0 for what is none.</summary>
+    internal static MaterialVarValue? Components(string? text, out int count)
     {
+        count = 0;
+
         if (string.IsNullOrEmpty(text))
         {
             return null;
@@ -2108,7 +2134,6 @@ public sealed class VmtMaterial
 
         float scale = scan[0] == '{' ? 1f / 255f : 1f;
         Span<float> components = stackalloc float[4];
-        int count = 0;
 
         scan = scan[1..];
 
@@ -2139,7 +2164,7 @@ public sealed class VmtMaterial
     /// <param name="text">The text.</param>
     /// <param name="consumed">How many characters the number took, whitespace included; zero when there is none.</param>
     /// <returns>The number, or zero when there is none (what <c>atof</c> answers).</returns>
-    private static double LeadingDouble(ReadOnlySpan<char> text, out int consumed)
+    internal static double LeadingDouble(ReadOnlySpan<char> text, out int consumed)
     {
         int start = 0;
 
@@ -2245,6 +2270,9 @@ public sealed class VmtMaterial
         "$wireframe", "$allowalphatocoverage",
     };
 
+    /// <summary>Whether a key is one of the material's flags, which are no variables.</summary>
+    internal static bool IsFlag(string key) => MaterialFlagNames.Contains(key);
+
     /// <summary><c>KeyValues::GetInt</c> of a value as the text loader typed it (<c>tier1/KeyValues.cpp:2519-2572</c>, <c>:1290</c>).</summary>
     /// <param name="text">The value as written.</param>
     /// <returns>
@@ -2300,7 +2328,7 @@ public sealed class VmtMaterial
     }
 
     /// <summary>Where <c>strtol( text, &amp;end, 10 )</c> stops: past whitespace, a sign and digits; 0 when it reads none.</summary>
-    private static int LeadingIntegerEnd(string text)
+    internal static int LeadingIntegerEnd(string text)
     {
         int start = 0;
 

@@ -223,6 +223,15 @@ public readonly record struct HudState(
     /// <summary>`ClientEntityList().GetBaseEntity( index )`'s place; null for no such entity (B1309).</summary>
     public Func<int, HudEntityPlace?>? PlaceOf { get; init; }
 
+    /// <summary>The local player's `GetLocalVelocity()` (B1326).</summary>
+    public System.Numerics.Vector3 LocalVelocity { get; init; }
+
+    /// <summary>`view->GetWaterLODParams`: from where water is drawn cheap (B1326).</summary>
+    public (float Start, float End) WaterLod { get; init; }
+
+    /// <summary>What a HUD material's proxies ask of the game (B1326).</summary>
+    public VguiMaterialWorld MaterialWorld => new(CurTime, 0f, PlaceOf?.Invoke(LocalIndex)?.Center, LocalVelocity, WaterLod);
+
     /// <summary>The local player's `GetCurrency()`: his credits (B1235).</summary>
     public int Currency { get; init; }
 

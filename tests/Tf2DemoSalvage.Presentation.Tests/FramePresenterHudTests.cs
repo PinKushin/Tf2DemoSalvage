@@ -1825,6 +1825,66 @@ public sealed class FramePresenterHudTests
         return window;
     }
 
+    /// <summary>
+    /// **A picture whose material reckons from frame to frame is after a seek what the playthrough has** (B1326, D270), and stays so while paused (D279):
+    /// this one goes half the way to the clock at each frame, so it is behind it by what the frames before were. From the HUD's own files, through the
+    /// presenter. Red without the frames the seek passes, and with the HUD's list given no materials.
+    /// </summary>
+    [Test]
+    public void Seek_AMaterialThatReckonsFromFrameToFrame_DrawsThePlaythroughs()
+    {
+        int target = Timeline.FirstTick + 400;
+        string hud = SchemeHud("proxies");
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(hud, "materials", "vgui"));
+        System.IO.File.WriteAllText(System.IO.Path.Combine(hud, "materials", "vgui", "lags.vmt"), """
+            "UnlitGeneric"
+            {
+                $basetexture vgui/white $vertexcolor 1 $vertexalpha 1 $t 0.0 $x 0.0 $half 0.5 $scale 0.05
+                Proxies
+                {
+                    CurrentTime { resultVar $t }
+                    Add { srcVar1 $x srcVar2 $t resultVar $x }
+                    Multiply { srcVar1 $x srcVar2 $half resultVar $x }
+                    Multiply { srcVar1 $x srcVar2 $scale resultVar $alpha }
+                }
+            }
+            """);
+        DemoMoments whole = WithMessagesAt();
+        Window played = new(whole, hud: hud) { PlaysFrames = true };
+        float playthrough = 0f;
+
+        for (int tick = whole.FirstTick; tick <= target; tick++)
+        {
+            played.Wall = (tick - whole.FirstTick) * (double)whole.IntervalPerTick;
+            played.Play(tick);
+            playthrough = Drawn(played.Overlay(tick));
+        }
+
+        Window sought = new(whole, hud: hud) { PlaysFrames = true, Wall = 0d };
+        Drawn(sought.Overlay(whole.FirstTick));
+        sought.Seek(target, showsMoments: true);
+        sought.Frames.FinishSkip();
+        float landed = Drawn(sought.Overlay(target));
+
+        float clock = sought.Frames.HudStateAt(target).CurTime * 0.05f;
+        playthrough.ShouldBe(clock - (whole.IntervalPerTick * 0.05f), 1e-5f, "the control: it is a tick behind the clock");
+        landed.ShouldBe(playthrough, 1e-6f);
+        sought.ViewerPaused = true;
+        Drawn(sought.Overlay(target)).ShouldBe(landed, "the frame drawn again");
+
+        static float Drawn(VguiDrawList? list)
+        {
+            VguiPanel panel = new(null, "Panel") { Wide = 50, Tall = 30 };
+            VguiLayout.InternalSolveTraverse(panel);
+            list.ShouldNotBeNull().PushMakeCurrent(panel, false);
+            list.DrawSetColor((255, 255, 255, 255));
+            list.DrawSetTexture("vgui/lags");
+            list.DrawTexturedRect(0, 0, 10, 10);
+            list.PopMakeCurrent(panel);
+            return list.Quads[^1].Modulation.ShouldNotBeNull().W;
+        }
+    }
+
     /// <summary>A HUD with a font, a font file and an icon of its name.</summary>
     private static string NamedHud(string name)
     {

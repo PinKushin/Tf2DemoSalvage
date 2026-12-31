@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// <item>`EvaluateConditional` (:2218): the first of `$DECK`, `$X360`, `$WIN32`, `$WINDOWS`, `$OSX`, `$LINUX`, `$POSIX`
 /// found, case-insensitively, answers; a leading `!` negates. This is a Windows PC.</item>
 /// <item>`LoadFromBuffer` (:2260): `#include` appends a file's roots after this file's (`AppendIncludedKeys`); `#base`
-/// merges a file's first root into this file's first root (`RecursiveMergeKeyValues`: children matched by EXACT name,
+/// merges a file's first root into this file's first root (`RecursiveMergeKeyValues`: children matched by name without case,
 /// recursively, a missing one copied in). Both paths are the named file beside this one (`ParseIncludedKeys`).</item>
 /// </list>
 /// Lookup by name is case-insensitive, as the key symbol table is.
@@ -189,13 +189,14 @@ public sealed class KeyValuesTree
 
         while (tokens.Next() is { } token)
         {
-            if (!token.Quoted && string.Equals(token.Text, "#include", StringComparison.OrdinalIgnoreCase))
+            // In quotes or not (KeyValues.cpp:2278, :2295); custom HUDs write `"#base"`.
+            if (string.Equals(token.Text, "#include", StringComparison.OrdinalIgnoreCase))
             {
                 included.AddRange(Beside(tokens.Next(), resourceName, open, nesting));
                 continue;
             }
 
-            if (!token.Quoted && string.Equals(token.Text, "#base", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(token.Text, "#base", StringComparison.OrdinalIgnoreCase))
             {
                 List<KeyValuesTree> baseRoots = Beside(tokens.Next(), resourceName, open, nesting);
 
@@ -328,12 +329,46 @@ public sealed class KeyValuesTree
         }
     }
 
-    /// <summary>`RecursiveMergeKeyValues`: the base's children under this one's, matched by exact name.</summary>
+    /// <summary>This key and what is under it as `.vmt` text, for a reader that takes a file.</summary>
+    /// <returns>The text.</returns>
+    internal string ToText()
+    {
+        StringBuilder text = new();
+
+        Write(text);
+        return text.ToString();
+    }
+
+    private void Write(StringBuilder text)
+    {
+        text.Append('"').Append(Name).Append("\" ");
+
+        if (Value is { } value)
+        {
+            text.Append('"').Append(value).AppendLine("\"");
+            return;
+        }
+
+        text.AppendLine("{");
+
+        foreach (KeyValuesTree child in _children)
+        {
+            child.Write(text);
+        }
+
+        text.AppendLine("}");
+    }
+
+    /// <summary>
+    /// `RecursiveMergeKeyValues`: the base's children under this one's, matched by name whatever its case. It compares `GetName()`s with `Q_strcmp`
+    /// (KeyValues.cpp:2164), but a name is a symbol, and two names that differ by case alone are one: *measured* in TF2 (B1326), `$COLOR` over a base's
+    /// `$color` gives one variable, where two in one file give "multiply defined".
+    /// </summary>
     private void Merge(KeyValuesTree baseKey)
     {
         foreach (KeyValuesTree baseChild in baseKey._children)
         {
-            KeyValuesTree? match = _children.Find(child => string.Equals(child.Name, baseChild.Name, StringComparison.Ordinal));
+            KeyValuesTree? match = _children.Find(child => string.Equals(child.Name, baseChild.Name, StringComparison.OrdinalIgnoreCase));
 
             if (match is not null)
             {

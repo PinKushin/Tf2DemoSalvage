@@ -3877,7 +3877,66 @@ public sealed class MapAssets
     /// <param name="archives">The install.</param>
     /// <param name="maximumTextureSize">The decode cap.</param>
     /// <returns>The texture, or null when the material does not resolve.</returns>
+    /// <remarks>A name of <see cref="Hud.VguiMaterials.FrameName"/>'s is that frame of the material's texture (B1326).</remarks>
     public static MapTexture? ResolveVguiMaterial(ILogger assets, string material, PakFile pak, GameArchives archives, int maximumTextureSize)
+    {
+        (material, int frame) = Hud.VguiMaterials.FrameOf(material);
+
+        if (frame == 0 || ResolveVguiMaterial(assets, material, pak, archives, maximumTextureSize) is not { } whole)
+        {
+            return ResolveVguiMaterialWhole(assets, material, pak, archives, maximumTextureSize);
+        }
+
+        // ponytail: the file is read and unpacked anew for each of its frames, once each; keep them together if a HUD's first digits stutter.
+        return ReadVguiMaterial(material, pak, archives)?.PrimaryTexture is { } texture &&
+            DecodePacked(
+                assets, archives, pak, TexturePath(texture),
+                file => MapTexture.Of(VtfTexture.Read(file, maximumTextureSize, face: 0, frame))) is { } picture
+            ? whole with { Image = picture.Image, Width = picture.Width, Height = picture.Height }
+            : null;
+    }
+
+    /// <summary>A VGUI material as its file says it, laid over its `#base` files; null for none (B1326).</summary>
+    /// <param name="material">The name under `materials/`.</param>
+    /// <param name="pak">The loaded map's pakfile.</param>
+    /// <param name="archives">The install.</param>
+    /// <returns>The material.</returns>
+    public static VmtMaterial? ReadVguiMaterial(string material, PakFile pak, GameArchives archives)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        ArgumentNullException.ThrowIfNull(pak);
+        ArgumentNullException.ThrowIfNull(archives);
+
+        string path = "materials/" + (material.EndsWith(".vmt", StringComparison.OrdinalIgnoreCase) ? material[..^4] : material) + ".vmt";
+        byte[]? Find(string name) => pak.ReadFile(name) ?? archives.Read(name);
+
+        try
+        {
+            return Find(path) is { } vmt ? VmtMaterial.Load(vmt, Find, path) : null;
+        }
+        catch (InvalidDataException)
+        {
+            // `Resolve` reads the same file for its picture, and logs it.
+            return null;
+        }
+    }
+
+    /// <summary>How many frames a VGUI material's texture has; 0 for none.</summary>
+    /// <param name="material">The name under `materials/`.</param>
+    /// <param name="pak">The loaded map's pakfile.</param>
+    /// <param name="archives">The install.</param>
+    /// <returns>The count.</returns>
+    public static int VguiMaterialFrames(string material, PakFile pak, GameArchives archives) =>
+        ReadVguiMaterial(material, pak, archives)?.PrimaryTexture is { } texture &&
+        TexturePath(texture) is { } path && (pak.ReadFile(path) ?? archives.Read(path)) is { } file
+            ? VtfTexture.Read(file, 1).FrameCount
+            : 0;
+
+    /// <summary>A texture's file by the name a material gives it, which may have the extension already.</summary>
+    private static string TexturePath(string texture) =>
+        "materials/" + (texture.EndsWith(".vtf", StringComparison.OrdinalIgnoreCase) ? texture[..^4] : texture).Replace('\\', '/') + ".vtf";
+
+    private static MapTexture? ResolveVguiMaterialWhole(ILogger assets, string material, PakFile pak, GameArchives archives, int maximumTextureSize)
     {
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(material);
@@ -3885,9 +3944,7 @@ public sealed class MapAssets
         ArgumentNullException.ThrowIfNull(archives);
 
         // Read here and again by `Resolve`, which gives out textures, not values; a VGUI material is resolved once per name.
-        string path = "materials/" + (material.EndsWith(".vmt", StringComparison.OrdinalIgnoreCase) ? material[..^4] : material) + ".vmt";
-        byte[]? Find(string name) => pak.ReadFile(name) ?? archives.Read(name);
-        VmtMaterial? read = Find(path) is { } vmt ? VmtMaterial.Load(vmt, Find) : null;
+        VmtMaterial? read = ReadVguiMaterial(material, pak, archives);
 
         // A `Refract` material names no base texture; it draws blended by its normal map's alpha (refract_dx9_helper.cpp, B998).
         if (read is not null && ReadRefract(assets, material, read, pak, archives, maximumTextureSize) is { } refract)
@@ -4066,7 +4123,7 @@ public sealed class MapAssets
 
         try
         {
-            material = VmtMaterial.Load(vmt, Find);
+            material = VmtMaterial.Load(vmt, Find, "materials/" + name + ".vmt");
         }
         catch (InvalidDataException failure)
         {
