@@ -179,7 +179,7 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
         return maxima[ammo];
     }
 
-    /// <summary>`TFPlayerClassData_t::m_nMaxHealth`: the class script's <c>"health"</c> — what `GetDisguiseMaxHealth` returns.</summary>
+    /// <summary>`TFPlayerClassData_t::m_nMaxHealth`: the class script's <c>"health_max"</c> (tf_classdata.cpp:153; B1322) — what `GetDisguiseMaxHealth` returns.</summary>
     /// <param name="playerClass">1 Scout through 9 Engineer.</param>
     /// <returns>The health, or null when the class has no script (`GetDisguiseMaxHealth`'s fallback is the caller's).</returns>
     public int? ClassMaxHealth(int playerClass)
@@ -192,7 +192,7 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
         if (!_classHealth.TryGetValue(playerClass, out int? health))
         {
             health = WeaponScript.Read(read, "playerclasses/" + ClassFiles[playerClass]) is { } script
-                ? Int(KeyValuesTree.Load(script.Text.ToArray(), script.Name, _ => null).Find("health")?.Value, 0)
+                ? Int(KeyValuesTree.Load(script.Text.ToArray(), script.Name, _ => null).Find("health_max")?.Value, 0)
                 : null;
             _classHealth[playerClass] = health;
         }

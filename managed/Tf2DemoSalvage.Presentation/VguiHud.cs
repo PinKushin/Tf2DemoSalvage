@@ -24,6 +24,9 @@ public sealed class VguiHud
     private readonly VguiSurfaceHost _host;
     private VguiContext? _context;
     private ScenePlayer? _lastLocal;
+
+    /// <summary>`m_iPreviousMetal`.</summary>
+    private int _lastMetal;
     private float _lastCurTime;
     private bool _minMode;
     private HudState? _thinkState;
@@ -78,6 +81,10 @@ public sealed class VguiHud
         DemomanPipes = new TfHudDemomanPipes(Viewport);
         EngineerBuildings = new TfHudEngineerBuildings(Viewport);
         SpyBuildings = new TfHudSpyBuildings(Viewport);
+        Account = new TfHudAccountPanel(Viewport);
+        DemomanCharge = new TfHudDemomanChargeMeter(Viewport);
+        BowCharge = new TfHudBowChargeMeter(Viewport);
+        DisguiseStatus = new TfDisguiseStatus(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
@@ -120,6 +127,18 @@ public sealed class VguiHud
 
     /// <summary>`CHudBuildingStatusContainer_Spy` (B1309).</summary>
     public TfHudSpyBuildings SpyBuildings { get; }
+
+    /// <summary>`CHudAccountPanel` (B1309).</summary>
+    public TfHudAccountPanel Account { get; }
+
+    /// <summary>`CHudDemomanChargeMeter` (B1309).</summary>
+    public TfHudDemomanChargeMeter DemomanCharge { get; }
+
+    /// <summary>`CHudBowChargeMeter` (B1309).</summary>
+    public TfHudBowChargeMeter BowCharge { get; }
+
+    /// <summary>`CDisguiseStatus` (B1309).</summary>
+    public TfDisguiseStatus DisguiseStatus { get; }
 
     /// <summary>`CTFWinPanel` (B1309).</summary>
     public TfWinPanel WinPanel { get; }
@@ -678,6 +697,21 @@ public sealed class VguiHud
                 state);
         }
 
+        // `player_account_changed` likewise (:4800-4814), the count of a player just made being 0.
+        int metal = local?.Ammo is { } ammo && ammo.Count > Scene.TfWeaponData.AmmoMetal ? ammo[Scene.TfWeaponData.AmmoMetal] : 0;
+
+        if (reset)
+        {
+            Account.SeekReset(metal);
+        }
+        else if (metal != _lastMetal)
+        {
+            Account.Change(
+                _lastMetal, metal,
+                new HudGameEvent(ClientEvent(0, "player_account_changed"), state.CurTime, state.Players ?? [], state.LocalIndex, state.Rules, string.Empty, 0), state);
+        }
+
+        _lastMetal = metal;
         _lastLocal = local;
 
         // `HOOK_HUD_MESSAGE`: the chat's user messages, as they are read.

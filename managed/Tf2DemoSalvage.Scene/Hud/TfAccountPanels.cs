@@ -55,7 +55,7 @@ public abstract class TfAccountPanel : VguiEditablePanel, IHudElement
     /// </summary>
     /// <param name="state">The game state.</param>
     /// <returns>Whether it draws.</returns>
-    public bool ShouldDraw(HudState state)
+    public virtual bool ShouldDraw(HudState state)
     {
         if (!state.HasLocalPlayer || !state.Alive)
         {
