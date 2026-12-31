@@ -153,7 +153,7 @@ public sealed class VguiMaterialVarsConformanceTests
         vars.Look.Frame.ShouldBe(expected);
     }
 
-    /// <summary>It counts the frames of the texture it names, and does nothing where the variable is none (baseanimatedtextureproxy.cpp:60).</summary>
+    /// <summary>It counts the frames of the texture it names, and does nothing where the variable is none (baseanimatedtextureproxy.cpp:87).</summary>
     [TestCase("$detail vgui/other $n 7", "$detail", 0f)]
     [TestCase("$mine vgui/white $n 7", "$mine", 7f)]
     public void Bind_AnAnimatedTextureOfAnother_GoesByThatOne(string body, string texture, float expected)

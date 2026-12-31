@@ -27,8 +27,10 @@ public sealed class VguiMaterials(Func<string, VmtMaterial?> read, Func<string, 
 
         public int Frame { get; set; } = -1;
 
-        /// <summary>Its look at each of a frame's draws, and how many the frame under way has had.</summary>
+        /// <summary>Its look at each of a frame's draws, the moment they are of, and how many the frame under way has had.</summary>
         public List<VguiMaterialLook> Looks { get; } = [];
+
+        public float Moment { get; set; }
 
         public int Drawn { get; set; }
 
@@ -125,9 +127,11 @@ public sealed class VguiMaterials(Func<string, VmtMaterial?> read, Func<string, 
             held.Frame = _frame;
             held.Drawn = 0;
 
-            if (!_paused)
+            // One that was hidden as the viewer paused, and is shown now, has none of this moment.
+            if (!_paused || (held.Moment - _world.CurTime) is not 0f)
             {
                 held.Looks.Clear();
+                held.Moment = _world.CurTime;
             }
         }
 

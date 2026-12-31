@@ -738,7 +738,7 @@ public sealed class VguiMaterialVars
     {
         string texture = proxy.Argument("animatedTextureVar") ?? string.Empty;
 
-        // A variable that is no texture is found, and then does nothing (:60).
+        // A variable that is no texture is found, and then does nothing (:87).
         if (Named(texture) is null || Named(proxy.Argument("animatedTextureFrameNumVar")) is not { } number)
         {
             return null;

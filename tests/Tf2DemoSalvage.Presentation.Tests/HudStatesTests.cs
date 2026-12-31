@@ -346,7 +346,7 @@ public sealed class HudStatesTests
         state.MaterialWorld.Velocity.ShouldBe(new System.Numerics.Vector3(300f, 400f, 5f));
         state.MaterialWorld.Center.ShouldBe(state.PlaceOf.ShouldNotBeNull()(1).ShouldNotBeNull().Center);
         (state.MaterialWorld.CurTime, state.MaterialWorld.CurTime > 0f).ShouldBe((state.CurTime, true));
-        (state with { LocalIndex = 0 }).MaterialWorld.Center.ShouldBeNull("the world's is nobody's");
+        (state with { LocalIndex = 0, PlaceOf = _ => state.PlaceOf(1) }).MaterialWorld.Center.ShouldBeNull("the world's is nobody's");
     }
 
     /// <summary>A damage number asks of an entity its `GetAbsOrigin()` and `WorldSpaceCenter()` (tf_hud_account.cpp:624-630, B1309); there is none of no entity.</summary>

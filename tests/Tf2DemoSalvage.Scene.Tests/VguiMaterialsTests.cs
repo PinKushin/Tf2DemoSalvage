@@ -50,6 +50,20 @@ public sealed class VguiMaterialsTests
         (Drawn(materials), Drawn(materials)).ShouldBe((1, 2));
     }
 
+    /// <summary>One that is shown first while the viewer is paused, having been hidden before, is drawn as of now and not as when it was last seen.</summary>
+    [Test]
+    public void Bind_AMaterialShownOnlyOncePaused_IsOfThatMoment()
+    {
+        VguiMaterials materials = Of("UnlitGeneric { $basetexture a $vertexcolor 1 $vertexalpha 1 Proxies { LinearRamp { rate .1 resultVar $alpha } } }");
+        materials.Begin(At(1f));
+        Drawn(materials).ShouldBe(1);
+        materials.Begin(At(2f));
+
+        materials.Begin(At(2f), held: true);
+
+        Drawn(materials).ShouldBe(2);
+    }
+
     /// <summary>A file that is no texture has no frames, and the HUD paints on.</summary>
     [Test]
     public void TextureFrames_OfABrokenFile_IsNone()
