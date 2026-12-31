@@ -1268,6 +1268,21 @@ public sealed class ClientEntity
     /// <summary>What a weapon gives off now and then in the local player's hands, set on creation; null for a class with no such think (B1073).</summary>
     public ClientWeaponSparks? Sparks { get; internal set; }
 
+    /// <summary>What a weapon makes on itself by what the server sends of it, set on creation; null for a class that makes nothing so (B1310).</summary>
+    public ClientHeldEffects? Held { get; internal set; }
+
+    /// <summary>A bow's `m_bArrowAlight`, which the local player's shot puts out (`tf_weapon_compound_bow.cpp:169`).</summary>
+    public bool ArrowAlight { get; set; }
+
+    /// <summary>A Cow Mangler's `m_iChargeEffect`, which the local player's charge raises (`tf_weapon_particle_cannon.cpp:239`).</summary>
+    public int ChargeEffect { get; set; }
+
+    /// <summary>A Cow Mangler's `m_bChargedShot`, which its holder's prediction alone sets and which names its muzzle flash.</summary>
+    public bool ChargedShot { get; set; }
+
+    /// <summary>A weapon's `m_hExtraWearable.Get()`'s index; null for none.</summary>
+    public int? ExtraWearable { get; internal set; }
+
     /// <summary>
     /// A flamethrower's `m_bHasHalloweenSpell`: sent to its owner alone, and worked out for everyone's by <see cref="ClientEntityList.RecalculateHolidays"/>.
     /// </summary>

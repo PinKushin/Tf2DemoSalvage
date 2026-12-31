@@ -121,13 +121,18 @@ internal sealed class VisionScript
     public static VisionInput Updated(int slot) => new(VisionInputKind.Updated, slot);
 
     /// <summary>An econ item's facts: its definition, its parity, and the player it is owned by.</summary>
-    public static VisionInput Item(int slot, int item, int parity, int owner) =>
+    /// <param name="slot">Its slot.</param>
+    /// <param name="item">Its definition.</param>
+    /// <param name="parity">`m_iReapplyProvisionParity`.</param>
+    /// <param name="owner">The player's slot.</param>
+    /// <param name="bottleActive">A canteen's `m_bActive`; null for no canteen.</param>
+    public static VisionInput Item(int slot, int item, int parity, int owner, bool? bottleActive = null) =>
         new(
             VisionInputKind.Entity,
             slot,
             new VisionEntity(
                 slot, 1, Player: false, parity, TfWeapon: false, Disguise: false, ProvidesOnActive: false, Handle(owner), null, null,
-                new AttributeSource(item, null, null), null, OnTarget: false, [], 0, FreezeCam: false, null));
+                new AttributeSource(item, null, null), null, OnTarget: false, [], 0, FreezeCam: false, null, bottleActive));
 
     /// <summary>The holiday turning on or off.</summary>
     public static VisionInput Holiday(bool on) => new(VisionInputKind.Holiday, On: on);

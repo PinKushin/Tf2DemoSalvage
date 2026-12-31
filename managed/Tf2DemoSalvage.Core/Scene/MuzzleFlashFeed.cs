@@ -14,6 +14,9 @@ public readonly record struct SceneMuzzleFlash(int Tick, int Weapon, int? Item, 
 
     /// <summary>The weapon's or viewmodel's owner — whose first-person view alone shows a viewmodel flash.</summary>
     public int? Owner { get; init; }
+
+    /// <summary>Whether it is of a Cow Mangler's charged shot (<see cref="ClientEntity.ChargedShot"/>), which only its holder's client knows.</summary>
+    public bool Charged { get; init; }
 }
 
 /// <summary>Every weapon muzzle flash a demo carries — `m_nMuzzleFlashParity` as `C_BaseAnimating` reads it (B415).</summary>
@@ -47,7 +50,8 @@ public sealed class MuzzleFlashFeed
     /// <param name="team">Its team.</param>
     /// <param name="tick">The tick.</param>
     /// <param name="owner">Its owner's index, or null when unsent.</param>
-    public void Observe(int entity, bool entering, bool isWeapon, int? parity, int? item, int team, int tick, int? owner = null)
+    /// <param name="charged"><see cref="SceneMuzzleFlash.Charged"/>.</param>
+    public void Observe(int entity, bool entering, bool isWeapon, int? parity, int? item, int team, int tick, int? owner = null, bool charged = false)
     {
         if (!isWeapon || parity is not { } now)
         {
@@ -56,7 +60,7 @@ public sealed class MuzzleFlashFeed
 
         if (!entering && _old.TryGetValue(entity, out int old) && old != now)
         {
-            _flashes.Add(new SceneMuzzleFlash(tick, entity, item, team) { Owner = owner });
+            _flashes.Add(new SceneMuzzleFlash(tick, entity, item, team) { Owner = owner, Charged = charged });
         }
 
         _old[entity] = now;
@@ -71,6 +75,7 @@ public sealed class MuzzleFlashFeed
     /// <param name="item">The weapon's item definition.</param>
     /// <param name="team">The weapon's team.</param>
     /// <param name="tick">The tick.</param>
+    /// <param name="charged"><see cref="SceneMuzzleFlash.Charged"/>.</param>
     /// <remarks>
     /// <code>
     /// // CBasePlayer::DoMuzzleFlash (baseplayer_shared.cpp:1771): every viewmodel's DoMuzzleFlash, then the weapon's
@@ -78,7 +83,7 @@ public sealed class MuzzleFlashFeed
     /// //                                                              pWeapon->ProcessMuzzleFlashEvent()
     /// </code>
     /// </remarks>
-    public void ObserveViewmodel(int viewmodel, bool entering, int? parity, int? weapon, int? owner, int? item, int team, int tick)
+    public void ObserveViewmodel(int viewmodel, bool entering, int? parity, int? weapon, int? owner, int? item, int team, int tick, bool charged = false)
     {
         if (parity is not { } now)
         {
@@ -87,7 +92,7 @@ public sealed class MuzzleFlashFeed
 
         if (!entering && weapon is { } flashing && _old.TryGetValue(viewmodel, out int old) && old != now)
         {
-            _flashes.Add(new SceneMuzzleFlash(tick, flashing, item, team) { Viewmodel = viewmodel, Owner = owner });
+            _flashes.Add(new SceneMuzzleFlash(tick, flashing, item, team) { Viewmodel = viewmodel, Owner = owner, Charged = charged });
         }
 
         _old[viewmodel] = now;

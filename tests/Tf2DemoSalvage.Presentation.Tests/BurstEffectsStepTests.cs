@@ -55,7 +55,7 @@ public sealed class BurstEffectsStepTests
         ExplosionEffects.DefaultEffect, "bullet_tracer01_red", BloodEffects.Impact, BloodEffects.Spray, BloodEffects.SprayFar,
         "water_bulletsplash01", SentryMuzzleFlash.Level1, SentryMuzzleFlash.Level2, "rocketjump_smoke", "muzzle_scattergun",
         WeaponMuzzleFlashes.BackblastSystem, "test_finished", "blood_decap",
-        "burningplayer_corpse", "electrocuted_blue", "drg_fiery_death",
+        "burningplayer_corpse", "electrocuted_blue", "drg_fiery_death", "drg_bison_muzzleflash",
     }.ToDictionary(
         static name => name,
         static name => new ParticleSystem(
@@ -84,6 +84,7 @@ public sealed class BurstEffectsStepTests
             {
                 "200" { "item_class" "tf_weapon_scattergun" }
                 "513" { "item_class" "tf_weapon_rocketlauncher" }
+                "442" { "item_class" "tf_weapon_raygun" }
                 "46" { "item_class" "tf_weapon_lunchbox_drink" }
                 "222" { "item_class" "tf_weapon_jar_milk" "visuals" { "custom_particlesystem" { "system" "test_milk" } } }
                 "812" { "item_class" "tf_weapon_cleaver" }
@@ -1700,6 +1701,20 @@ public sealed class BurstEffectsStepTests
         bursts.StepOver(Frame(whole, 100), World());
 
         bursts.Bursts.ShouldHaveSingleItem().ShouldBe(new ParticleBurst(WeaponFlashKeys, Systems["muzzle_scattergun"], muzzle, 100));
+    }
+
+    /// <summary>A Righteous Bison names its flash in code and gives it its holder's two colors, `CUSTOM_COLOR_CP1` and `CP2` (`tf_weapon_raygun.cpp:132-135`, B1310).</summary>
+    [Test]
+    public void StepOver_ABisonThatFired_FlashesItsOwnInItsTeamsColors()
+    {
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+
+        models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
+        bursts.StepOver(Frame(Firing(item: 442), 100), World());
+
+        ParticleBurst flash = bursts.Bursts.Where(static burst => burst.Key == WeaponFlashKeys).ShouldHaveSingleItem();
+        flash.Definition.ShouldBe(Systems["drg_bison_muzzleflash"]);
+        flash.Points.ShouldNotBeNull().Select(static point => (point.Point, point.At.At.X)).ShouldBe([(9, 0.72f), (10, 0.5f)]);
     }
 
     /// <summary>

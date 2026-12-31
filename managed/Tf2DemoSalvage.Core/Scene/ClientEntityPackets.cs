@@ -223,6 +223,7 @@ public sealed class ClientEntityPackets(
                 entity.Flamethrower = string.Equals(state.ClassName, "CTFFlameThrower", StringComparison.Ordinal) ? new ClientFlamethrower() : null;
 
                 entity.Sparks = ClientWeaponSparks.For(state.ClassName);
+                entity.Held = ClientHeldEffects.For(state.ClassName);
 
                 entity.FlameManager = string.Equals(state.ClassName, ClientFlameManager.ClassName, StringComparison.Ordinal)
                     ? new ClientFlameManager(clock.CurTime)
@@ -592,6 +593,13 @@ public sealed class ClientEntityPackets(
                     state.Integer("DT_LocalFlameThrower.m_iActiveFlames") ?? 0, state.Integer("DT_LocalFlameThrower.m_iDamagingFlames") ?? 0);
             }
 
+            if (sent.HeldEffect)
+            {
+                entity.ArrowAlight = state.Integer("DT_WeaponCompoundBow.m_bArrowAlight") is > 0;
+                entity.ChargeEffect = state.Integer("DT_ParticleCannon.m_iChargeEffect") ?? 0;
+            }
+
+            entity.ExtraWearable = table.Resolve(state.Integer("DT_TFWeaponBase.m_hExtraWearable"));
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
             entity.ServerRing = state.Integer("DT_WeaponRaygun.m_bUseNewProjectileCode") is > 0;

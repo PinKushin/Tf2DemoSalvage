@@ -1297,6 +1297,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
                     else
                     {
+                        // `m_bChargedShot = false`, whether or not it can fire (`tf_weapon_particle_cannon.cpp:194`).
+                        if (_weapon.ChargedShot)
+                        {
+                            _viewModelSends.Add(() => _weapon.ChargedShot = false);
+                        }
+
                         PrimaryAttack();
                     }
 
@@ -1536,6 +1542,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         SendWeaponAnim("ACT_PRIMARY_VM_PRIMARYATTACK_3");
                         WeaponSound("special1");
                         AddCond(Aiming);
+
+                        // Neither is a predicted field, so a command run again raises the count again.
+                        _viewModelSends.Add(() =>
+                        {
+                            _weapon.ChargedShot = true;
+                            _weapon.ChargeEffect++;
+                        });
                     }
 
                     return;
@@ -2357,6 +2370,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sent.TimeWeaponIdle = _sent.NextPrimaryAttack + (0.5f * rate);
             RemoveCond(Aiming);
             _sent.ChargeBeginTime = 0f;
+            _viewModelSends.Add(() => _weapon.ArrowAlight = false);
             _sent.ReloadedThroughAnimEvent = false;
         }
 
@@ -2631,6 +2645,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             _sent.ChargedDamage = 0f;
             _sent.Charging = false;
+            _viewModelSends.Add(() => _weapon.Held?.ManageChargeBeam(_list, _weapon, charging: false));
             RemoveCond(Aiming);
             _sent.ReloadMode = ReloadStart;
             _sent.Energy = MaxEnergy();

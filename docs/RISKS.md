@@ -48481,7 +48481,7 @@ the same for all five. So it is five times one splash, louder than TF2's five.
 **Fixed**: the splashes of a frame draw one after another from one stream (`Frame_ACorpseThatFallsIntoWater_SplashesFiveTimesEachItsOwn`). *Not looked at*: any
 other script that one entity emits twice in a tick. *Not listened to.*
 
-## B1310 — effects TF2's client makes by itself: the ones still missing (2026-12-30) — OPEN, gated parts merge (D278): the Wrangler built (branch `fix/b1310-wrangler`)
+## B1310 — effects TF2's client makes by itself: the ones still missing (2026-12-30) — OPEN, gated parts merge (D278): the Wrangler, a mini-sentry's light and weapons in hand built
 
 **Built, the Wrangler** (`ClientSentry`, `SentryShields`, `SentryLaser`): the laser from the sentry to what stops its line, whose end goes 25 times the
 frame's length of the way there each frame and starts from the world's origin the first time (`c_obj_sentrygun.cpp:408-446`); the shield, a model that
@@ -48496,17 +48496,46 @@ taken live, at level 1, reaches the crosshair as ours does.
 **Built, a mini-sentry's turning light** (`ClientSentry`, branch `fix/b1310-mini-light`): `cart_flashinglight`, or `cart_flashinglight_red`, while it is
 in use (`c_obj_sentrygun.cpp:216-260`, `:374-403`); dark while it is sapped, carried or being built.
 
+**Built, the weapons in hand that the server's fields start** (`ClientHeldEffects`, branch `fix/b1310-weapons`): the Huntsman's burning arrow, the Classic's
+beam while it charges, the Cow Mangler's glow as a charge begins, the flames a Manmelter pulls in with a crit, and the Thermal Thruster's exhaust from the
+press to the landing. And four guns that name their muzzle flash in code, whatever their script says (`WeaponMuzzleFlashes.Coded`): the Righteous Bison, the
+Pomson, the Manmelter and the Cow Mangler, plain and charged. The first three showed a shotgun's flash here and the last none.
+*Measured* beside TF2 on a recording of `itemtest` made for it, in first person, RED: the flashes and the flames begin on the same tick at all six moments
+tried, by when the picture changes, and look the same; the arrow's fire and the Classic's beam stand in the same place in the same color.
+*A wrong turn*: I had the arrow ask the weapon's model for a "muzzle", which in the holder's eyes is the arms alone, so it never burned there;
+`CEconEntity::LookupAttachment` asks the bow (`econ_entity.cpp:1967-1973`), and TF2's film showed the fire. *Not beside TF2*: any of it on another player, or BLU's; the Thermal Thruster's trails, which neither shows in his own eyes. *Not settled*: the comet a
+Manmelter shoots has a shorter tail here than in TF2, for its first ten ticks at least.
+
 From a list of every quoted name in the client's and shared sources of `source-sdk-2013` that a shipped `.pcf` defines, less those our sources name (B1308
 made the commonest). Each is *read* as to where it is made and not further:
 - a medic's panel of callers and his automatic ones (`tf_hud_mediccallers.cpp`, `tf_weapon_medigun.cpp:2497-2560`);
 - the bubble over one who waits for a taunt partner (`speech_taunt_*`, `c_tf_player.cpp:8230-8262`), over a fallen player to be revived in Mann vs. Machine
   (`speech_revivecall`, `tf_revive.cpp`), a duel's and a birthday's marks (`:5455-5503`);
-- weapons in hand: the Cow Mangler's idle, charge and muzzle, the Loose Cannon's fuse, the Thermal Thruster, the Hot Hand, the burning arrow on the
-  Huntsman's string, the Machina's charge, the Manmelter, the Short Circuit;
+- weapons in hand, what the local player's own prediction starts: the Loose Cannon's fuse and smoke (`tf_weapon_grenadelauncher.cpp:568-593`), the
+  Manmelter's pull and its hum (`tf_weapon_flaregun.cpp:332-385`), the Short Circuit's beam (`tf_weapon_mechanical_arm.cpp:340-427`). The Hot Hand is off
+  the list: its fire stands in a comment in TF2's own source (`tf_weapon_slap.cpp:255-352`), and the Cow Mangler's idle was there already (B1073);
 - what a dropped weapon drains with (`drain_effect`), Pass Time's beam, a robot engineer's teleporter nest;
 - Halloween's: gifts, souls, spells, and the three bosses.
 
 *Not in the list*: what the server sends by name, which any demo carries, and Pyrovision's other names for all of them (not built).
+
+## B1269 — whoever wears a canteen has his weapons' modes one too high (2026-12-30) — FIXED (branch `fix/b1310-weapons`)
+
+*Found* beside TF2 in the film for B1310: the Manmelter's shot was a thin red streak here, the Scorch Shot's, where TF2's is a yellow comet. The recorder wore a
+Power Up Canteen (item 489), whose one attribute is `set_weapon_mode` 1, and the hook added it to the gun's own 2.
+
+*Read*: a canteen gives its wearer its attributes while it is in use alone (`CTFPowerupBottle::ReapplyProvision`, `tf_item_powerup_bottle.cpp:159-179`, by
+`m_bActive`). Here every worn item gave at all times. So for its wearer a flare gun was a Detonator, a flamethrower had the Phlogistinator's flame, and so on,
+for each class of weapon that reads its mode.
+
+**What was done**: `VisionEntity.BottleActive`, which `VisionStep.ReapplyProvision` asks after the owner's own.
+
+## B1270 — with the view model switched off, what hangs on it is not drawn either (2026-12-30) — OPEN
+
+*Found* in the first film for B1310, whose recorder has `r_drawviewmodel 0`: TF2 draws the Classic's beam all the same. *Read*: only a muzzle flash and a minigun's
+effects ask `ShouldDrawViewModel` as they are made (`tf_weaponbase.cpp:3121`, `tf_weapon_minigun.cpp:1214`, `:1246`); every other effect is made on the view model
+whether or not it is drawn, and shows unless its own definition puts it in the view model's pass. `BurstEffects.ViewModelPoint` answers nothing with it
+off. It needs the view model posed though it is not drawn.
 
 ## B1319 — the scoreboard's rows have no pictures (2026-12-30) — FIXED (branch `fix/b1319-scoreboard-pictures`)
 

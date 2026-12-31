@@ -201,6 +201,29 @@ public sealed class VisionStepConformanceTests
     }
 
     /// <summary>
+    /// `CTFPowerupBottle::ReapplyProvision` (`tf_item_powerup_bottle.cpp:159-179`): a canteen gives its wearer its attributes while he drinks, and
+    /// not before or after (B1269); another item always. Each change comes with a new parity, as the server's provision bumps it.
+    /// </summary>
+    [Test]
+    public void Render_ACanteen_ProvidesOnlyWhileItIsInUse()
+    {
+        VisionScript script = new VisionScript()
+            .Read(1, Player(Local), Item(5, Plain, 1, Local), Item(6, Plain, 1, Local, bottleActive: false))
+            .Read(10, Item(6, Plain, 2, Local, bottleActive: true))
+            .Read(20, Item(6, Plain, 3, Local, bottleActive: true))
+            .Read(30, Item(6, Plain, 4, Local, bottleActive: false))
+            .PlayTo(2);
+        script.Step.Providers(Local).ShouldBe([5]);
+
+        script.PlayTo(11);
+        script.Step.Providers(Local).ShouldBe([5, 6]);
+        script.PlayTo(21);
+        script.Step.Providers(Local).ShouldBe([5, 6], "once, though it is asked again");
+        script.PlayTo(31);
+        script.Step.Providers(Local).ShouldBe([5]);
+    }
+
+    /// <summary>
     /// **Only what a draw can reach is loaded** (D283 group F, round 3 item 6): a none-mode override stands before the pack
     /// and the translation, a pack before the translation, and the wire's model is the creation's. Each case is the others'
     /// control, and every model <c>Resolve</c> returns, for every flag and both conditions, here and at creation, is listed.

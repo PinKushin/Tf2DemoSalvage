@@ -346,12 +346,19 @@ public sealed partial class TfWeaponPredictionConformanceTests
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper("CTFSniperRifleClassic");
         player.GroundEntity = grounded ? 0 : null;
+        weapon.Held = ClientHeldEffects.For("CTFSniperRifleClassic");
         TfWeaponPrediction prediction = Prediction();
 
         prediction.Run(list, Command(10f, InAttack), firstTime: true);
         (weapon.Weapon.Charging, weapon.Weapon.ChargedDamage, player.Conditions.Has(PlayerConditions.Aiming), list.OwnSounds.Count).ShouldBe((true, 12.5f, true, 0));
 
+        // His beam, which his client's `OnDataChanged` makes, goes with his own release (`:2002-2004`).
+        weapon.Held!.DataChanged(list, weapon);
+        list.Particles.Created.ShouldNotBeEmpty();
+        list.Particles.Created.ShouldAllBe(static made => !made.Removed);
+
         prediction.Run(list, Command(10.25f, 0), firstTime: true);
+        list.Particles.Created.ShouldAllBe(static made => made.Removed);
         (weapon.Weapon.Charging, weapon.Weapon.ChargedDamage, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((false, 0f, false));
         player.PlayerNetworked.Ammo[PrimaryAmmo].ShouldBe(left);
         list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, slot, script)]);
@@ -374,7 +381,13 @@ public sealed partial class TfWeaponPredictionConformanceTests
         (weapon.Weapon.ChargeBeginTime, weapon.Sequence, weapon.Weapon.Clip1, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((10f, BowDrawing, 1, true));
         list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, string.Empty, "Weapon_CompoundBow.SinglePull")]);
 
+        // `m_bArrowAlight = false` with the shot (`:169`), and not before.
+        weapon.ArrowAlight = true;
+        prediction.Run(list, Command(10.125f, InAttack), firstTime: true);
+        weapon.ArrowAlight.ShouldBeTrue();
+
         prediction.Run(list, Command(10.25f, 0), firstTime: true);
+        weapon.ArrowAlight.ShouldBeFalse();
         (weapon.Weapon.ChargeBeginTime, weapon.Sequence, weapon.Weapon.Clip1, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((0f, Fire, 0, false));
         (weapon.Weapon.NextPrimaryAttack, weapon.Weapon.TimeWeaponIdle, viewModel.PlaybackRate).ShouldBe((10.75f, 11.25f, 1f));
         list.OwnSounds.Count.ShouldBe(2);
@@ -642,13 +655,20 @@ public sealed partial class TfWeaponPredictionConformanceTests
         prediction.Run(list, Command(10f, InAttack2), firstTime: true);
         (weapon.Weapon.ChargeBeginTime, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((10f, true));
         list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, "special1")]);
+        (weapon.ChargedShot, weapon.ChargeEffect).ShouldBe((true, 1));
 
         prediction.Run(list, Command(11f, InAttack), firstTime: true);
-        weapon.Weapon.Energy.ShouldBe(20f);
+        (weapon.Weapon.Energy, weapon.ChargedShot).ShouldBe((20f, true));
 
         prediction.Run(list, Command(12f, InAttack), firstTime: true);
         (weapon.Weapon.Energy, weapon.Weapon.ChargeBeginTime, weapon.Weapon.NextPrimaryAttack, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((0f, 0f, 12.8f, false));
         list.OwnSounds.Count.ShouldBe(1);
+        weapon.ChargedShot.ShouldBeTrue("its flash is a charged one's");
+
+        // `PrimaryAttack` with a shot's energy takes it back (`:194`).
+        weapon.Weapon = weapon.Weapon with { Energy = 20f, ReloadMode = 0 };
+        prediction.Run(list, Command(13f, InAttack), firstTime: true);
+        (weapon.ChargedShot, weapon.ChargeEffect).ShouldBe((false, 1));
     }
 
     /// <summary>

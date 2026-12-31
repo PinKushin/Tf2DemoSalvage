@@ -72,6 +72,11 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     public bool HealingTargets { get; init; }
 
     /// <summary>
+    /// The same of a bow's <c>m_bArrowAlight</c> or a Cow Mangler's <c>m_iChargeEffect</c>, which the local player's own shots write too (B1310).
+    /// </summary>
+    public bool HeldEffect { get; init; }
+
+    /// <summary>
     /// Whether <c>m_nSequence</c> was carried: only then is it written, so the <c>SetSequence( 0 )</c> a TF weapon's
     /// <c>UpdateModelIndex</c> made (<c>tf_weaponbase.cpp:3480</c>) survives an update without it (B873 review 3, item 10).
     /// </summary>
@@ -93,7 +98,7 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
             PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true, NewSequenceParity = true, NextMeleeCrit = true,
             Sequence = true, ResetEventsParity = true, AllowMoveDuringTaunt = true, Body = true,
             ConsecutiveShots = true, WeaponState = true, WeaponCrit = true, HitTarget = true, HalloweenSpell = true,
-            HealingTargets = true,
+            HealingTargets = true, HeldEffect = true,
         };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>

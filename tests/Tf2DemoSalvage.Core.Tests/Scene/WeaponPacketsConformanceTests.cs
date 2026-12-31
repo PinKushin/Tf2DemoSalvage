@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -11,7 +12,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// names the field, so the client's own `WeaponReset` (`tf_weapon_minigun.cpp:137-139`, `tf_weapon_flamethrower.cpp:461-463`) and
 /// `StopHitSound` (`:2439`) stand until the server sends another.
 /// </summary>
-public sealed class WeaponPacketsConformanceTests
+public sealed partial class WeaponPacketsConformanceTests
 {
     private const int Player = 3, Weapon = 70, Serial = 5;
     private const int Firing = 2;
@@ -196,6 +197,24 @@ public sealed class WeaponPacketsConformanceTests
             Apply(new DecodedEntity(Weapon, 2, Serial, EntityUpdateType.Enter, [.. named]));
         }
 
+        /// <summary>Every effect made: its system, its attachment on the world's model or the view model, and whether it was stopped or taken away.</summary>
+        public IEnumerable<(string? System, string? InWorld, string? OnViewModel, bool Stopped, bool Removed)> Effects =>
+            List.Particles.Created.Zip(List.Particles.CreatedStops).Select(static one =>
+                (one.First.System, one.First.AttachmentName, one.First.OnViewModel?.Attachment, one.Second is not null, one.First.Removed));
+
+        /// <summary>An update of the player who holds it, and not of it.</summary>
+        public void Own(params (string Table, string Name, int Value)[] fields) =>
+            Apply(new DecodedEntity(
+                Player, 1, Serial, EntityUpdateType.Delta, [.. fields.Select(static field => Property(field.Table, field.Name, field.Value))]));
+
+        /// <summary>`m_hExtraWearable`: a wearable in the world that is the weapon's.</summary>
+        public void Wear()
+        {
+            _table.SetClassName(3, "CTFWearable");
+            Apply(new DecodedEntity(Worn, 3, Serial, EntityUpdateType.Enter, [Property("DT_BaseEntity", "m_iTeamNum", 2)]));
+            Update((Weapons, "m_hExtraWearable", Worn | (Serial << 11)));
+        }
+
         public void Leave() => Apply(new DecodedEntity(Weapon, 2, Serial, EntityUpdateType.Leave, []));
 
         private void Apply(params DecodedEntity[] entities)
@@ -210,7 +229,13 @@ public sealed class WeaponPacketsConformanceTests
             List.ProcessOnDataChangedEvents(_curtime);
         }
 
-        private static DecodedProperty Property(string table, string name, int value) =>
-            new(0, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), PropertyValue.FromInt(value));
+        private static DecodedProperty Property(string table, string name, int value)
+        {
+            bool real = name.StartsWith("m_fl", StringComparison.Ordinal);
+
+            return new(
+                0, new FlatProperty(new SendProperty(real ? SendPropType.Float : SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), table, null),
+                real ? PropertyValue.FromFloat(value) : PropertyValue.FromInt(value));
+        }
     }
 }

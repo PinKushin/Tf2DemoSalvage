@@ -1098,13 +1098,13 @@ public sealed partial class DemoHost : IDisposable
                 ClientEntity? held = entity.ViewModelWeapon is { } weapon ? list.Get(weapon) : null;
                 MuzzleFlashes.ObserveViewmodel(
                     entity.Index, entering: false, entity.MuzzleFlashParity, entity.ViewModelWeapon, entity.ViewModelOwner,
-                    held?.Item?.DefinitionIndex, held?.Team ?? 0, PlaybackTick);
+                    held?.Item?.DefinitionIndex, held?.Team ?? 0, PlaybackTick, held?.ChargedShot is true);
             }
             else if (entity.IsTfWeapon)
             {
                 MuzzleFlashes.Observe(
                     entity.Index, entering: false, isWeapon: true, entity.MuzzleFlashParity, entity.Item?.DefinitionIndex,
-                    entity.Team, PlaybackTick, entity.WeaponOwner);
+                    entity.Team, PlaybackTick, entity.WeaponOwner, entity.ChargedShot);
             }
         }
     }

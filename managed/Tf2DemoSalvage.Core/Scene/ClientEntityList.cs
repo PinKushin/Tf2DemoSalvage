@@ -451,6 +451,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Dispenser?.Removed(this);
             entity.Sentry?.Removed(this, entity, curtime);
             entity.Flamethrower?.Removed(this, entity);
+            entity.Held?.Removed(this, entity);
             entity.FlameManager?.Removed(this, entity);
             CritBoostRemoved(entity);
             if (entity.IsPlayer)
@@ -697,9 +698,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 entity.WeaponUnpredicted = entity.WeaponUnpredicted with { SmackTime = -1f };
                 entity.Minigun?.Reset(this, entity);
                 entity.Flamethrower?.Reset(this, entity);
+                entity.Held?.Reset(this, entity);
             }
 
             entity.Flamethrower?.DataChanged(this, entity);
+            entity.Held?.DataChanged(this, entity);
             entity.FlameManager?.DataChanged(this, entity);
 
             if (entity.IsMinigun)

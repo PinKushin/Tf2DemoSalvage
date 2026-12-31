@@ -39,9 +39,10 @@ public sealed class WeaponEffect
     /// <param name="system">The system.</param>
     /// <param name="attachment">The attachment, by name.</param>
     /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null where the code sets neither.</param>
+    /// <param name="inHisEyes">The view model's system, where it is another; null for the same.</param>
     internal void Start(
         ClientEntityList list, ClientEntity weapon, string system, string attachment,
-        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null)
+        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null, string? inHisEyes = null)
     {
         Stop(list, weapon);
 
@@ -52,10 +53,28 @@ public sealed class WeaponEffect
         if (weapon.WeaponOwner is { } owner)
         {
             _view = list.Particles.Create(
-                weapon.Index, system, PointFollow, -1, list.FrameTick,
+                weapon.Index, inHisEyes ?? system, PointFollow, -1, list.FrameTick,
                 new ViewModelEffect(owner, weapon.ClassName, weapon.Item?.DefinitionIndex, weapon.Team, attachment),
                 colours: colours);
         }
+    }
+
+    /// <summary>`StopEmissionAndDestroyImmediately( pEffect )`.</summary>
+    /// <param name="list">The client's entities.</param>
+    /// <param name="weapon">The weapon.</param>
+    internal void Destroy(ClientEntityList list, ClientEntity weapon)
+    {
+        if (_world is { } world)
+        {
+            list.Particles.DestroyCreated(weapon.Index, world, list.FrameTick);
+        }
+
+        if (_view is { } view)
+        {
+            list.Particles.DestroyCreated(weapon.Index, view, list.FrameTick);
+        }
+
+        (_world, _view) = (null, null);
     }
 
     /// <summary>`StopEmission( pEffect )`.</summary>
