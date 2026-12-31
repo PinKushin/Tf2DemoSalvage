@@ -86,6 +86,52 @@ public sealed class VguiHudUserMessageTests
         (changed.Tick, changed.Name, changed.GetInt("points"), changed.GetInt("team"), changed.GetInt("method")).ShouldBe((10, "rd_team_points_changed", -2, 2, 3));
     }
 
+    /// <summary>
+    /// The seconds before a match are the client's own event (teamplayroundbased_gamerules.cpp:3530, B1309): the announcer calls each once, and a skip into the
+    /// middle calls the one it lands in, which the presenter silences, and hides a competitive match's crosshair.
+    /// </summary>
+    [Test]
+    public void Frame_TheSecondsBeforeAMatch_AreCalledOnce()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        HudState state = new(true, true, 0, 100, true, 100, 150, 1f, 2, LocalIndex: 1, Players: [new ScenePlayer(1, 0f, 0f, 0f, 2, 100, 3)])
+        {
+            Rules = SceneGameRules.Unsent with { Present = true, RestartRoundTime = 10f },
+        };
+        List<string> said = [];
+        hud.Viewport.SoundEmitter = said.Add;
+
+        foreach (float now in (float[])[5.5f, 5.9f, 6.1f, 7.5f, 9.5f, 10.5f])
+        {
+            Frame(now, false);
+        }
+
+        said.ShouldBe(["Announcer.RoundBegins5Seconds", "Announcer.RoundBegins4Seconds", "Announcer.RoundBegins3Seconds", "Announcer.RoundBegins1Seconds"]);
+        hud.MatchStatus.DialogVariable("countdown").ShouldBe("0", "the match's own count hears it too");
+
+        state = state with { Rules = state.Rules with { MatchGroup = 2 } };
+        Frame(6.5f, true);
+        hud.Crosshair.TimeToHideUntil.ShouldBe(6.5f + 4f);
+
+        // A recording that begins in the countdown: its second is called as it goes on, not in the reset, which is silent.
+        state = state with { Rules = state.Rules with { MatchGroup = -1 } };
+        said.Clear();
+        hud.AtDemosStart = true;
+        Frame(5.5f, true);
+        hud.AtDemosStart = false;
+        Frame(5.53f, false);
+        said.ShouldBeEmpty("the landing's own frames, whose sounds are thrown away");
+        Frame(5.56f, false);
+        said.ShouldBe(["Announcer.RoundBegins5Seconds"]);
+
+        void Frame(float now, bool reset)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(state with { CurTime = now }, reset: reset);
+        }
+    }
+
     /// <summary>`teamplay_broadcast_audio` (B1314) reaches the chat, which has the client mode's events, and is heard.</summary>
     [Test]
     public void Frame_ABroadcast_IsHeard()

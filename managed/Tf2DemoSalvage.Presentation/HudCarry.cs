@@ -97,6 +97,12 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     /// </summary>
     public TeamGoalClock TeamGoal { get; private set; }
 
+    /// <summary>Since when what a stopwatch's sides have to beat may be up (<see cref="TfHudTeamGoalTournament"/>, B1309).</summary>
+    public StopWatchGoalClock StopWatchGoal { get; private set; }
+
+    /// <summary>Which teams were ready as the panel before a match last looked (<see cref="TfHudTournament"/>, B1309): a change is heard.</summary>
+    public (bool Red, bool Blue) TeamsReady { get; private set; }
+
     /// <summary>Until when the word of a changed team has its place.</summary>
     private float _switchedUntil = float.MinValue;
 
@@ -209,6 +215,11 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
                 ArenaWinPanel = events[at].Name == TfArenaWinPanel.Opens ? events[at] : null;
             }
 
+            if (StopWatchGoalClock.ListensFor.Contains(events[at].Name))
+            {
+                StopWatchGoal = StopWatchGoal.Hear(events[at].Name, events[at].World?.CurTime ?? state.CurTime, state);
+            }
+
             if (TfMannVsMachineHeard.ListensFor.Contains(events[at].Name))
             {
                 mannVsMachine.Hear(events[at]);
@@ -219,6 +230,9 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
                 _switchedUntil = (events[at].World?.CurTime ?? state.CurTime) + TfHudTeamSwitch.Seconds;
             }
         }
+
+        StopWatchGoal = StopWatchGoal.Step(state);
+        TeamsReady = TfHudTournament.Prepares(state) ? state.Rules.TeamReady : TeamsReady;
 
         if (host.Entities?.Get(host.LocalPlayer ?? 0) is { } local)
         {

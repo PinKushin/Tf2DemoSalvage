@@ -2942,9 +2942,12 @@ internal static class SyntheticPlayer
     /// and that `CTeamRoundTimer`.
     /// </summary>
     /// <param name="paused">`m_bTimerPaused`.</param>
+    /// <param name="redReady">Whether RED has said it is ready, `m_bTeamReady[ 2 ]`.</param>
+    /// <param name="sides">Whether RED, 2, defends with two points and BLU, 3, attacks with none.</param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoWithRoundTimer(bool paused)
+    public static byte[] DemoWithRoundTimer(bool paused, bool redReady = false, bool sides = false)
     {
+        const int TeamClassId = 4;
         const int RulesClassId = 1;
         const int ObjectiveClassId = 2;
         const int TimerClassId = 3;
@@ -2957,8 +2960,11 @@ internal static class SyntheticPlayer
                 NeedsDecoder: true,
                 [
                     UnsignedInt("m_bInWaitingForPlayers", bits: 1), UnsignedInt("m_bInOvertime", bits: 1),
-                    UnsignedInt("m_bInSetup", bits: 1), UnsignedInt("m_bStopWatch", bits: 1),
+                    UnsignedInt("m_bInSetup", bits: 1), UnsignedInt("m_bStopWatch", bits: 1), Table("m_bTeamReady", "m_bTeamReady"),
                 ]),
+            ArrayTable("m_bTeamReady"),
+            new SendTable("DT_Team", NeedsDecoder: true, [UnsignedInt("m_iTeamNum", bits: 5), Int("m_iScore", bits: 32)]),
+            new SendTable("DT_TFTeam", NeedsDecoder: true, [Table("baseclass", "DT_Team"), Int("m_iRole", bits: 4)]),
             new SendTable(
                 "DT_TFGameRules",
                 NeedsDecoder: true,
@@ -2992,6 +2998,7 @@ internal static class SyntheticPlayer
                 new ServerClass(RulesClassId, "CTFGameRulesProxy", "DT_TFGameRulesProxy"),
                 new ServerClass(ObjectiveClassId, "CTFObjectiveResource", "DT_TFObjectiveResource"),
                 new ServerClass(TimerClassId, "CTeamRoundTimer", "DT_TeamRoundTimer"),
+                new ServerClass(TeamClassId, "CTFTeam", "DT_TFTeam"),
             ]);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 
@@ -3009,6 +3016,7 @@ internal static class SyntheticPlayer
                 ["m_bInOvertime"] = PropertyValue.FromInt(1),
                 ["m_bInSetup"] = PropertyValue.FromInt(1),
                 ["m_bStopWatch"] = PropertyValue.FromInt(1),
+                ["m_bTeamReady.002"] = PropertyValue.FromInt(redReady ? 1 : 0),
                 ["m_nGameType"] = PropertyValue.FromInt(4),
                 ["m_bPlayingKoth"] = PropertyValue.FromInt(1),
                 ["m_bShowMatchSummary"] = PropertyValue.FromInt(1),
@@ -3035,7 +3043,13 @@ internal static class SyntheticPlayer
                 ["m_flTotalTime"] = PropertyValue.FromFloat(12.5f),
             }),
             Entity(decoder, ObjectiveClassId, 43, new Dictionary<string, PropertyValue> { ["m_iTimerToShowInHUD"] = PropertyValue.FromInt(42) }),
+            .. sides ? new[] { Side(2, score: 2, role: 1), Side(3, score: 0, role: 2) } : [],
         ];
+
+        DecodedEntity Side(int team, int score, int role) => Entity(decoder, TeamClassId, 48 + team, new Dictionary<string, PropertyValue>
+        {
+            ["m_iTeamNum"] = PropertyValue.FromInt(team), ["m_iScore"] = PropertyValue.FromInt(score), ["m_iRole"] = PropertyValue.FromInt(role),
+        });
 
         byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
 

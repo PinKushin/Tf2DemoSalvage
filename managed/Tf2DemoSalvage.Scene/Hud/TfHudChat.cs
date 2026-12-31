@@ -18,11 +18,13 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// lines over them, each at the playthrough's age (`VguiHud`, D270; B876 fix 10).
 /// `VoiceSubtitle` is a line of a voice menu, "(Voice) name: MEDIC!" (`:958`, B1307). The lines the client's mode writes are in the class's other file.
 /// **Not modelled:** the input line, message mode and the filters button, all invisible while nobody types; party chat; `titles.txt` lookups in `SayText` and `TextMsg`; the profanity filter and Steam-ignored players; muted
-/// players; `IsInTraining`'s filter; the freeze-cam screenshot; and the
-/// `SourceScheme` of `COLOR_ACHIEVEMENT`, taken as the chat's own.
+/// players; `IsInTraining`'s filter; and the freeze-cam screenshot.
 /// </remarks>
 public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
 {
+    /// <summary>`COLOR_ACHIEVEMENT`: `SteamLightGreen` of `resource/SourceScheme.res`, which is not the chat's own scheme; null with no such file (B1309).</summary>
+    public (byte Red, byte Green, byte Blue, byte Alpha)? AchievementColor { get; set; }
+
     private const float HistoryIdleFadeTime = 2.5f;
     private const float HistoryFadeTime = 0.25f;
     private const int HistoryAlpha = 127;
@@ -123,9 +125,9 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
     {
         HudState state = HudViewport.Of(this)?.State ?? default;
 
-        if (ChatLine.TextFont is { } font && ChatLine.Surface is { } surface)
+        if (ChatLine.Surface is { } surface)
         {
-            int fontHeight = surface.GetFontTall(font) + 2;
+            int fontHeight = (ChatLine.TextFont is { } font ? surface.GetFontTall(font) : 0) + 2;
 
             History.Tall = (int)(Tall - (fontHeight * 2.25)) - History.Y;
         }
@@ -532,11 +534,13 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
     /// <summary>`CHudChat::GetTextColorForClient` (tf_hud_chat.cpp): a code's colour, opaque.</summary>
     private (byte, byte, byte, byte) TextColorForClient(char code, int clientIndex, HudState state)
     {
+        // `SourceScheme`'s own `SteamLightGreen` for an achievement and what a team says before a match (tf_hud_chat.cpp:409-421).
         (byte red, byte green, byte blue, _) = code switch
         {
             ColorPlayerName => ClientColor(clientIndex, state),
             ColorLocation => ColorDarkGreen,
             ColorCustom => _custom,
+            ColorAchievement when AchievementColor is { } earned => earned,
             _ => Scheme()?.GetColor("TFColors.ChatTextYellow", BgColor) ?? ColorYellow,
         };
 
@@ -709,6 +713,10 @@ public sealed class TfHudChatLine(VguiPanel? parent, string? name) : VguiRichTex
         base.ApplySchemeSettings(context);
         BgColor = (0, 0, 0, 0);
         SetFgColor((0, 0, 0, 0));
-        SetFont(context.GetFont("ChatFont", proportional: false));
+
+        // TF2's own `ChatScheme.res` has a "ChatFont" in proportion alone, so what the line asks for is not there, and it is as tall as the base's "Default"
+        // (hud_basechat.cpp:235): *measured* in TF2 at 720, 768, 900 and 1080 lines, where 7, 7, 9 or more and 9 or more
+        // rows of chat fit and with no font at all 8, 9, 11 and 10 would. *Interpolated*: why it is, is not found (B1330).
+        SetFont(context.GetFont("ChatFont", proportional: false) ?? context.GetFont("Default", proportional: true));
     }
 }

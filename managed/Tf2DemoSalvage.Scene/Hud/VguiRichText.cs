@@ -30,6 +30,7 @@ public class VguiRichText : VguiPanel
     private readonly List<FormatItem> _format = [];
     private readonly List<int> _lineBreaks = [];
     private readonly (int Min, int Max, int Window, int Value)[] _slider = [(0, 0, 0, 0)];
+    private readonly bool _madeAlone;
     private int _maxCharCount = 64 * 1024;
     private int _drawOffsetX = DrawOffsetX;
     private int _drawOffsetY = DrawOffsetY;
@@ -50,6 +51,7 @@ public class VguiRichText : VguiPanel
     public VguiRichText(VguiPanel? parent, string? name)
         : base(parent, name)
     {
+        _madeAlone = parent is null;
         Clock = () => HudViewport.Of(this)?.CurrentTime ?? 0d;
         GotoTextEnd();
         InvalidateLineBreakStream();
@@ -77,6 +79,9 @@ public class VguiRichText : VguiPanel
     /// <summary>`GetNumLines`.</summary>
     public int NumLines => _lineBreaks.Count;
 
+    /// <summary>`SetUnusedScrollbarInvisible`: the bar takes its width from the text only where there are more lines than fit.</summary>
+    protected bool UnusedScrollbarInvisible { get; set; }
+
     /// <summary>`IsAllTextAlphaZero`: whether the last paint drew nothing visible.</summary>
     public bool AllTextAlphaIsZero { get; private set; }
 
@@ -98,7 +103,8 @@ public class VguiRichText : VguiPanel
         Surface = context.Surface;
         TextFont = context.GetFont("Default", Proportional);
 
-        if (Proportional)
+        // Asked in the constructor (RichText.cpp:176), where one a `.res` makes has no parent yet to be proportional like.
+        if (Proportional && !_madeAlone)
         {
             float scale = context.ScreenWide / 640f;
 
@@ -665,9 +671,19 @@ public class VguiRichText : VguiPanel
         {
             SetSliderRange(0, numLines, numLines);
             SetSliderValue(0);
+
+            if (UnusedScrollbarInvisible)
+            {
+                SetVerticalScrollbar(false);
+            }
         }
         else
         {
+            if (UnusedScrollbarInvisible)
+            {
+                SetVerticalScrollbar(true);
+            }
+
             SetSliderRange(0, numLines, displayLines);
 
             if (atEnd)

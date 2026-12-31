@@ -266,6 +266,23 @@ public sealed class HudEventFeedTests
         read.Select(fired => fired.Tick).ShouldBe([at]);
     }
 
+    /// <remarks>A demo's first frames come before its host has read anything, and what is said at that tick is still heard as it has (B1331), once.</remarks>
+    [Test]
+    public void Advance_FramesBeforeAnythingIsRead_KeepTheirTickToBeHeard()
+    {
+        int at = FramePresenterHudTests.FirstTick + 100;
+        Hosted.Walk walk = new(Hosted.DemoOf(FramePresenterHudTests.WithAnObjectDestroyedAt(at)).ShouldNotBeNull());
+        HudEventFeed feed = new();
+
+        feed.Advance(Interval, null, at).Reset.ShouldBeTrue();
+        (bool again, IReadOnlyList<SceneGameEvent> none, _) = feed.Advance(Interval, null, at);
+        (again, none.Count).ShouldBe((false, 0));
+        IReadOnlyList<SceneGameEvent> read = feed.Advance(Interval, walk.To(at), at).Events;
+
+        read.Select(static fired => fired.Tick).ShouldBe([at]);
+        feed.Advance(Interval, walk.Played, at).Events.ShouldBeEmpty();
+    }
+
     /// <remarks>
     /// **A step back of one tick is from the tick shown, not the tick heard**: a host a tick short of its frame has been heard
     /// through the tick before, so the frame stepped back to stands on the tick last heard.
