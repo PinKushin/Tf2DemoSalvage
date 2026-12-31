@@ -277,7 +277,8 @@ public sealed class ClientFrameSoundsEffectTests
 
         IReadOnlyList<SceneSound> made = SoundsOf(host).Made;
         string.Join(' ', made.Select(static sound => $"{sound.WaveDraw!.Script.Replace("MVM_", string.Empty, StringComparison.Ordinal).Split('.')[0]}@{sound.EntityIndex}")).ShouldBe(expected);
-        made.ShouldAllBe(sound => sound.AudibleWithin == (expected.StartsWith("flesh", StringComparison.Ordinal) ? ImpactSounds.AudibleWithin : 0f));
+        made.Select(static sound => sound.AudibleWithin).Distinct()
+            .ShouldBe([expected.StartsWith("flesh", StringComparison.Ordinal) ? ImpactSounds.AudibleWithin : 0f]);
     }
 
     /// <summary>

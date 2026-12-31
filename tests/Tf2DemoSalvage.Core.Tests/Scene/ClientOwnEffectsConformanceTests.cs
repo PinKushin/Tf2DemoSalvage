@@ -138,6 +138,7 @@ public sealed class ClientOwnEffectsConformanceTests
     [TestCase("six seconds", 0)]
     public void Think_ASign_StandsUntilItIsAnswered(string what, int signs)
     {
+        System.ArgumentNullException.ThrowIfNull(what);
         Client client = new();
         client.Player(90, Watcher, Blue, Medic);
         client.Player(95, Other, Blue);

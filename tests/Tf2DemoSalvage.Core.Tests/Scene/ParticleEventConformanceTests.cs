@@ -76,6 +76,21 @@ public sealed class ParticleEventConformanceTests
         feed.All.ShouldBeEmpty("the demo's own dispatches are kept apart");
     }
 
+    /// <summary>The Horsemann's and Monoculus's `FireEvent` hand nothing on to their base (`c_headless_hatman.cpp:92-101`, `c_eyeball_boss.cpp:219-222`); Merasmus has none of his own (B1343).</summary>
+    [TestCase("CHeadlessHatman", 0)]
+    [TestCase("CEyeballBoss", 0)]
+    [TestCase("CMerasmus", 1)]
+    public void Simulate_AParticleEventOfABoss_IsHisClassesToRefuse(string className, int made)
+    {
+        ClientEntityList list = new(_ => true, _ => Firing(("AE_CL_CREATE_PARTICLE_EFFECT", "puff start_at_origin")));
+        ClientEntity boss = Placed(list, Thing);
+        boss.Boss = ClientBoss.For(className, 1f);
+
+        Cross(list, boss);
+
+        list.Particles.Created.Count(static one => one.System == "puff").ShouldBe(made);
+    }
+
     [TestCase("puff", TestName = "Simulate_AParticleEventWithNoAttachType_CreatesNothing")]
     [TestCase("puff on_the_floor", TestName = "Simulate_AParticleEventWithAnUnknownAttachType_CreatesNothing")]
     [TestCase("puff follow_origin tail", TestName = "Simulate_AParticleEventNamingAnAttachmentTheModelLacks_CreatesNothing")]

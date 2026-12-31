@@ -960,6 +960,20 @@ public sealed class BurstEffectsStepTests
         bursts.Bursts.ShouldHaveSingleItem().Undrawn.ShouldBe(!drawn);
     }
 
+    /// <summary>`Create`'s offset for one on an attachment is along the attachment's own forward (`particle_property.cpp:620-623`), as Merasmus's book is 16 off his hand (B1343).</summary>
+    [Test]
+    public void StepOver_AnEffectAheadOfAnAttachment_IsAlongItsForward()
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(Sentry, "rocketjump_smoke", 4, 2, 100, whoeverWatches: true, ahead: 16f);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Numbered[(Sentry, 2)] = new ParticleControlPoint(new Vector3(1f, 2f, 30f), Vector3.UnitY, Vector3.UnitX, Vector3.UnitZ);
+
+        bursts.StepOver(Frame(Timeline(), 100) with { Effects = feeds }, World());
+
+        bursts.Bursts.ShouldHaveSingleItem().At.At.ShouldBe(new Vector3(1f, 18f, 30f));
+    }
+
     /// <summary>B1308: a dispenser's beam ends 50 above whom it heals, `AddControlPoint( …, 1, pTarget, …, Vector( 0, 0, 50 ) )`, wherever it is drawn.</summary>
     [Test]
     public void StepOver_ABeamToWhomItHeals_EndsAtHisChest()

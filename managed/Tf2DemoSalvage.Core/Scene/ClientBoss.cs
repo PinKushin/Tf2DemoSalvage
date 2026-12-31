@@ -63,14 +63,22 @@ public sealed class ClientBoss
         Merasmus,
     }
 
+    /// <summary>The Horsemann's step, for the level's precache.</summary>
+    public const string Footfalls = "Halloween.HeadlessBossFootfalls";
+
     /// <summary>The systems they make, which a map loads whether or not the demo's table lists them.</summary>
     public static IReadOnlyList<string> Systems { get; } = [EyeGlow, Ghost, Impact, TeamRed, TeamBlue, .. Auras, Ambient, Book, Dazed];
 
     /// <summary>`GetSkin()` where the class has its own, else null.</summary>
-    public int? Skin => _kind == Kind.Merasmus ? (_attacks || _stunned ? 0 : 1) : null;
+    public int? Skin => (_kind, _attacks || _stunned) switch
+    {
+        (Kind.Merasmus, true) => 0,
+        (Kind.Merasmus, false) => 1,
+        _ => null,
+    };
 
     /// <summary>Whether the class's `FireEvent` leaves an event to nobody else.</summary>
-    internal bool KeepsEvents => _kind != Kind.Merasmus;
+    public bool KeepsEvents => _kind != Kind.Merasmus;
 
     /// <summary>One for a boss's class, or null.</summary>
     /// <param name="className">The server class.</param>
@@ -135,6 +143,16 @@ public sealed class ClientBoss
         }
     }
 
+    /// <summary>His own facing again after a pause's `MoveToLastReceivedPosition`: his think runs on in it, with no frame time (`c_eyeball_boss.cpp:180-187`).</summary>
+    /// <param name="boss">The boss.</param>
+    internal void HoldPaused(ClientEntity boss)
+    {
+        if (_kind == Kind.Monoculus)
+        {
+            (boss.Angles[0], boss.Angles[1], boss.Angles[2]) = _angles;
+        }
+    }
+
     /// <summary>`ClientThink`.</summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="boss">The boss.</param>
@@ -163,7 +181,7 @@ public sealed class ClientBoss
     {
         if (_kind == Kind.Horsemann && fired == Footstep)
         {
-            list.AddOwnSound(new OwnSound(boss.Index, string.Empty, "Halloween.HeadlessBossFootfalls") { FromWeapon = true });
+            list.AddOwnSound(new OwnSound(boss.Index, string.Empty, Footfalls) { FromWeapon = true });
             (float X, float Y, float Z) at = boss.AbsOrigin;
             list.Particles.Create(boss.Index, Impact, AbsOrigin, -1, list.FrameTick, at: (at, boss.AbsAngles), whoeverWatches: true);
         }
@@ -226,8 +244,9 @@ public sealed class ClientBoss
         Vector3 ahead = Unit(forward + (toTarget * 3f * frameTime));
 
         // `VectorAngles( forward )` (`mathlib_base.cpp:1000-1028`), whose turns of 360 say the same.
+        float straight = ahead.Z > 0f ? 270f : 90f;
         _angles = ahead is { X: 0f, Y: 0f }
-            ? (ahead.Z > 0f ? 270f : 90f, 0f, 0f)
+            ? (straight, 0f, 0f)
             : (MathF.Atan2(-ahead.Z, MathF.Sqrt((ahead.X * ahead.X) + (ahead.Y * ahead.Y))) * (180f / MathF.PI), MathF.Atan2(ahead.Y, ahead.X) * (180f / MathF.PI), 0f);
 
         // `SetAbsAngles`: he hangs from nothing.

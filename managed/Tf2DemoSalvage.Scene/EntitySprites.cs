@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -195,10 +196,14 @@ public static class EntitySprites
     /// and sets <c>$spriteRenderMode</c> on each copy (`spritemodel.cpp:287-290`); a shader that never reads the variable
     /// — a sprite trail's <c>UnlitGeneric</c> — draws every copy the same way, by its own <c>$translucent</c> or
     /// <c>$additive</c>, tested and unwritten as a blended material is. An opaque one — a rope's <c>Cable</c> — writes depth
-    /// as well, since only <c>MATERIAL_VAR_TRANSLUCENT</c> turns the writes off (`cable_dx9.cpp:55-60`).
+    /// as well, since only <c>MATERIAL_VAR_TRANSLUCENT</c> turns the writes off (`cable_dx9.cpp:55-60`). Under <c>$ignorez</c> none is tested (B1344).
     /// </remarks>
-    public static IReadOnlyList<SpritePass> PassesFor(EngineSprite sprite, int renderMode) =>
-        sprite.IsSpriteShader ? PassesFor(renderMode) : OwnPassesOf(sprite.Material.Blend);
+    public static IReadOnlyList<SpritePass> PassesFor(EngineSprite sprite, int renderMode)
+    {
+        IReadOnlyList<SpritePass> passes = sprite.IsSpriteShader ? PassesFor(renderMode) : OwnPassesOf(sprite.Material.Blend);
+
+        return sprite.Material.Depth == SpriteDepth.Off ? [.. passes.Select(static pass => pass with { Depth = SpriteDepth.Off })] : passes;
+    }
 
     /// <summary>
     /// Which of a view's passes draws an entity whose model is a sprite (B734): <c>C_BaseEntity::GetRenderGroup</c>

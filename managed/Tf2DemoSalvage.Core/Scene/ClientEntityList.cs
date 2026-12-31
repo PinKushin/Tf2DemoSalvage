@@ -1967,6 +1967,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         {
             _pausedHold.Add((entity, [.. entity.Origin], [.. entity.Angles], entity.Cycle[0]));
             entity.MoveToLastReceivedPosition(false);
+            entity.Boss?.HoldPaused(entity);
             if (entity.IsViewModel)
             {
                 entity.Cycle[0] = ViewModelCycle(entity, curtime, paused: true);

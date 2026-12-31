@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -250,6 +251,20 @@ public sealed class EntitySpriteConformanceTests
             new SpritePass(SpriteBlend.Translucent, SpriteDepth.TestNoWrite),
             new SpritePass(SpriteBlend.InverseAlphaAdd, SpriteDepth.TestNoWrite),
         ]);
+    }
+
+    /// <summary>A sprite whose material states `$ignorez` is tested in none of its passes, whatever its mode (B1344).</summary>
+    [TestCase(EngineSprite.SpriteShader, RenderModes.TransAlphaAdd, 2)]
+    [TestCase("UnlitGeneric", RenderModes.Normal, 1)]
+    public void PassesFor_ASpriteThatIgnoresZ_TestsNoDepth(string shader, int renderMode, int passes)
+    {
+        EngineSprite sprite = EngineSprite.Init(
+            new MapTexture(1, 1, 1, 1, TextureImage.None, IsTransparent: true), [], SpriteBlend.Additive, SpriteOrientation.Parallel,
+            origin: null, constantColor: (1f, 1f, 1f, 1f), ignoresVertexColors: true, shader: shader);
+
+        EntitySprites.PassesFor(sprite, renderMode).ShouldAllBe(static pass => pass.Depth == SpriteDepth.TestNoWrite, "the control");
+        EntitySprites.PassesFor(sprite with { Material = sprite.Material with { Depth = SpriteDepth.Off } }, renderMode)
+            .Select(static pass => pass.Depth).ShouldBe(Enumerable.Repeat(SpriteDepth.Off, passes));
     }
 
     /// <remarks>

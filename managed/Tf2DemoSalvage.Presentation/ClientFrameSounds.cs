@@ -380,6 +380,12 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
+            // The Horsemann's and Monoculus's `FireEvent` never reach the base's (B1343); what they play is with the own sounds above.
+            if (entity.Boss is { KeepsEvents: true })
+            {
+                continue;
+            }
+
             if (fired.PlaysSound)
             {
                 // "We override sound requests so that we can play them locally on the owning player"
@@ -583,9 +589,17 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             };
         }
 
-        return struck.ClassName == TankClass
-            ? landing with { ImpactSound = TankScript, Source = list.TankImpacts++ % 4 == 0 ? struck.Index : ExplosionSounds.FromWorld, Ungrouped = true }
-            : landing;
+        if (struck.ClassName != TankClass)
+        {
+            return landing;
+        }
+
+        return landing with
+        {
+            ImpactSound = TankScript,
+            Source = list.TankImpacts++ % 4 == 0 ? struck.Index : ExplosionSounds.FromWorld,
+            Ungrouped = true,
+        };
     }
 
     /// <summary>Whether the client's trace of a server's impact met the world: one of this frame's impacts is it. By index, as the list is the whole demo's.</summary>

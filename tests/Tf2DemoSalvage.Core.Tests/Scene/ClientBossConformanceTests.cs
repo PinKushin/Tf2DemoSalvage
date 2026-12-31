@@ -39,7 +39,7 @@ public sealed class ClientBossConformanceTests
     [TestCase("CHeadlessHatman", 7001, 1)]
     [TestCase("CHeadlessHatman", 7002, 0)]
     [TestCase("CEyeballBoss", 7001, 0)]
-    public void FireEvent_ABossesStep_IsHeardAndSeen(string className, int fired, int steps)
+    public void AnimationEvent_ABossesStep_IsHeardAndSeen(string className, int fired, int steps)
     {
         Client client = new(className);
         client.Send(100, Red);
@@ -111,6 +111,48 @@ public sealed class ClientBossConformanceTests
         client.Entity.PoseParameters[0].ShouldBe(0.5f, 0.02f);
         client.Placed.PoseParameters.Count.ShouldBe(2, "more than the server sent");
         client.Placed.Yaw.ShouldBe(client.Entity.Angles[1]);
+
+        // A pause puts everything where it was last received, and he faces as he did.
+        client.List.HoldPaused(3f);
+        client.Entity.Angles[1].ShouldBe(90f, 0.1f);
+        client.List.ReleasePaused().ShouldBeTrue();
+    }
+
+    /// <summary>What he looks at above him turns his pupil and then him; with his own middle to look at he stays.</summary>
+    [TestCase(1006f, -16.699f, 0f)]
+    [TestCase(7f, 0f, 0.5f)]
+    public void Think_MonoculusLookingUp_PitchesHisWay(float height, float pitch, float pupil)
+    {
+        Client client = new("CEyeballBoss") { LookAt = (5f, 6f, height) };
+        client.Send(100, Halloween, 0.1f);
+
+        client.Entity.Angles[0].ShouldBe(pitch, 0.001f);
+        client.Entity.PoseParameters[1].ShouldBe(pupil, 0.001f);
+    }
+
+    /// <summary>A skeleton's head is as large as its own table says (`c_zombie.cpp:13-15`, `:32-38`).</summary>
+    [Test]
+    public void BoneScales_ASkeletons_AreItsOwnTables()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        table.SetClassName(3, "CZombie");
+        table.Apply(new DecodedEntity(Boss, 3, 6, EntityUpdateType.Enter, [Client.Of(0, "DT_Zombie", "m_flHeadScale", PropertyValue.FromFloat(2f), SendPropType.Float)]));
+
+        table.TryGet(Boss, out EntityState? skeleton).ShouldBeTrue();
+        skeleton.BoneScales().Head.ShouldBe(2f);
+    }
+
+    /// <summary>The destructors stop what runs.</summary>
+    [Test]
+    public void Removed_ABossWithEffects_StopsThem()
+    {
+        Client client = new("CMerasmus");
+        client.Send(100, Halloween, ("m_bRevealed", 1), ("m_bStunned", 1));
+        client.List.FrameTick = 120;
+
+        client.List.Remove(Boss);
+
+        client.Stops.ShouldBe([120, 120]);
     }
 
     [Test]
@@ -140,7 +182,7 @@ public sealed class ClientBossConformanceTests
 
     private sealed class Client
     {
-        private const int EdictBits = 11, Serial = 6, ModelIndex = 9;
+        private const int Serial = 6, ModelIndex = 9;
 
         private readonly ClientEntityPackets _packets;
         private readonly EntityStateTable _table = new(EntityBaselines.None);
@@ -185,6 +227,7 @@ public sealed class ClientBossConformanceTests
                 Of(0, "DT_BaseEntity", "m_iTeamNum", PropertyValue.FromInt(team), SendPropType.Int),
                 Of(1, "DT_BaseEntity", "m_nModelIndex", PropertyValue.FromInt(ModelIndex), SendPropType.Int),
                 Of(2, "DT_BaseEntity", "m_vecOrigin", PropertyValue.FromVector(5f, 6f, 7f), SendPropType.Vector),
+                Of(8, "DT_BaseEntity", "m_angRotation", PropertyValue.FromVector(11f, 200f, 0f), SendPropType.Vector),
                 Of(3, "DT_EyeballBoss", "m_lookAtSpot", PropertyValue.FromVector(LookAt.X, LookAt.Y, LookAt.Z), SendPropType.Vector),
                 .. named.Select((name, at) => Of(
                     4 + at, at == 0 ? "DT_EyeballBoss" : "DT_Merasmus", name,
@@ -198,10 +241,13 @@ public sealed class ClientBossConformanceTests
             List.FrameTick = tick;
             _packets.Apply([sent], _table, new ClientFrameClock(curtime, 0.1f, curtime));
             List.ProcessOnDataChangedEvents(curtime);
+
+            // Which leaves him at the server's angles before he thinks.
+            List.InterpolateServerEntities(new ClientFrameClock(curtime, 0f, curtime), interpolate: true, extrapolate: false);
             List.PerformThinkFunctions(curtime, frameTime, tick);
         }
 
-        private static DecodedProperty Of(int index, string table, string name, PropertyValue value, SendPropType type) =>
+        public static DecodedProperty Of(int index, string table, string name, PropertyValue value, SendPropType type) =>
             new(index, new FlatProperty(new SendProperty(type, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), value);
     }
 }

@@ -48630,7 +48630,7 @@ does not carry.
 
 *Read* while looking for B1346's cause, which it was not: a particle's material that states `$ignorez` is drawn with no depth test, and nothing of ours read it but the debug wireframes. *Counted*, commented lines left out: shipped effects use eleven such materials, for the high five's bubble (`taunt_fx.pcf`), a kill streak's border, a teleporter's glow and others of the classes' (`class_fx.pcf`, `teleported_fx.pcf`), glows of the Cow Mangler and the Engineer's and Pyro's energy weapons (`drg_*.pcf`), and Mann vs. Machine's sparks. The flag turns the test off before any shader's own state (*interpolated*: that is in the closed shader library) and none turns it on. No version had it, and none of them has been compared. Tests: `Of_ByIgnoreZ_IsTestedOrNot`, `Read_NoWriteZ_DecidesWhetherDepthIsWritten`.
 
-*Not asked*: a model's or the world's `UnlitGeneric` with the flag.
+A map's or an entity's sprite asks it too (`PassesFor_ASpriteThatIgnoresZ_TestsNoDepth`). *Not asked*: a model's or the world's `UnlitGeneric` with the flag, and a smoke stack's `ParticleSphere`, none of whose shipped materials was looked at for it.
 
 ## B1343 — Halloween's bosses stand without what TF2's client gives them (2026-12-31) — FIXED (branch `fix/b1343-halloween-bosses`)
 
@@ -48641,7 +48641,7 @@ does not carry.
 - **Merasmus** (c_merasmus.cpp): `merasmus_ambient_body` while `m_bRevealed`, `merasmus_book_attack` in his hand while `m_bIsDoingAOEAttack`, `merasmus_dazed` at his head while `m_bStunned`, and skin 0 in the last two, else 1.
 - **The skeletons** (c_zombie.cpp): their heads by `m_flHeadScale`.
 
-**Fixed** in `ClientBoss`, with the client's entities, so a jump lands on what playing gives. *Compared* on three recordings made in TF2 for it (`b1343bosses.dem`, `b1343eye.dem`, `b1342medic.dem`): Monoculus turns as TF2's, frame for frame through a whole turn, and the Horsemann, Merasmus and a skeleton stand, burn and step the same. Not seen: a team's Monoculus, his moods, Merasmus's book and his daze. Tests: `ClientBossConformanceTests`.
+**Fixed** in `ClientBoss`, kept and copied with the client's entities. *Not measured*: whether a jump lands on the same facing of Monoculus to the degree; what is left of a wrong one is gone in about a second. *Compared* on three recordings made in TF2 for it (`b1343bosses.dem`, `b1343eye.dem`, `b1342medic.dem`): Monoculus turns as TF2's, frame for frame through a whole turn, and the Horsemann, Merasmus and a skeleton stand, burn and step the same. Not seen: a team's Monoculus, his moods, Merasmus's book and his daze. Tests: `ClientBossConformanceTests`.
 
 ## B1342 — a recording Medic is not shown who calls for him out of his sight (2026-12-31) — FIXED (branch `fix/b1338-client-sounds`)
 

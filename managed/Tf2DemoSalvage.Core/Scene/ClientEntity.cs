@@ -530,14 +530,17 @@ public sealed class ClientEntity
         };
 
         float? barrel = IsMinigun ? Barrel.Angle : null;
+
+        // The server's count, but for a boss, whose client sets more than it was sent.
+        int set = Boss is not null && Model is { } model ? model.PoseParameters.Count : pose.PoseParameters.Count;
+
         // ponytail: two copies a drawn prop a frame; a pooled pose waits until a measurement shows the cost.
         return IsAnimating
             ? placed with
             {
                 Sequence = Sequence,
                 Cycle = Cycle[0],
-                // The server's count, but for a boss, whose client sets more than it was sent.
-                PoseParameters = PoseParameters[..Math.Min((Boss is null ? null : Model?.PoseParameters.Count) ?? pose.PoseParameters.Count, MaxPoseParameters)],
+                PoseParameters = PoseParameters[..Math.Min(set, MaxPoseParameters)],
                 Skin = Boss?.Skin ?? pose.Skin,
                 BoneControllers = EncodedControllers[..Math.Min(pose.BoneControllers.Count, MaxBoneControllers)],
                 PlaybackRate = PlaybackRate,
