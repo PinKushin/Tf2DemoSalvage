@@ -260,6 +260,7 @@ public sealed class ClientFrameSoundsEffectTests
     [TestCase(0, 1, "flesh@0 flesh@0 flesh@0 flesh@0 flesh@0")]
     public void Frame_ServerImpactsOnABluMan_AreMetalInMannVsMachine(int machines, int giant, string expected)
     {
+        ArgumentNullException.ThrowIfNull(expected);
         Dictionary<string, PropertyValue> man = new(SyntheticEffects.Standing(300f, 0f, 0f, Blue), StringComparer.Ordinal)
         {
             ["m_bIsMiniBoss"] = PropertyValue.FromInt(giant),
