@@ -18,7 +18,7 @@ public sealed class VguiMaterialVarsConformanceTests
         new(time, 0.1f, center, velocity, (300f, 2000.002f));
 
     private static VguiMaterialVars Vars(string body, int frames = 10) =>
-        VguiMaterialVars.Of(VmtMaterial.Parse(Encoding.UTF8.GetBytes(Head + body + " }")), () => frames).ShouldNotBeNull();
+        VguiMaterialVars.Of(VmtMaterial.Parse(Encoding.UTF8.GetBytes(Head + body + " }")), texture => texture == "vgui/white" ? frames : 1).ShouldNotBeNull();
 
     private static float Reckoned(string result, string proxy, params string[] more)
     {
@@ -48,12 +48,45 @@ public sealed class VguiMaterialVarsConformanceTests
     [TestCase("0.0", "Frac { srcVar1 $n resultVar $x }", -0.5f)]
     [TestCase("0.0", "Int { srcVar1 $n resultVar $x }", -7f)]
     [TestCase("0.0", "Abs { srcVar1 $n resultVar $x }", 7.5f)]
+    [TestCase("0", "Clamp { srcVar1 $a min 0 max 3.9 resultVar $x }", 3f)]
+    [TestCase("0", "Int { srcVar1 $f resultVar $x }", 7f)]
+    [TestCase("0", "SelectFirstIfNonZero { srcVar1 $z srcVar2 $f resultVar $x }", 7f)]
+    [TestCase("0.0", "Sine { sinePeriod 0 sineMin 2 sineMax 4 resultVar $x }", 3f)]
     [TestCase("0.0", "WrapMinMax { srcVar1 $f minVal 0 maxVal 2 resultVar $x }", 1.5f)]
     [TestCase("0.0", "WrapMinMax { srcVar1 $n minVal 0 maxVal 2 resultVar $x }", 0.5f)]
     [TestCase("0.0", "WrapMinMax { srcVar1 $f minVal 3 maxVal 2 resultVar $x }", 3f)]
     [TestCase("0.0", "Exponential { srcVar1 $z scale 3 resultVar $x }", 3f)]
     public void Bind_OneProxy_GivesTheEnginesNumber(string result, string proxy, float expected) =>
         Reckoned(result, proxy).ShouldBe(expected, 1e-5f);
+
+    /// <summary>Into a color or another vector each component is reckoned by itself, and the first is read here.</summary>
+    [TestCase("Add { srcVar1 $v srcVar2 $u resultVar $x }", 5f, 7f, 9f)]
+    [TestCase("Subtract { srcVar1 $u srcVar2 $v resultVar $x }", 3f, 3f, 3f)]
+    [TestCase("Multiply { srcVar1 $v srcVar2 $h resultVar $x }", 0.5f, 1f, 1.5f)]
+    [TestCase("Divide { srcVar1 $u srcVar2 $v resultVar $x }", 4f, 2.5f, 2f)]
+    [TestCase("Clamp { srcVar1 $v min 2 max 2.5 resultVar $x }", 2f, 2f, 2.5f)]
+    [TestCase("LessOrEqual { srcVar1 $h srcVar2 $h lessEqualVar $v greaterVar $u resultVar $x }", 1f, 2f, 3f)]
+    [TestCase("Int { srcVar1 $w resultVar $x }", 1f, -2f, 0f)]
+    [TestCase("Frac { srcVar1 $w resultVar $x }", 0.5f, -0.5f, 0.25f)]
+    [TestCase("Abs { srcVar1 $h resultVar $x }", 0.5f, 0.5f, 0.5f)]
+    [TestCase("SelectFirstIfNonZero { srcVar1 $small srcVar2 $v resultVar $x }", 1f, 2f, 3f)]
+    [TestCase("SelectFirstIfNonZero { srcVar1 $h srcVar2 $v resultVar $x }", 0.5f, 0.5f, 0.5f)]
+    public void Bind_IntoAVector_ReckonsEachComponent(string proxy, float x, float y, float z)
+    {
+        VguiMaterialVars vars = Vars(
+            $"$x \"[0 0 0]\" $v \"[1 2 3]\" $u \"[4 5 6]\" $h 0.5 $w \"[1.5 -2.5 .25]\" $small \"[.005 0 0]\" Proxies {{ {proxy} }}");
+
+        vars.Bind(At(0f));
+
+        vars["$x"].X.ShouldBe(x, 1e-5f);
+        vars["$x"].Y.ShouldBe(y, 1e-5f);
+        vars["$x"].Z.ShouldBe(z, 1e-5f);
+    }
+
+    /// <summary>What does not fit in an `int` is the lowest there is (`cvttss2si`); KNISH's key display says of it that "Frac goes wrong on huge numbers".</summary>
+    [Test]
+    public void Bind_TheFractionOfAHugeNumber_IsTheMistakeOfTheEngines() =>
+        Reckoned("0.0", "Frac { srcVar1 $huge resultVar $x }", "$huge 99999999999.0").ShouldBe(99999999999f + 2147483648f);
 
     /// <summary>`SetFloatValue` of a whole number's sum makes it a float for good: 7 / 2 is 3 the first time and 3.5 the next.</summary>
     [Test]
@@ -120,6 +153,25 @@ public sealed class VguiMaterialVarsConformanceTests
         vars.Look.Frame.ShouldBe(expected);
     }
 
+    /// <summary>It counts the frames of the texture it names, and does nothing where the variable is none (baseanimatedtextureproxy.cpp:87).</summary>
+    [TestCase("$detail vgui/other $n 7", "$detail", 0f)]
+    [TestCase("$mine vgui/white $n 7", "$mine", 7f)]
+    public void Bind_AnAnimatedTextureOfAnother_GoesByThatOne(string body, string texture, float expected)
+    {
+        VguiMaterialVars vars = Vars($"{body} Proxies {{ AnimatedTexture {{ animatedTextureVar {texture} animatedTextureFrameNumVar $n animatedTextureFrameRate 10 }} }}");
+
+        vars.Bind(At(0.35f));
+
+        vars["$n"].X.ShouldBe(expected);
+    }
+
+    /// <summary>A parameter of the shader's is there though the file does not say it; one of another shader's is not.</summary>
+    [TestCase("$envmapmaskframe", true)]
+    [TestCase("$phongboost", true)]
+    [TestCase("$selfillumtint", false)]
+    public void Bind_IntoAParameterTheFileLeavesOut_RunsWhereTheShaderHasIt(string parameter, bool runs) =>
+        (VguiMaterialVars.Of(VmtMaterial.Parse(Encoding.UTF8.GetBytes(Head + $"$a 7 Proxies {{ Equals {{ srcVar1 $a resultVar {parameter} }} }} }}")), _ => 1) is not null).ShouldBe(runs);
+
     [Test]
     public void Look_ATextureTransform_IsTheMatrixOfItsParts()
     {
@@ -129,6 +181,28 @@ public sealed class VguiMaterialVarsConformanceTests
         vars.Bind(At(0f));
 
         vars.Look.Transform.ShouldBe(MaterialProxies.TextureTransformOf((0.5f, 0.5f), (2f, 1f), 0f, (0.25f, 0f)));
+    }
+
+    /// <summary>One it names and cannot find is the material system's dummy, a 0: a scale of nothing (materialsystem.dll `0x180006bd0`).</summary>
+    [Test]
+    public void Look_ATextureTransformOfAMissingScale_IsOfNoSize()
+    {
+        VguiMaterialVars vars = Vars("Proxies { TextureTransform { scaleVar $nosuch resultVar $basetexturetransform } }");
+
+        vars.Bind(At(0f));
+
+        vars.Look.Transform.ShouldBe(MaterialProxies.TextureTransformOf((0.5f, 0.5f), (0f, 0f), 0f, (0f, 0f)));
+    }
+
+    /// <summary>A number written over the transform leaves none (BaseVSShader.cpp:317).</summary>
+    [Test]
+    public void Look_ATransformWrittenOverByANumber_IsNone()
+    {
+        VguiMaterialVars vars = Vars("$s \"[2 1]\" Proxies { TextureTransform { scaleVar $s resultVar $basetexturetransform } CurrentTime { resultVar $basetexturetransform } }");
+
+        vars.Bind(At(1f));
+
+        vars.Look.Transform.ShouldBeNull();
     }
 
     /// <summary>`$color` goes through the gamma curve, but for what is above 1; text is black, and a proxy may write to it.</summary>
@@ -157,25 +231,36 @@ public sealed class VguiMaterialVarsConformanceTests
     public void Bind_AProxyOfAMissingVariable_IsDroppedAlone()
     {
         VguiMaterialVars vars = Vars(
-            "$x 1.0 $a 7 Proxies { Equals { srcVar1 $nosuch resultVar $x } Clamp { srcVar1 $a max $nosuch resultVar $x } equals { srcVar1 $a resultVar $x } } $y 2.0 $color \"[0 1 0]\"");
+            "$x 1.0 $y 1.0 $a 7 Proxies { Equals { srcVar1 $nosuch resultVar $x } Equals { srcVar1 $a resultVar $y } Clamp { srcVar1 $a max $nosuch resultVar $x } equals { srcVar1 $a resultVar $x } }");
 
         vars.Bind(At(0f));
 
         vars["$x"].X.ShouldBe(1f, "nor is there a proxy \"equals\": the names are compared as written");
-        vars.Moves.ShouldBeFalse();
+        vars["$y"].X.ShouldBe(7f);
     }
 
     [Test]
     public void Of_WhatDrawsAsItsPanelSays_IsNothing()
     {
-        VguiMaterialVars.Of(VmtMaterial.Parse(Encoding.UTF8.GetBytes(Head + "}")), () => 1).ShouldBeNull();
-        VguiMaterialVars.Of(VmtMaterial.Parse("UnlitTwoTexture { $color \"[1 0 0]\" }"u8.ToArray()), () => 1).ShouldBeNull();
+        VguiMaterialVars.Of(VmtMaterial.Parse(Encoding.UTF8.GetBytes(Head + "}")), _ => 1).ShouldBeNull();
+        VguiMaterialVars.Of(VmtMaterial.Parse("UnlitTwoTexture { $color \"[1 0 0]\" }"u8.ToArray()), _ => 1).ShouldBeNull();
 
-        VguiMaterialLook bare = VguiMaterialVars.Of(VmtMaterial.Parse("UnlitGeneric { $basetexture a }"u8.ToArray()), () => 1).ShouldNotBeNull().Look;
+        VguiMaterialLook bare = VguiMaterialVars.Of(VmtMaterial.Parse("UnlitGeneric { $basetexture a }"u8.ToArray()), _ => 1).ShouldNotBeNull().Look;
         (bare.VertexColor, bare.VertexAlpha).ShouldBe((false, false));
     }
 
-    /// <summary>The noise is of the moment: the same one gives the same number.</summary>
+    /// <summary>Two proxies of one draw take two numbers, as from TF2's one stream (mathproxy.cpp:663).</summary>
+    [Test]
+    public void Bind_TwoNoises_AreNotTheSame()
+    {
+        VguiMaterialVars vars = Vars("$x \"[0 0 0]\" Proxies { UniformNoise { resultVar \"$x[0]\" } UniformNoise { resultVar \"$x[1]\" } }");
+
+        vars.Bind(At(3f));
+
+        vars["$x"].X.ShouldNotBe(vars["$x"].Y);
+    }
+
+    /// <summary>Above Valve (D270): the noise is of the moment, and the same one gives the same number.</summary>
     [Test]
     public void Bind_Noise_IsWithinItsBoundsAndTheMomentsOwn()
     {
@@ -204,6 +289,11 @@ public sealed class VguiMaterialVarsConformanceTests
         turned.Bind(At(0f));
         (float s, float t) = turned.Look.Transform.ShouldNotBeNull().Apply(1f, 0f);
         (MathF.Round(s, 5), MathF.Round(t, 5)).ShouldBe((0f, 1f));
+
+        VguiMaterialVars about = Vars("$axis \"[2 0 0]\" Proxies { MatrixRotate { angle 60 axisVar $axis resultVar $basetexturetransform } }");
+        about.Bind(At(0f));
+        (s, t) = about.Look.Transform.ShouldNotBeNull().Apply(1f, 1f);
+        (MathF.Round(s, 5), MathF.Round(t, 5)).ShouldBe((1f, 0.5f), "about the way across, a height is seen aslant");
 
         VguiMaterialVars scrolled = Vars("Proxies { TextureScroll { textureScrollVar $basetexturetransform textureScrollRate .5 textureScrollAngle 0 } }");
         scrolled.Bind(At(0.5f));

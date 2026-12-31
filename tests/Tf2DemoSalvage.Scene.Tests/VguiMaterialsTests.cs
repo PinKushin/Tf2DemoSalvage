@@ -37,6 +37,53 @@ public sealed class VguiMaterialsTests
         Drawn(materials).ShouldBe(3);
     }
 
+    /// <summary>D279: a material drawn twice in a frame, each time otherwise, is drawn so again.</summary>
+    [Test]
+    public void Bind_TwoDrawsOfAPausedFrame_AreEachAsTheyWere()
+    {
+        VguiMaterials materials = Of(Counts);
+        materials.Begin(At(1f));
+        (Drawn(materials), Drawn(materials)).ShouldBe((1, 2));
+
+        materials.Begin(At(1f), held: true);
+
+        (Drawn(materials), Drawn(materials)).ShouldBe((1, 2));
+    }
+
+    /// <summary>One that is shown first while the viewer is paused, having been hidden before, is drawn as of now and not as when it was last seen.</summary>
+    [Test]
+    public void Bind_AMaterialShownOnlyOncePaused_IsOfThatMoment()
+    {
+        VguiMaterials materials = Of("UnlitGeneric { $basetexture a $vertexcolor 1 $vertexalpha 1 Proxies { LinearRamp { rate .1 resultVar $alpha } } }");
+        materials.Begin(At(1f));
+        Drawn(materials).ShouldBe(1);
+        materials.Begin(At(2f));
+
+        materials.Begin(At(2f), held: true);
+
+        Drawn(materials).ShouldBe(2);
+    }
+
+    /// <summary>A file that is no texture has no frames, and the HUD paints on.</summary>
+    [Test]
+    public void TextureFrames_OfABrokenFile_IsNone()
+    {
+        string root = Path.Combine(TestContext.CurrentContext.WorkDirectory, "broken-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "materials"));
+
+        try
+        {
+            File.WriteAllBytes(Path.Combine(root, "materials", "a.vtf"), [1, 2, 3]);
+
+            MapAssets.TextureFrames("a", PakFile.Read(ReadOnlyMemory<byte>.Empty), GameArchives.Open(root)).ShouldBe(0);
+            MapAssets.TextureFrames("missing", PakFile.Read(ReadOnlyMemory<byte>.Empty), GameArchives.Open(root)).ShouldBe(0);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     /// <summary>D279: with the clock where it was the picture stays.</summary>
     [Test]
     public void Bind_AFrameAtTheSameClock_IsDrawnAsBefore()
@@ -224,7 +271,7 @@ public sealed class VguiMaterialsTests
 
             GameArchives archives = GameArchives.Open(root);
             PakFile none = PakFile.Read(ReadOnlyMemory<byte>.Empty);
-            VguiMaterials materials = new(name => MapAssets.ReadVguiMaterial(name, none, archives), name => MapAssets.VguiMaterialFrames(name, none, archives));
+            VguiMaterials materials = new(name => MapAssets.ReadVguiMaterial(name, none, archives), texture => MapAssets.TextureFrames(texture, none, archives));
             materials.Begin(At(1f));
             int frame = materials.Bind("speedo/h/d").ShouldNotBeNull().Frame;
             string name = materials.FrameName("speedo/h/d", frame).ShouldNotBeNull();

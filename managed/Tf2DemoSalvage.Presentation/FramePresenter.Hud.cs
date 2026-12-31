@@ -491,7 +491,7 @@ public sealed partial class FramePresenter
                 () => files).Size)
         {
             Materials = files is null ? null : new Scene.Hud.VguiMaterials(
-                material => MapAssets.ReadVguiMaterial(material, NoPak, files), material => MapAssets.VguiMaterialFrames(material, NoPak, files)),
+                material => MapAssets.ReadVguiMaterial(material, NoPak, files), texture => MapAssets.TextureFrames(texture, NoPak, files)),
         };
         VguiHud hud = _vguiHud ?? new VguiHud(host, _models) { CarryBefore = CarryBefore, Spectating = window.Spectating };
 

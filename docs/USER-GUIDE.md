@@ -360,7 +360,7 @@ prop's lighting at load, as TF2 does, so that none is built while the demo plays
 (`docs/measurements/2026-10-27-static-prop-handle-at-load.md`).
 
 `--hud <folder or .vpk>` draws a HUD laid out as in `tf/custom`. Without it the viewer draws TF2's stock HUD.
-A picture that works something out by its material, such as a HUD speedometer, moves as in TF2. One that shows the keys held stays empty, since a
+A picture that works something out by its material, such as a HUD speedometer, works. One that shows the keys held stays empty, since a
 demo does not play the commands of the recorder's config (B901).
 
 ## Take a screenshot

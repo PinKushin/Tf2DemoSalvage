@@ -53,13 +53,15 @@ public readonly record struct MaterialVariable(MaterialVarType Type, float X, fl
             return new MaterialVariable(MaterialVarType.Whole, integer, integer, integer, integer);
         }
 
-        if (read == text.Length)
+        // A whole number too large for an `int` is text to the loader (`bOverflow`, KeyValues.cpp:2526).
+        if (read == text.Length && whole < text.Length)
         {
             return new MaterialVariable(MaterialVarType.Number, number, number, number, number);
         }
 
-        // Its rows are `MaterialProxies.TextureTransformFrom`'s, the reader of the same words.
-        if (text.AsSpan().TrimStart().StartsWith("center", StringComparison.OrdinalIgnoreCase))
+        // `sscanf( " center %f %f scale %f %f rotate %f translate %f %f" )` has to find all seven. Its rows are
+        // `MaterialProxies.TextureTransformFrom`'s, the reader of the same words. *Not here*: sixteen numbers in brackets.
+        if (text.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries) is ["center", _, _, "scale", _, _, "rotate", _, "translate", _, _, ..])
         {
             return new MaterialVariable(MaterialVarType.Matrix, 0f, 0f, 0f, 0f);
         }
