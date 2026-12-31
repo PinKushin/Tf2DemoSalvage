@@ -739,11 +739,15 @@ public sealed partial class TfWeaponPredictionConformanceTests
         weapon.Weapon.Clip1.ShouldBe(cloaks ? 4 : 3);
     }
 
-    /// <summary>The Short Circuit's orb fizzles at the muzzle, "some kind of visual feedback" (`tf_weapon_mechanical_arm.cpp:295-299`), and its shock does not.</summary>
-    [TestCase(InAttack2, true, 1)]
-    [TestCase(InAttack2, false, 0)]
-    [TestCase(InAttack, true, 0)]
-    public void Run_AShortCircuitsOrb_FizzlesAtTheMuzzle(int buttons, bool firstTime, int fizzles)
+    /// <summary>
+    /// The Short Circuit's orb and its shock both fizzle at the muzzle, "some kind of visual feedback" (`tf_weapon_mechanical_arm.cpp:295-299`, `:478-482`), and the
+    /// shock alone is heard (`:484`).
+    /// </summary>
+    [TestCase(InAttack2, true, 1, 0)]
+    [TestCase(InAttack2, false, 0, 0)]
+    [TestCase(InAttack, true, 1, 1)]
+    [TestCase(InAttack, false, 0, 0)]
+    public void Run_AShortCircuit_FizzlesAtTheMuzzle(int buttons, bool firstTime, int fizzles, int sounds)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFMechanicalArm", reloadsSingly: false, clip: -1, ammo: 0);
         player.PlayerClass = ClassEngineer;
@@ -755,8 +759,14 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
         Prediction().Run(list, Command(10f, buttons), firstTime);
 
-        Effects(list).Count(static made => made.System == HitscanTracers.SniperFizzle).ShouldBe(fizzles);
+        Fizzles(list).ShouldBe((fizzles, fizzles));
+        list.OwnSounds.Count(static own => own.Slot == "single_shot").ShouldBe(sounds);
     }
+
+    /// <summary>How many fizzles are on the gun in his hands, which his own eyes see, and on the world's.</summary>
+    private static (int InHand, int World) Fizzles(ClientEntityList list) =>
+        (list.Particles.Created.Count(static one => one is { System: HitscanTracers.SniperFizzle, OnViewModel: not null }),
+            list.Particles.Created.Count(static one => one is { System: HitscanTracers.SniperFizzle, OnViewModel: null }));
 
     private static List<(string? System, bool Stopped)> Effects(ClientEntityList list) =>
         [.. list.Particles.Created.Zip(list.Particles.CreatedStops, static (made, stopped) => (made.System, stopped is not null))];

@@ -2093,8 +2093,8 @@ public sealed class BurstEffects
             bool shown = _playersNow.TryGetValue(entity, out Vector3 drawn);
             (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)? posed = _models.PosedHitboxes(run.Weapon);
 
-            // The local player's is on his view model (`tf_player_shared.cpp:7555-7557`), posed only while it is drawn —
-            // first person on him — and he is not: it stands at the view model's origin (`PATTACH_ABSORIGIN_FOLLOW`).
+            // The local player's is on his view model (`tf_player_shared.cpp:7555-7557`), posed only in the first person on
+            // him, when he himself is not: it stands at the view model's origin (`PATTACH_ABSORIGIN_FOLLOW`).
             ParticleControlPoint? viewModelAt = run.OnViewModel && posed is not null ? _models.AbsOrigin(run.Weapon) : null;
             shown = run.OnViewModel ? viewModelAt is not null : shown;
 

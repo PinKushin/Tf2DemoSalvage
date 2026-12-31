@@ -1329,7 +1329,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public Func<DemoHost?, Func<ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>?>? LaserEnds { get; init; }
 
     /// <summary>
-    /// On a host, `UTIL_TraceLine( …, MASK_SHOT &amp; ~CONTENTS_HITBOX, player )` (`tf_weapon_mechanical_arm.cpp:389`, B1310): a player it passes over, its
+    /// On a host, `UTIL_TraceLine( …, MASK_SHOT &amp; ~CONTENTS_HITBOX, player )` (`tf_weapon_mechanical_arm.cpp:392`, B1310): a player it passes over, its
     /// start and its end, to where it stopped and whether that was on a player. Null for no map.
     /// </summary>
     public Func<DemoHost?, Func<int, System.Numerics.Vector3, System.Numerics.Vector3, (System.Numerics.Vector3 End, bool Player)>?>? ShotLines { get; init; }

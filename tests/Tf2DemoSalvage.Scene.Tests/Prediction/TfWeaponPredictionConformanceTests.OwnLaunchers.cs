@@ -428,7 +428,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         new TfWeaponPrediction(Guns(1), OwnAttribute(player, "sniper_only_fire_zoomed", 1f), items: null).Run(list, Aimed(10f), firstTime);
 
         list.OwnSounds.Count(static own => own.Slot == "special2").ShouldBe(sounds);
-        list.Particles.Created.Count(static one => one.System == HitscanTracers.SniperFizzle).ShouldBe(fizzles);
+        Fizzles(list).ShouldBe((fizzles, fizzles));
         list.OwnShots.ShouldBeEmpty();
     }
 

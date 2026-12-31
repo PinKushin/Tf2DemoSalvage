@@ -112,18 +112,18 @@ public sealed partial class ClientEntityList
         CreateOn(entity, system, attach, attachment, keeps: false, viewModel);
     }
 
-    /// <summary>`entity-&gt;ParticleProp()-&gt;Create( system, PATTACH_POINT_FOLLOW, attachment )`, which makes none on a model without the attachment.</summary>
-    /// <param name="entity">The entity.</param>
+    /// <summary>
+    /// A weapon's `ParticleProp()->Create( system, PATTACH_POINT_FOLLOW, attachment )`: on the gun in his hands where his eyes are the view, else on the world's
+    /// (<see cref="WeaponEffect"/>); none shows on a model without the attachment.
+    /// </summary>
+    /// <param name="entity">The weapon.</param>
     /// <param name="system">The system.</param>
     /// <param name="attachment">The attachment's name.</param>
     /// <exception cref="ArgumentNullException"><paramref name="entity"/> is null.</exception>
     public void CreateFollowing(ClientEntity entity, string system, string attachment)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        if (entity.Model?.LookupAttachment?.Invoke(attachment) is > 0 and int found)
-        {
-            Particles.Create(entity.Index, system, AttachPointFollow, found, FrameTick, bearer: BodyOwnerOf(entity)?.Index);
-        }
+        new WeaponEffect().Start(this, entity, system, attachment);
     }
 
     /// <summary>`C_TFPlayer::ModifyEventParticles` (`c_tf_player.cpp:11231-11245`): a scout's third jump puffs otherwise.</summary>

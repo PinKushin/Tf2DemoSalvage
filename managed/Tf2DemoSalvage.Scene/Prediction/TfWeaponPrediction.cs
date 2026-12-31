@@ -790,6 +790,18 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private void WeaponSound(string slot) => _sounds.Add(new OwnSound(_weapon.Index, slot));
 
         /// <summary>
+        /// `ParticleProp()->Create( "dxhr_sniper_fizzle", PATTACH_POINT_FOLLOW, "muzzle" )`: four white sparks that fall. Its control point 1, at the muzzle too, nothing
+        /// in its definition reads. *Interpolated:* once for a command, however often it is run.
+        /// </summary>
+        private void Fizzle()
+        {
+            if (_firstTime)
+            {
+                _viewModelSends.Add(() => _list.CreateFollowing(_weapon, HitscanTracers.SniperFizzle, "muzzle"));
+            }
+        }
+
+        /// <summary>
         /// A charge's `EmitSound` as it begins, or `StopSound` as it is let go, which the client alone makes. *Interpolated:* a command
         /// run again, after an error, would begin it again in the engine, whose filter has no prediction rules; here it is once.
         /// </summary>
@@ -1074,11 +1086,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     else if (_sent.NextSecondaryAttack <= _now && CanAttack())
                     {
                         // "so they have some kind of visual feedback that something happened" (`:295-299`).
-                        if (_firstTime)
-                        {
-                            _viewModelSends.Add(() => _list.CreateFollowing(_weapon, HitscanTracers.SniperFizzle, "muzzle"));
-                        }
-
+                        Fizzle();
                         SendWeaponAnim("ACT_VM_PRIMARYATTACK");
                         _sent.NextPrimaryAttack = _sent.NextSecondaryAttack = _now + MechanicalArmShockDelay;
                     }
@@ -1248,6 +1256,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         }
                         else if (_sent.NextPrimaryAttack <= _now && CanAttack())
                         {
+                            Fizzle(); // `:478-484`
+                            WeaponSound("single_shot");
                             SendWeaponAnim("ACT_VM_PRIMARYATTACK");
                             _sent.NextPrimaryAttack = _now + delay;
                             _sent.TimeWeaponIdle = _now + SequenceDuration();
@@ -2947,10 +2957,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 if (_local.NextEmptySoundTime < _now)
                 {
                     WeaponSound("special2");
-                    if (_firstTime)
-                    {
-                        _viewModelSends.Add(() => _list.CreateFollowing(_weapon, HitscanTracers.SniperFizzle, "muzzle"));
-                    }
+                    Fizzle();
 
                     _local.NextEmptySoundTime = _now + 0.5f;
                 }

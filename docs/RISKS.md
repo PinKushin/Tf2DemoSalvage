@@ -48513,8 +48513,9 @@ line of 256 from his eyes ends, its spark on a player, and the fizzle of its orb
 own and nobody else's, as in TF2: no other player's buttons reach a client.
 *Measured* beside TF2 on the same recording, in first person, RED: all three begin and end within two ticks of TF2's and look alike; the beam's
 arc is random by its definition (`bulge control` 0), so it differs. *Not beside TF2*: the spark on a player, whom the recording has not in reach, and BLU's colors.
-*Not settled*: with each shot of the Short Circuit TF2 throws white sparks that fall from the muzzle to the floor, which are missing here; the orange ones that fly
-up are in both. They are not of the beam's system, which has no child that falls.
+*Settled in review*: with each shot of the Short Circuit TF2 throws white sparks that fall from the muzzle, which were missing here. They are `dxhr_sniper_fizzle`, four
+of them under gravity, which its shock makes as well as its orb (`tf_weapon_mechanical_arm.cpp:478-482`), with the sound of the shot (`:484`); ours made neither for the shock, and put
+the orb's, and a refused no-scope's, on the world's gun, which the recorder's own eyes do not see.
 *Interpolated*: the line is traced in the frame's think, not in the `OnDataChanged` just before it.
 *Settled*: the Manmelter's comet had a shorter tail here than in TF2 only on my film. `host_framerate 66.6667` makes a frame a hair shorter than a tick, so every
 frame was drawn a hair before the next tick: the shot's second place was then already the third's, and the tail began one tick too far on. At 66.66 it starts where
@@ -48552,7 +48553,7 @@ effects, the brass a view model throws out and the spellbook's glow ask `ShouldD
 definition puts it in the view model's pass. The Classic's beam is one of the weapon's own and not of the view model (`tf_weapon_sniperrifle.cpp:2053`), but the
 weapon hands on the attachments of the model in his hands (`econ_entity.cpp:1967-1985`), put where the world's field of view shows them (`:903-907`), so it is the same case.
 
-**What was done**: the view model is posed whether or not it is drawn, so `BurstEffects.ViewModelPoint` now answers with it off, but for a minigun's. A zoomed
+**What was done**: `BurstEffects.ViewModelPoint` answers with the view model off too, but for a minigun's; it was posed all along. Brass has its own rule (`ClientShells.KeepOnly`). A zoomed
 Sniper's is off too. *Looked at*: the Classic's beam stands in the same place with the rifle shown and hidden. *Not beside TF2* with it hidden, but for the film
 that found it.
 
