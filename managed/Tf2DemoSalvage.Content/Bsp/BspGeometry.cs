@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Content.Bsp;
 
 /// <summary>One drawable surface: its outline, in Source world units, and which way it faces.</summary>
 /// <param name="Points">The polygon's vertices, in winding order.</param>
-/// <param name="Normal">Unit normal, already corrected for the face's side.</param>
+/// <param name="Normal">Unit normal, out of the solid.</param>
 /// <param name="Flags">Surface flags from the face's texinfo.</param>
 public sealed record BspFace(
     IReadOnlyList<(float X, float Y, float Z)> Points,
@@ -135,7 +135,6 @@ public sealed class BspGeometry
             ReadOnlySpan<byte> face = faces.Slice(index * FaceStride, FaceStride);
 
             int planeIndex = BinaryPrimitives.ReadUInt16LittleEndian(face);
-            bool flipped = face[2] != 0;
             int firstEdge = BinaryPrimitives.ReadInt32LittleEndian(face[4..]);
             int edgesInFace = BinaryPrimitives.ReadInt16LittleEndian(face[8..]);
             int texinfoIndex = BinaryPrimitives.ReadInt16LittleEndian(face[FaceTexinfoOffset..]);
@@ -178,7 +177,7 @@ public sealed class BspGeometry
 
             read.Add(new BspFace(
                 points,
-                ReadNormal(planes, planeIndex, flipped),
+                ReadNormal(planes, planeIndex),
                 ReadFlags(texinfo, texinfoIndex, texinfoCount)));
         }
 
@@ -195,20 +194,9 @@ public sealed class BspGeometry
             BinaryPrimitives.ReadSingleLittleEndian(vertex[8..]));
     }
 
-    private static (float X, float Y, float Z) ReadNormal(
-        ReadOnlySpan<byte> planes, int index, bool flipped)
-    {
-        ReadOnlySpan<byte> plane = planes.Slice(index * PlaneStride, PlaneStride);
-
-        float x = BinaryPrimitives.ReadSingleLittleEndian(plane);
-        float y = BinaryPrimitives.ReadSingleLittleEndian(plane[4..]);
-        float z = BinaryPrimitives.ReadSingleLittleEndian(plane[8..]);
-
-        // A face on the back side of its plane faces the other way. Ignoring this makes half the
-        // world's ceilings look like floors, which is the exact distinction the overhead filter
-        // depends on.
-        return flipped ? (-x, -y, -z) : (x, y, z);
-    }
+    /// <summary>The plane's normal, which faces out of the solid whatever `dface_t.side` says (`writebsp.cpp:465-467`, B687, B1323).</summary>
+    private static (float X, float Y, float Z) ReadNormal(ReadOnlySpan<byte> planes, int index) =>
+        ReadVertex(planes.Slice(index * PlaneStride, PlaneStride), 0);
 
     /// <summary>Reads a face's surface flags, tolerating a face with no texinfo.</summary>
     /// <remarks>

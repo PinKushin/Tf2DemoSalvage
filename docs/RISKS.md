@@ -48527,7 +48527,7 @@ does not carry.
 
 *Seen* beside TF2 on `arena_lumberyard`: the word RED, three `signs/sign102` to `104`, is not on the wall of RED's room. **Ours alone, and since beta.77**: B1251's rewrite of 2026-12-29 lifted a mark a tenth of a unit along `BspSurface.Normal`, which on a face with `dface_t.side` set is turned into the wall (B687 has that), so the mark stood behind its wall. `PlaneNormal` faces out on every face. *Measured* over the 244 maps on this machine: 11,791 of 41,723 marks on plain faces lie only on such faces, on 240 maps; 94 of 302 on `cp_dustbowl`, 66 of 240 on `cp_process_final`.
 
-**Fixed:** `OverlayFragments.OnFace` lifts by the plane's normal. Test: `OnFace_OnEitherSideOfItsNode_StandsOutOfTheWall`. **Why nothing told of it**: the tests' walls had only a `Normal`, facing out, and the maps looked at for B1251 were looked at for roads.
+**Fixed:** `OverlayFragments.OnFace` lifts by the plane's normal. Test: `OnFace_OnEitherSideOfItsNode_StandsOutOfTheWall`. **The overhead map had the same mistake**, and had it always (two reviewers): `BspGeometry` turned the normal by `side` and so kept the ceilings it means to leave out. *Measured* on `cp_process_final`: every face, of either side, winds the same way about its plane's normal; 1,745 ceilings were kept and 16 floors dropped. Test: `Read_AFloorOnTheBackOfItsNode_IsSeenFromAbove`. **Why nothing told of it**: the tests' walls had only a `Normal`, facing out, and the maps looked at for B1251 were looked at for roads.
 
 ## B1320 — a SourceTV demo that lacks the starting state of some weapons shows them on nobody (2026-12-30) — FIXED
 

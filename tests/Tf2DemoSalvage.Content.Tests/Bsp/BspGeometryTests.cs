@@ -215,11 +215,10 @@ public sealed class BspGeometryTests
     }
 
     [Test]
-    public void BspGeometry_ASideFlippedFace_UsesTheOppositeNormal()
+    public void Read_AFloorOnTheBackOfItsNode_IsSeenFromAbove()
     {
-        // A face on the back side of its plane has side = 1 and faces the other way. Ignoring
-        // that makes half the world's ceilings look like floors - which is precisely the
-        // distinction the overhead view filters on.
+        // `side` says on which side of its node's plane the face lies, not which way it faces: its own plane faces
+        // out of the solid either way (`writebsp.cpp:465-467`, B687, B1323).
         byte[] file = BuildBsp(new Dictionary<int, byte[]>
         {
             [LumpPlanes] = Planes((0f, 0f, 1f)),
@@ -231,7 +230,8 @@ public sealed class BspGeometryTests
 
         BspGeometry geometry = BspGeometry.Read(file);
 
-        geometry.Faces[0].Normal.Z.ShouldBe(-1f, tolerance: 0.0001f);
+        geometry.Faces[0].Normal.Z.ShouldBe(1f, tolerance: 0.0001f);
+        geometry.OverheadFaces.ShouldHaveSingleItem();
     }
 
     [Test]
