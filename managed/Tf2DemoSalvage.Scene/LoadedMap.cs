@@ -198,6 +198,8 @@ public sealed class LoadedMap
                 // And what a minigun and a flamethrower make on themselves (B1023).
                 .. WeaponEffect.Systems,
                 .. ClientWeaponSparks.Systems,
+                .. ClientHeldEffects.Systems,
+                .. WeaponMuzzleFlashes.Coded,
 
                 // And a damaged building on itself (B1043).
                 .. ClientBuilding.Systems,

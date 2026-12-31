@@ -341,6 +341,18 @@ public sealed partial class ClientEntityList
                 Shields.Resisted(heard.GetInt("entindex"), FrameTick);
                 break;
 
+            // `CTFRocketPack::FireGameEvent` (`tf_weapon_rocketpack.cpp:351-365`).
+            case "rocketpack_landed" when PlayerAt(heard.PlayerForUserId(heard.GetInt("userid"))) is { } landed:
+                foreach (ClientEntity pack in _entities.Values)
+                {
+                    if (pack.WeaponOwner == landed.Index)
+                    {
+                        pack.Held?.StopTrails(this);
+                    }
+                }
+
+                break;
+
             default:
                 break;
         }

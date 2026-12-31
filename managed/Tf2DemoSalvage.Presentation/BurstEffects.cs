@@ -2784,7 +2784,7 @@ public sealed class BurstEffects
             }
 
             long muzzleKey = WeaponFlashKeys + (index * 2L);
-            WeaponMuzzleFlash what = _weaponMuzzles.For(flash.Item, flash.Team);
+            WeaponMuzzleFlash what = _weaponMuzzles.For(flash.Item, flash.Team, flash.Charged);
 
             // "Don't do backblast effects in first person" — the test is `pOwner->IsLocalPlayer()`, so the recorder's own launcher
             // never has one, in any view (`tf_weapon_rocketlauncher.cpp:383`).
@@ -2831,7 +2831,10 @@ public sealed class BurstEffects
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
             if (what.Particle is { } particle && systems.TryGetValue(particle, out ParticleSystem? definition))
             {
-                _burstsNow.Add(new ParticleBurst(muzzleKey, definition, muzzle, flash.Tick));
+                _burstsNow.Add(new ParticleBurst(muzzleKey, definition, muzzle, flash.Tick)
+                {
+                    Points = what.Colored ? ColorPoints(ParticleColors(flash)) : null,
+                });
             }
 
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
@@ -2843,6 +2846,14 @@ public sealed class BurstEffects
             }
         }
     }
+
+    /// <summary>
+    /// `GetParticleColor( 1 )` and `( 2 )` (`tf_weaponbase.cpp:6592-6634`): his team's who holds it, and black for nobody's. The item's tint is not asked, which
+    /// none of these guns has.
+    /// </summary>
+    private ((float X, float Y, float Z) One, (float X, float Y, float Z) Two) ParticleColors(SceneMuzzleFlash flash) => flash.Owner is { } holder
+        ? ProjectileTrails.TeamColours(_frame.Entities?.Get(holder)?.Team ?? flash.Team, other: true)
+        : default;
 
     /// <summary>Where a flash starts — `GetAppropriateWorldOrViewModel`'s `muzzle` — or null where the engine starts none.</summary>
     /// <remarks>
@@ -3340,13 +3351,14 @@ public sealed class BurstEffects
             return [(1, ParticleControlPoint.Unoriented(Vector3.Zero)), (2, ParticleControlPoint.Unoriented(new Vector3(laser.X, laser.Y, laser.Z)))];
         }
 
-        return dispatch.CustomColours
-            ? [
-                (9, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourOne.X, dispatch.ColourOne.Y, dispatch.ColourOne.Z))),
-                (10, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourTwo.X, dispatch.ColourTwo.Y, dispatch.ColourTwo.Z))),
-            ]
-            : null;
+        return dispatch.CustomColours ? ColorPoints((dispatch.ColourOne, dispatch.ColourTwo)) : null;
     }
+
+    private static List<(int Point, ParticleControlPoint At)> ColorPoints(((float X, float Y, float Z) One, (float X, float Y, float Z) Two) colors) =>
+    [
+        (9, ParticleControlPoint.Unoriented(new Vector3(colors.One.X, colors.One.Y, colors.One.Z))),
+        (10, ParticleControlPoint.Unoriented(new Vector3(colors.Two.X, colors.Two.Y, colors.Two.Z))),
+    ];
 
     /// <summary>The further control points, each where its entity is now (`AddControlPoint`); one whose entity is gone is left out.</summary>
     private List<(int Point, ParticleControlPoint At)> PointsOf(SceneEffectDispatch dispatch)

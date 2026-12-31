@@ -255,6 +255,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 player.NextMeleeCrit = 0; // MELEE_NOCRIT
             }
 
+            holstered.Held?.Holster(list, holstered);
+
             if (firstTime && ChargeSound(holstered.Item?.ClassName) is { } charging && (holstered.Weapon.ChargeBeginTime > 0f || holstered.Weapon.DetonateTime > 0f))
             {
                 list.AddOwnSound(new OwnSound(held, string.Empty, charging) { FromWeapon = true, Stops = true });
@@ -541,6 +543,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         private int _consecutiveShots;
 
+        /// <summary><see cref="ClientEntity.ChargeBegan"/>.</summary>
+        private float _chargeBegan;
+
         /// <summary>`m_Shared`'s conditions as the command has left them so far, which a weapon adds to and takes from (B947).</summary>
         private PlayerConditions Conditions => _playerSent.Conditions;
 
@@ -628,6 +633,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _buttons = player.PlayerLocal;
             _unpredicted = weapon.WeaponUnpredicted;
             _consecutiveShots = weapon.ConsecutiveShots;
+            _chargeBegan = weapon.ChargeBegan;
         }
 
         /// <summary>`CBasePlayer::ItemPostFrame`'s dispatch (`baseplayer_shared.cpp:268-288`); false when refused.</summary>
@@ -651,7 +657,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 || (_className == "CTFSyringeGun" && OnWeapon("ubercharge_ammo", 0f) > 0f)
                 // A flare gun's lit `m_flChargeBeginTime`, received and not predicted (`tf_weapon_flaregun.cpp:28-35`), stops
                 // its attack and its frame stops the charge (`:115-142`, `:248-276`). Only the Manmelter's secondary lights it.
-                || (_className is "CTFFlareGun" or "CTFFlareGun_Revenge" && _sent.ChargeBeginTime > 0f)
+                || (_className is "CTFFlareGun" or "CTFFlareGun_Revenge" && _chargeBegan > 0f)
                 // The Gas Passer's `CanAttack` asks for a full secondary item charge meter (`tf_weapon_jar_gas.cpp:278-290`),
                 // which the prediction does not hold; only an attack asks it.
                 || (_className == "CTFJarGas" && (_buttons.Buttons & (InAttack | InAttack2)) != 0)
@@ -712,7 +718,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 // `CTFParticleCannon::ItemPostFrame` (`tf_weapon_particle_cannon.cpp:149-181`): a charge two seconds old fires.
                 ItemPostFrame();
-                if (!_refused && _sent.ChargeBeginTime > 0f && _now - _sent.ChargeBeginTime >= ParticleChargeTime)
+                if (!_refused && _chargeBegan > 0f && _now - _chargeBegan >= ParticleChargeTime)
                 {
                     FireChargedShot();
                 }
@@ -747,6 +753,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _list.RandomStream = _owner._random.Position;
             _player.NextMeleeCrit = _nextMeleeCrit;
             _weapon.ConsecutiveShots = _consecutiveShots;
+            _weapon.ChargeBegan = _chargeBegan;
             foreach (Action send in _viewModelSends)
             {
                 send();
@@ -1290,13 +1297,19 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         // `MeleeWeapon`, and under water: no jar's `CanThrowUnderWater` is true (`tf_weapon_jar.cpp:114-128`,
                         // `tf_weapon_jar.h:77`).
                     }
-                    else if (_className is "CTFRaygun" or "CTFDRGPomson" or "CTFParticleCannon" && (_sent.Energy < ShotCost() || _sent.ChargeBeginTime > 0f))
+                    else if (_className is "CTFRaygun" or "CTFDRGPomson" or "CTFParticleCannon" && (_sent.Energy < ShotCost() || _chargeBegan > 0f))
                     {
                         // Their `PrimaryAttack` returns short of a shot's charge (`tf_weapon_raygun.cpp:93-99`), and the Cow Mangler's
                         // with a charged shot under way (`tf_weapon_particle_cannon.cpp:186-196`).
                     }
                     else
                     {
+                        // `m_bChargedShot = false`, whether or not it can fire (`tf_weapon_particle_cannon.cpp:194`).
+                        if (_weapon.ChargedShot)
+                        {
+                            _viewModelSends.Add(() => _weapon.ChargedShot = false);
+                        }
+
                         PrimaryAttack();
                     }
 
@@ -1530,12 +1543,19 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         Reload();
                     }
-                    else if (_sent.NextPrimaryAttack <= _now && _sent.ChargeBeginTime <= 0f && CanAttack())
+                    else if (_sent.NextPrimaryAttack <= _now && _chargeBegan <= 0f && CanAttack())
                     {
-                        _sent.ChargeBeginTime = _now;
+                        _chargeBegan = _now;
                         SendWeaponAnim("ACT_PRIMARY_VM_PRIMARYATTACK_3");
                         WeaponSound("special1");
                         AddCond(Aiming);
+
+                        // Neither is a predicted field, and nor is the charge's start, so a command run again finds it charging and raises nothing.
+                        _viewModelSends.Add(() =>
+                        {
+                            _weapon.ChargedShot = true;
+                            _weapon.ChargeEffect++;
+                        });
                     }
 
                     return;
@@ -1572,7 +1592,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sent.NextPrimaryAttack = _now + ApplyFireDelay(_script.Primary.TimeFireDelay);
             _sent.TimeWeaponIdle = _now + SequenceDuration();
             _sent.ReloadMode = ReloadStart;
-            _sent.ChargeBeginTime = 0f;
+            _chargeBegan = 0f;
         }
 
         /// <summary>
@@ -2357,6 +2377,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sent.TimeWeaponIdle = _sent.NextPrimaryAttack + (0.5f * rate);
             RemoveCond(Aiming);
             _sent.ChargeBeginTime = 0f;
+            _viewModelSends.Add(() => _weapon.ArrowAlight = false);
             _sent.ReloadedThroughAnimEvent = false;
         }
 
@@ -2622,6 +2643,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             _sent.ChargedDamage = 0f;
             _sent.Charging = false;
+            _viewModelSends.Add(() => _weapon.Held?.ManageChargeBeam(_list, _weapon, charging: false));
             RemoveCond(Aiming);
             _sent.ReloadMode = ReloadStart;
             _sent.Energy = MaxEnergy();
@@ -3784,7 +3806,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (_className == "CTFParticleCannon")
             {
                 // Its own: `SINGLE` even for a crit, and nothing for a charged shot, which alone fires with a charge under way.
-                if (_sent.ChargeBeginTime <= 0f)
+                if (_chargeBegan <= 0f)
                 {
                     WeaponSound("single_shot");
                 }

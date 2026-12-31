@@ -2746,7 +2746,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 // and its frame stops the charge (`:115-142`, `:248-276`). The primary is held, so an unrefused frame would
                 // move the fire duration.
                 buttons = InAttack;
-                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 5f };
+                weapon.ChargeBegan = 5f;
                 break;
             case Refusal.GasPasserThrow:
                 // `CTFJarGas::CanAttack` asks for a full secondary item charge meter (`tf_weapon_jar_gas.cpp:278-290`),
@@ -2795,7 +2795,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
             case Refusal.ManmelterCharging:
                 // A lit vacuum, `m_flChargeBeginTime`, received and not predicted: the frame runs `ChargePostFrame`'s
                 // extinguish trace or stops the charge.
-                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 5f };
+                weapon.ChargeBegan = 5f;
                 break;
             case Refusal.ManmelterVacuum:
                 // The secondary lights the vacuum, `StartCharge`.

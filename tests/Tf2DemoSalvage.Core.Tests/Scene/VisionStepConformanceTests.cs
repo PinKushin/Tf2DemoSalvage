@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 
 using static Tf2DemoSalvage.Core.Tests.Scene.VisionScript;
 
@@ -198,6 +200,66 @@ public sealed class VisionStepConformanceTests
         script.Frame(12);
 
         (script.Frame(13).Vision, script.Frame(14).Vision).ShouldBe((expected, expected));
+    }
+
+    /// <summary>
+    /// `CTFPowerupBottle::ReapplyProvision` (`tf_item_powerup_bottle.cpp:159-179`): a canteen gives its wearer its attributes while he drinks, and
+    /// not before or after (B1269); another item always. Each change comes with a new parity, as the server's provision bumps it.
+    /// </summary>
+    [Test]
+    public void Render_ACanteen_ProvidesOnlyWhileItIsInUse()
+    {
+        VisionScript script = new VisionScript()
+            .Read(1, Player(Local), Item(5, Plain, 1, Local), Item(6, Plain, 1, Local, bottleActive: false))
+            .Read(10, Item(6, Plain, 2, Local, bottleActive: true))
+            .Read(20, Item(6, Plain, 3, Local, bottleActive: true))
+            .Read(30, Item(6, Plain, 4, Local, bottleActive: false))
+            .PlayTo(2);
+        script.Step.Providers(Local).ShouldBe([5]);
+
+        script.PlayTo(11);
+        script.Step.Providers(Local).ShouldBe([5, 6]);
+        script.PlayTo(21);
+        script.Step.Providers(Local).ShouldBe([5, 6], "once, though it is asked again");
+        script.PlayTo(31);
+        script.Step.Providers(Local).ShouldBe([5]);
+    }
+
+    /// <summary>The same from the packets, `DT_TFPowerupBottle.m_bActive` (`tf_item_powerup_bottle.cpp:32-40`): not sent is false, and an ordinary hat has no such field.</summary>
+    [TestCase("CTFPowerupBottle", null, false)]
+    [TestCase("CTFPowerupBottle", 0, false)]
+    [TestCase("CTFPowerupBottle", 1, true)]
+    [TestCase("CTFWearable", null, true)]
+    public void Packet_ACanteen_ProvidesByWhatIsSentOfIt(string className, int? active, bool provides)
+    {
+        const int Worn = 5, Serial = 1;
+        static DecodedProperty Property(string table, string name, int value) => new(
+            0, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), PropertyValue.FromInt(value));
+        EntityStateTable table = new(EntityBaselines.None);
+        table.SetClassName(1, "CTFPlayer");
+        table.SetClassName(2, className);
+        List<DecodedProperty> sent =
+        [
+            Property("DT_AttributeContainer", "m_iReapplyProvisionParity", 1), Property("DT_BaseEntity", "m_hOwnerEntity", Handle(Local)),
+            .. active is { } drinks ? [Property("DT_TFPowerupBottle", "m_bActive", drinks)] : (DecodedProperty[])[],
+        ];
+        DecodedEntity[] packet =
+        [
+            new(Local, 1, Serial, EntityUpdateType.Enter, [Property("DT_BaseEntity", "m_iTeamNum", 2)]), new(Worn, 2, Serial, EntityUpdateType.Enter, [.. sent]),
+        ];
+        foreach (DecodedEntity entity in packet)
+        {
+            table.Apply(entity);
+        }
+
+        TfWeaponModels models = new();
+        models.Packet(
+            packet,
+            new WeaponContext(table, new ModelPrecache(), 24, Local - 1, IsSourceTv: false, static _ => null, new FixedFacts(new Dictionary<string, ModelFacts>()), models),
+            tfWeapons: [], combatWeapons: []);
+        models.DataChanged(Worn);
+
+        models.Providers(Local).ShouldBe(provides ? [Worn] : []);
     }
 
     /// <summary>
