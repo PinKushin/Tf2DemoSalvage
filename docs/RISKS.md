@@ -48544,7 +48544,7 @@ TF2's does and the tail is as long. What differs is that TF2's fades in over its
 
 From a list of every quoted name in the client's and shared sources of `source-sdk-2013` that a shipped `.pcf` defines, less those our sources name (B1308
 made the commonest). Each is *read* as to where it is made and not further:
-- a medic's panel of callers and his automatic ones (`tf_hud_mediccallers.cpp`, `tf_weapon_medigun.cpp:2497-2560`);
+- a medic's automatic callers (`tf_weapon_medigun.cpp:2497-2560`; the panel is done, B1342);
 - the bubble over one who waits for a taunt partner (`speech_taunt_*`, `c_tf_player.cpp:8230-8262`), over a fallen player to be revived in Mann vs. Machine
   (`speech_revivecall`, `tf_revive.cpp`), a duel's and a birthday's marks (`:5455-5503`);
 - weapons in hand are done, both kinds above. Off the list: the Hot Hand, whose fire stands in a comment in TF2's own source (`tf_weapon_slap.cpp:255-352`), the
@@ -48618,6 +48618,25 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1343 — Halloween's bosses stand without what TF2's client gives them (2026-12-31) — OPEN
+
+*Read*, and nothing of ours names any of the four but the shadows (`ShadowEntities`):
+
+- **Monoculus** (c_eyeball_boss.cpp): his client turns him itself each frame toward `m_lookAtSpot`, three times a second's share of the way, and draws him at those angles and not at the server's; `left_right` and `up_down` aim his pupil. `ghost_pumpkin` when he is of no team, and an aura by team or, for the map's own, by `m_attitude`: `eyeboss_team_red`, `_blue`, `eyeboss_aura_calm`, `_grumpy`, `_angry`. He fires no animation event.
+- **The Horseless Headless Horsemann** (c_headless_hatman.cpp): a second after he comes, `halloween_boss_eye_glow` at each eye and `ghost_pumpkin`; at event 7001 the sound `Halloween.HeadlessBossFootfalls` and `halloween_boss_foot_impact`, and no other event.
+- **Merasmus** (c_merasmus.cpp): `merasmus_ambient_body` while `m_bRevealed`, `merasmus_book_attack` in his hand while `m_bIsDoingAOEAttack`, `merasmus_dazed` at his head while `m_bStunned`, and skin 0 in the last two, else 1.
+- **The skeletons** (c_zombie.cpp): their heads by `m_flHeadScale`.
+
+What ours shows of each has not been looked at.
+
+## B1342 — a recording Medic is not shown who calls for him out of his sight (2026-12-31) — FIXED (branch `fix/b1338-client-sounds`)
+
+*Read*: `CreateSaveMeEffect` gives a living local Medic a sign for each call (c_tf_player.cpp:8184-8193), a `CTFMedicCallerPanel` of five seconds (tf_hud_mediccallers.cpp): on a circle about the middle of the screen with an arrow to the caller's side when he is off it, over him and seen through when he is behind a wall, and nothing when he is in sight, where his bubble does it. It has fire or blood round it when he burns or bleeds, its picture of a hurt one the plainer the less health he has, and it is smaller the farther he is. No version had it. The signs that stand are kept with the client's entities (`ClientEntityList.MedicCallers`), which also takes them off, so a jump lands on those playing would show; `TfMedicCallers` draws them. Tests: `TfMedicCallersConformanceTests`, `Call_BeforeALivingMedic_IsASign`, `Think_ASign_StandsUntilItIsAnswered`, `Think_ASpysSign_GoesWithHisDisguise`.
+
+*Compared* on a recording made in TF2 for it (`b1342medic.dem`: a caller to the right behind, a hurt one to the left behind, one behind a wall). The colors are the same to the digit. The first build put the sign over his feet at eye height; TF2 has it over the model's `head`, which stood 22 units before them and turned the sign a few degrees round the circle, so the head is asked now. *Not explained*: in one of the three TF2 pictures the hurt sign's cross is a plain red, 214 24 0, where ours and TF2's own third picture have a dark one.
+
+*Interpolated*: after a jump the head's place and the sign's size are those of the landing, not of the call. *Left*, and filed with B1338: the automatic callers, off unless `hud_medicautocallers` is set; and Mann vs. Machine's fallen, which wait for revival (`CTFReviveMarker`, tf_revive.cpp:167).
+
 ## B1341 — what the HUD plays comes from the middle of the map (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
 
 *Measured* while proving that B1337's warning is heard: over the start of a capture on `cp_process_f12`, the announcer's voice file is in TF2's film at 0.90 of its loudness from the moment the point is touched, and in ours at 0.06, which nobody hears. `HudSounds` gave `SOUND_FROM_LOCAL_PLAYER` the number 0, the world's, at (0, 0, 0), so whatever has a soundlevel faded with the distance to there; only scripts with `SNDLVL_NONE`, as the countdown's, were right. It is -1 (IEngineSound.h:30), the listener's own, with no distance whatever its script says: three tries told the two apart. At the ears with the script's level it measured 0.45, with no distance from the world's middle 0.60, where the mixer's 0.72 and the panning give 0.47 and 0.65, so the measure reads 7 % low and TF2's 0.90 is full volume: both ears' 0.9 summed, at 0.72, and capped. So done, ours measures 0.93. `SpeakerPan.FromLocalPlayer`; the deck, which draws the level again, leaves it none. *Not read:* where the engine does so, and which entity's named channels it shares. Test: `Emit_AHudSoundFarFromTheWorldsMiddle_IsAsLoudAsInItsFile`. **How it was found**: by looking for the voice file itself in both films (cross-correlation), since a test that the sound is asked for says nothing of whether it is heard.
@@ -48634,14 +48653,14 @@ does not carry.
 
 **Which default.** `crosshair_default` is in Half-Life 2's `hud_textures.txt` and in TF2's `mod_textures.txt`, with another rectangle of the same sheet. `CHud::Init` keeps the first of a name; but `ClientModeShared::Enable` lays the screen out before anything is drawn (clientmode_shared.cpp:949, :977), which reloads the scheme and so runs `RefreshHudTextures`, where the last one stands. Ours refreshed from the second reload on, so it was right only after the window had been resized. It is the only name in both files. Test: `Frame_AnIconInBothFiles_IsTheGamesOwn`.
 
-## B1338 — sounds TF2's client plays by itself which nothing of ours plays (2026-12-31) — OPEN
+## B1338 — sounds TF2's client plays by itself which nothing of ours plays (2026-12-31) — OPEN, gated parts merge (D278)
 
 *Counted* by listing every sound script named in the SDK's client code and asking which ours names. A demo carries none of them. **Done**: a body turned to gold or to ice, and a shocked one, `Saxxy.TurnGold`, `Icicle.TurnToIce` and `TFPlayer.MedicChargedDeath` (c_tf_player.cpp:732, :738, :938), in `DecapitationSounds`; and a bullet on a robot, a giant or a tank, `MVM_Robot.BulletImpact`, `MVM_Giant.BulletImpact` and `MVM_Tank.BulletImpact` (tf_fx_impacts.cpp:97-131), in `ClientFrameSounds.OnMetal`. The others a demo can call for, most wanted first:
 
-- a call for a Medic as his own autocaller shows it: `Medic.AutoCallerAnnounce` (c_tf_player.cpp:8172), with the mark itself;
-- Halloween's bosses as they come, go and die (clientmode_tf.cpp:940-1302), the Horseless Headless Horsemann's steps, `Bombinomicon.Explode`, `Game.HappyBirthday`;
-- a vote's: `Vote.Created`, `Vote.Passed`, `Vote.Failed` (hud_vote.cpp), with the vote's panel;
-- the other text of training: `Hud.TrainingMsgUpdate`.
+- a call for a Medic as his own autocaller shows it: `Medic.AutoCallerAnnounce` (c_tf_player.cpp:8172), with the mark itself (tf_weapon_medigun.cpp:2490-2560), for a recorder who set `hud_medicautocallers`; and the sign of one who waits to be revived (tf_revive.cpp:167, B1342);
+- the Horseless Headless Horsemann's steps (with B1343), `Bombinomicon.Explode` and `Game.HappyBirthday` as a body bursts (c_tf_player.cpp:1099, :1117), with their pieces and confetti.
+
+**Done too**: Halloween's bosses as they come, die and go, with the lines about Monoculus and Merasmus in the chat (clientmode_tf.cpp:933-1303), in `TfHudChat`; their notices TF2 shows in no demo (econ_notifications.cpp:738). *Not to be done*: a vote's three sounds and its panel, and training's text. TF2 returns from each of their messages while a demo plays (hud_vote.cpp:1185, :1343, :1415, :1666; tf_hud_trainingmessage.cpp:83, :101), so what I had listed here was wrong.
 
 ## B1337 — the announcer never warns that a point is being taken (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
 
@@ -48801,7 +48820,7 @@ In a SourceTV demo the local player is a spectator, of nobody's team, so the onl
 
 **What was done**: `PlayerEffects`, `TfHudChat.VoiceSubtitle`, and `cl_showtextmsg`, which every `TextMsg` asks as well (`:911`).
 
-*Left, so open as B1310*: a medic's panel of callers at the edge of the screen (`CTFMedicCallerPanel`) and his automatic ones (`hud_medicautocallers`).
+*Left*: a medic's panel of callers (done since, B1342) and his automatic ones (B1338).
 
 ## B1311 — every team is read as empty (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
 

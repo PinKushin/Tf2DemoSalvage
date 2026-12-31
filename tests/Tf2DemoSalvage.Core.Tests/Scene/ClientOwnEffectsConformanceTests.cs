@@ -27,7 +27,7 @@ public sealed class ClientOwnEffectsConformanceTests
 {
     private const int Watcher = 1, Mate = 2, Other = 3, Machine = 40;
     private const int Red = 2, Blue = 3;
-    private const int Soldier = 3, Spy = 8;
+    private const int Soldier = 3, Medic = 5, Spy = 8;
     private const int AbsOriginFollow = 1, Point = 3, PointFollow = 4;
     private const int Head = 7, Lips = 8, HealOrigin = 9;
 
@@ -109,6 +109,91 @@ public sealed class ClientOwnEffectsConformanceTests
         client.Player(110, player, team, called: true);
 
         client.Made.Count.ShouldBe(shown);
+    }
+
+    /// <summary>
+    /// A call while the recorder is a living Medic is a sign for five seconds (`:8184-8193`, B1342): for the bubbles he is shown alone, and not his own.
+    /// </summary>
+    [TestCase(Medic, false, Mate, Blue, 1)]
+    [TestCase(Soldier, false, Mate, Blue, 0, Description = "no Medic")]
+    [TestCase(Medic, true, Mate, Blue, 0, Description = "a dead one")]
+    [TestCase(Medic, false, Other, Red, 0, Description = "an enemy's call")]
+    [TestCase(Medic, false, Watcher, Blue, 0, Description = "his own")]
+    public void Call_BeforeALivingMedic_IsASign(int recorder, bool dead, int caller, int team, int signs)
+    {
+        Client client = new();
+        client.Player(100, Watcher, Blue, recorder, dead: dead);
+        client.Player(110, caller, team, caller == Watcher ? recorder : Soldier, called: true, dead: dead && caller == Watcher);
+
+        client.List.MedicCallers.ShouldBe(signs == 0 ? [] : [new MedicCaller(caller, (110 * 0.015f) + 5f)]);
+    }
+
+    /// <summary>`CTFMedicCallerPanel::OnTick` (tf_hud_mediccallers.cpp:260-292): what takes a sign off, and what leaves it.</summary>
+    [TestCase("nothing", 1)]
+    [TestCase("he dies", 0)]
+    [TestCase("the Medic dies", 0)]
+    [TestCase("the Medic heals him", 0)]
+    [TestCase("the Medic heals another", 1)]
+    [TestCase("four seconds", 1)]
+    [TestCase("six seconds", 0)]
+    public void Think_ASign_StandsUntilItIsAnswered(string what, int signs)
+    {
+        Client client = new();
+        client.Player(90, Watcher, Blue, Medic);
+        client.Player(95, Other, Blue);
+        client.Player(100, Mate, Blue, called: true);
+        IReadOnlyList<MedicCaller> before = client.List.MedicCallers;
+        before.Count.ShouldBe(1, "the control");
+
+        if (what.StartsWith("the Medic heals", System.StringComparison.Ordinal))
+        {
+            // The third player stands for the medigun: any entity the handle names.
+            ClientEntity gun = client.List.Get(Other)!;
+            gun.Weapon = gun.Weapon with { HealingTarget = what.EndsWith("him", System.StringComparison.Ordinal) ? Mate : Other };
+            client.List.Get(Watcher)!.ActiveWeapon = Other;
+        }
+
+        if (what == "the Medic dies")
+        {
+            client.Player(110, Watcher, Blue, Medic, dead: true);
+        }
+
+        client.Player(what switch { "four seconds" => 366, "six seconds" => 500, _ => 120 }, Mate, Blue, called: true, dead: what == "he dies");
+
+        client.List.MedicCallers.Count.ShouldBe(signs);
+        before.Count.ShouldBe(1, "a checkpoint's list is its own");
+    }
+
+    /// <summary>`!m_hEntity`: with the caller's entity gone the sign goes, and the next player of his number has none. With no local player it stands (`:271`).</summary>
+    [Test]
+    public void Think_ASignWhoseCallerIsGone_IsNotTheNextPlayers()
+    {
+        Client client = new();
+        client.Player(90, Watcher, Blue, Medic);
+        client.Player(100, Mate, Blue, called: true);
+        client.List.LocalPlayer = 0;
+        client.Player(110, Mate, Blue, called: true);
+        client.List.MedicCallers.Count.ShouldBe(1, "the control");
+
+        client.List.Remove(Mate);
+
+        client.List.MedicCallers.ShouldBeEmpty();
+    }
+
+    /// <summary>An enemy Spy dressed as the Medic's team has a sign, until he is undressed.</summary>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void Think_ASpysSign_GoesWithHisDisguise(bool dressed, int signs)
+    {
+        Client client = new();
+        client.Player(90, Watcher, Blue, Medic);
+        client.Player(100, Other, Red, Spy, [PlayerConditions.Disguised], disguiseTeam: Blue, disguiseClass: Soldier);
+        client.Player(110, Other, Red, Spy, [PlayerConditions.Disguised], disguiseTeam: Blue, disguiseClass: Soldier, called: true);
+        client.List.MedicCallers.Count.ShouldBe(1, "the control");
+
+        client.Player(120, Other, Red, Spy, dressed ? [PlayerConditions.Disguised] : [], disguiseTeam: dressed ? Blue : 0, disguiseClass: Soldier, called: true);
+
+        client.List.MedicCallers.Count.ShouldBe(signs);
     }
 
     /// <summary>With no health to divide by, the share is a number still.</summary>

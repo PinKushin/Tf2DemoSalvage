@@ -134,6 +134,9 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
     /// </remarks>
     public const int Burning = 22;
 
+    /// <summary>`TF_COND_BLEEDING`.</summary>
+    public const int Bleeding = 25;
+
     /// <summary><c>TF_COND_URINE</c>, <c>tf_shareddefs.h:714</c> — jarate'd (B336).</summary>
     /// <remarks>
     /// `CProxyUrineLevel` multiplies the player by `(6,9,2)` on RED and `(7,5,1)` on BLU while this
