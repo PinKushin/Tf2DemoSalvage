@@ -232,6 +232,7 @@ public sealed class ClientEntityPackets(
 
                 entity.Building = SceneBuilding.IsBuilding(state.ClassName) ? new ClientBuilding() : null;
                 entity.Dispenser = ClientDispenser.Is(state.ClassName) ? new ClientDispenser() : null;
+                entity.Boss = ClientBoss.For(state.ClassName, clock.CurTime);
                 entity.Sentry = state.ClassName == SceneBuilding.SentrygunClass ? new ClientSentry() : null;
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
@@ -548,6 +549,7 @@ public sealed class ClientEntityPackets(
 
         entity.Dispenser?.Receive(state, table, sent.HealingTargets);
         entity.Sentry?.Receive(state);
+        entity.Boss?.Receive(state);
 
         if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {

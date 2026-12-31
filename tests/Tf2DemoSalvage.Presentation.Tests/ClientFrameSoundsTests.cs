@@ -536,6 +536,20 @@ public sealed class ClientFrameSoundsTests
         made.ShouldAllBe(static sound => !sound.FromAttachment);
     }
 
+    /// <summary>A boss whose `FireEvent` does not call its base's plays none of its model's sound events (`c_headless_hatman.cpp:92-101`, B1343); Merasmus does.</summary>
+    [TestCase("CHeadlessHatman", false)]
+    [TestCase("CMerasmus", true)]
+    public void Frame_ASoundEventOfABoss_IsHisClassesToRefuse(string className, bool heard)
+    {
+        using DemoHost host = Host(Walking(waterLevel: 0), AnimationEventList.PlaySound, "Test.Reload");
+        Play(host, Moving);
+        host.Entities.ShouldNotBeNull().Get(Player).ShouldNotBeNull().Boss = ClientBoss.For(className, 0f);
+
+        (int fired, IReadOnlyList<SceneSound> made) = Walk(host);
+
+        made.Count.ShouldBe(heard ? fired : 0);
+    }
+
     /// <summary>"We override sound requests so that we can play them locally on the owning player" (`c_baseviewmodel.cpp:138-147`).</summary>
     [Test]
     public void Frame_AViewmodelsPlaySound_IsItsOwners()

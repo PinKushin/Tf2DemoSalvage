@@ -23,6 +23,25 @@ public sealed class VguiHudTimerTests
         }
         """;
 
+    /// <summary>A Medic's sign of who calls for him is the client's to make and to take off (B1342).</summary>
+    [Test]
+    public void Frame_OneCallsForTheMedic_HasASignOnTheScreen()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+
+        Seen(new MedicCaller(2, 5f));
+        hud.MedicCallers.Panels.ShouldHaveSingleItem().Sign.Caller.ShouldBe(2);
+        Seen();
+        hud.MedicCallers.Panels.ShouldBeEmpty();
+
+        void Seen(params MedicCaller[] signs)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(new HudState(true, true, 0, 100, true, 100, 150, 1f, 2, LocalIndex: 1) { MedicCallers = signs });
+        }
+    }
+
     /// <summary>The announcer's warning of a capture is heard once as it is given, and not again where a jump lands (B1337).</summary>
     [Test]
     public void Frame_ACaptureWarningIsGiven_IsHeardOnce()

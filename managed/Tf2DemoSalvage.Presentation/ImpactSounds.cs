@@ -26,6 +26,15 @@ public readonly record struct BulletLanding(int Tick, (float X, float Y, float Z
     /// (<see cref="ClientDecals.Marks"/>, B795): no ricochet, nor a draw for one.
     /// </summary>
     public bool Refused { get; init; }
+
+    /// <summary>Whose sound the landing is: the world's, but for every fourth on a robot or a tank (`tf_fx_impacts.cpp:97-131`, B1338).</summary>
+    public int Source { get; init; }
+
+    /// <summary>Whether it plays however far the camera is, which a robot's does alone (`bPlaySound`, `:69-78`).</summary>
+    public bool AtAnyDistance { get; init; }
+
+    /// <summary>Whether its shot's other pellets do not silence it: a robot's and a tank's are emitted past `PlayImpactSound`, whose group that is.</summary>
+    public bool Ungrouped { get; init; }
 }
 
 /// <summary>The sounds a bullet makes where it lands — `ImpactCallback`'s (`tf_fx_impacts.cpp:51-134`), which no demo carries (B415).</summary>
@@ -81,7 +90,7 @@ public static class ImpactSounds
         {
             sounds.Add(ExplosionSounds.FromWorldAt(bounce, random, landing.Tick, landing.At, emitted: true, leads: impact is not null) with
             {
-                AudibleWithin = AudibleWithin,
+                AudibleWithin = landing.AtAnyDistance ? 0f : AudibleWithin,
                 Order = landing.Order,
             });
         }
@@ -93,7 +102,8 @@ public static class ImpactSounds
 
             sounds.Add(ExplosionSounds.FromWorldAt(struck, random, landing.Tick, landing.At, emitted: true, after) with
             {
-                AudibleWithin = AudibleWithin,
+                EntityIndex = landing.Source,
+                AudibleWithin = landing.AtAnyDistance ? 0f : AudibleWithin,
                 Order = landing.Order,
             });
         }

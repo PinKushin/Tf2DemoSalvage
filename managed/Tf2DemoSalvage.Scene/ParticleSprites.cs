@@ -111,6 +111,7 @@ public static class ParticleSprites
             }
 
             fade *= card.Fade;
+            Vector3 middle = faces.FacesView(particles.YawOf(index), eye) ? centre : default;
 
             // `ORIENTATION == 2` lays the card out by the vertex's own radius and not the clamped one (`spritecard_vsxx.fxc:272`).
             if (faces is { Card: true, Type: 2 })
@@ -214,7 +215,10 @@ public static class ParticleSprites
 
                     // `texCoord2`, the frame's second image, for `$addbasetexture2` (`spritecard_vsxx.fxc:282-283`, B1023).
                     Mix(image.U0, image.U1, across0),
-                    Mix(image.V0, image.V1, down0));
+                    Mix(image.V0, image.V1, down0))
+                {
+                    Middle = middle,
+                };
 
             DetailSpriteVertex topLeft = Corner(centre - across + above, 0f, 0f);
             DetailSpriteVertex topRight = Corner(centre + across + above, 1f, 0f);

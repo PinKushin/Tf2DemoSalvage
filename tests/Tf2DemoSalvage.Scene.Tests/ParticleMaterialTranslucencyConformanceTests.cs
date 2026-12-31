@@ -31,6 +31,19 @@ public sealed class ParticleMaterialTranslucencyConformanceTests
     public void IsTranslucentOf_AShaderAndItsFlags_IsTheMaterialSystemsAnswer(string vmt, bool textureHasAlpha, bool expected) =>
         ParticleMaterial.IsTranslucentOf(VmtMaterial.Parse(Encoding.ASCII.GetBytes(vmt)), textureHasAlpha).ShouldBe(expected);
 
+    /// <summary>
+    /// `$ignorez` is `MATERIAL_VAR_IGNOREZ`: seen through walls, as TF2 draws Monoculus's going (`effects/sc_softglow_noz`, B1344). A `Sprite` that is
+    /// opaque writes its depth but for that.
+    /// </summary>
+    [TestCase("\"SpriteCard\" { \"$additive\" \"1\" }", SpriteDepth.TestNoWrite)]
+    [TestCase("\"SpriteCard\" { \"$additive\" \"1\" $ignorez 1 }", SpriteDepth.Off)]
+    [TestCase("\"SpriteCard\" { \"$ignorez\" \"0\" }", SpriteDepth.TestNoWrite)]
+    [TestCase("\"UnlitGeneric\" { \"$translucent\" \"1\" \"$ignorez\" \"1\" }", SpriteDepth.Off)]
+    [TestCase("\"Sprite\" { \"$basetexture\" \"a\" }", SpriteDepth.TestAndWrite)]
+    [TestCase("\"Sprite\" { \"$basetexture\" \"a\" \"$ignorez\" \"1\" }", SpriteDepth.Off)]
+    public void Of_ByIgnoreZ_IsTestedOrNot(string vmt, SpriteDepth expected) =>
+        ParticleMaterial.Of(VmtMaterial.Parse(Encoding.ASCII.GetBytes(vmt)), null, [], SpriteBlend.Additive).Depth.ShouldBe(expected);
+
     /// <remarks>A material that did not resolve keeps the translucent default every material had before B734.</remarks>
     [Test]
     public void IsTranslucentOf_NoMaterial_IsTranslucent() => ParticleMaterial.IsTranslucentOf(null, false).ShouldBeTrue();

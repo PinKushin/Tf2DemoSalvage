@@ -208,6 +208,7 @@ public sealed class LoadedMap
                 .. PlayerEffects.Systems,
                 .. ClientDispenser.Systems,
                 .. ClientSentry.Systems,
+                .. ClientBoss.Systems,
                 .. HitEffects.Systems,
 
                 // And what the models of a match list for themselves (B1026).

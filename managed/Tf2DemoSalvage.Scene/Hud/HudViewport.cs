@@ -193,6 +193,12 @@ public readonly record struct HudState(
     /// </summary>
     public Func<System.Numerics.Vector3, bool>? InSight { get; init; }
 
+    /// <summary>Whether a trace of `MASK_OPAQUE` gets from a place to the view (tf_hud_mediccallers.cpp:384); null where no recorder lives (B1342).</summary>
+    public Func<System.Numerics.Vector3, bool>? NothingOpaqueTo { get; init; }
+
+    /// <summary>Where a player's `head` attachment is now (c_tf_player.cpp:8188); null for a model without one, or where no recorder lives (B1342).</summary>
+    public Func<int, System.Numerics.Vector3?>? HeadOf { get; init; }
+
     /// <summary>Whether a trace of `MASK_SOLID_BRUSHONLY` gets from a place to another, a living recorder's eye (tf_hud_account.cpp:624); null for anyone else (B1309).</summary>
     public Func<System.Numerics.Vector3, System.Numerics.Vector3, bool>? NoBrushBetween { get; init; }
 
@@ -219,6 +225,9 @@ public readonly record struct HudState(
 
     /// <summary>The local player's `m_Shared.GetArenaNumChanges()`: how often he had another class dealt this round (B1309).</summary>
     public int ArenaClassChanges { get; init; }
+
+    /// <summary>The signs that stand of those who called for the local Medic (`ClientEntityList.MedicCallers`, B1342).</summary>
+    public IReadOnlyList<MedicCaller> MedicCallers { get => field ?? []; init; }
 
     /// <summary>`ClientEntityList().GetBaseEntity( index )`'s place; null for no such entity (B1309).</summary>
     public Func<int, HudEntityPlace?>? PlaceOf { get; init; }

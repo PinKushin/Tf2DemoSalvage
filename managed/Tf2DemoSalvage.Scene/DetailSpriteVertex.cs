@@ -56,6 +56,13 @@ public readonly record struct DetailSpriteVertex(
     float NextU, float NextV, float Blend,
     float SecondU = 0f, float SecondV = 0f, float SecondNextU = 0f, float SecondNextV = 0f)
 {
+    /// <summary>
+    /// The middle of a card that lies in the view's plane, whose depth all four corners have: `spritecard_vsxx.fxc`'s `ORIENTATION == 0` moves them in
+    /// view space, where their z is one number, so of two such cards at one place the later passes the test everywhere (B1346). Zero for any other corner,
+    /// which has its own.
+    /// </summary>
+    public System.Numerics.Vector3 Middle { get; init; }
+
     /// <summary>What a `$dualsequence` card's blend has added to it.</summary>
     public const float Dual = 2f;
 

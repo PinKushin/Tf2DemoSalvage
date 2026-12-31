@@ -54,6 +54,12 @@ public sealed class TfHudChatClientModeConformanceTests
         ["TF_Arena_MaxStreak"] = "Team %s1 reached %s2 wins!",
         ["Tournament_TeamName_Change"] = "\u0003%s1\u0001 changed team name to \u0005%s2", ["Tournament_ReadyState_Change"] = "\u0003%s1\u0001 changed team state to \u0005%s2",
         ["Tournament_TeamReady"] = "Ready", ["Tournament_TeamNotReady"] = "Not Ready",
+        ["TF_Halloween_Eyeball_Boss_Stun"] = "\u0003%player%\u0001 has stunned \u0006MONOCULUS!\u0001\n",
+        ["TF_Halloween_Eyeball_Boss_LevelUp_Stun"] = "\u0003%player%\u0001 has stunned \u0006MONOCULUS! (LEVEL %level%)\u0001\n",
+        ["TF_Halloween_Eyeball_Boss_Killers"] = "\u0003%player%\u0001 has defeated \u0006MONOCULUS!\u0001\n",
+        ["TF_Halloween_Eyeball_Boss_Escaping_In_60"] = "\u0006MONOCULUS!\u0001 is leaving in 60 seconds...\n",
+        ["TF_Halloween_Eyeball_Boss_Escaping_In_10"] = "\u0006MONOCULUS!\u0001 is leaving in 10 seconds!\n",
+        ["TF_Halloween_Merasmus_LevelUp_Escaping_In_30"] = "\u0006\u0006MERASMUS!\u0001 (LEVEL %level%) is leaving in 30 seconds...\n",
         ["TF_PVE_Player_BuyBack"] = "\u0003%player%\u0001 has bought back for '%credits%' credits!",
         ["TF_PVE_Player_UsedUberBottle"] = "\u0003%player%\u0001 has used their \u0004UBERCHARGE\u0001 Power Up Canteen!",
     };
@@ -303,6 +309,51 @@ public sealed class TfHudChatClientModeConformanceTests
 
         chat.History.Text.ShouldBe("\nBlue has bought back for '150' credits!\nBlue has used their UBERCHARGE Power Up Canteen!");
         heard.ShouldBe(["MVM.PlayerBoughtIn", "MVM.PlayerUsedPowerup"]);
+    }
+
+    /// <summary>What a Halloween boss is heard with (`tf/clientmode_tf.cpp:933-1303`, B1338): nothing written, his notice being one TF2 shows in no demo.</summary>
+    [TestCase("pumpkin_lord_summoned", 3, "Halloween.HeadlessBossSpawn")]
+    [TestCase("pumpkin_lord_killed", 3, "Halloween.HeadlessBossDeath")]
+    [TestCase("pumpkin_lord_summoned", 5, null)]
+    [TestCase("pumpkin_lord_killed", 5, null)]
+    [TestCase("eyeball_boss_summoned", 5, "Halloween.MonoculusBossSpawn")]
+    [TestCase("eyeball_boss_killed", 0, "Halloween.MonoculusBossDeath")]
+    [TestCase("eyeball_boss_escaped", 0, "Halloween.EyeballBossEscaped")]
+    [TestCase("merasmus_summoned", 0, "Halloween.MerasmusBossSpawn")]
+    [TestCase("merasmus_escaped", 0, "Halloween.EyeballBossEscaped")]
+    public void HandleGameEvent_AHalloweenBoss_IsHeard(string name, int scenario, string? sound)
+    {
+        List<string> heard = [];
+        TfHudChat chat = Built();
+        chat.SoundEmitter = heard.Add;
+        HudState state = TfHudChatConformanceTests.State();
+
+        TfHudChat.ListensFor.ShouldContain(name);
+        chat.HandleGameEvent(Event(name, ["level", 2]), state with { Rules = state.Rules with { HalloweenScenario = scenario } });
+
+        heard.ShouldBe(sound is null ? [] : [sound]);
+        Said(chat).ShouldBe(string.Empty);
+    }
+
+    /// <summary>Who stunned or killed Monoculus, and how long he and Merasmus stay: by the boss's level, his name in his own color, the last two heard (:1009-1138, :1260-1296).</summary>
+    [TestCase("eyeball_boss_stunned", 1, 0, "\nBlue has stunned MONOCULUS!", "134 80 172 255", null)]
+    [TestCase("eyeball_boss_stunned", 3, 0, "\nBlue has stunned MONOCULUS! (LEVEL 3)", "134 80 172 255", null)]
+    [TestCase("eyeball_boss_killer", 1, 0, "\nBlue has defeated MONOCULUS!", "134 80 172 255", null)]
+    [TestCase("eyeball_boss_escape_imminent", 1, 60, "\nMONOCULUS! is leaving in 60 seconds...", "134 80 172 255", "Halloween.EyeballBossEscapeSoon")]
+    [TestCase("eyeball_boss_escape_imminent", 1, 10, "\nMONOCULUS! is leaving in 10 seconds!", "134 80 172 255", "Halloween.EyeballBossEscapeImminent")]
+    [TestCase("merasmus_escape_warning", 2, 30, "\nMERASMUS! (LEVEL 2) is leaving in 30 seconds...", "112 176 74 255", "Halloween.EyeballBossEscapeSoon")]
+    public void HandleGameEvent_AHalloweenBossesHours_AreWrittenInItsColor(string name, int level, int seconds, string line, string color, string? sound)
+    {
+        List<string> heard = [];
+        TfHudChat chat = Built();
+        chat.SoundEmitter = heard.Add;
+
+        chat.HandleGameEvent(
+            Event(name, ["player_entindex", 2, "level", level, "time_remaining", seconds]), TfHudChatConformanceTests.State());
+
+        chat.History.Text.ShouldBe(line);
+        TfHudChatConformanceTests.Painted(chat).ShouldContain(run => run.Colour == color);
+        heard.ShouldBe(sound is null ? [] : [sound]);
     }
 
     /// <summary>Arena's teams are scrambled after so many wins in a row (tf_hud_arena_notification.cpp:118-141); a team that is not there has no line.</summary>

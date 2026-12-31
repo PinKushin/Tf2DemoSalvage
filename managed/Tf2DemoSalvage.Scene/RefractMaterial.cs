@@ -34,6 +34,17 @@ public sealed record RefractMaterial(
     bool WritesDepth,
     bool Fogged = true)
 {
+    /// <summary><c>$ignorez</c>: seen through what is before it, as `effects/conc_warp` is (B1344).</summary>
+    public bool IgnoresZ { get; init; }
+
+    /// <summary>What it draws with: written unless <c>$nowritez</c> (`refract_dx9_helper.cpp:119`), and neither tested nor so written under <c>$ignorez</c>.</summary>
+    public SpriteDepth Depth => (IgnoresZ, WritesDepth) switch
+    {
+        (true, _) => SpriteDepth.Off,
+        (_, true) => SpriteDepth.TestAndWrite,
+        _ => SpriteDepth.TestNoWrite,
+    };
+
     /// <summary><c>#define MAXBLUR 1</c> (`refract_dx9_helper.cpp:16`).</summary>
     private const int MaximumBlur = 1;
 
@@ -89,7 +100,10 @@ public sealed record RefractMaterial(
             Math.Clamp(Integer(material, "$bluramount"), 0, MaximumBlur),
             Integer(material, "$vertexcolormodulate") != 0,
             Integer(material, "$nowritez") == 0,
-            Integer(material, "$nofog") == 0);
+            Integer(material, "$nofog") == 0)
+        {
+            IgnoresZ = material.IgnoresZ,
+        };
     }
 
     /// <summary>A parameter as <c>GetIntValue</c> reads it: the integer part, 0 when undeclared.</summary>

@@ -52,7 +52,11 @@ public sealed class IdTargetsTests
     /// <summary>Target ID over players nobody posed, whose hulls answer for them, and how often the eye was asked for.</summary>
     private sealed class Looking
     {
-        private readonly IdTargets _targets = new(new FakePosedEntities(), new RecordingLogger());
+        private readonly IdTargets _targets;
+
+        public Looking() => _targets = new IdTargets(Posed, new RecordingLogger());
+
+        public FakePosedEntities Posed { get; } = new();
 
         public int EyeAsked { get; private set; }
 
@@ -114,6 +118,11 @@ public sealed class IdTargetsTests
         sees(new System.Numerics.Vector3(-50f, 0f, 64f)).ShouldBe(seen);
         sees(new System.Numerics.Vector3(10f, 0f, 64f)).ShouldBeTrue("this side of it");
 
+        // A Medic's sign asks `MASK_OPAQUE` (tf_hud_mediccallers.cpp:384, B1342), which what is opaque and not drawn stops too.
+        System.Func<System.Numerics.Vector3, bool> open = state.NothingOpaqueTo.ShouldNotBeNull();
+        open(new System.Numerics.Vector3(-6000f, 0f, 64f)).ShouldBe(contents is not (0x1 or 0x80));
+        open(new System.Numerics.Vector3(10f, 0f, 64f)).ShouldBeTrue();
+
         // A damage number's is `MASK_SOLID_BRUSHONLY` (tf_hud_account.cpp:624, B1309): glass and a grate hide it, what is only opaque does not.
         System.Func<System.Numerics.Vector3, System.Numerics.Vector3, bool> clear = state.NoBrushBetween.ShouldNotBeNull();
         System.Numerics.Vector3 eye = new(50f, 0f, 64f);
@@ -121,6 +130,23 @@ public sealed class IdTargetsTests
         clear(new System.Numerics.Vector3(-6000f, 0f, 64f), new System.Numerics.Vector3(-5500f, 0f, 64f)).ShouldBeTrue("the eye it is given, not the camera's");
         clear(new System.Numerics.Vector3(-50f, 0f, 64f), eye).ShouldBeTrue("in it: a trace that starts in a brush and leaves it has a fraction of 1");
         clear(new System.Numerics.Vector3(10f, 0f, 64f), eye).ShouldBeTrue();
+    }
+
+    /// <summary>The view that a Medic's sign is seen from is `MainViewOrigin()`, wherever it is, and a head is its attachment, posed or not (B1342).</summary>
+    [Test]
+    public void WithOver_TheLivingRecorder_FindsHeadsAndTracesFromTheView()
+    {
+        Looking looking = new();
+        looking.Posed.Indices[(Other, "head")] = 4;
+        looking.Posed.OnDemand[(Other, 4)] = Content.Assets.ParticleControlPoint.Unoriented(new System.Numerics.Vector3(1f, 2f, 3f));
+        MapLevel wall = RoomTracesTests.Level(0x1, SurfaceProperties.None);
+        FreeCamera eye = new() { Origin = (50f, 0f, 64f) }, beyond = new() { Origin = (-6000f, 0f, 64f) };
+
+        HudState state = looking.With(Living with { View = beyond }, Pov, [Player(Local, 50f, Red), Player(Other, 20f)], wall, eye);
+
+        state.HeadOf.ShouldNotBeNull()(Other).ShouldBe(new System.Numerics.Vector3(1f, 2f, 3f));
+        state.HeadOf(Behind).ShouldBeNull();
+        state.NothingOpaqueTo.ShouldNotBeNull()(new System.Numerics.Vector3(-6500f, 0f, 64f)).ShouldBeTrue("on the view's side of the wall, not the eye's");
     }
 
     [Test]

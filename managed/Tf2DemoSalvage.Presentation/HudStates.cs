@@ -97,6 +97,7 @@ public static class HudStates
             DetonateTime = HeldBy(host)?.DetonateTime ?? 0f,
             BuilderMenus = HeldBy(host) is not null ? host.Entities!.BuilderMenus : BuilderMenus.None,
             DisguiseMenuTeam = host.Entities?.DisguiseMenuTeam,
+            MedicCallers = host.Entities?.MedicCallers ?? [],
             OwnObjects = host.Entities?.Get(host.LocalPlayer ?? 0)?.PlayerClass is Spy or Engineer ? host.LocalObjects() : null,
             ShieldEquipped = host.LocalShieldEquipped,
         };

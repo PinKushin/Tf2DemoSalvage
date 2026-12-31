@@ -3692,7 +3692,8 @@ public sealed partial class EntityState
     private const string RagdollTable = "DT_TFRagdoll";
 
     public (float? Head, float? Torso, float? Hand) BoneScales() =>
-        (Number($"{TfPlayerTable}.m_flHeadScale"),
+        // A skeleton's is its own table's (`c_zombie.cpp:13-15`, B1343).
+        (Number($"{TfPlayerTable}.m_flHeadScale") ?? Number("DT_Zombie.m_flHeadScale"),
          Number($"{TfPlayerTable}.m_flTorsoScale"),
          Number($"{TfPlayerTable}.m_flHandScale"));
 

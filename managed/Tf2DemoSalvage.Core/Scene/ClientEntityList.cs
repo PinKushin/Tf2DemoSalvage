@@ -15,6 +15,11 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </param>
 public readonly record struct ClientFrameClock(float CurTime, float Interpolation, float LastTimeStamp);
 
+/// <summary>One `CTFMedicCallerPanel` (B1342).</summary>
+/// <param name="Caller">`m_hEntity`.</param>
+/// <param name="RemoveAt">`m_flRemoveAt`.</param>
+public readonly record struct MedicCaller(int Caller, float RemoveAt);
+
 /// <summary>
 /// The client's entity list and the two lists `C_BaseEntity` keeps for interpolation, `g_InterpolationList` and
 /// `g_TeleportList` (`c_baseentity.cpp:6282-6313`): what a packet's entity update does to an entity's history, and what
@@ -156,6 +161,40 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>The menus of an Engineer's and a Spy's tools that are open (<see cref="ClientBuilderTool"/>).</summary>
     public BuilderMenus BuilderMenus { get; internal set; }
+
+    /// <summary>`g_MvMRobotImpactCount`: how many bullets have sounded on Mann vs. Machine's robots (`tf_fx_impacts.cpp:21`, B1338).</summary>
+    public int RobotImpacts { get; set; }
+
+    /// <summary>`g_MvMTankImpactCount` (`:22`).</summary>
+    public int TankImpacts { get; set; }
+
+    /// <summary>
+    /// The signs that stand of those who called while the local player was a living Medic, in order: each `CTFMedicCallerPanel` with its
+    /// `m_hEntity` and `m_flRemoveAt` (c_tf_player.cpp:8184-8193, B1342). Never changed in place, so a host's copy keeps its own.
+    /// </summary>
+    public IReadOnlyList<MedicCaller> MedicCallers { get; internal set; } = [];
+
+    /// <summary>`CTFMedicCallerPanel::OnTick`'s `MarkForDeletion()`s (tf_hud_mediccallers.cpp:260-292).</summary>
+    private void ThinkMedicCallers(float curtime)
+    {
+        if (MedicCallers.Count == 0)
+        {
+            return;
+        }
+
+        ClientEntity? medic = Get(LocalPlayer);
+        MedicCaller[] kept = [.. MedicCallers.Where(sign =>
+            Get(sign.Caller) is { LifeState: 0 } caller && curtime <= sign.RemoveAt
+            && (medic is null
+                || (medic.LifeState == 0 && ActiveWeaponOf(medic)?.Weapon.HealingTarget != sign.Caller
+                    && (caller.PlayerClass != LoserState.Spy || caller.Team == medic.Team
+                        || (caller.Conditions.Has(PlayerConditions.Disguised) && caller.DisguiseTeam == medic.Team)))))];
+
+        if (kept.Length != MedicCallers.Count)
+        {
+            MedicCallers = kept;
+        }
+    }
 
     /// <summary>
     /// `m_iShowingTeam` of the Spy's menu once `spy_pda_reset` has set it, as whose nine classes it shows (tf_hud_menu_spy_disguise.cpp:607-625); null until then,
@@ -338,6 +377,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         EyeColorsTurn = previous.EyeColorsTurn;
         BuilderMenus = previous.BuilderMenus;
         DisguiseMenuTeam = previous.DisguiseMenuTeam;
+        RobotImpacts = previous.RobotImpacts;
+        TankImpacts = previous.TankImpacts;
     }
 
     /// <summary>
@@ -460,6 +501,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Medigun?.Removed(this);
             entity.Minigun?.Removed(this);
             entity.Dispenser?.Removed(this);
+            entity.Boss?.Removed(this, entity);
             entity.Sentry?.Removed(this, entity, curtime);
             entity.Flamethrower?.Removed(this, entity);
             entity.Held?.Removed(this, entity);
@@ -472,6 +514,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 Shields.Removed(this, entity);
                 Hits.Removed(entity.Index);
                 entity.Kart?.Removed(this, entity);
+
+                // `!m_hEntity`: the next player of his number is not him.
+                MedicCallers = MedicCallers.Any(sign => sign.Caller == entity.Index)
+                    ? [.. MedicCallers.Where(sign => sign.Caller != entity.Index)]
+                    : MedicCallers;
             }
 
             if (entity.Item is not null)
@@ -692,6 +739,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Wind?.DataChanged();
             entity.Building?.DataChanged(this, entity);
             entity.Dispenser?.DataChanged(this, entity);
+            entity.Boss?.DataChanged(this, entity, created);
             entity.Sentry?.DataChanged(this, entity, curtime);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
@@ -736,7 +784,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 // Before it, his call for a medic (`:4550`); after it, his water (`:4612`).
                 int? most = entity.SaveMeParity == entity.OldSaveMeParity ? null : received?.Invoke(entity)?.MaxHealth;
                 entity.OwnEffects ??= new PlayerEffects();
-                entity.OwnEffects.DataChanged(this, entity, most);
+                entity.OwnEffects.DataChanged(this, entity, most, curtime);
                 StunDataChanged(entity, curtime);
                 ConditionsDataChanged(entity, received, curtime);
                 entity.OwnEffects.WaterChanged(this, entity, curtime);
@@ -1314,6 +1362,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
 
             entity.Screen?.Think(this, entity, curtime);
+            entity.Boss?.Think(this, entity, curtime, frameTime);
 
             // `C_Func_Dust::ClientThink`, always from its creation (`c_func_dust.cpp:164`, `:180-202`).
             entity.Dust?.Think(this, frameTime);
@@ -1321,6 +1370,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `C_EnvWind::ClientThink` (`c_effects.cpp:1237-1242`).
             entity.Wind?.Think(curtime);
         }
+
+        ThinkMedicCallers(curtime);
     }
 
     /// <summary>`ClientKillStreakBuffThink`'s `static bool bAlternate` (`tf_player_shared.cpp:6536`), one for every player (<see cref="KillStreakEyes"/>).</summary>
@@ -1916,6 +1967,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         {
             _pausedHold.Add((entity, [.. entity.Origin], [.. entity.Angles], entity.Cycle[0]));
             entity.MoveToLastReceivedPosition(false);
+            entity.Boss?.HoldPaused(entity);
             if (entity.IsViewModel)
             {
                 entity.Cycle[0] = ViewModelCycle(entity, curtime, paused: true);

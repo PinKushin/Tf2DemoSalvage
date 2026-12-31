@@ -380,6 +380,12 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
+            // The Horsemann's and Monoculus's `FireEvent` never reach the base's (B1343); what they play is with the own sounds above.
+            if (entity.Boss is { KeepsEvents: true })
+            {
+                continue;
+            }
+
             if (fired.PlaysSound)
             {
                 // "We override sound requests so that we can play them locally on the owning player"
@@ -472,7 +478,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             // Into water: a splash and nothing else (`BulletWater`).
             if (bullet.WaterEntry is null && LandingOf(host, list, at, surfaces, bullet) is { } landing)
             {
-                Land(landing, bullet, at);
+                Land(OnMetal(host, list, (bullet.Struck ?? bullet.Solid?.Entity) is { } struck ? list.Get(struck) : null, landing), bullet, at);
             }
         }
 
@@ -533,9 +539,67 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
                 };
 
                 // The dispatch's number among every dispatch fired, as a server impact on the world draws by (`ShotImpact.Shot`).
-                _frame.AddRange(ImpactSounds.For(landing, ImpactSounds.SeedFor((-1 - index) * 32), at.Scripts));
+                _frame.AddRange(ImpactSounds.For(OnMetal(host, list, list.Get(impact.Entity), landing), ImpactSounds.SeedFor((-1 - index) * 32), at.Scripts));
             }
         }
+    }
+
+    private const string TankClass = "CTFTankBoss";
+    private const string RobotScript = "MVM_Robot.BulletImpact";
+    private const string GiantScript = "MVM_Giant.BulletImpact";
+    private const string TankScript = "MVM_Tank.BulletImpact";
+
+    /// <summary>What a bullet on a robot or a tank plays, for the level's precache.</summary>
+    public static IReadOnlyList<string> MetalScripts { get; } = [RobotScript, GiantScript, TankScript];
+
+    /// <summary>
+    /// What a landing on one of Mann vs. Machine's robots or on a tank sounds as instead of its surface (`ImpactCallback`, `tf_fx_impacts.cpp:55-131`,
+    /// B1338): "every other one of the mvm impacts are emitted from the world to allow for ~2 impacts playing at a time", which is three of four, and the
+    /// fourth its own, a giant's its own script.
+    /// </summary>
+    /// <remarks>*Interpolated:* a tank's is counted however far the camera is, where the engine counts those within 1024 units.</remarks>
+    /// <param name="host">The host.</param>
+    /// <param name="list">The client's entities, which keep both counts.</param>
+    /// <param name="struck">What it landed on, or null for the world.</param>
+    /// <param name="landing">The landing as any other's.</param>
+    /// <returns>The landing as it sounds.</returns>
+    private static BulletLanding OnMetal(DemoHost host, ClientEntityList list, ClientEntity? struck, BulletLanding landing)
+    {
+        if (struck is null || host.Frame?.Rules.MannVsMachine != true)
+        {
+            return landing;
+        }
+
+        // `nApparentTeam`: a robot disguised as a defender sounds as one.
+        if (host.PlayerOf(struck) is { } man)
+        {
+            if ((man.Conditions.Has(PlayerConditions.Disguised) ? man.DisguiseTeam : man.Team) != SceneTeams.Blu)
+            {
+                return landing;
+            }
+
+            bool own = list.RobotImpacts++ % 4 == 0;
+
+            return landing with
+            {
+                ImpactSound = own && man.IsMiniBoss ? GiantScript : RobotScript,
+                Source = own ? struck.Index : ExplosionSounds.FromWorld,
+                AtAnyDistance = true,
+                Ungrouped = true,
+            };
+        }
+
+        if (struck.ClassName != TankClass)
+        {
+            return landing;
+        }
+
+        return landing with
+        {
+            ImpactSound = TankScript,
+            Source = list.TankImpacts++ % 4 == 0 ? struck.Index : ExplosionSounds.FromWorld,
+            Ungrouped = true,
+        };
     }
 
     /// <summary>Whether the client's trace of a server's impact met the world: one of this frame's impacts is it. By index, as the list is the whole demo's.</summary>
@@ -600,7 +664,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         {
             _shotSounds.Start(bullet.Shot);
 
-            if (landing.ImpactSound is { } name && !_shotSounds.Allows(name, new Vector3(landing.At.X, landing.At.Y, landing.At.Z)))
+            if (!landing.Ungrouped && landing.ImpactSound is { } name && !_shotSounds.Allows(name, new Vector3(landing.At.X, landing.At.Y, landing.At.Z)))
             {
                 return;
             }
