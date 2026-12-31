@@ -82,6 +82,7 @@ public static class HudStates
             IdEntities = frame?.IdEntities ?? [],
             ScoreboardPlayers = frame?.ScoreboardPlayers ?? [],
             Score = host.LocalScore,
+            ArenaClassChanges = host.LocalArenaChanges,
             ServerName = host.ServerName,
             LevelName = host.LevelName,
 

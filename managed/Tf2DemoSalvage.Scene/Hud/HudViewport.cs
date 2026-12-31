@@ -211,6 +211,9 @@ public readonly record struct HudState(
     /// <summary>The local player's `m_Shared.IsShieldEquipped()` (B1309).</summary>
     public bool ShieldEquipped { get; init; }
 
+    /// <summary>The local player's `m_Shared.GetArenaNumChanges()`: how often he had another class dealt this round (B1309).</summary>
+    public int ArenaClassChanges { get; init; }
+
     /// <summary>`ClientEntityList().GetBaseEntity( index )`'s place; null for no such entity (B1309).</summary>
     public Func<int, HudEntityPlace?>? PlaceOf { get; init; }
 

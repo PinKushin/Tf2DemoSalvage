@@ -211,6 +211,9 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     public int LocalDesiredClass => TryLocal(out EntityState? local) ? local!.Integer(ClientReads.DesiredClassProperty) ?? 0 : 0;
 
+    /// <summary>The local player's `m_Shared.GetArenaNumChanges()` (tf_player_shared.cpp:373), 0 with none (B1309).</summary>
+    public int LocalArenaChanges => TryLocal(out EntityState? local) ? local!.Integer("DT_TFPlayerShared.m_nArenaNumChanges") ?? 0 : 0;
+
     /// <summary>The local player's `m_Shared.m_ScoreData`; nothing with none.</summary>
     public SceneLocalScore LocalScore => TryLocal(out EntityState? local) ? SceneLocalScore.Read(local!) : default;
 
