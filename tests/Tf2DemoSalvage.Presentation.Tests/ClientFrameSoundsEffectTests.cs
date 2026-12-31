@@ -46,6 +46,9 @@ public sealed class ClientFrameSoundsEffectTests
         Entry(ImpactSounds.WaterSplash, "splash.wav"),
         Entry(ImpactSounds.UnderWater, "muffled.wav"),
         Entry(DecapitationSounds.Name, "head.wav"),
+        Entry("MVM_Robot.BulletImpact", "metal1.wav"),
+        Entry("MVM_Giant.BulletImpact", "metal2.wav"),
+        Entry("MVM_Tank.BulletImpact", "metal3.wav"),
         Entry("WeaponMedigun.HealingWorld", "heal.wav"),
         Entry("WeaponMedigun.HealingDetachWorld", "detach.wav"),
     }.ToDictionary(static entry => entry.Name, StringComparer.OrdinalIgnoreCase);
@@ -244,6 +247,55 @@ public sealed class ClientFrameSoundsEffectTests
         DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldBeEmpty("the control: the trace met nothing");
         SceneSound sound = SoundsOf(host).Made.ShouldHaveSingleItem();
         (sound.WaveDraw!.Script, sound.OriginX, sound.OriginY, sound.OriginZ, sound.WaveDraw.Stream.Drawn).ShouldBe((FleshScript, 0f, 0f, 0f, 0));
+    }
+
+    private const int Rules = 9;
+
+    /// <summary>
+    /// A bullet on a robot is metal, three of four from the world and the fourth his own, a giant's his own script, and heard however far the camera is
+    /// (`tf_fx_impacts.cpp:55-131`, B1338). The control: the same man in another game.
+    /// </summary>
+    [TestCase(1, 1, "Giant@2 Robot@0 Robot@0 Robot@0 Giant@2")]
+    [TestCase(1, 0, "Robot@2 Robot@0 Robot@0 Robot@0 Robot@2")]
+    [TestCase(0, 1, "flesh@0 flesh@0 flesh@0 flesh@0 flesh@0")]
+    public void Frame_ServerImpactsOnABluMan_AreMetalInMannVsMachine(int machines, int giant, string expected)
+    {
+        Dictionary<string, PropertyValue> man = new(SyntheticEffects.Standing(300f, 0f, 0f, Blue), StringComparer.Ordinal)
+        {
+            ["m_bIsMiniBoss"] = PropertyValue.FromInt(giant),
+        };
+        using DemoHost host = Played(SyntheticEffects.Demo(
+            [
+                new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, Red)),
+                new(Scout, SyntheticEffects.PlayerClass, man),
+                new(Rules, SyntheticEffects.RulesClass, Values(("m_bPlayingMannVsMachine", PropertyValue.FromInt(machines)))),
+            ],
+            [string.Empty, "Impact"],
+            [],
+            [],
+            [.. Enumerable.Range(0, 5).Select(static shot => Impact(100 + shot, struck: Scout))]));
+
+        IReadOnlyList<SceneSound> made = SoundsOf(host).Made;
+        string.Join(' ', made.Select(static sound => $"{sound.WaveDraw!.Script.Replace("MVM_", string.Empty, StringComparison.Ordinal).Split('.')[0]}@{sound.EntityIndex}")).ShouldBe(expected);
+        made.ShouldAllBe(sound => sound.AudibleWithin == (expected.StartsWith("flesh", StringComparison.Ordinal) ? ImpactSounds.AudibleWithin : 0f));
+    }
+
+    /// <summary>A tank's is metal too, but silent from afar as any other's (`tf_fx_impacts.cpp:117-131`, B1338).</summary>
+    [Test]
+    public void Frame_ServerImpactsOnATank_AreMetalAndEveryFourthItsOwn()
+    {
+        using DemoHost host = Played(SyntheticEffects.Demo(
+            [
+                new(Struck, SyntheticEffects.TankClass, Values(("DT_BaseEntity.m_iTeamNum", PropertyValue.FromInt(Blue)))),
+                new(Rules, SyntheticEffects.RulesClass, Values(("m_bPlayingMannVsMachine", PropertyValue.FromInt(1)))),
+            ],
+            [string.Empty, "Impact"],
+            [],
+            [],
+            [.. Enumerable.Range(0, 5).Select(static shot => Impact(100 + shot))]));
+
+        SoundsOf(host).Made.Select(static sound => (sound.WaveDraw!.Script, sound.EntityIndex, sound.AudibleWithin))
+            .ShouldBe(new[] { Struck, 0, 0, 0, Struck }.Select(static source => ("MVM_Tank.BulletImpact", source, ImpactSounds.AudibleWithin)));
     }
 
     /// <remarks>`UTIL_ImpactTrace` is only for an entity off the shooter's team (`tf_player_shared.cpp:10510-10527`).</remarks>

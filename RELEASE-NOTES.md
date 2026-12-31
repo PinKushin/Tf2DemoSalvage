@@ -10,6 +10,7 @@
 - **The announcer warns that a point is being taken (B1337).** TF2 plays it itself, so no demo carries it, and no version had it. In a demo a player recorded it is for the other team's captures; in a SourceTV demo for both teams'.
 - **The announcer says "Overtime!" (B1334).** TF2 plays it itself, so no demo carries it, and no version had it.
 - **A body that turns to gold or to ice, or is shocked, is heard (B1338).** They looked right and were silent in every version. It follows TF2's source and was not compared.
+- **Bullets clang on Mann vs. Machine's robots and tanks (B1338).** They sounded as on a person in every version. It follows TF2's source and was not compared.
 - **Bonus points show over what earned them (B1335).** Beta.77 said so of a demo a player recorded, but they never came.
 - **Robot Destruction's score flashes as it changes, and its robots' pictures follow the robots (B1332).** It follows TF2's source and was not looked at: no demo at hand has it.
 - **The dead are dim on the scoreboard (B1326, B1329).** The small pictures for class and ping of a dead player were as bright as those of the living, and the white line under "Name" and "Score" was missing. Compared with TF2.

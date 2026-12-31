@@ -120,6 +120,9 @@ internal static class SyntheticEffects
     /// <summary>One of the two classes `IsCombatItem()` answers true for, by its name alone: its table is <see cref="SolidClass"/>'s.</summary>
     public const string CombatItemClass = "CTFReviveMarker";
 
+    /// <summary>Mann vs. Machine's tank, known by its name alone: its table is <see cref="SolidClass"/>'s.</summary>
+    public const string TankClass = "CTFTankBoss";
+
     /// <summary>A sniper rifle, by its class's name alone: its table is <see cref="WeaponClass"/>'s.</summary>
     public const string RifleClass = "CTFSniperRifle";
 
@@ -288,6 +291,7 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 17 + EffectTables.Length, ColorCorrectionFeed.ClassName, ColorCorrectionFeed.Table),
                 new ServerClass(players.ServerClasses.Count + 18 + EffectTables.Length, ClientVguiScreen.ClassName, "DT_VGuiScreen"),
                 new ServerClass(players.ServerClasses.Count + 19 + EffectTables.Length, WatchClass, "DT_TFScattergun"),
+                new ServerClass(players.ServerClasses.Count + 20 + EffectTables.Length, TankClass, "DT_ObjectDispenser"),
             ]);
     }
 

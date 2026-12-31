@@ -48636,9 +48636,8 @@ does not carry.
 
 ## B1338 — sounds TF2's client plays by itself which nothing of ours plays (2026-12-31) — OPEN
 
-*Counted* by listing every sound script named in the SDK's client code and asking which ours names. A demo carries none of them. **Done**: a body turned to gold or to ice, and a shocked one, `Saxxy.TurnGold`, `Icicle.TurnToIce` and `TFPlayer.MedicChargedDeath` (c_tf_player.cpp:732, :738, :938), in `DecapitationSounds`. The others a demo can call for, most wanted first:
+*Counted* by listing every sound script named in the SDK's client code and asking which ours names. A demo carries none of them. **Done**: a body turned to gold or to ice, and a shocked one, `Saxxy.TurnGold`, `Icicle.TurnToIce` and `TFPlayer.MedicChargedDeath` (c_tf_player.cpp:732, :738, :938), in `DecapitationSounds`; and a bullet on a robot, a giant or a tank, `MVM_Robot.BulletImpact`, `MVM_Giant.BulletImpact` and `MVM_Tank.BulletImpact` (tf_fx_impacts.cpp:97-131), in `ClientFrameSounds.OnMetal`. The others a demo can call for, most wanted first:
 
-- bullets on robots, giants and tanks: `MVM_Robot.BulletImpact`, `MVM_Giant.BulletImpact`, `MVM_Tank.BulletImpact` (tf_fx_impacts.cpp:97-126);
 - a call for a Medic as his own autocaller shows it: `Medic.AutoCallerAnnounce` (c_tf_player.cpp:8172), with the mark itself;
 - Halloween's bosses as they come, go and die (clientmode_tf.cpp:940-1302), the Horseless Headless Horsemann's steps, `Bombinomicon.Explode`, `Game.HappyBirthday`;
 - a vote's: `Vote.Created`, `Vote.Passed`, `Vote.Failed` (hud_vote.cpp), with the vote's panel;
