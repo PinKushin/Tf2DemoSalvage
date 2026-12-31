@@ -173,7 +173,9 @@ public sealed class ViewerPresenterTests
             loader.LoadDemo(WriteDemo("lasers", played: true)).Loaded.ShouldBeTrue();
             loader.ShowMoment(200d);
 
-            loader.Client.ShouldNotBeNull().Playback.Host.Entities.ShouldNotBeNull().LaserEnds.ShouldBe(SentryLaser.EndsOf);
+            ClientEntityList entities = loader.Client.ShouldNotBeNull().Playback.Host.Entities.ShouldNotBeNull();
+            entities.LaserEnds.ShouldBe(SentryLaser.EndsOf);
+            entities.ShotLines.ShouldBe(ClientShots.ShotLinesOf);
         }
     }
 

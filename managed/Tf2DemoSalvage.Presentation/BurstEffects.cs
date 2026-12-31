@@ -2093,8 +2093,8 @@ public sealed class BurstEffects
             bool shown = _playersNow.TryGetValue(entity, out Vector3 drawn);
             (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)? posed = _models.PosedHitboxes(run.Weapon);
 
-            // The local player's is on his view model (`tf_player_shared.cpp:7555-7557`), posed only while it is drawn —
-            // first person on him — and he is not: it stands at the view model's origin (`PATTACH_ABSORIGIN_FOLLOW`).
+            // The local player's is on his view model (`tf_player_shared.cpp:7555-7557`), posed only in the first person on
+            // him, when he himself is not: it stands at the view model's origin (`PATTACH_ABSORIGIN_FOLLOW`).
             ParticleControlPoint? viewModelAt = run.OnViewModel && posed is not null ? _models.AbsOrigin(run.Weapon) : null;
             shown = run.OnViewModel ? viewModelAt is not null : shown;
 
@@ -3072,10 +3072,11 @@ public sealed class BurstEffects
                 colors[0] = (colors[0].Point, ParticleControlPoint.Unoriented(new Vector3(eyes.X, eyes.Y, eyes.Z)));
             }
 
-            // `C_ObjectSentrygun::ClientThink` moves the end of the beam it holds (B1310).
-            if (dispatch.Laser is not null && stopped is null && asked.Colours is { } beam && _frame.Entities?.Get(dispatch.Entity)?.Sentry is { } sentry)
+            // `C_ObjectSentrygun::ClientThink` moves the end of the beam it holds, and a Short Circuit's follows who holds it (B1310).
+            if (dispatch.Laser is not null && stopped is null && asked.Colours is { } beam && _frame.Entities?.Get(dispatch.Entity) is { } shines &&
+                (shines.Sentry?.LaserEnd ?? shines.Held?.BeamEnd) is { } end)
             {
-                beam[0] = (beam[0].Point, ParticleControlPoint.Unoriented(sentry.LaserEnd));
+                beam[0] = (beam[0].Point, ParticleControlPoint.Unoriented(end));
             }
 
             AddParticleEffect(walk.Keys + index, dispatch, names, systems, stopped, asked);
@@ -3115,9 +3116,13 @@ public sealed class BurstEffects
     /// Where a view model's effect is while its owner's eyes are the view, by name on the weapon attached to the hands, else on
     /// the view model (<see cref="FlashPoint"/>); null otherwise.
     /// </summary>
+    /// <remarks>
+    /// There with the view model hidden too (B1270), but for a minigun's, which asks `ShouldDrawViewModel` as it starts
+    /// (`tf_weapon_minigun.cpp:1214`, `:1246`). *Interpolated*: here it is asked each frame, so a view model hidden in the middle of a burst takes it.
+    /// </remarks>
     private ParticleControlPoint? ViewModelPoint(ViewModelEffect held)
     {
-        if (!_frame.FirstPerson || !_frame.DrawViewmodel || _frame.Followed != held.Owner)
+        if (!_frame.FirstPerson || _frame.Followed != held.Owner || (!_frame.DrawViewmodel && held.WeaponClass is "CTFMinigun"))
         {
             return null;
         }

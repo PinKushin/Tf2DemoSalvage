@@ -19,9 +19,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 ///                                                                                                   (tf_weapon_rocketpack.cpp:105-131, :268-365)
 /// </code>
 /// *Interpolated*: the Manmelter's sound comes from the gun and not from who holds it, who is in the same place.
-/// *Not here*: what only the local player's prediction starts, the Loose Cannon's fuse, the Manmelter's pull and the Short Circuit's beam.
+/// What only the local player's prediction starts is in the other half.
 /// </remarks>
-public sealed class ClientHeldEffects
+public sealed partial class ClientHeldEffects
 {
     private const string Muzzle = "muzzle", Exhaust = "rocketpack_exhaust", Absorb = "drg_manmelter_vacuum_flames";
 
@@ -30,7 +30,7 @@ public sealed class ClientHeldEffects
 
     private readonly Kind _kind;
 
-    /// <summary>`m_pBurningArrowEffect` or `m_pChargedEffect`.</summary>
+    /// <summary>`m_pBurningArrowEffect`, `m_pChargedEffect`, `m_pCannonFuseSparkEffect` or `m_pParticleBeamEffect`.</summary>
     private readonly WeaponEffect _effect = new();
 
     /// <summary>`m_iChargeEffectBase`, or `m_nOldRevengeCrits`.</summary>
@@ -51,12 +51,15 @@ public sealed class ClientHeldEffects
         Cannon,
         Manmelter,
         RocketPack,
+        LooseCannon,
+        ShortCircuit,
     }
 
     /// <summary>The systems it makes, which a map loads whether or not the demo's table lists them.</summary>
     public static IReadOnlyList<string> Systems { get; } =
     [
         "flaming_arrow", "v_flaming_arrow", "tfc_sniper_charge_red", "tfc_sniper_charge_blue", "drg_cowmangler_muzzleflash_chargeup", Absorb, Exhaust,
+        Fuse, Smoke, Vacuum, Shock, ShockHit,
     ];
 
     /// <summary>One for a weapon of a class that has any, or null.</summary>
@@ -69,13 +72,16 @@ public sealed class ClientHeldEffects
         "CTFParticleCannon" => new ClientHeldEffects(Kind.Cannon),
         "CTFFlareGun_Revenge" => new ClientHeldEffects(Kind.Manmelter),
         "CTFRocketPack" => new ClientHeldEffects(Kind.RocketPack),
+        "CTFCannon" => new ClientHeldEffects(Kind.LooseCannon),
+        "CTFMechanicalArm" => new ClientHeldEffects(Kind.ShortCircuit),
         _ => null,
     };
 
     /// <summary>The class's `OnDataChanged`, after its base's.</summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="weapon">The weapon.</param>
-    internal void DataChanged(ClientEntityList list, ClientEntity weapon)
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    internal void DataChanged(ClientEntityList list, ClientEntity weapon, float curtime = 0f)
     {
         switch (_kind)
         {
@@ -95,8 +101,15 @@ public sealed class ClientHeldEffects
                 Absorbed(list, weapon);
                 break;
 
-            default:
+            case Kind.RocketPack:
                 Launch(list, weapon);
+                break;
+
+            case Kind.ShortCircuit:
+                Zap(list, weapon, curtime);
+                break;
+
+            default:
                 break;
         }
     }
@@ -120,6 +133,15 @@ public sealed class ClientHeldEffects
             weapon.Weapon.InitLaunchTime = _launch = 0f;
             StopTrails(list);
         }
+        else if (_kind == Kind.LooseCannon)
+        {
+            weapon.Weapon.DetonateTime = 0f;
+            LightFuse(list, weapon, lit: false);
+        }
+        else if (_kind == Kind.Manmelter)
+        {
+            Pull(list, weapon, on: false);
+        }
     }
 
     /// <summary>`UpdateOnRemove`, and the Classic's destructor.</summary>
@@ -127,15 +149,18 @@ public sealed class ClientHeldEffects
     /// <param name="weapon">The weapon.</param>
     internal void Removed(ClientEntityList list, ClientEntity weapon)
     {
-        if (_kind == Kind.Classic)
+        if (_kind is Kind.Classic or Kind.ShortCircuit)
         {
             _effect.Destroy(list, weapon);
+            _second.Destroy(list, weapon);
         }
         else
         {
             _effect.Stop(list, weapon);
+            _second.Stop(list, weapon);
         }
 
+        list.WeaponSounds.Destroy(ref _loop, ClientSoundPhase.Network);
         StopTrails(list);
     }
 
@@ -152,7 +177,8 @@ public sealed class ClientHeldEffects
     }
 
     /// <summary>`Holster` on the local player's client, of what it ends of these: the arrow's fire (`tf_weapon_compound_bow.cpp:370-384`), the Classic's
-    /// beam (`tf_weapon_sniperrifle.cpp:1981-1986`) and a Cow Mangler's charge (`tf_weapon_particle_cannon.cpp:97-122`).</summary>
+    /// beam (`tf_weapon_sniperrifle.cpp:1981-1986`), a Cow Mangler's charge (`tf_weapon_particle_cannon.cpp:97-122`), a Manmelter's pull
+    /// (`tf_weapon_flaregun.cpp:425`) and a Loose Cannon's fuse (`tf_weapon_grenadelauncher.cpp:136`).</summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="weapon">The weapon put away.</param>
     /// <remarks>`SetArrowAlight` does nothing while the bow shoots (`:645-651`), when `LaunchGrenade` has put it out already.</remarks>
@@ -163,6 +189,8 @@ public sealed class ClientHeldEffects
 
         weapon.ArrowAlight = false;
         weapon.ChargeBegan = 0f;
+        Pull(list, weapon, on: false);
+        LightFuse(list, weapon, lit: false);
 
         if (_kind == Kind.Classic)
         {

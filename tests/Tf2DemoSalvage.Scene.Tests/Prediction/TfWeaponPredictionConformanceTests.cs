@@ -2411,7 +2411,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         SyringeUberChargeAmmo,
         RevolverLastShotCrits,
         CrossbowMilkBolt,
-        FlareGunCharging,
         GasPasserThrow,
         CaberSmack,
         SandmanBall,
@@ -2420,8 +2419,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         EnergyNoDrain,
         FlameBallAirblast,
         FlameBallShot,
-        ManmelterCharging,
-        ManmelterVacuum,
         LunchboxDrop,
         RocketPackTransition,
         RocketPackWaiting,
@@ -2460,7 +2457,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.SyringeUberChargeAmmo)]
     [TestCase(Refusal.RevolverLastShotCrits)]
     [TestCase(Refusal.CrossbowMilkBolt)]
-    [TestCase(Refusal.FlareGunCharging)]
     [TestCase(Refusal.GasPasserThrow)]
     [TestCase(Refusal.CaberSmack)]
     [TestCase(Refusal.SandmanBall)]
@@ -2469,8 +2465,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.EnergyNoDrain)]
     [TestCase(Refusal.FlameBallAirblast)]
     [TestCase(Refusal.FlameBallShot)]
-    [TestCase(Refusal.ManmelterCharging)]
-    [TestCase(Refusal.ManmelterVacuum)]
     [TestCase(Refusal.LunchboxDrop)]
     [TestCase(Refusal.RocketPackTransition)]
     [TestCase(Refusal.RocketPackWaiting)]
@@ -2501,14 +2495,12 @@ public sealed partial class TfWeaponPredictionConformanceTests
                     Refusal.SyringeUberChargeAmmo => "CTFSyringeGun",
                     Refusal.RevolverLastShotCrits => "CTFRevolver",
                     Refusal.CrossbowMilkBolt => "CTFCrossbow",
-                    Refusal.FlareGunCharging => "CTFFlareGun",
                     Refusal.GasPasserThrow => "CTFJarGas",
                     Refusal.CaberSmack => "CTFStickBomb",
                     Refusal.SandmanBall => "CTFBat_Wood",
                     Refusal.BannerHorn => "CTFBuffItem",
                     Refusal.EnergyShot or Refusal.EnergyNoDrain => "CTFRaygun",
                     Refusal.FlameBallAirblast or Refusal.FlameBallShot => "CTFWeaponFlameBall",
-                    Refusal.ManmelterCharging or Refusal.ManmelterVacuum => "CTFFlareGun_Revenge",
                     Refusal.LunchboxDrop => "CTFLunchBox",
                     >= Refusal.RocketPackTransition and <= Refusal.RocketPackPress => "CTFRocketPack",
                     _ => "CTFShotgun_Soldier",
@@ -2534,14 +2526,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         {
             // A Thermal Thruster out of transition and due its idle, so an unrefused frame would send it.
             weapon.Weapon = weapon.Weapon with { Clip1 = -1, ToggleEndTime = -1f };
-            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
-        }
-
-        if (refusal is Refusal.ManmelterCharging or Refusal.ManmelterVacuum)
-        {
-            // A pyro's Manmelter, fully charged so the energy rules let it through, and due its idle.
-            player.PlayerClass = 7;
-            weapon.Weapon = weapon.Weapon with { Energy = 20f };
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
@@ -2741,13 +2725,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 buttons = InAttack | InAttack2;
                 hooks = OwnAttribute(player, "fires_milk_bolt", 10f);
                 break;
-            case Refusal.FlareGunCharging:
-                // A lit `m_flChargeBeginTime`, received and not predicted (`tf_weapon_flaregun.cpp:28-35`), stops the attack
-                // and its frame stops the charge (`:115-142`, `:248-276`). The primary is held, so an unrefused frame would
-                // move the fire duration.
-                buttons = InAttack;
-                weapon.ChargeBegan = 5f;
-                break;
             case Refusal.GasPasserThrow:
                 // `CTFJarGas::CanAttack` asks for a full secondary item charge meter (`tf_weapon_jar_gas.cpp:278-290`),
                 // which the prediction does not hold. The primary is held, so an unrefused frame would throw.
@@ -2790,15 +2767,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
             case Refusal.FlameBallAirblast:
                 // The secondary airblasts at full pressure, and the pressure, `m_flItemChargeMeter`, is not held here
                 // (`tf_weapon_dragons_fury.cpp:196-234`).
-                buttons = InAttack2;
-                break;
-            case Refusal.ManmelterCharging:
-                // A lit vacuum, `m_flChargeBeginTime`, received and not predicted: the frame runs `ChargePostFrame`'s
-                // extinguish trace or stops the charge.
-                weapon.ChargeBegan = 5f;
-                break;
-            case Refusal.ManmelterVacuum:
-                // The secondary lights the vacuum, `StartCharge`.
                 buttons = InAttack2;
                 break;
             case Refusal.LunchboxDrop:

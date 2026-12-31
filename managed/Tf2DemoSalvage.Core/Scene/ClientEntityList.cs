@@ -702,7 +702,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
 
             entity.Flamethrower?.DataChanged(this, entity);
-            entity.Held?.DataChanged(this, entity);
+            entity.Held?.DataChanged(this, entity, curtime);
             entity.FlameManager?.DataChanged(this, entity);
 
             if (entity.IsMinigun)
@@ -1239,6 +1239,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         FlameWorld? world = null;
         Func<ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>? lasers = null;
+        Func<int, System.Numerics.Vector3, System.Numerics.Vector3, (System.Numerics.Vector3 End, bool Player)>? shots = null;
         SentryShields.Think(curtime);
 
         foreach (ClientEntity entity in _entities.Values)
@@ -1285,6 +1286,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 sentry.Think(this, entity, frameTime, resolve ?? (static _ => null), lasers ??= LaserEnds?.Invoke(host));
             }
 
+            if (entity.Held is { Zaps: true } zaps)
+            {
+                zaps.Think(this, entity, shots ??= ShotLines?.Invoke(host));
+            }
+
             // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:170-179`, `:223-229`).
             entity.FlameManager?.Think(this, entity, curtime, world ??= new FlameWorld(flames));
 
@@ -1321,6 +1327,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// at or null. Asked at most once a frame, with the first such sentry. Null for no map, and for a sentry with no such muzzle.
     /// </summary>
     public Func<DemoHost?, Func<ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>?>? LaserEnds { get; init; }
+
+    /// <summary>
+    /// On a host, `UTIL_TraceLine( …, MASK_SHOT &amp; ~CONTENTS_HITBOX, player )` (`tf_weapon_mechanical_arm.cpp:392`, B1310): a player it passes over, its
+    /// start and its end, to where it stopped and whether that was on a player. Null for no map.
+    /// </summary>
+    public Func<DemoHost?, Func<int, System.Numerics.Vector3, System.Numerics.Vector3, (System.Numerics.Vector3 End, bool Player)>?>? ShotLines { get; init; }
 
     /// <summary>
     /// `C_BaseAnimating::GetAttachment( number, matrix )` (`c_baseanimating.cpp:2148-2158`) of an entity on a host: the attachment's

@@ -86,6 +86,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<FlameTrace>k__BackingField",
         "<AttachmentToWorld>k__BackingField",
         "<LaserEnds>k__BackingField",
+        "<ShotLines>k__BackingField",
         "<SentryShields>k__BackingField", // client entities, which go with the level (B1310)
         "<ItemTauntCamera>k__BackingField",
         "<CameraTrace>k__BackingField",

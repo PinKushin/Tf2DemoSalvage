@@ -375,6 +375,34 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         };
     }
 
+    /// <summary>`UTIL_TraceLine( …, MASK_SHOT &amp; ~CONTENTS_HITBOX, player, … )` against the frame as the host left it (<see cref="ClientEntityList.ShotLines"/>).</summary>
+    /// <param name="host">The host; null for none.</param>
+    /// <returns>The line, or null before a map.</returns>
+    public static Func<int, Vector3, Vector3, (Vector3 End, bool Player)>? ShotLinesOf(DemoHost? host) =>
+        host is null ? null : DemoMoments.ShotsOf(host)?.ShotLines(host);
+
+    private Func<int, Vector3, Vector3, (Vector3 End, bool Player)>? ShotLines(DemoHost host)
+    {
+        if (world() is not { } at)
+        {
+            return null;
+        }
+
+        IReadOnlyList<SolidBrush> doors = DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing;
+        Stand stand = StandOf(host);
+
+        return (player, from, to) =>
+        {
+            MeleeHit? hit = BoxesOf(
+                at, doors, TargetsOf(stand, player), BulletSolids.Of(stand.Solids, player, spared: null), MaskShot & ~Hitbox)(from, to, Vector3.Zero);
+
+            return (hit?.End ?? to, hit?.Player is not null);
+        };
+    }
+
+    /// <summary>`CONTENTS_HITBOX`.</summary>
+    private const int Hitbox = 0x40000000;
+
     /// <summary>
     /// `UTIL_TraceLine( …, MASK_SOLID, CTraceFilterIgnoreTeammatesAndTeamObjects( player, COLLISION_GROUP_NONE, team ) )` against the frame as the host
     /// left it (`tf_player_shared.cpp:14540-14560`, B1310): past everything of the team, anyone who is disguised as one of it, and anyone cloaked.
@@ -509,10 +537,11 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// (engine.dll `ClipRayToCollideable`, `0x18018f510`). From, to and half a box's size to what was met, or null.
     /// </summary>
     private static Func<Vector3, Vector3, Vector3, MeleeHit?> BoxesOf(
-        ShotWorld at, IReadOnlyList<SolidBrush> doors, List<BulletTarget> targets, IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids) =>
+        ShotWorld at, IReadOnlyList<SolidBrush> doors, List<BulletTarget> targets, IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids,
+        int mask = BspLeafTree.MaskSolid) =>
         (from, to, extents) =>
         {
-            BspTrace hit = at.Level.Trace(Tuple(from), Tuple(to), Tuple(extents), BspLeafTree.MaskSolid, doors);
+            BspTrace hit = at.Level.Trace(Tuple(from), Tuple(to), Tuple(extents), mask, doors);
             SolidStrike? solid = BulletSolids.First(
                 solids, from, to, hit.Fraction, static (_, _, _) => null, (prop, start, end) => Against(at, prop, start, end, extents), extents);
             float best = solid?.Fraction ?? hit.Fraction;

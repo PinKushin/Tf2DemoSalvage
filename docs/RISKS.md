@@ -48515,18 +48515,31 @@ Pomson, the Manmelter and the Cow Mangler, plain and charged. The first three sh
 charged, and the Manmelter's flames begin within a tick of TF2's, by when the picture changes, and look the same; so does the Cow Mangler's glow just before its
 charged shot, its first moments not looked at; the arrow's fire and the Classic's beam stand in the same place in the same color.
 *A wrong turn*: I had the arrow ask the weapon's model for a "muzzle", which in the holder's eyes is the arms alone, so it never burned there;
-`CEconEntity::LookupAttachment` asks the bow (`econ_entity.cpp:1967-1973`), and TF2's film showed the fire. *Not beside TF2*: any of it on another player, or BLU's; the Thermal Thruster's trails, which neither shows in his own eyes. *Not settled*: the comet a
-Manmelter shoots has a shorter tail here than in TF2, for its first ten ticks at least.
+`CEconEntity::LookupAttachment` asks the bow (`econ_entity.cpp:1967-1973`), and TF2's film showed the fire. *Not beside TF2*: any of it on another player, or BLU's; the Thermal Thruster's trails, which neither shows in his own eyes.
+
+**Built, what the local player's own prediction starts** (`ClientHeldEffects.Predicted`, branch `fix/b1310-predicted`): the Loose Cannon's fuse and smoke while he
+holds the shot (`tf_weapon_grenadelauncher.cpp:202-214`, `:549-593`); the Manmelter's pull, with its hum, while he holds attack2, during which it does not
+shoot (`tf_weapon_flaregun.cpp:122-123`, `:248-266`, `:332-385`, `:494-516`), where the prediction stopped short before; the Short Circuit's beam to where a
+line of 256 from his eyes ends, its spark on a player, and the fizzle of its orb (`tf_weapon_mechanical_arm.cpp:295-299`, `:310-427`). Each is the recorder's
+own and nobody else's, as in TF2: no other player's buttons reach a client.
+*Measured* beside TF2 on the same recording, in first person, RED: all three begin and end within two ticks of TF2's and look alike; the beam's
+arc is random by its definition (`bulge control` 0), so it differs. *Not beside TF2*: the spark on a player, whom the recording has not in reach, and BLU's colors.
+*Settled in review*: with each shot of the Short Circuit TF2 throws white sparks that fall from the muzzle, which were missing here. They are `dxhr_sniper_fizzle`, four
+of them under gravity, which its shock makes as well as its orb (`tf_weapon_mechanical_arm.cpp:478-482`), with the sound of the shot (`:484`); ours made neither for the shock, and put
+the orb's, and a refused no-scope's, on the world's gun, which the recorder's own eyes do not see.
+*Interpolated*: the line is traced in the frame's think, not in the `OnDataChanged` just before it.
+*Settled*: the Manmelter's comet had a shorter tail here than in TF2 only on my film. `host_framerate 66.6667` makes a frame a hair shorter than a tick, so every
+frame was drawn a hair before the next tick: the shot's second place was then already the third's, and the tail began one tick too far on. At 66.66 it starts where
+TF2's does and the tail is as long. What differs is that TF2's fades in over its first two frames: B1271.
 
 From a list of every quoted name in the client's and shared sources of `source-sdk-2013` that a shipped `.pcf` defines, less those our sources name (B1308
 made the commonest). Each is *read* as to where it is made and not further:
 - a medic's panel of callers and his automatic ones (`tf_hud_mediccallers.cpp`, `tf_weapon_medigun.cpp:2497-2560`);
 - the bubble over one who waits for a taunt partner (`speech_taunt_*`, `c_tf_player.cpp:8230-8262`), over a fallen player to be revived in Mann vs. Machine
   (`speech_revivecall`, `tf_revive.cpp`), a duel's and a birthday's marks (`:5455-5503`);
-- weapons in hand, what the local player's own prediction starts: the Loose Cannon's fuse and smoke (`tf_weapon_grenadelauncher.cpp:568-593`), the
-  Manmelter's pull and its hum (`tf_weapon_flaregun.cpp:332-385`), the Short Circuit's beam (`tf_weapon_mechanical_arm.cpp:340-427`). The Hot Hand is off
-  the list: its fire stands in a comment in TF2's own source (`tf_weapon_slap.cpp:255-352`), the Cow Mangler's idle was there already (B1073), and the Machina
-has no charge to show: `tfc_sniper_charge_*`, which I had listed as its, is the Classic's alone (`tf_weapon_sniperrifle.cpp:45-46`, `:2047-2064`);
+- weapons in hand are done, both kinds above. Off the list: the Hot Hand, whose fire stands in a comment in TF2's own source (`tf_weapon_slap.cpp:255-352`), the
+  Cow Mangler's idle, there already (B1073), and the Machina, which has no charge to show: `tfc_sniper_charge_*`, which I had listed as its, is the Classic's alone
+  (`tf_weapon_sniperrifle.cpp:45-46`, `:2047-2064`);
 - what a dropped weapon drains with (`drain_effect`), Pass Time's beam, a robot engineer's teleporter nest;
 - Halloween's: gifts, souls, spells, and the three bosses.
 
@@ -48543,14 +48556,26 @@ for each class of weapon that reads its mode. *Seen* on the Manmelter alone; the
 
 **What was done**: `VisionEntity.BottleActive`, which `VisionStep.ReapplyProvision` asks after the owner's own.
 
-## B1270 — with the view model switched off, what hangs on it is not drawn either (2026-12-30) — OPEN
+## B1270 — with the view model switched off, what hangs on it is not drawn either (2026-12-30) — FIXED (branch `fix/b1310-predicted`)
 
 *Found* in the first film for B1310, whose recorder has `r_drawviewmodel 0`: TF2 draws the Classic's beam all the same. *Read*: a muzzle flash, a minigun's
 effects, the brass a view model throws out and the spellbook's glow ask `ShouldDrawViewModel` as they are made (`tf_weaponbase.cpp:3121`, `:4952`,
 `tf_weapon_minigun.cpp:1214`, `:1246`, `tf_weapon_spellbook.cpp:718`); every other effect is made on the view model whether or not it is drawn, and shows unless its own
 definition puts it in the view model's pass. The Classic's beam is one of the weapon's own and not of the view model (`tf_weapon_sniperrifle.cpp:2053`), but the
-weapon hands on the attachments of the model in his hands (`econ_entity.cpp:1967-1985`), put where the world's field of view shows them (`:903-907`), so it is the same case. `BurstEffects.ViewModelPoint` answers nothing with it
-off. It needs the view model posed though it is not drawn.
+weapon hands on the attachments of the model in his hands (`econ_entity.cpp:1967-1985`), put where the world's field of view shows them (`:903-907`), so it is the same case.
+
+**What was done**: `BurstEffects.ViewModelPoint` answers with the view model off too, but for a minigun's; it was posed all along. Brass has its own rule (`ClientShells.KeepOnly`). A zoomed
+Sniper's is off too. *Looked at*: the Classic's beam stands in the same place with the rifle shown and hidden. *Not beside TF2* with it hidden, but for the film
+that found it.
+
+## B1271 — a particle that is to fade with how much of it is seen is drawn full (2026-12-30) — OPEN, gated parts merge (D278)
+
+*Found* beside TF2 in the film for B1310: a Manmelter's comet is not there on its first frame, dim on its second and full by its fourth, where ours is full at once.
+*Read*: `manmelter_projectile_trail`'s renderer names a "Visibility Proxy Input Control Point Number" with a radius of 8; the engine asks
+`GetPixelVisibility` for how much of a sphere that big at that point is seen (`particles.h:300`, `CParticleVisibilityInputs`, `:158`) and scales what it draws. That
+answer comes a frame late and moves by a fade time (`c_pixel_visibility.h:15`, 0.0625 s), so a new effect fades in, and one behind a wall fades out.
+*Measured* (`particle-functions`): 108 shipped systems name point 0, among them the Cow Mangler's and the Pomson's impacts, the high five's borders and the
+muzzle glows of the Isotope unusuals. It was known since finding 58 and written only in a comment. `PixelVisibility` has the engine's query already, for glows (B521).
 
 ## B1319 — the scoreboard's rows have no pictures (2026-12-30) — FIXED (branch `fix/b1319-scoreboard-pictures`)
 
