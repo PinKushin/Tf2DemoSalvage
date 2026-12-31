@@ -312,9 +312,11 @@ public sealed class HudStatesTests
                 new SyntheticPlayer.GestureSnapshot(101, 0f, 0) { RecorderSlot = 0, WeaponItem = weapon }),
             101);
         ClientEntityList entities = host.Entities.ShouldNotBeNull();
-        (entities.BuilderMenus, entities.DisguiseMenuTeam) = (BuilderMenus.Build, SceneTeams.Blu);
+        (entities.BuilderMenus, entities.DisguiseMenuTeam, entities.MedicCallers) = (BuilderMenus.Build, SceneTeams.Blu, [new MedicCaller(3, 5f)]);
 
         (HudStates.For(host).BuilderMenus, HudStates.For(host).DisguiseMenuTeam).ShouldBe((menus, SceneTeams.Blu));
+        HudStates.For(host).MedicCallers.ShouldBe([new MedicCaller(3, 5f)]);
+        HudStates.For(null).MedicCallers.ShouldBeEmpty();
     }
 
     /// <summary>

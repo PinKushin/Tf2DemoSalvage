@@ -8,9 +8,11 @@
 - **Watching someone in first person shows his weapon's crosshair (B1339).** It was three sides of a small square whatever he held. As before it follows your own `crosshair` settings. Compared with TF2 for a Soldier's rocket launcher.
 - **What the game tells you is heard at your ears (B1341).** The sounds of a domination, a revenge, a nemesis and a kill streak, and Mann vs. Machine's and arena's announcer, came from the middle of the map and were too quiet to hear in most places. No version had them right. Compared with TF2 for the announcer's warning of a capture, which is as loud in both now; the others were not compared one by one.
 - **The announcer warns that a point is being taken (B1337).** TF2 plays it itself, so no demo carries it, and no version had it. In a demo a player recorded it is for the other team's captures; in a SourceTV demo for both teams'.
+- **A Medic sees who calls for him from behind (B1342).** In a demo a Medic recorded, a sign round the middle of the screen with an arrow to whoever calls out of his sight, or over him through a wall, for five seconds or until he is healed. No version had it. It follows TF2's source and was not compared.
 - **The announcer says "Overtime!" (B1334).** TF2 plays it itself, so no demo carries it, and no version had it.
 - **A body that turns to gold or to ice, or is shocked, is heard (B1338).** They looked right and were silent in every version. It follows TF2's source and was not compared.
 - **Bullets clang on Mann vs. Machine's robots and tanks (B1338).** They sounded as on a person in every version. It follows TF2's source and was not compared.
+- **Halloween's bosses are announced (B1338).** The sound as the Horsemann, Monoculus or Merasmus comes, dies or leaves, and in the chat who stunned or defeated Monoculus and how long a boss still stays. No version had it. It follows TF2's source and was not compared.
 - **Bonus points show over what earned them (B1335).** Beta.77 said so of a demo a player recorded, but they never came.
 - **Robot Destruction's score flashes as it changes, and its robots' pictures follow the robots (B1332).** It follows TF2's source and was not looked at: no demo at hand has it.
 - **The dead are dim on the scoreboard (B1326, B1329).** The small pictures for class and ping of a dead player were as bright as those of the living, and the white line under "Name" and "Score" was missing. Compared with TF2.
@@ -1622,7 +1624,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   effects TF2's client makes by itself that are still missing: the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
 - **The HUD (beta.77), open:**
-  what is still missing: in a player's own recording the list of his weapons as he switches; in a custom HUD the display of the keys held (B901); and, seen in few demos, a medic's list of callers, a duel and training (B1309, B1310).
+  what is still missing: in a player's own recording the list of his weapons as he switches; in a custom HUD the display of the keys held (B901); and, seen in few demos, a Medic's automatic callers, those who wait to be revived and a duel (B1309, B1310, B1338).
 - **Effects, hats and corpses (beta.72), open:**
   a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);

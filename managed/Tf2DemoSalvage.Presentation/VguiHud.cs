@@ -90,6 +90,7 @@ public sealed class VguiHud
         HealthAccount = new TfHealthAccountPanel(Viewport);
         DamageAccount = new TfDamageAccountPanel(Viewport);
         DamageIndicator = new TfHudDamageIndicator(Viewport);
+        MedicCallers = new TfMedicCallers(Viewport);
         DemomanPipes = new TfHudDemomanPipes(Viewport);
         EngineerBuildings = new TfHudEngineerBuildings(Viewport);
         SpyBuildings = new TfHudSpyBuildings(Viewport);
@@ -160,6 +161,9 @@ public sealed class VguiHud
 
     /// <summary>`CHudDemomanPipes` (B1309).</summary>
     public TfHudDemomanPipes DemomanPipes { get; }
+
+    /// <summary>The recording Medic's signs for those who call for him out of his sight (B1342).</summary>
+    public TfMedicCallers MedicCallers { get; }
 
     /// <summary>`CHudBuildingStatusContainer_Engineer` (B1309).</summary>
     public TfHudEngineerBuildings EngineerBuildings { get; }
@@ -727,6 +731,7 @@ public sealed class VguiHud
         // heard yet. The frame's own ConVars are put back after each.
         TellTimersOfRules(state, reset);
         SayCaptureWarnings(state, reset);
+        MedicCallers.Update(state.MedicCallers);
 
         foreach (HudGameEvent fired in events ?? [])
         {

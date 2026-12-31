@@ -24,11 +24,12 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// player_buyback, player_used_powerup_bottle                    unfiltered, each with a sound
 /// teamplay_broadcast_audio   the sound, to its team, to who watches one of it, or to everyone (255)
 /// player_death               the last of a team, in Mann vs. Machine and in matchmaking: the announcer
+/// pumpkin_lord_*, eyeball_boss_*, merasmus_*                    each its sound, and of the last two who stunned or killed it and when it goes, in its color
 /// arena_match_maxstreak      "Team %s1 reached %s2 wins! …"     unfiltered; `CHudArenaNotification`'s (tf_hud_arena_notification.cpp:118)
 /// </code>
 /// `player_changename` is TF's to refuse: "server sends a colorized text string for this" (`:673`).
 /// An older client said who left only while his entity was there still, "most of the time" not (`clientmode_shared.cpp:1039-1044`); this always does.
-/// *Not built*: a broadcast's `additional_flags`, which no server of the SDK sets; the bosses' lines and notices of Halloween, a duel's, `localplayer_changeclass`' own `.cfg`, the filter of training, and what a
+/// *Not built*: a broadcast's `additional_flags`, which no server of the SDK sets; the notices of a boss (`NotificationQueue_Add`, which TF2 shows in no demo), a duel's, `localplayer_changeclass`' own `.cfg`, the filter of training, and what a
 /// broadcast's `player` does to its pitch (`ClientAdjustVOPitch`: Pyroland's glasses, a voice spell).
 /// </remarks>
 public sealed partial class TfHudChat
@@ -47,15 +48,41 @@ public sealed partial class TfHudChat
 
     private const string Broadcast = "teamplay_broadcast_audio", Died = "player_death";
 
+    private const string HorsemannCame = "pumpkin_lord_summoned", HorsemannDied = "pumpkin_lord_killed", EyeStunned = "eyeball_boss_stunned",
+        EyeKiller = "eyeball_boss_killer", EyeLeaves = "eyeball_boss_escape_imminent", MerasmusLeaves = "merasmus_escape_warning";
+
+    /// <summary>`HALLOWEEN_SCENARIO_DOOMSDAY`, whose Horsemann is no boss of the map's (`tf/clientmode_tf.cpp:935`, `:952`).</summary>
+    private const int ScenarioDoomsday = 5;
+
+    /// <summary>`colorEyeballBossText` and `colorMerasmusText` (`tf/clientmode_tf.cpp:110-111`).</summary>
+    private static readonly (byte, byte, byte, byte) MonoculusColor = (134, 80, 172, 255), MerasmusColor = (112, 176, 74, 255);
+
+    /// <summary>What a Halloween boss is heard with as he comes, dies or goes (`tf/clientmode_tf.cpp:933-1303`, B1338); `merasmus_killed` has none.</summary>
+    private static readonly Dictionary<string, string> BossSounds = new(StringComparer.Ordinal)
+    {
+        [HorsemannCame] = "Halloween.HeadlessBossSpawn",
+        [HorsemannDied] = "Halloween.HeadlessBossDeath",
+        ["eyeball_boss_summoned"] = "Halloween.MonoculusBossSpawn",
+        ["eyeball_boss_killed"] = "Halloween.MonoculusBossDeath",
+        ["eyeball_boss_escaped"] = "Halloween.EyeballBossEscaped",
+        ["merasmus_summoned"] = "Halloween.MerasmusBossSpawn",
+        ["merasmus_escaped"] = "Halloween.EyeballBossEscaped",
+    };
+
     /// <summary>`TF_DEATH_FEIGN_DEATH` (`tf_shareddefs.h`): a dead ringer's.</summary>
     private const int FeignDeath = 0x20;
 
     /// <summary>The events that write a line.</summary>
     private static readonly HashSet<string> Printing =
-        new([SourceTvChat, Joined, JoinedThen, Left, ChangedTeam, CvarChanged, Achieved, Found, BoughtBack, UsedBottle, MaxStreak, ReadyState], StringComparer.Ordinal);
+        new(
+            [
+                SourceTvChat, Joined, JoinedThen, Left, ChangedTeam, CvarChanged, Achieved, Found, BoughtBack, UsedBottle, MaxStreak, ReadyState,
+                EyeStunned, EyeKiller, EyeLeaves, MerasmusLeaves,
+            ],
+            StringComparer.Ordinal);
 
     /// <summary>The event `Init` listens for (`hltv_chat`), and those of the client's mode that are written or heard here.</summary>
-    public static IReadOnlySet<string> ListensFor { get; } = new HashSet<string>([.. Printing, Broadcast, Died], StringComparer.Ordinal);
+    public static IReadOnlySet<string> ListensFor { get; } = new HashSet<string>([.. Printing, Broadcast, Died, .. BossSounds.Keys], StringComparer.Ordinal);
 
     /// <summary>`g_pszItemFoundMethodStrings` (`econ_item_constants.cpp:425-459`); null has no line.</summary>
     private static readonly string?[] FoundMethods =
@@ -172,8 +199,49 @@ public sealed partial class TfHudChat
                 PlayToRecorder(wiped, state);
                 break;
 
+            case HorsemannCame or HorsemannDied when state.Rules.HalloweenScenario == ScenarioDoomsday:
+                break;
+
+            case { } boss when BossSounds.TryGetValue(boss, out string? announced):
+                PlayToRecorder(announced, state);
+                break;
+
+            case EyeStunned:
+                BossLine(MonoculusColor, "Eyeball_Boss", "Stun", fired.GetInt("player_entindex"), fired, state);
+                break;
+
+            case EyeKiller:
+                BossLine(MonoculusColor, "Eyeball_Boss", "Killers", fired.GetInt("player_entindex"), fired, state);
+                break;
+
+            // Merasmus has Monoculus's own two sounds (`tf/clientmode_tf.cpp:1268-1270`).
+            case EyeLeaves or MerasmusLeaves:
+                int seconds = fired.GetInt("time_remaining");
+                PlayToRecorder(seconds <= 10 ? "Halloween.EyeballBossEscapeImminent" : "Halloween.EyeballBossEscapeSoon", state);
+                bool eye = fired.Name == EyeLeaves;
+                BossLine(
+                    eye ? MonoculusColor : MerasmusColor, eye ? "Eyeball_Boss" : "Merasmus",
+                    string.Create(CultureInfo.InvariantCulture, $"Escaping_In_{seconds}"), 0, fired, state);
+                break;
+
             default:
                 break;
+        }
+    }
+
+    /// <summary>`SetCustomColor`, and `PrintTextToChatPlayer` or `PrintTextToChat` of the line for the boss's level (`tf/clientmode_tf.cpp:1009-1138`, `:1273-1295`).</summary>
+    private void BossLine((byte, byte, byte, byte) color, string boss, string said, int player, SceneGameEvent fired, HudState state)
+    {
+        int level = fired.GetInt("level");
+        _custom = color;
+
+        if (Find($"#TF_Halloween_{boss}_{(level > 1 ? "LevelUp_" : string.Empty)}{said}") is { Length: > 0 } format)
+        {
+            Dictionary<string, string> values = new(StringComparer.Ordinal)
+            {
+                ["player"] = NameOf(player, state), ["level"] = level.ToString(CultureInfo.InvariantCulture),
+            };
+            ChatPrintf(player, ChatFilterNone, VguiLocalize.ConstructString(format, values), state);
         }
     }
 
