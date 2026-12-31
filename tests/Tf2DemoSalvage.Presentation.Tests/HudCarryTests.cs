@@ -366,6 +366,32 @@ public sealed class HudCarryTests
     }
 
     /// <summary>
+    /// A notice that stands for twenty seconds is carried likewise (B1309): told at 300, it is up at 1500, eighteen seconds on, and gone at 1700; and before it
+    /// was told there is none.
+    /// </summary>
+    [Test]
+    public void Notice_AHostLandedByASeek_IsTheOnePlayingThereHasUp()
+    {
+        using DemoPlayback sought = Playback(PovDemo(
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 300, new NetTickMessage(300, 0, 0), new UserMessage(26, SceneUserMessage.HudNotify, 16, Body: new byte[] { 25, 0 })),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900)));
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
+
+        (Landed(1700), Landed(1500), Landed(200)).ShouldBe((false, true, false));
+
+        bool Landed(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            host.BeginFrame(640, 480);
+            hud.Frame(new HudState(true, true, 0, 100, true, 100, 150, sought.Host.CurTime, 2, LocalIndex: 1), reset: true);
+            host.BeginFrame(640, 480);
+            hud.Frame(new HudState(true, true, 0, 100, true, 100, 150, sought.Host.CurTime, 2, LocalIndex: 1));
+            return hud.Notifications.Visible;
+        }
+    }
+
+    /// <summary>
     /// Arena's panel is carried likewise (B1309): a HUD landed at 700, six seconds after the round, has it up with its sides changed and without a sound, one
     /// at 1840 has none; and a HUD that plays on hears what arena's own message and event say.
     /// </summary>
@@ -406,8 +432,16 @@ public sealed class HudCarryTests
         Play([opened with { Name = "teamplay_round_start" }, opened with { Name = TfHudArenaNotification.RoundStarts }], []);
         hud.ArenaWinPanel.Visible.ShouldBeFalse();
         said.ShouldBe(["Ambient.Siren"]);
+        Play([], [new SceneUserMessage(900, 20, new byte[] { 4, 0 }) { Name = SceneUserMessage.HudNotify }]);
+        hud.Notifications.Visible.ShouldBeTrue();
+        hud.Notifications.Reset();
+        Play([], []);
+        hud.Notifications.Visible.ShouldBeFalse();
+        Play([], [new SceneUserMessage(900, 21, new byte[] { (byte)'a', 0, 0, 2 }) { Name = SceneUserMessage.HudNotifyCustom }]);
+        hud.Notifications.Visible.ShouldBeTrue();
         Play([opened], [new SceneUserMessage(900, 60, new byte[] { 1, 1 }) { Name = SceneUserMessage.HudArenaNotify }]);
         (hud.ArenaWinPanel.Visible, hud.ArenaNotification.Visible).ShouldBe((true, true));
+        hud.Notifications.Visible.ShouldBeFalse("it is of \"mid\", which the panel hides");
 
         bool Landed(int tick)
         {

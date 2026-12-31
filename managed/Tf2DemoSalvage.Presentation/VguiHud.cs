@@ -88,6 +88,7 @@ public sealed class VguiHud
         ArenaPlayerCount = new TfHudArenaPlayerCount(Viewport);
         ArenaNotification = new TfHudArenaNotification(Viewport);
         ArenaClassLayout = new TfHudArenaClassLayout(Viewport);
+        Notifications = new TfHudNotificationPanel(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
@@ -155,6 +156,9 @@ public sealed class VguiHud
     /// <summary>`CHudArenaPlayerCount` (B1309).</summary>
     public TfHudArenaPlayerCount ArenaPlayerCount { get; }
 
+    /// <summary>`CHudNotificationPanel` (B1309).</summary>
+    public TfHudNotificationPanel Notifications { get; }
+
     /// <summary>`CHudArenaClassLayout` (B1309).</summary>
     public TfHudArenaClassLayout ArenaClassLayout { get; }
 
@@ -198,6 +202,7 @@ public sealed class VguiHud
             .. TfHudPlayerClass.ListensFor, .. TfItemEffectMeterManager.ListensFor, .. TfHudPasstimeBallStatus.ListensFor,
             .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
             .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts,
+            .. TfHudCrosshair.ListensFor, .. TfHudFlagObjectives.ListensFor, .. TfHudRobotDestruction.ListensFor,
         ],
         StringComparer.Ordinal);
 
@@ -561,6 +566,7 @@ public sealed class VguiHud
             WinPanel.Restore(carry?.WinPanel is { } opened ? HudEventFeed.ResolveFrame([opened], string.Empty)[0] : null, state);
             ArenaWinPanel.Restore(carry?.ArenaWinPanel is { } arena ? HudEventFeed.ResolveFrame([arena], string.Empty)[0] : null, state);
             ArenaNotification.Reset();
+            Notifications.Restore(carry?.Notice, state);
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
             {
@@ -765,6 +771,10 @@ public sealed class VguiHud
             else if (message.Name == Core.Scene.SceneUserMessage.HudArenaNotify)
             {
                 ArenaNotification.HandleUserMessage(message, heard);
+            }
+            else if (message.Name is Core.Scene.SceneUserMessage.HudNotify or Core.Scene.SceneUserMessage.HudNotifyCustom)
+            {
+                Notifications.HandleUserMessage(message, heard);
             }
             else if (message.Name is not null and not Core.Scene.SceneUserMessage.VoiceSubtitle)
             {

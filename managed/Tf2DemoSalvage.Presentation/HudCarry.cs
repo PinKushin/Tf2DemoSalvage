@@ -82,6 +82,9 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     /// <summary>The same of arena's (<see cref="TfArenaWinPanel"/>, B1309).</summary>
     public SceneGameEvent? ArenaWinPanel { get; private set; }
 
+    /// <summary>The last notice the server sent the recorder, and when: one stands for 20 seconds, longer than the HUD's reach (<see cref="TfHudNotificationPanel"/>, B1309).</summary>
+    public (SceneUserMessage Message, float At)? Notice { get; private set; }
+
     /// <summary>
     /// What Mann vs. Machine's status holds of what it heard (B1235): a wave's summary stands for 16 seconds, longer than the HUD's reach, and the server's
     /// last message as long as the server lasts. *Interpolated*: stepped each tick, where the panel steps ten times a second and neither steps nor hears of spies in the freeze cam.
@@ -223,6 +226,11 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
             if (TfHudChat.Prints(messages[at]))
             {
                 Keep(_chatMessages, messages[at]);
+            }
+
+            if (messages[at].Name is SceneUserMessage.HudNotify or SceneUserMessage.HudNotifyCustom)
+            {
+                Notice = (messages[at], state.CurTime);
             }
 
             mannVsMachine.Hear(messages[at], state.Wave, state.CurTime);
