@@ -150,6 +150,11 @@ public sealed class MannVsMachineTallyConformanceTests
     public void HudMessageOf_ALostWave_IsKeptByItsName() =>
         ClientReads.HudMessageOf(Of(SceneUserMessage.MvmWaveFailed), 7).ShouldNotBeNull().Name.ShouldBe("MVMWaveFailed");
 
+    /// <summary>What the server tells the recorder in the middle of his screen is kept by its name (tf_usermessages.cpp:50-51, B1309).</summary>
+    [TestCase("HudNotify")]
+    [TestCase("HudNotifyCustom")]
+    public void HudMessageOf_ANotice_IsKeptByItsName(string name) => ClientReads.HudMessageOf(Of(name), 7).ShouldNotBeNull().Name.ShouldBe(name);
+
     /// <summary>Before the server's stats are there, no message counts (`if ( !g_pMVMStats ) return`).</summary>
     [Test]
     public void Hear_WithNoStats_IsNothing()

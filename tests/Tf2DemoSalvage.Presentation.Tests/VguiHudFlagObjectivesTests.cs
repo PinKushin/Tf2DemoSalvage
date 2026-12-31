@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -29,6 +30,24 @@ public sealed class VguiHudFlagObjectivesTests
         Frame(host, hud, carrying, [FlagStatusUpdate(userId: 101)]);
 
         (withoutEvent, hud.ObjectiveStatus.FlagPanel.CarryingFlag).ShouldBe((false, true));
+    }
+
+    /// <summary>
+    /// Every event a panel listens for is one the feed hands the HUD: `flagstatus_update` was not, so in no demo did a carrier see his briefcase, while the
+    /// test above, which hands the event over itself, was green (B1325).
+    /// </summary>
+    [Test]
+    public void ListensFor_OfEveryPanelOfTheHud_IsHandedOver()
+    {
+        (string Panel, IReadOnlySet<string> Events)[] listeners =
+        [
+            .. typeof(TfHudFlagObjectives).Assembly.GetTypes()
+                .Select(static type => (type.Name, Events: type.GetProperty("ListensFor")?.GetValue(null) as IReadOnlySet<string>))
+                .Where(static each => each.Events is not null).Select(static each => (each.Name, each.Events!)),
+        ];
+
+        listeners.Length.ShouldBeGreaterThan(12, "the control: they are found");
+        listeners.SelectMany(static each => each.Events.Where(static name => !VguiHud.ListensFor.Contains(name)).Select(name => $"{each.Panel}: {name}")).ShouldBeEmpty();
     }
 
     private static HudGameEvent FlagStatusUpdate(int userId)

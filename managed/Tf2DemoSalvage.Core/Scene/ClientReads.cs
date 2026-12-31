@@ -466,7 +466,7 @@ internal static partial class ClientReads
         {
             Name: SceneUserMessage.PlayerPickupWeapon or SceneUserMessage.MvmAnnouncement or SceneUserMessage.MvmVictory or
                 SceneUserMessage.MvmWaveFailed or SceneUserMessage.MvmServerKickTimeUpdate or SceneUserMessage.VoiceSubtitle or
-                SceneUserMessage.HudArenaNotify
+                SceneUserMessage.HudArenaNotify or SceneUserMessage.HudNotify or SceneUserMessage.HudNotifyCustom
         } named => new SceneUserMessage(tick, named.UserMessageType, named.Body) { Name = named.Name },
         _ => null,
     };

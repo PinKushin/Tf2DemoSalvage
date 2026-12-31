@@ -9,6 +9,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 
 | Feature | Decision | Test |
 |---|---|---|
+| How a ghost or a kart is steered is told each time a demo tells it, so a demo plays alike each time (TF2 tells one watcher three times in all) | B1309 | `HandleUserMessage_HowToSteerAFourthTime_IsToldAgain` |
 | Arena's panel after a round shows (in TF2 it is lost as the window takes its size, until `hud_reloadscheme`) | B1309 | `ArenaWinPanel_AHostLandedByASeek_IsTheOnePlayingThereHasUp` |
 | The payload cart has its outline in a demo older than TF2's outlines (TF2 shows none there) | B1292 | `Into_AWatcher_AsksTheMapOnlyWithoutTheProperty` |
 | `mat_colorcorrection` is heard in the next frame (TF2 hears it at the next map load) | B1253 | `DrawScene_WithAColorTable_IsColoredWhileTheSettingIsOn` |

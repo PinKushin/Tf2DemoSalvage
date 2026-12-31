@@ -519,6 +519,7 @@ public static class EngineConVars
         new("tf_hud_target_id_disable_floating_health", "0", Replicated: false, Cheat: false), // tf/tf_hud_target_id.cpp:72
         new("tf_hud_target_id_alpha", "100", Replicated: false, Cheat: false),                 // tf/tf_hud_target_id.cpp:73
         new("tf_hud_target_id_offset", "0", Replicated: false, Cheat: false),                  // tf/tf_hud_target_id.cpp:74
+        new("tf_hud_notification_duration", "3.0", Replicated: false, Cheat: false),           // tf/tf_hud_notification_panel.cpp:29
         new("tf_spec_xray_disable", "0", Replicated: false, Cheat: false),                     // tf/tf_hud_spectator_extras.cpp:25
         new("tf_enable_glows_after_respawn", "1", Replicated: false, Cheat: false),            // tf/tf_hud_spectator_extras.cpp:26
         new("tf_spec_xray", "1", Replicated: true, Cheat: false),                              // shared/tf/tf_gamerules.cpp:747

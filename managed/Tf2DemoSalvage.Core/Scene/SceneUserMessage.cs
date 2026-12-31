@@ -45,6 +45,12 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
     /// <summary>`HudArenaNotify`: a player and a `TF_ARENA_NOTIFICATION_*`, a byte each (tf_hud_arena_notification.cpp:272), B1309.</summary>
     public const string HudArenaNotify = "HudArenaNotify";
 
+    /// <summary>`HudNotify`: a `HudNotification_t` and whether it shows in the small HUD too, a byte each (tf_gamerules.cpp:18661), B1309.</summary>
+    public const string HudNotify = "HudNotify";
+
+    /// <summary>`HudNotifyCustom`: a map's text, an icon's name and a team's number (tf_gamerules.cpp:18675), B1309.</summary>
+    public const string HudNotifyCustom = "HudNotifyCustom";
+
     /// <summary>What a `Damage` says; null for any other.</summary>
     public SceneDamage? Damage { get; init; }
 
