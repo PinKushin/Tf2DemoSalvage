@@ -531,7 +531,7 @@ public sealed class VguiHud
             ResetHud(state);
         }
 
-        bool wordsCarried = false;
+        HudMessageSlots? carriedWords = null;
 
         if (reset)
         {
@@ -600,7 +600,7 @@ public sealed class VguiHud
             ArenaNotification.Reset();
             Notifications.Restore(carry?.Notice, state);
             Message.Slots.Take(carry?.Words);
-            wordsCarried = carry is not null;
+            carriedWords = carry?.Words;
             Chat.CenterPrint?.Invoke(null, 0f);
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
@@ -829,16 +829,14 @@ public sealed class VguiHud
             }
             else if (message.Name == Core.Scene.SceneUserMessage.ResetHud)
             {
-                // `CHud::MsgFunc_ResetHUD` (hud_msg.cpp:24). On a seek's frame the carry stands past it, and the seek has reset the rest.
-                if (!wordsCarried)
-                {
-                    ResetHud(heard);
-                }
+                // `CHud::MsgFunc_ResetHUD` (hud_msg.cpp:24). On a seek's frame the carry's words are those said after it.
+                ResetHud(heard);
+                Message.Slots.Take(carriedWords);
             }
             else if (message.Name == Core.Scene.SceneUserMessage.HudMsg)
             {
                 // The carry stands on this tick, so it has heard this tick's.
-                if (!wordsCarried)
+                if (carriedWords is null)
                 {
                     Message.HandleUserMessage(message, heard);
                 }

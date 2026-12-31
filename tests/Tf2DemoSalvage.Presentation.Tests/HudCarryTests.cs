@@ -526,6 +526,20 @@ public sealed class HudCarryTests
         Frame(reset);
         hud.Message.Slots.Any.ShouldBeFalse();
 
+        // A landing on its very tick resets what that tick's earlier messages began.
+        sought.AdvanceTo(600, jumped: true).ShouldBeTrue();
+        SceneUserMessage hurt = new(600, 20, default) { Name = SceneUserMessage.DamageName, Damage = new SceneDamage(50, new System.Numerics.Vector3(9f, 0f, 0f), 10f) };
+        hud.CarryBefore = () => Carry(sought);
+        (Hurt(hurt), Hurt(hurt, reset)).ShouldBe((true, false));
+
+        bool Hurt(params SceneUserMessage[] told)
+        {
+            host.BeginFrame(640, 480);
+            HudState state = new(true, true, 0, 100, true, 100, 150, 10f, 2, LocalIndex: 1);
+            hud.Frame(state, reset: true, userMessages: told);
+            return hud.DamageIndicator.ShouldDraw(state);
+        }
+
         (bool, bool) Up(int tick)
         {
             sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
