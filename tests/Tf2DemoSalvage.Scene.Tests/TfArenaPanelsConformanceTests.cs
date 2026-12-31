@@ -320,6 +320,100 @@ public sealed class TfArenaPanelsConformanceTests
         _said.ShouldBe(heard ? ["Ambient.Siren"] : []);
     }
 
+    /// <summary>
+    /// Before a round the classes of his team stand in a row in the middle, his own first with a ground of its own, and the names over players go up out of
+    /// the way (tf_hud_arena_class_layout.cpp:130-262, tf_hud_target_id.cpp:688).
+    /// </summary>
+    [Test]
+    public void OnTick_BeforeARound_ShowsTheClassesOfHisTeam()
+    {
+        (TfHudArenaClassLayout panel, HudViewport viewport, TfMainTargetId names, HudState state) = ClassLayout();
+        int place = names.Y;
+        Seen(state).ShouldBe("scout_red 252, medic_red 297, heavy_red 342");
+        (panel.FindChildByName("background")!.X, panel.FindChildByName("background")!.Wide).ShouldBe((242, 155));
+        (panel.FindChildByName("localPlayerBG")!.Visible, panel.FindChildByName("localPlayerBG")!.X, panel.FindChildByName("changeLabel")!.Visible).ShouldBe((true, 252, false));
+        (panel.Visible, names.Y).ShouldBe((true, place - 120));
+
+        Seen(state with { ScoreboardPlayers = [new SceneScoreboardPlayer(1) { Connected = true, Team = Red, PlayerClass = 1 }] }).ShouldBe("scout_red 297");
+        panel.FindChildByName("localPlayerBG")!.Visible.ShouldBeFalse("alone he needs none");
+
+        // Fourteen of the other team, he the last: twelve stand there, himself first.
+        Seen(state with { Team = Blu, LocalIndex = 14, Teams = [new SceneTeam(Blu) { Players = [.. Enumerable.Range(1, 14)] }], ScoreboardPlayers =
+            [.. Enumerable.Range(1, 14).Select(static slot => new SceneScoreboardPlayer(slot) { Connected = true, Team = Blu, PlayerClass = slot == 14 ? 8 : 2 })] })
+            .ShouldBe(string.Join(", ", Enumerable.Range(0, 12).Select(static at => $"{(at == 0 ? "spy" : "sniper")}_blu {50 + (at * 45)}")));
+
+        // At 1440 wide the margins are 22.5 each and the sum is cut once (cdll_util.h:53).
+        viewport.Wide = 1440;
+        Seen(state).ShouldStartWith("scout_red 252");
+        panel.FindChildByName("background")!.Wide.ShouldBe(180);
+
+        // The names hear of it as the HUD's own think hides it, not at the panel's next tick.
+        viewport.Think(state with { RoundState = Stalemate });
+        names.Visible = true;
+        VguiLayout.SolveTraverse(viewport, viewport.Context!);
+        (panel.Visible, names.Y).ShouldBe((false, place));
+
+        string Seen(HudState now)
+        {
+            viewport.SetState(now);
+            panel.OnTick();
+            VguiLayout.SolveTraverse(viewport, viewport.Context!);
+            return string.Join(", ", Enumerable.Range(0, 12).Select(at => (TfImagePanel)panel.FindChildByName($"classImage{at}")!).Where(static image => image.Visible)
+                .Select(static image => $"{image.ImageName?.Replace("class_sel_sm_", string.Empty, System.StringComparison.Ordinal)} {image.X}"));
+        }
+    }
+
+    /// <summary>It shows to a living player of a team of two or more before a round of arena, and to one alone where the server deals out the classes (:270-300).</summary>
+    [TestCase(Preround, 4, Red, true, 1, 2, "0", true)]
+    [TestCase(Stalemate, 4, Red, true, 1, 2, "0", false)]
+    [TestCase(Preround, 1, Red, true, 1, 2, "0", false)]
+    [TestCase(Preround, 4, 1, true, 1, 2, "0", false)]
+    [TestCase(Preround, 4, Red, false, 1, 2, "0", false)]
+    [TestCase(Preround, 4, Red, true, 0, 2, "0", false)]
+    [TestCase(Preround, 4, Red, true, 1, 1, "0", false)]
+    [TestCase(Preround, 4, Red, true, 1, 1, "1", true)]
+    public void ShouldDraw_TheClassesOfHisTeam_AreForOneWhoWaits(int round, int gameType, int team, bool alive, int playerClass, int players, string deals, bool draws)
+    {
+        (TfHudArenaClassLayout panel, _, _, _) = ClassLayout();
+        panel.ShouldDraw(Arena(("tf_arena_force_class", deals)) with
+        {
+            RoundState = round, Rules = SceneGameRules.Unsent with { GameType = gameType }, Team = team, Alive = alive, PlayerClass = playerClass,
+            Teams = [new SceneTeam(1) { Players = [8, 9] }, new SceneTeam(Red) { Players = [.. Enumerable.Range(1, players)] }],
+        }).ShouldBe(draws);
+    }
+
+    /// <summary>That F4 deals him another is said while he has a change left, and only where the server deals (:247-262).</summary>
+    [TestCase("1", 0, true)]
+    [TestCase("1", 1, false)]
+    [TestCase("0", 0, false)]
+    public void OnTick_WhereTheServerDealsTheClasses_SaysHeMayChange(string deals, int changes, bool says)
+    {
+        (TfHudArenaClassLayout panel, HudViewport viewport, _, HudState state) = ClassLayout();
+        viewport.SetState(state with { ConVars = TestConVars.Of(("tf_arena_force_class", deals)), ArenaClassChanges = changes });
+        panel.OnTick();
+        VguiLayout.SolveTraverse(viewport, viewport.Context!);
+        (panel.FindChildByName("changeLabel")!.Visible, panel.FindChildByName("changeLabelShadow")!.Visible).ShouldBe((says, says));
+    }
+
+    private (TfHudArenaClassLayout Panel, HudViewport Viewport, TfMainTargetId Names, HudState State) ClassLayout()
+    {
+        HudViewport viewport = Viewport();
+        TfMainTargetId names = new(viewport);
+        TfHudArenaClassLayout panel = new(viewport) { Wide = 640, Tall = 240 };
+        VguiLayout.SolveTraverse(viewport, viewport.Context!, forceApplySchemeSettings: true);
+
+        return (panel, viewport, names, Arena() with
+        {
+            RoundState = Preround, Team = Red, PlayerClass = 1, Teams = [new SceneTeam(Red) { Players = [1, 2, 4, 5] }],
+            ScoreboardPlayers =
+            [
+                Slot(2, Red, 5), Slot(3, Blu, 4), Slot(1, Red, 1), Slot(4, Red, 0), Slot(5, Red, 6),
+            ],
+        });
+
+        static SceneScoreboardPlayer Slot(int slot, int team, int playerClass) => new(slot) { Connected = true, Team = team, PlayerClass = playerClass };
+    }
+
     private static void At(TfArenaWinPanel panel, HudState state, float now)
     {
         HudViewport.Of(panel)!.SetState(state with { CurTime = now });
@@ -373,7 +467,10 @@ public sealed class TfArenaPanelsConformanceTests
             ["resource/UI/HudArenaWinPanel.res"] = Block("ArenaWinPanelScores", "EditablePanel", scores) + Block("WinPanelBG", "ImagePanel") +
                 Block("ArenaWinPanelWinnersPanel", "EditablePanel", rows) + Block("ArenaWinPanelLosersPanel", "EditablePanel", rows),
             ["resource/UI/HudArenaPlayerCount.res"] = Block("blueteam", "EditablePanel") + Block("redteam", "EditablePanel"),
-            ["resource/UI/HudArenaNotification.res"] = Block("BalanceLabel", "Label"),
+            ["resource/UI/HudArenaClassLayout.res"] = Block("background", "CTFImagePanel") + Block("localPlayerBG", "CTFImagePanel") + Block("changeLabel", "CExLabel") +
+                Block("changeLabelShadow", "CExLabel") +
+                string.Concat(Enumerable.Range(0, 12).Select(static at => Block($"classImage{at}", "CTFImagePanel").Replace("\"100\"", "\"45\"", System.StringComparison.Ordinal))),
+            ["resource/UI/HudArenaNotification.res"] =Block("BalanceLabel", "Label"),
         };
         KeyValuesTree scheme = KeyValuesTree.Load(Encoding.UTF8.GetBytes("Scheme { Colors { } Borders { } Fonts { } }"), "scheme.res", static _ => null);
         VguiScheme colors = VguiScheme.Load(scheme);

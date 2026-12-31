@@ -465,6 +465,8 @@ public static class EngineConVars
         new("tf_arena_preround_time", "10", Replicated: true, Cheat: false, Min: 5f, Max: 15f),
         new("tf_arena_max_streak", "3", Replicated: true, Cheat: false),
         new("tf_arena_use_queue", "1", Replicated: true, Cheat: false),
+        new("tf_arena_force_class", "0", Replicated: true, Cheat: true), // tf_gamerules.cpp:870
+        new("tf_arena_change_limit", "1", Replicated: true, Cheat: true), // tf_gamerules.cpp:871
         new("mp_bonusroundtime", "15", Replicated: true, Cheat: false, Min: 5f, Max: 15f),
 
         // src/game/shared/tf/tf_gamerules.cpp:782-783, which C_TFTeam::UpdateTeamName shows in a tournament.

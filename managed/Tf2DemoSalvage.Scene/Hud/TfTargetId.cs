@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// (:719) fills the labels. `PerformLayout` (:599) sizes to the labels, plus the health panel when it is drawn inside.
 /// `IsValidIDTarget` makes, shows and deletes the floating health icon (<see cref="TfFloatingHealthIcon"/>).
 /// **Not modelled here:** `m_bIsCoaching`; Steam avatars — `tf_hud_target_id_show_avatars` 2 asks the Steam friends list, which a
-/// recording does not carry; the arena class-layout offset; and `IsHealthBarVisible`'s MvM regeneration case. The moveable
+/// recording does not carry; and `IsHealthBarVisible`'s MvM regeneration case. The moveable
 /// sub-panel's pick-up prompt, including <see cref="CanPickupBuilding"/> in full, IS modelled.
 /// </remarks>
 public abstract class TfTargetId : VguiEditablePanel, IHudElement
@@ -84,6 +84,20 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
     private VguiLabel? _moveableKeyLabel;
     private protected (byte, byte, byte, byte) _labelColorDefault = (255, 255, 255, 255);
     private protected int _originalY;
+
+    /// <summary>`m_bArenaPanelVisible`.</summary>
+    private bool _classLayoutShown;
+
+    /// <summary>`nOffset` (:688, :1301): "move the targetID up a bit so it won't overlap the panel".</summary>
+    private protected int ClassLayoutOffset => _classLayoutShown ? YRes(120) : 0;
+
+    /// <summary>`FireGameEvent` of `show_class_layout` (:185-203), which arena's class layout sends as it comes and goes, and only where it can show.</summary>
+    /// <param name="shown">Whether it shows.</param>
+    public void ShowClassLayout(bool shown)
+    {
+        _classLayoutShown = shown;
+        InvalidateLayout();
+    }
     private protected int _lastEntIndex;
     private protected float _lastChangeTime;
     private float _targetRetainFov;
@@ -295,7 +309,7 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
     private protected virtual bool DrawHealthIcon(HudState state) => state.Building(TargetIndex) is not null || DisableFloatingHealth;
 
     /// <inheritdoc/>
-    /// <remarks>`CTargetID::PerformLayout` (:599), `UseVR` off and no arena panel.</remarks>
+    /// <remarks>`CTargetID::PerformLayout` (:599), `UseVR` off.</remarks>
     protected override void PerformLayout()
     {
         base.PerformLayout();
@@ -365,7 +379,7 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
         }
 
         Wide = width;
-        (X, Y) = ((int)((_screenWide - width) * 0.5), _originalY + YRes(YOffset));
+        (X, Y) = ((int)((_screenWide - width) * 0.5), _originalY - ClassLayoutOffset + YRes(YOffset));
     }
 
     /// <summary>`CTargetID::IsValidIDTarget` (:340), with no retain field of view to test against — as `ShouldDraw` calls it.</summary>
@@ -1427,7 +1441,7 @@ public sealed class TfSpectatorTargetId : TfTargetId
                 _killStreakIcon.X = XRes(10) + TargetHealth.Wide;
             }
 
-            (X, Y) = ((int)((_screenWide - width) * 0.5), _originalY);
+            (X, Y) = ((int)((_screenWide - width) * 0.5), _originalY - ClassLayoutOffset);
         }
 
         foreach (VguiPanel? background in (ReadOnlySpan<VguiPanel?>)[_specBlue, _specRed])

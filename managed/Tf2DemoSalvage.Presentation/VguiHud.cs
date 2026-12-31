@@ -87,6 +87,7 @@ public sealed class VguiHud
         DisguiseStatus = new TfDisguiseStatus(Viewport);
         ArenaPlayerCount = new TfHudArenaPlayerCount(Viewport);
         ArenaNotification = new TfHudArenaNotification(Viewport);
+        ArenaClassLayout = new TfHudArenaClassLayout(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
@@ -153,6 +154,9 @@ public sealed class VguiHud
 
     /// <summary>`CHudArenaPlayerCount` (B1309).</summary>
     public TfHudArenaPlayerCount ArenaPlayerCount { get; }
+
+    /// <summary>`CHudArenaClassLayout` (B1309).</summary>
+    public TfHudArenaClassLayout ArenaClassLayout { get; }
 
     /// <summary>`CHudArenaNotification` (B1309).</summary>
     public TfHudArenaNotification ArenaNotification { get; }

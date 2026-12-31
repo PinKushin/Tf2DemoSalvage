@@ -284,7 +284,7 @@ public sealed class HudStatesTests
     {
         HudState state = HudStates.For(Hosted.At(SyntheticPlayer.DemoOfASticky(pipebombs, playerClass, shield), 100));
 
-        (state.Pipebombs, state.ShieldEquipped).ShouldBe((counted, shield));
+        (state.Pipebombs, state.ShieldEquipped, state.ArenaClassChanges).ShouldBe((counted, shield, 3));
     }
 
     /// <summary>The charge meters ask the weapon in the recorder's hand as the client holds it, and none where there is no host (B1309).</summary>

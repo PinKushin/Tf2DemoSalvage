@@ -246,8 +246,8 @@ public class VguiPanel
     private VguiPanel? FindSiblingByName(string name) =>
         Parent?._children.Find(sibling => string.Equals(sibling.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>`IsVisible`.</summary>
-    public bool Visible { get; set; } = true;
+    /// <summary>`IsVisible`, and `SetVisible`, which is virtual (Panel.h).</summary>
+    public virtual bool Visible { get; set; } = true;
 
     /// <summary>`IsEnabled`.</summary>
     public bool Enabled { get; set; } = true;
