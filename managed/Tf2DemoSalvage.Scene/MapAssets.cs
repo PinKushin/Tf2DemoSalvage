@@ -3806,8 +3806,7 @@ public sealed class MapAssets
         {
             return warping with
             {
-                // Written unless $nowritez (refract_dx9_helper.cpp:119).
-                Depth = warps.WritesDepth ? SpriteDepth.TestAndWrite : SpriteDepth.TestNoWrite,
+                Depth = warps.Depth,
                 Shader = vmt?.Shader,
             };
         }

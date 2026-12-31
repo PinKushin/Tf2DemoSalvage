@@ -477,10 +477,9 @@ public sealed class EntityTrails
 
             own.Clear();
             own.AddRange(_corners);
-            // The shader's own depth state: written unless $nowritez (refract_dx9_helper.cpp:119).
             _output.Batches.Add(new ParticleBatch(
                 own,
-                sprite.Material with { Depth = refract.WritesDepth ? SpriteDepth.TestAndWrite : SpriteDepth.TestNoWrite },
+                sprite.Material with { Depth = refract.Depth },
                 placement,
                 drawnIn));
 

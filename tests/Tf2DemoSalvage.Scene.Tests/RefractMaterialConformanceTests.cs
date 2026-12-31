@@ -78,10 +78,11 @@ public sealed class RefractMaterialConformanceTests
     /// **The shader WRITES depth unless told not to**, translucent or not: <c>EnableDepthWrites( bWriteZ )</c> with
     /// <c>bWriteZ = $nowritez == 0</c> (`refract_dx9_helper.cpp:97`, `:119`).
     /// </remarks>
-    [TestCase("", true)]
-    [TestCase("\"$nowritez\" \"1\"", false)]
-    public void Read_NoWriteZ_DecidesWhetherDepthIsWritten(string line, bool writes) =>
-        Read("\"$normalmap\" \"x\"\n" + line, null).ShouldNotBeNull().WritesDepth.ShouldBe(writes);
+    [TestCase("", SpriteDepth.TestAndWrite)]
+    [TestCase("\"$nowritez\" \"1\"", SpriteDepth.TestNoWrite)]
+    [TestCase("\"$ignorez\" \"1\"", SpriteDepth.Off, Description = "B1344")]
+    public void Read_NoWriteZ_DecidesWhetherDepthIsWritten(string line, SpriteDepth depth) =>
+        Read("\"$normalmap\" \"x\"\n" + line, null).ShouldNotBeNull().Depth.ShouldBe(depth);
 
     /// <remarks>
     /// **Pixel fog applies unless <c>$nofog</c>**: the dynamic <c>PIXELFOGTYPE</c> combo is

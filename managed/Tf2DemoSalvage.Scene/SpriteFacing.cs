@@ -54,6 +54,12 @@ public readonly record struct SpriteFacing(int Type, bool Card, Vector3 Forward,
         return new SpriteFacing(type, card, point.Forward, point.Right);
     }
 
+    /// <summary>Whether <see cref="Axes"/> lays a card in the view's plane: `ORIENTATION == 0` with no yaw, which alone turns it out of it.</summary>
+    /// <param name="yaw">The particle's yaw.</param>
+    /// <param name="eye">The eye, or null for a caller with none.</param>
+    /// <returns>Whether it does.</returns>
+    public bool FacesView(float yaw, Vector3? eye) => (Type == 0 || eye is null) && !(Card && yaw != 0f);
+
     /// <summary>The two directions a particle's card is laid along before its rotation turns it, or null where it is not drawn.</summary>
     /// <param name="at">The particle.</param>
     /// <param name="yaw">Its yaw.</param>

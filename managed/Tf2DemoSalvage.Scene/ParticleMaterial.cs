@@ -205,9 +205,15 @@ public readonly record struct ParticleMaterial(
     {
         ParticleMaterial built = Stating(vmt, sheet, sequences, blend);
 
-        return vmt is not null && vmt.Shader.Equals(EngineSprite.SpriteShader, System.StringComparison.OrdinalIgnoreCase)
-            ? built.AsSprite(vmt)
-            : built;
+        if (vmt is null)
+        {
+            return built;
+        }
+
+        built = vmt.Shader.Equals(EngineSprite.SpriteShader, System.StringComparison.OrdinalIgnoreCase) ? built.AsSprite(vmt) : built;
+
+        // `MATERIAL_VAR_IGNOREZ` turns the test off before any shader's own state, and none of them turns it on again (B1344).
+        return vmt.IgnoresZ ? built with { Depth = SpriteDepth.Off } : built;
     }
 
     /// <summary>

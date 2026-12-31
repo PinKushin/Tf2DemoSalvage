@@ -12,6 +12,9 @@
 - **The announcer says "Overtime!" (B1334).** TF2 plays it itself, so no demo carries it, and no version had it.
 - **A body that turns to gold or to ice, or is shocked, is heard (B1338).** They looked right and were silent in every version. It follows TF2's source and was not compared.
 - **Bullets clang on Mann vs. Machine's robots and tanks (B1338).** They sounded as on a person in every version. It follows TF2's source and was not compared.
+- **Halloween's bosses look as in TF2 (B1343).** Monoculus turns to whom he looks at and has his glow, the Horseless Headless Horsemann has burning eyes, his purple fire and heavy steps, and Merasmus his green light. No version had them. Compared with TF2 on recordings made for it.
+- **A light over a warp of the air has no pieces missing (B1346).** Where an effect bends the picture behind it, a blast or a boss who vanishes, the glow at the same place could flicker with jagged holes, in every version. Compared with TF2.
+- **Effects that TF2 shows through walls are whole (B1344).** The high five's bubble, a teleporter's glow and some glows of energy weapons were cut off by whatever stood before them, in every version. It follows TF2's materials and was not compared.
 - **Halloween's bosses are announced (B1338).** TF2's own sound as the Horsemann, Monoculus or Merasmus comes, and as one is beaten or leaves, and in the chat who stunned or defeated Monoculus and how long a boss still stays. No version had it. It follows TF2's source and was not compared.
 - **Bonus points show over what earned them (B1335).** Beta.77 said so of a demo a player recorded, but they never came.
 - **Robot Destruction's score flashes as it changes, and its robots' pictures follow the robots (B1332).** It follows TF2's source and was not looked at: no demo at hand has it.

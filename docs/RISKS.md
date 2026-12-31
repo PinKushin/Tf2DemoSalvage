@@ -48551,7 +48551,7 @@ made the commonest). Each is *read* as to where it is made and not further:
   Cow Mangler's idle, there already (B1073), and the Machina, which has no charge to show: `tfc_sniper_charge_*`, which I had listed as its, is the Classic's alone
   (`tf_weapon_sniperrifle.cpp:45-46`, `:2047-2064`);
 - what a dropped weapon drains with (`drain_effect`), Pass Time's beam, a robot engineer's teleporter nest;
-- Halloween's: gifts, souls, spells, and the three bosses.
+- Halloween's: gifts, souls and spells (the bosses are done, B1343).
 
 *Not in the list*: what the server sends by name, which any demo carries, and Pyrovision's other names for all of them (not built).
 
@@ -48618,16 +48618,30 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
-## B1343 — Halloween's bosses stand without what TF2's client gives them (2026-12-31) — OPEN
+## B1346 — a light drawn over a warp at the same place is cut into triangles (2026-12-31) — FIXED (branch `fix/b1343-halloween-bosses`)
 
-*Read*, and nothing of ours names any of the four but the shadows (`ShadowEntities`):
+*Seen* beside TF2's film as Monoculus goes (`eyeboss_tp_escape`): his ball of light had jagged pieces missing, other ones each frame, where TF2's is whole. Its warp (`effects/conc_warp`) is a card at the very same place, drawn before it, and writes its depth, in TF2 as well (refract_dx9_helper.cpp:97, :119). The two then have the same depth, so the later passes everywhere, if it is the same to the bit. TF2's is: `spritecard_vsxx.fxc:231-244` moves the corners of a card that faces the view in view space, where their z is their middle's. Ours made the corners in the world and transformed each, and rounding chose. Any effect with a warp in it can show it, the blasts among them. `DetailSpriteVertex.Middle` gives such a card one depth. *Looked at*: whole, as TF2's. Tests: `Render_ALightWhereAWarpWroteItsDepth_IsWhole`, red without it (1,141 and 783 pixels missing), `Build_ACard_HasItsMiddleOnlyInTheViewsPlane`.
+
+## B1345 — a notice in a recording's very first packet shows, where TF2 shows none (2026-12-31) — OPEN, low, gated parts merge (D278)
+
+*Seen* beside TF2's film of `b1343bosses.dem`: its tick 0 has a `HudNotify` ("The truce has ended!"), which ours shows for its ten seconds and TF2 does not; the same notice at tick 2178 stands in both. `MsgFunc_HudNotify` (tf_hud_notification_panel.cpp:96) sets its end from `gpGlobals->curtime`. Why the first is lost was not read: the clock of the first packet is a guess.
+
+## B1344 — an effect TF2 shows through walls is cut off by them (2026-12-31) — FIXED (branch `fix/b1343-halloween-bosses`)
+
+*Read* while looking for B1346's cause, which it was not: a particle's material that states `$ignorez` is drawn with no depth test, and nothing of ours read it but the debug wireframes. *Counted*, commented lines left out: shipped effects use eleven such materials, for the high five's bubble (`taunt_fx.pcf`), a kill streak's border, a teleporter's glow and others of the classes' (`class_fx.pcf`, `teleported_fx.pcf`), glows of the Cow Mangler and the Engineer's and Pyro's energy weapons (`drg_*.pcf`), and Mann vs. Machine's sparks. The flag turns the test off before any shader's own state (*interpolated*: that is in the closed shader library) and none turns it on. No version had it, and none of them has been compared. Tests: `Of_ByIgnoreZ_IsTestedOrNot`, `Read_NoWriteZ_DecidesWhetherDepthIsWritten`.
+
+*Not asked*: a model's or the world's `UnlitGeneric` with the flag.
+
+## B1343 — Halloween's bosses stand without what TF2's client gives them (2026-12-31) — FIXED (branch `fix/b1343-halloween-bosses`)
+
+*Read*, and nothing of ours named any of the four but the shadows (`ShadowEntities`):
 
 - **Monoculus** (c_eyeball_boss.cpp): his client turns him itself each frame toward `m_lookAtSpot`, three times a second's share of the way, and draws him at those angles and not at the server's; `left_right` and `up_down` aim his pupil. `ghost_pumpkin` when he is of no team, and an aura by team or, for the map's own, by `m_attitude`: `eyeboss_team_red`, `_blue`, `eyeboss_aura_calm`, `_grumpy`, `_angry`. He fires no animation event.
 - **The Horseless Headless Horsemann** (c_headless_hatman.cpp): a second after he comes, `halloween_boss_eye_glow` at each eye and `ghost_pumpkin`; at event 7001 the sound `Halloween.HeadlessBossFootfalls` and `halloween_boss_foot_impact`, and no other event.
 - **Merasmus** (c_merasmus.cpp): `merasmus_ambient_body` while `m_bRevealed`, `merasmus_book_attack` in his hand while `m_bIsDoingAOEAttack`, `merasmus_dazed` at his head while `m_bStunned`, and skin 0 in the last two, else 1.
 - **The skeletons** (c_zombie.cpp): their heads by `m_flHeadScale`.
 
-What ours shows of each has not been looked at.
+**Fixed** in `ClientBoss`, with the client's entities, so a jump lands on what playing gives. *Compared* on three recordings made in TF2 for it (`b1343bosses.dem`, `b1343eye.dem`, `b1342medic.dem`): Monoculus turns as TF2's, frame for frame through a whole turn, and the Horsemann, Merasmus and a skeleton stand, burn and step the same. Not seen: a team's Monoculus, his moods, Merasmus's book and his daze. Tests: `ClientBossConformanceTests`.
 
 ## B1342 — a recording Medic is not shown who calls for him out of his sight (2026-12-31) — FIXED (branch `fix/b1338-client-sounds`)
 
@@ -48658,7 +48672,7 @@ What ours shows of each has not been looked at.
 *Counted* by listing every sound script named in the SDK's client code and asking which ours names. A demo carries none of them. **Done**: a body turned to gold or to ice, and a shocked one, `Saxxy.TurnGold`, `Icicle.TurnToIce` and `TFPlayer.MedicChargedDeath` (c_tf_player.cpp:732, :738, :938), in `DecapitationSounds`; and a bullet on a robot, a giant or a tank, `MVM_Robot.BulletImpact`, `MVM_Giant.BulletImpact` and `MVM_Tank.BulletImpact` (tf_fx_impacts.cpp:97-131), in `ClientFrameSounds.OnMetal`. The others a demo can call for, most wanted first:
 
 - a call for a Medic as his own autocaller shows it: `Medic.AutoCallerAnnounce` (c_tf_player.cpp:8172), with the mark itself (tf_weapon_medigun.cpp:2490-2560), for a recorder who set `hud_medicautocallers`; and the sign of one who waits to be revived (tf_revive.cpp:167, B1342);
-- the Horseless Headless Horsemann's steps (with B1343), `Bombinomicon.Explode` and `Game.HappyBirthday` as a body bursts (c_tf_player.cpp:1099, :1117), with their pieces and confetti.
+- `Bombinomicon.Explode` and `Game.HappyBirthday` as a body bursts (c_tf_player.cpp:1099, :1117), with their pieces and confetti.
 
 **Done too**: Halloween's bosses as they come, die and go, with the lines about Monoculus and Merasmus in the chat (clientmode_tf.cpp:933-1303), in `TfHudChat`; their notices TF2 shows in no demo (econ_notifications.cpp:738). *Not to be done*: a vote's three sounds and its panel, and training's text. TF2 returns from each of their messages while a demo plays (hud_vote.cpp:1185, :1343, :1415, :1666; tf_hud_trainingmessage.cpp:83, :101), so what I had listed here was wrong.
 

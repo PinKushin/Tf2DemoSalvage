@@ -33,9 +33,9 @@ namespace Tf2DemoSalvage.Render;
 public sealed unsafe class DetailSpriteRenderer : IDisposable
 {
     /// <summary>
-    /// Position, texture coordinate, colour with alpha, the frame being animated toward, and the second sequence's two frames.
+    /// Position, texture coordinate, colour with alpha, the frame being animated toward, the second sequence's two frames, and the card's middle.
     /// </summary>
-    private const int Floats = 16;
+    private const int Floats = 19;
 
     /// <summary>How many bytes one corner takes, which the layout offsets must agree with.</summary>
     private const int VertexStride = sizeof(float) * Floats;
@@ -102,6 +102,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             float4 col : COLOR;
             float3 next : TEXCOORD1;
             float4 second : TEXCOORD2;
+            float3 middle : TEXCOORD3;
         };
 
         struct VsOut
@@ -121,6 +122,13 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         {
             VsOut output;
             output.pos = mul(float4(input.pos, 1.0f), viewProjection);
+
+            // One depth for a card in the view's plane (DetailSpriteVertex.Middle).
+            if (any(input.middle))
+            {
+                output.pos.zw = mul(float4(input.middle, 1.0f), viewProjection).zw;
+            }
+
             output.uv = input.uv;
             output.col = input.col * colourScale;
             output.next = input.next;
@@ -626,6 +634,14 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
                 AlignedByteOffset = sizeof(float) * 12,
                 InputSlotClass = InputClassification.PerVertexData,
             },
+            new()
+            {
+                SemanticName = texture,
+                SemanticIndex = 3,
+                Format = Silk.NET.DXGI.Format.FormatR32G32B32Float,
+                AlignedByteOffset = sizeof(float) * 16,
+                InputSlotClass = InputClassification.PerVertexData,
+            },
         ];
 
         ComPtr<ID3D11InputLayout> layout = default;
@@ -854,6 +870,9 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             into[13] = corner.SecondV;
             into[14] = corner.SecondNextU;
             into[15] = corner.SecondNextV;
+            into[16] = corner.Middle.X;
+            into[17] = corner.Middle.Y;
+            into[18] = corner.Middle.Z;
 
             into += Floats;
         }

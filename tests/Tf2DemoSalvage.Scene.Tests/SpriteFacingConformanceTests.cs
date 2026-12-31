@@ -115,6 +115,28 @@ public sealed class SpriteFacingConformanceTests
         corners.Where(static one => one.V < 0.5f).ShouldAllBe(static one => one.X > 11f);
     }
 
+    /// <summary>A card in the view's plane has its middle's depth at every corner (`ORIENTATION == 0`, `spritecard_vsxx.fxc:231-244`, B1346), and no other has.</summary>
+    [TestCase(0, true, 0f, true)]
+    [TestCase(0, false, Half, true)]
+    [TestCase(0, true, Half, false)]
+    [TestCase(1, true, 0f, false)]
+    [TestCase(2, true, 0f, false)]
+    public void Build_ACard_HasItsMiddleOnlyInTheViewsPlane(int type, bool card, float yaw, bool flat)
+    {
+        ParticleStore particles = new();
+        particles.Add(new Vector3(10f, 20f, 30f), 1f);
+        particles.Resize(0, 2f);
+        particles.Yaw[0] = yaw;
+        List<DetailSpriteVertex> corners = [];
+
+        ParticleSprites.Build(
+            particles, -Vector3.UnitY, Vector3.UnitZ, corners, [], 0f, asFramesPerSecond: false, fitLifetime: false, Eye,
+            facing: Facing(type, card, point: -1));
+
+        corners.Count.ShouldBe(ParticleSprites.CornersPerParticle);
+        corners.ShouldAllBe(one => one.Middle == (flat ? new Vector3(10f, 20f, 30f) : Vector3.Zero));
+    }
+
     private static SpriteFacing Facing(int type, bool card, int point) => SpriteFacing.Of(
         new ParticleFunction("render_animated_sprites", "render", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
         {
