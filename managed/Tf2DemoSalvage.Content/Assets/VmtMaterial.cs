@@ -1610,10 +1610,19 @@ public sealed class VmtMaterial
         HashSet<string> own = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> levels = new(StringComparer.OrdinalIgnoreCase);
 
-        bool Stands(string parameter) =>
-            MaterialFlagNames.Contains(parameter) || !parameter.Equals(pendingKey, StringComparison.OrdinalIgnoreCase) ||
-            (blocks.Count == 2 && (blocks[1].Equals("insert", StringComparison.OrdinalIgnoreCase) || blocks[1].Equals("replace", StringComparison.OrdinalIgnoreCase))) ||
-            (blocks.Count > 1 ? levels.Add(parameter) : own.Add(parameter) && !levels.Contains(parameter));
+        bool Stands(string parameter)
+        {
+            if (MaterialFlagNames.Contains(parameter) ||
+                (blocks.Count == 2 && (blocks[1].Equals("insert", StringComparison.OrdinalIgnoreCase) || blocks[1].Equals("replace", StringComparison.OrdinalIgnoreCase))))
+            {
+                return true;
+            }
+
+            bool conditioned = !parameter.Equals(pendingKey, StringComparison.OrdinalIgnoreCase);
+            bool first = blocks.Count > 1 ? levels.Add(parameter) : own.Add(parameter) && !levels.Contains(parameter);
+
+            return first || conditioned;
+        }
 
         while (tokens.Next() is { } token)
         {
@@ -2042,21 +2051,26 @@ public sealed class VmtMaterial
         ArgumentNullException.ThrowIfNull(find);
         ArgumentNullException.ThrowIfNull(path);
 
-        // `#base` (B1326), as custom HUDs build one material out of several files: `KeyValues` lays them together before the material
-        // system reads a key. No file of TF2's own has one.
-        VmtMaterial material = Parse(content.Span.IndexOf("#base"u8) >= 0
-            ? System.Text.Encoding.UTF8.GetBytes(KeyValuesTree.Load(content.Span, path, find).ToText())
-            : content);
+        VmtMaterial material = Parse(OverItsBases(content, find, path));
 
         for (int followed = 0; followed < MostPatches && material.IsPatch && material.Include is { } include && find(include) is { } file; followed++)
         {
-            VmtMaterial based = Parse(file);
+            VmtMaterial based = Parse(OverItsBases(file, find, include));
 
             material = based.IsPatch ? Accumulated(material, based) : ApplyPatch(material, based);
         }
 
         return material;
     }
+
+    /// <summary>
+    /// A file with its `#base` files laid under it (B1326), as custom HUDs build one material out of several: `KeyValues` does so before the material
+    /// system reads a key. No file of TF2's own has one, so one with no `#` in it is given back as it is.
+    /// </summary>
+    private static ReadOnlyMemory<byte> OverItsBases(ReadOnlyMemory<byte> content, Func<string, byte[]?> find, string path) =>
+        content.Span.Contains((byte)'#') && KeyValuesTokens.Decode(content.Span).Contains("#base", StringComparison.OrdinalIgnoreCase)
+            ? Encoding.UTF8.GetBytes(KeyValuesTree.Load(content.Span, path, find).ToText())
+            : content;
 
     /// <summary>How many patches of patches the engine follows before "Infinite recursion in patch file?" (materialsystem.dll `0x180005670`).</summary>
     private const int MostPatches = 10;

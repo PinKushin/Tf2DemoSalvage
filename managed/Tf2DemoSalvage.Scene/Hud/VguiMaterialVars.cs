@@ -146,20 +146,35 @@ public sealed class VguiMaterialVars
     [
         ("$color", "[1 1 1]"), ("$color2", "[1 1 1]"), ("$alpha", "1.0"), ("$frame", "0"), ("$srgbtint", "[1 1 1]"),
         ("$basetexturetransform", "center .5 .5 scale 1 1 rotate 0 translate 0 0"),
-        ("$selfillumtint", "[1 1 1]"), ("$envmaptint", "[1 1 1]"), ("$envmapframe", "0"), ("$envmapcontrast", "0.0"), ("$envmapsaturation", "1.0"),
+        ("$envmaptint", "[1 1 1]"), ("$envmapframe", "0"), ("$envmapcontrast", "0.0"), ("$envmapsaturation", "1.0"), ("$envmapmaskframe", "0"),
+        ("$envmapmasktransform", "center .5 .5 scale 1 1 rotate 0 translate 0 0"),
         ("$detailframe", "0"), ("$detailscale", "4.0"), ("$detailblendfactor", "1.0"), ("$detailblendmode", "0"),
-        ("$detailtexturetransform", "center .5 .5 scale 1 1 rotate 0 translate 0 0"),
-        ("$glowx", "0.0"), ("$glowy", "0.0"), ("$glowalpha", "1.0"), ("$glowcolor", "[1 1 1]"), ("$glowstart", "0.0"), ("$glowend", "0.0"),
-        ("$outlinealpha", "1.0"), ("$outlinecolor", "[1 1 1]"), ("$outlinestart0", "0.0"), ("$outlinestart1", "0.0"), ("$outlineend0", "0.0"),
-        ("$outlineend1", "0.0"), ("$edgesoftnessstart", "0.5"), ("$edgesoftnessend", "0.5"),
+        ("$detailtexturetransform", "center .5 .5 scale 1 1 rotate 0 translate 0 0"), ("$separatedetailuvs", "0"),
+        ("$alphatestreference", "0.0"), ("$vertexalphatest", "0"), ("$hdrcolorscale", "0.0"), ("$gammacolorread", "0"), ("$linearwrite", "0"),
+        ("$phong", "0"), ("$phongexponent", "0.0"), ("$phongtint", "[0 0 0]"), ("$phongalbedotint", "0"), ("$phongfresnelranges", "[0 0 0]"),
+        ("$phongboost", "0.0"), ("$receiveflashlight", "0"), ("$depthblend", "0"), ("$depthblendscale", "0.0"),
+        ("$distancealpha", "0"), ("$distancealphafromdetail", "0"), ("$softedges", "0"), ("$scaleedgesoftnessbasedonscreenres", "0"),
+        ("$edgesoftnessstart", "0.5"), ("$edgesoftnessend", "0.5"),
+        ("$glow", "0"), ("$glowx", "0.0"), ("$glowy", "0.0"), ("$glowalpha", "1.0"), ("$glowcolor", "[1 1 1]"), ("$glowstart", "0.0"), ("$glowend", "0.0"),
+        ("$outline", "0"), ("$outlinealpha", "1.0"), ("$outlinecolor", "[1 1 1]"), ("$outlinestart0", "0.0"), ("$outlinestart1", "0.0"),
+        ("$outlineend0", "0.0"), ("$outlineend1", "0.0"), ("$scaleoutlinesoftnessbasedonscreenres", "0"),
     ];
+
+    /// <summary>Its texture parameters; a variable of any other name is no texture, whatever its text names.</summary>
+    private static readonly HashSet<string> Textures = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "$basetexture", "$detail", "$envmap", "$envmapmask", "$albedo", "$lightwarptexture", "$phongwarptexture", "$phongexponenttexture", "$selfillummask",
+    };
 
     private readonly VmtMaterial _material;
     private readonly Dictionary<string, Variable> _variables = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Action<VguiMaterialWorld>> _proxies = [];
-    private readonly Func<int> _frames;
+    private readonly Func<string, int> _frames;
 
-    private VguiMaterialVars(VmtMaterial material, Func<int> frames)
+    /// <summary>The noise of the draw under way; null until a proxy of it asks.</summary>
+    private Random? _noise;
+
+    private VguiMaterialVars(VmtMaterial material, Func<string, int> frames)
     {
         _material = material;
         _frames = frames;
@@ -191,9 +206,9 @@ public sealed class VguiMaterialVars
 
     /// <summary>A material's variables; null for one that draws as its panel says and no more, and for another shader than `UnlitGeneric`.</summary>
     /// <param name="material">The material.</param>
-    /// <param name="frames">How many frames its texture has.</param>
+    /// <param name="frames">How many frames a texture has, by its name.</param>
     /// <returns>The variables, or null.</returns>
-    public static VguiMaterialVars? Of(VmtMaterial material, Func<int> frames)
+    public static VguiMaterialVars? Of(VmtMaterial material, Func<string, int> frames)
     {
         ArgumentNullException.ThrowIfNull(material);
         ArgumentNullException.ThrowIfNull(frames);
@@ -207,6 +222,11 @@ public sealed class VguiMaterialVars
 
         return vars.Moves || vars.Look != VguiMaterialLook.Plain ? vars : null;
     }
+
+    /// <summary>`GetNumAnimationFrames()` of one of its textures; 0 for a variable that is none.</summary>
+    /// <param name="variable">The texture's variable.</param>
+    /// <returns>The count.</returns>
+    public int FramesOf(string variable) => Textures.Contains(variable) && _material.Value(variable) is { Length: > 0 } texture ? _frames(texture) : 0;
 
     /// <summary>Whether a proxy of it runs.</summary>
     public bool Moves => _proxies.Count > 0;
@@ -252,6 +272,8 @@ public sealed class VguiMaterialVars
     /// <param name="world">The game as they ask of it.</param>
     public void Bind(VguiMaterialWorld world)
     {
+        _noise = null;
+
         foreach (Action<VguiMaterialWorld> proxy in _proxies)
         {
             proxy(world);
@@ -271,7 +293,9 @@ public sealed class VguiMaterialVars
         get
         {
             Vector3 color = _variables["$color"].Vector3 * _variables["$color2"].Vector3;
-            TextureTransform transform = _variables["$basetexturetransform"].Matrix;
+
+            // A variable that is no matrix any more draws as none (BaseVSShader.cpp:317).
+            TextureTransform transform = _variables["$basetexturetransform"] is { Type: MaterialVarType.Matrix } moved ? moved.Matrix : TextureTransform.Identity;
 
             return new VguiMaterialLook(
                 new Vector4(Linear(color.X), Linear(color.Y), Linear(color.Z), Math.Clamp(_variables["$alpha"].Number, 0f, 1f)),
@@ -304,7 +328,7 @@ public sealed class VguiMaterialVars
         "Multiply" => Reckon(proxy, static (a, b) => a * b, static (a, b) => a * b, static (a, b) => unchecked(a * b)),
         "Divide" => Reckon(proxy, static (a, b) => a / b, static (a, b) => b == 0f ? a : a / b, Divided),
         "SelectFirstIfNonZero" => Reckon(
-            proxy, static (a, b) => a.X == 0f && a.Y == 0f && a.Z == 0f ? b : a, static (a, b) => a == 0f ? b : a, static (a, b) => a == 0 ? b : a),
+            proxy, static (a, b) => IsZero(a) ? b : a, static (a, b) => a == 0f ? b : a, static (a, b) => a == 0 ? b : a),
         "LessOrEqual" => LessOrEqual(proxy),
         "Clamp" => Clamp(proxy),
         "Equals" => Turn(proxy, static a => a),
@@ -324,9 +348,15 @@ public sealed class VguiMaterialVars
         "TextureTransform" => Transform(proxy),
         "MatrixRotate" => MatrixRotate(proxy),
         "TextureScroll" => TextureScroll(proxy),
-        "AnimatedTexture" => AnimatedTexture(proxy),
+
+
+        // The other two begin where their entity's animation did, and without one at 0 as the plain one.
+        "AnimatedTexture" or "AnimatedOffsetTexture" or "AnimatedEntityTexture" => AnimatedTexture(proxy),
         _ => null,
     };
+
+    /// <summary>`Vector::IsZero()` with its tolerance (vector.h:132).</summary>
+    private static bool IsZero(Vector4 a) => MathF.Max(MathF.Abs(a.X), MathF.Max(MathF.Abs(a.Y), MathF.Abs(a.Z))) < 0.01f;
 
     private static int Divided(int a, int b) => b switch
     {
@@ -342,7 +372,14 @@ public sealed class VguiMaterialVars
     {
         int bracket = name.IndexOf('[', StringComparison.Ordinal);
 
-        return bracket < 0 ? (Named(name), -1) : (Named(name[..bracket]), Truncated(NumberOf(name[(bracket + 1)..])));
+        if (bracket < 0)
+        {
+            return (Named(name), -1);
+        }
+
+        string index = name[(bracket + 1)..];
+
+        return (Named(name[..bracket]), Truncated(NumberOf(index[..VmtMaterial.LeadingIntegerEnd(index)])));
     }
 
     private Result? ResultOf(MaterialProxy proxy) =>
@@ -566,14 +603,17 @@ public sealed class VguiMaterialVars
             })
             : null;
 
-    /// <summary>Drawn from the moment, so a moment shows the same however it is come to. *Interpolated*: TF2 draws from the client's one stream.</summary>
-    private static Random RandomAt(VguiMaterialWorld world) =>
-#pragma warning disable CA5394 // Noise in a picture, not a secret.
-        new(BitConverter.SingleToInt32Bits(world.CurTime));
+    /// <summary>
+    /// The draw's own numbers, one after another, begun from the moment so that it shows the same however it is come to. *Interpolated*: TF2 takes
+    /// them from the client's one stream, which all it draws goes on with.
+    /// </summary>
+    private Random NoiseAt(VguiMaterialWorld world) =>
+#pragma warning disable CA5394, S2245 // Noise in a picture, not a secret.
+        _noise ??= new Random(BitConverter.SingleToInt32Bits(world.CurTime));
 
     private Action<VguiMaterialWorld>? UniformNoise(MaterialProxy proxy) =>
         InputOf(proxy, "minVal", 0f) is { } min && InputOf(proxy, "maxVal", 1f) is { } max
-            ? ToResult(proxy, null, (world, _) => (RandomAt(world).NextSingle() * (max.Value - min.Value)) + min.Value)
+            ? ToResult(proxy, null, (world, _) => (NoiseAt(world).NextSingle() * (max.Value - min.Value)) + min.Value)
             : null;
 
     private Action<VguiMaterialWorld>? GaussianNoise(MaterialProxy proxy) =>
@@ -581,13 +621,13 @@ public sealed class VguiMaterialVars
         InputOf(proxy, "minVal", float.MinValue) is { } min && InputOf(proxy, "maxVal", float.MaxValue) is { } max
             ? ToResult(proxy, null, (world, _) =>
             {
-                Random random = RandomAt(world);
+                Random random = NoiseAt(world);
                 float normal = MathF.Sqrt(-2f * MathF.Log(1f - random.NextSingle())) * MathF.Cos(2f * MathF.PI * random.NextSingle());
                 (float low, float high) = Ordered(min.Value, max.Value);
                 return Held(mean.Value + (deviation.Value * normal), low, high);
             })
             : null;
-#pragma warning restore CA5394
+#pragma warning restore CA5394, S2245
 
     /// <summary>`GetFloat( "scale", 0.005 )`.</summary>
     private static float ScaleOf(MaterialProxy proxy) => proxy.Argument("scale") is { } scale ? NumberOf(scale) : 0.005f;
@@ -627,11 +667,14 @@ public sealed class VguiMaterialVars
 
     private Action<VguiMaterialWorld>? Transform(MaterialProxy proxy)
     {
-        // One of these it cannot find is left out; only the result is needed (matrixproxy.cpp:40-73).
-        Variable? center = Named(proxy.Argument("centerVar"));
-        Variable? scale = Named(proxy.Argument("scaleVar"));
-        Variable? rotate = Named(proxy.Argument("rotateVar"));
-        Variable? translate = Named(proxy.Argument("translateVar"));
+        // Only the result has to be there (matrixproxy.cpp:40-73). One of these it names and cannot find is the material system's dummy, a 0
+        // (`$dummyVar`, materialsystem.dll `0x180006bd0`), and not left out.
+        Variable? Asked(string key) => proxy.Argument(key) is { Length: > 0 } name ? Named(name) ?? new Variable() : null;
+
+        Variable? center = Asked("centerVar");
+        Variable? scale = Asked("scaleVar");
+        Variable? rotate = Asked("rotateVar");
+        Variable? translate = Asked("translateVar");
 
         return ResultOf(proxy) is not { } result ? null : _ => result.To.SetMatrix(MaterialProxies.TextureTransformOf(
             center is null ? (0.5f, 0.5f) : (center.Vector.X, center.Vector.Y),
@@ -642,6 +685,7 @@ public sealed class VguiMaterialVars
 
     private Action<VguiMaterialWorld>? MatrixRotate(MaterialProxy proxy)
     {
+        // One it cannot find is a 0, which is no axis, and so the default's again (matrixproxy.cpp:172-176).
         Variable? about = Named(proxy.Argument("axisVar"));
 
         if (ResultOf(proxy) is not { } result || InputOf(proxy, "angle", 0f) is not { } angle)
@@ -692,8 +736,10 @@ public sealed class VguiMaterialVars
     /// <summary>`CBaseAnimatedTextureProxy` (baseanimatedtextureproxy.cpp:33-117) from a start of 0.</summary>
     private Action<VguiMaterialWorld>? AnimatedTexture(MaterialProxy proxy)
     {
-        // It counts the frames of the texture it names; a HUD picture's own is `$basetexture`.
-        if (Named(proxy.Argument("animatedTextureVar")) is null || Named(proxy.Argument("animatedTextureFrameNumVar")) is not { } number)
+        string texture = proxy.Argument("animatedTextureVar") ?? string.Empty;
+
+        // A variable that is no texture is found, and then does nothing (:60).
+        if (Named(texture) is null || Named(proxy.Argument("animatedTextureFrameNumVar")) is not { } number)
         {
             return null;
         }
@@ -703,7 +749,7 @@ public sealed class VguiMaterialVars
 
         return world =>
         {
-            int count = _frames();
+            int count = FramesOf(texture);
 
             if (count <= 0)
             {

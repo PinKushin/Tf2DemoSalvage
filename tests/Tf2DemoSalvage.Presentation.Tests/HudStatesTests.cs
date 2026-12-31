@@ -334,6 +334,21 @@ public sealed class HudStatesTests
         HudStates.For(Hosted.At(SyntheticPlayer.DemoOfASticky(1, playerClass: 4, shield: false), 100)).OwnObjects.ShouldBeNull("a Demoman has none");
     }
 
+    /// <summary>What a HUD material asks of the local player is the host's (proxyplayer.cpp:189, :230, B1326), and nothing of nobody.</summary>
+    [Test]
+    public void MaterialWorld_OfTheLocalPlayer_IsWhereHeIsAndHowFastHeGoes()
+    {
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoOfASticky(1, playerClass: 4, shield: false), 100);
+        host.Entities.ShouldNotBeNull().Get(1).ShouldNotBeNull().AbsVelocity = new System.Numerics.Vector3(300f, 400f, 5f);
+
+        HudState state = HudStates.For(host);
+
+        state.MaterialWorld.Velocity.ShouldBe(new System.Numerics.Vector3(300f, 400f, 5f));
+        state.MaterialWorld.Center.ShouldBe(state.PlaceOf.ShouldNotBeNull()(1).ShouldNotBeNull().Center);
+        (state.MaterialWorld.CurTime, state.MaterialWorld.CurTime > 0f).ShouldBe((state.CurTime, true));
+        (state with { LocalIndex = 0 }).MaterialWorld.Center.ShouldBeNull("the world's is nobody's");
+    }
+
     /// <summary>A damage number asks of an entity its `GetAbsOrigin()` and `WorldSpaceCenter()` (tf_hud_account.cpp:624-630, B1309); there is none of no entity.</summary>
     [Test]
     public void PlaceOf_AnEntity_IsWhereTheClientHasIt()

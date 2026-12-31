@@ -3791,7 +3791,7 @@ public sealed class MapAssets
         string vmtPath = $"materials/{material}.vmt";
 
         return (pak.ReadFile(vmtPath) ?? archives.Read(vmtPath)) is { Length: > 0 } vmt
-            ? VmtMaterial.Load(vmt, path => pak.ReadFile(path) ?? archives.Read(path))
+            ? VmtMaterial.Load(vmt, path => pak.ReadFile(path) ?? archives.Read(path), vmtPath)
             : null;
     }
 
@@ -3881,10 +3881,11 @@ public sealed class MapAssets
     public static MapTexture? ResolveVguiMaterial(ILogger assets, string material, PakFile pak, GameArchives archives, int maximumTextureSize)
     {
         (material, int frame) = Hud.VguiMaterials.FrameOf(material);
+        MapTexture? first = ResolveVguiMaterialWhole(assets, material, pak, archives, maximumTextureSize);
 
-        if (frame == 0 || ResolveVguiMaterial(assets, material, pak, archives, maximumTextureSize) is not { } whole)
+        if (frame == 0 || first is not { } whole)
         {
-            return ResolveVguiMaterialWhole(assets, material, pak, archives, maximumTextureSize);
+            return first;
         }
 
         // ponytail: the file is read and unpacked anew for each of its frames, once each; keep them together if a HUD's first digits stutter.
@@ -3921,16 +3922,29 @@ public sealed class MapAssets
         }
     }
 
-    /// <summary>How many frames a VGUI material's texture has; 0 for none.</summary>
-    /// <param name="material">The name under `materials/`.</param>
+    /// <summary>How many frames a texture has; 0 for none, or a file that is no texture.</summary>
+    /// <param name="texture">Its name as a material gives it.</param>
     /// <param name="pak">The loaded map's pakfile.</param>
     /// <param name="archives">The install.</param>
     /// <returns>The count.</returns>
-    public static int VguiMaterialFrames(string material, PakFile pak, GameArchives archives) =>
-        ReadVguiMaterial(material, pak, archives)?.PrimaryTexture is { } texture &&
-        TexturePath(texture) is { } path && (pak.ReadFile(path) ?? archives.Read(path)) is { } file
-            ? VtfTexture.Read(file, 1).FrameCount
-            : 0;
+    public static int TextureFrames(string texture, PakFile pak, GameArchives archives)
+    {
+        ArgumentNullException.ThrowIfNull(texture);
+        ArgumentNullException.ThrowIfNull(pak);
+        ArgumentNullException.ThrowIfNull(archives);
+
+        string path = TexturePath(texture);
+
+        try
+        {
+            return (pak.ReadFile(path) ?? archives.Read(path)) is { } file ? VtfTexture.Read(file, 1).FrameCount : 0;
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException)
+        {
+            // Asked while the HUD paints. `Resolve` reads the same file for its picture, and logs it.
+            return 0;
+        }
+    }
 
     /// <summary>A texture's file by the name a material gives it, which may have the extension already.</summary>
     private static string TexturePath(string texture) =>

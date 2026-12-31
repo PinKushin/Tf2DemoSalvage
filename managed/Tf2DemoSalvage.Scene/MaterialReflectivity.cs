@@ -34,8 +34,10 @@ public static class MaterialReflectivity
 
         try
         {
-            if (find($"materials/{materialName.Replace('\\', '/')}.vmt") is not { } vmt ||
-                VmtMaterial.Load(vmt, find).BaseTexture is not { } texture ||
+            string path = $"materials/{materialName.Replace('\\', '/')}.vmt";
+
+            if (find(path) is not { } vmt ||
+                VmtMaterial.Load(vmt, find, path).BaseTexture is not { } texture ||
                 find($"materials/{texture.Replace('\\', '/')}.vtf") is not { Length: >= HeaderOffset + 12 } vtf ||
                 !vtf.AsSpan(0, 4).SequenceEqual("VTF\0"u8))
             {
