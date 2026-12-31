@@ -12,7 +12,7 @@ using Tf2DemoSalvage.Scene.Hud;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
-/// <summary>The spectator's item card tick by tick: whom he watches, what the watched carries, what the card shows (B1358).</summary>
+/// <summary>A recorder's item card tick by tick: whom he watches, what the watched carries, what the card shows (B1358). Not for SourceTV, whose camera chooses whom.</summary>
 public sealed class ItemCardProbe : IProbe
 {
     /// <inheritdoc/>
@@ -53,7 +53,7 @@ public sealed class ItemCardProbe : IProbe
             walk.Step(state, state.ObserverTarget, TfItemWalk.TargetsChanged(seen, state.Players), game.Weapons.Items);
 
             string carried = string.Join(" ", (state.Player(state.ObserverTarget)?.Items ?? []).Select(item => $"{item.ClassName}:{item.DefinitionIndex}"));
-            string now = $"gui {walk.GuiShown} mode {state.ObserverMode} watches {state.ObserverTarget} carrying [{carried}] card {walk.Item?.Item.DefinitionIndex}";
+            string now = $"gui {walk.GuiShown} mode {state.ObserverMode} watches {state.ObserverTarget} carrying [{carried}] card {(walk.Reloaded ? null : walk.Item?.Item.DefinitionIndex)}";
 
             if (now != before && host.PlaybackTick >= from)
             {

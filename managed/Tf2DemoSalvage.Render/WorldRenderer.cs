@@ -1592,12 +1592,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             {
                 albedo.a = 1.0f;
             }
-            else if (opaqueDraw.w > 0.5f)
-            {
-                // `alpha *= i.vertexColor.a` (lightmappedgeneric_ps2_3_x.h:429), which the vertex shader fills from `vColor`
-                // for `$vertexcolor` without a second texture (lightmappedgeneric_vs20.fxc:213-232, B1356).
-                albedo.a *= input.a;
-            }
+
+            // `alpha *= i.vertexColor.a` (lightmappedgeneric_ps2_3_x.h:429), which the vertex shader fills from `vColor` for
+            // `$vertexcolor` without a second texture (lightmappedgeneric_vs20.fxc:213-232, B1356). Of the output alone: a base alpha
+            // that is a mask, `$selfillum`'s or the reflection's, is `baseColor.a` as it was (:410, :518).
+            float painted = opaqueDraw.w > 0.5f && combine.x <= 0.5f ? input.a : 1.0f;
 
             // **The detail goes in before the lighting, as Valve's shader does it.** It modifies
             // the albedo - the surface's own colour - and the lightmap then multiplies the result.
@@ -1636,7 +1635,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // reference is kept - which is why the subtraction is clipped rather than compared.
             if (bump.w > 0.0f)
             {
-                clip(albedo.a - bump.w);
+                clip((albedo.a * painted) - bump.w);
             }
 
             // **The category view draws Valve's dev grid, tinted by what the surface IS.**
@@ -2484,12 +2483,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // called white (modulate_dx9.cpp:226-237). DecalModulate asks no alpha.
             if (tintControl.w > 1.5f)
             {
-                lit = lerp(float3(0.5f, 0.5f, 0.5f), saturate(lit), saturate(albedo.a));
+                lit = lerp(float3(0.5f, 0.5f, 0.5f), saturate(lit), saturate(albedo.a * painted));
             }
 
             float4 result = float4(
                 ViewFog(lit, input.wpos, tintControl.z, tintControl.w),
-                DestinationAlpha(input.wpos, tintControl.z, alphaIsMask ? modulation.a : albedo.a));
+                DestinationAlpha(input.wpos, tintControl.z, (alphaIsMask ? modulation.a : albedo.a) * painted));
 
             // **A modulating material works in GAMMA values from sample to blend, on every path** (B641). Valve's
             // DecalModulate and Modulate read their texture and write the target with sRGB off
@@ -9488,6 +9487,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _modulate.Clear();
         _noCull.Clear();
         _decalPolyOffsetMaterials.Clear();
+        _decalMaterials.Clear();
+        _vertexAlphaMaterials.Clear();
         ReleaseWaters();
         ReleaseOverlayTextures();
 

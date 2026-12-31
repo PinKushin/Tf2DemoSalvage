@@ -199,18 +199,18 @@ public sealed class TfSpectatorItemPanelConformanceTests
     }
 
     [Test]
-    public void ShowPanel_TheFirstShowWithATarget_LeavesThePanelAsTheResHasItUntilTheNextUpdate()
+    public void ShowPanel_TheFirstShowOfSourceTv_IsBeforeAnyoneIsWatched()
     {
-        // `CTFSpectatorGUI::ShowPanel` runs `UpdateItemPanel` (:891), then `CSpectatorGUI::ShowPanel`'s first show reloads the
-        // scheme at once (SpectatorGUI.cpp:609-613), which loads `Spectator.res` again: `visible 0`. Eight seconds on, the
-        // walk has moved past the first item.
+        // `game_newmap` shows the panel (baseviewport.cpp:696-709) with the camera reset to nobody, so its `UpdateItemPanel` (:891) and the
+        // scheme reload after it (SpectatorGUI.cpp:609-613) come before the first item, which the next `Update` shows (B1358). A
+        // recorder's first show, which can hide one: `Frame_APanelOpenedAfterItsTarget_HidesTheFirstShowsItem`.
         (HudViewport viewport, TfSpectatorGui gui) = Built(showFirst: false);
 
         Frame(viewport, gui, Spectating(1f));
-        gui.ItemPanel.Visible.ShouldBeFalse("the reload's `visible 0`");
+        gui.ItemPanel.Visible.ShouldBeTrue();
+        gui.ItemPanel.ModelPanel!.Item!.DefinitionIndex.ShouldBe(200);
 
         Frame(viewport, gui, Spectating(9.5f));
-        gui.ItemPanel.Visible.ShouldBeTrue();
         gui.ItemPanel.ModelPanel!.Item!.DefinitionIndex.ShouldBe(202);
     }
 

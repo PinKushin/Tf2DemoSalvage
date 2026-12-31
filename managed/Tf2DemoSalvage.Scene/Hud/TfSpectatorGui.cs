@@ -354,7 +354,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         bool targetsChanged = TfItemWalk.TargetsChanged(_observerTargets, state.Players);
         bool shown = IsShown(state);
 
-        ShowWatching(shown, _itemWalk.ShowTarget(state.ObserverTarget, targetsChanged));
+        ShowWatching(shown, _itemWalk.ShowTarget(state, state.ObserverTarget, targetsChanged));
 
         if (targetsChanged)
         {

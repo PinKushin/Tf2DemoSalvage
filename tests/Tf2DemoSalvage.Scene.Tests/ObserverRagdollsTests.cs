@@ -325,6 +325,15 @@ public sealed class ObserverRagdollsTests
         ObserverRagdolls.EntityOf(host, 55).ShouldNotBeNull().EyeHeight.ShouldBe(height);
     }
 
+    [TestCase("CObjectSentrygun", 2, 40f)]
+    [TestCase("CObjectSentrygun", 0, 0f)]
+    [TestCase("CHeadlessHatman", null, 100f)]
+    [TestCase("CMerasmus", null, 100f)]
+    [TestCase("CEyeballBoss", null, 0f)]
+    [TestCase("CBossAlpha", null, 180f)]
+    public void EyeHeight_OfWhatIsNoPlayer_IsTheClients(string className, int? level, float height) =>
+        ObserverRagdolls.EyeHeight(className, level).ShouldBe(height);
+
     /// <summary>Any other entity as a target (B1096): its place, its angles and what it is, which `CalcChaseCamView` asks (`c_baseplayer.cpp:1498-1588`).</summary>
     [TestCase(SyntheticEffects.DoorClass, false, ObserverSubjectKind.Point)]
     [TestCase(SyntheticEffects.DoorClass, true, ObserverSubjectKind.Other)]

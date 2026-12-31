@@ -42,4 +42,37 @@ public sealed class PaintedTerrainAlphaRenderTests
 
         target.PixelAt(8, 8).Item2.ShouldBeInRange(seen - 2, seen + 2);
     }
+
+    /// <summary>What a map's material is does not stay with its number for the next map (B635's fault again).</summary>
+    [Test]
+    public void DrawWorld_ASecondMapsMaterial_IsNotWhatTheFirstMapsWas()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(16, 16);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D device");
+            return;
+        }
+
+        float surface = ModulateToneMapConformanceTests.Surface;
+        int[] seen = new int[2];
+
+        for (int map = 0; map < seen.Length; map++)
+        {
+            MapTexture black = ModulateToneMapConformanceTests.Grey(0, translucent: true) with { TakesVertexAlpha = map == 0 };
+
+            target.Clear(surface, surface, surface);
+            target.DrawWorld(
+                ModulateToneMapConformanceTests.Quad(1f),
+                [new WorldBatch(0, 0, 6, Category: SurfaceCategory.Terrain)],
+                ModulateToneMapConformanceTests.Camera(),
+                MapAssets.ForMaterials([black], ["LightmappedGeneric"]),
+                toneMapScale: 1f);
+            seen[map] = target.PixelAt(8, 8).Item2;
+        }
+
+        seen[0].ShouldBeInRange(186, 190);
+        seen[1].ShouldBeInRange(0, 2);
+    }
 }

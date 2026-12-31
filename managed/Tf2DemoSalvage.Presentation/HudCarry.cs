@@ -340,9 +340,12 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         // Himself the local player never watches (`pPlayer != pLocalPlayer`, tf_spectatorgui.cpp:944): his walk is nobody's.
         int himself = Nobody;
 
+        // Whom he watches, asked of the entities: a state with no players built has nobody's target (B1358).
+        int watches = Nobody;
+
         foreach ((int player, int watched) in _targets)
         {
-            himself = player == host.LocalPlayer ? player : himself;
+            (himself, watches) = player == host.LocalPlayer ? (player, watched) : (himself, watches);
             targetsChanged |= TfItemWalk.TargetChanged(_observerTargets, player, watched);
 
             // Until a player was seen, a camera asked to follow him followed whom it would unasked (`SpectatorView.Target`).
@@ -364,7 +367,7 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         }
 
         ItemSchema? schema = items?.Invoke();
-        int unasked = state.IsHltv ? SpectatorTarget.Choose(state.Players ?? [])?.EntityIndex ?? Nobody : state.ObserverTarget;
+        int unasked = state.IsHltv ? SpectatorTarget.Choose(state.Players ?? [])?.EntityIndex ?? Nobody : watches;
 
         foreach ((int asked, TfItemWalk before) in _itemWalks)
         {

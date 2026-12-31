@@ -64,7 +64,7 @@ public record struct TfItemWalk
         if (shown && !GuiShown)
         {
             Open();
-            Update(state, ShowTarget(target, targetsChanged), items);
+            Update(state, ShowTarget(state, target, targetsChanged), items);
             _ = FirstShow();
         }
 
@@ -85,12 +85,14 @@ public record struct TfItemWalk
 
     /// <summary>
     /// Whom the update of a show finds watched (B1358): the server's `VGUIMenu` stands in the packet before the entities, so
-    /// where they bring a new target the show still sees the old one, and `spec_target_updated` comes after it.
+    /// where they bring a new target the show still sees the old one, and `spec_target_updated` comes after it. A SourceTV client
+    /// shows it as the map comes (`game_newmap`, baseviewport.cpp:696-709), with nobody watched yet.
     /// </summary>
+    /// <param name="state">The game state.</param>
     /// <param name="target">Whom the local observer watches now.</param>
     /// <param name="targetsChanged">Whether a `spec_target_updated` fired.</param>
     /// <returns>Whom the show's update reads.</returns>
-    public readonly int ShowTarget(int target, bool targetsChanged) => targetsChanged ? _target : target;
+    public readonly int ShowTarget(in HudState state, int target, bool targetsChanged) => state.IsHltv ? 0 : targetsChanged ? _target : target;
 
     /// <summary>Ends a frame of the walk: whom it left watched.</summary>
     /// <param name="target">Whom the local observer watches.</param>

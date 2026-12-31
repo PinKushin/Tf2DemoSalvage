@@ -308,18 +308,24 @@ public static class ObserverRagdolls
         }
 
         (float x, float y, float z) = drawn.AbsOrigin;
-        return (new Vector3(x, y, z), drawn.AbsAngles, KindOf(state, drawn), state.ModelScale() ?? 1f, EyeHeight(drawn));
+        return (new Vector3(x, y, z), drawn.AbsAngles, KindOf(state, drawn), state.ModelScale() ?? 1f, EyeHeight(state.ClassName, drawn.Sentry?.Sent.UpgradeLevel));
     }
 
     /// <summary>
-    /// `m_vecViewOffset` of what is no player: a sentry's by its level, `SENTRYGUN_EYE_OFFSET_LEVEL_1` to `_3` (`c_obj_sentrygun.cpp:97-116`,
-    /// `tf_shareddefs.h:1351-1353`), a mini sentry's the same; nothing else has one, and none is sent (B1361).
+    /// `m_vecViewOffset` of what is no player, which TF2's client sets itself and is not sent (B1361): a sentry's by its level,
+    /// `SENTRYGUN_EYE_OFFSET_LEVEL_1` to `_3` (`c_obj_sentrygun.cpp:97-116`, `tf_shareddefs.h:1351-1353`), a mini sentry's the same; the
+    /// Horsemann's and Merasmus' (`c_headless_hatman.cpp:55`, `c_merasmus.cpp:64`) and the two unused bosses' (`c_bot_npc.cpp:50`, `c_boss_alpha.cpp:43`).
     /// </summary>
-    private static float EyeHeight(ClientEntity drawn) => drawn.Sentry?.Sent.UpgradeLevel switch
+    /// <param name="className">The networked class.</param>
+    /// <param name="sentryLevel">A sentry's `m_iUpgradeLevel`, or null.</param>
+    /// <returns>The height, 0 for what has none.</returns>
+    internal static float EyeHeight(string? className, int? sentryLevel) => (className, sentryLevel) switch
     {
-        1 => 32f,
-        2 => 40f,
-        3 => 46f,
+        (_, 1) => 32f,
+        (_, 2) => 40f,
+        (_, 3) => 46f,
+        ("CHeadlessHatman" or "CMerasmus", _) => 100f,
+        ("CBotNPC" or "CBossAlpha", _) => 180f,
         _ => 0f,
     };
 
