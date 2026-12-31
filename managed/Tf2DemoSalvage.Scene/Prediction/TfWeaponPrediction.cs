@@ -439,7 +439,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int InAttack = 1 << 0, InAttack2 = 1 << 11, InReload = 1 << 13; // in_buttons.h:14, :25, :27
         private const int ReloadStart = 0, Reloading = 1, ReloadingContinue = 2, ReloadFinish = 3; // tf_weaponbase.h:61-67
         private const int EffectNoDraw = 0x020; // EF_NODRAW, const.h
-        private const int ClassDemoman = 4, ClassPyro = 7, ClassSpy = 8, ClassEngineer = 9; // TF_CLASS_*, tf_shareddefs.h
+        private const int ClassDemoman = 4, ClassSpy = 8, ClassEngineer = 9; // TF_CLASS_*, tf_shareddefs.h
         private const int ActTransition = 2; // ai_activity.h
         private const int Phase = 14, BlastJumping = 81; // TF_COND_PHASE, TF_COND_BLASTJUMPING, tf_shareddefs.h:704, :771
         private const int RoundStateTeamWin = 5; // GR_STATE_TEAM_WIN, teamplayroundbased_gamerules.h:44-63
@@ -2376,17 +2376,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>`ApplyRefireSpeedModifications` (`:508-527`).</summary>
-        private float BowRefire(float delay)
-        {
-            delay = OnWeapon("fast_reload", delay);
-            int master = Int(OnPlayer("ability_master_sniper", 0f));
-            if (master != 0)
-            {
-                return delay * TfGameMovement.RemapValClamped(master, 1f, 2f, 0.6f, 0.3f);
-            }
-
-            return TfAmmo.CarryingRuneType(Conditions) == TfAmmo.RuneHaste ? delay * 0.4f : delay;
-        }
+        private float BowRefire(float delay) =>
+            TfAmmo.BowRefire(OnWeapon("fast_reload", delay), OnPlayer("ability_master_sniper", 0f), Conditions);
 
         /// <summary>
         /// `CTFCompoundBow::SendWeaponAnim`'s activity (`:390-430`): a draw is its own, and an idle with an arrow drawn is the drawn hand's,
@@ -3364,24 +3355,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             float multiplier = OnWeapon("mult_postfiredelay", 1f);
             multiplier -= OnWeapon("kill_combo_fire_rate_boost", 0f) * _weapon.KillComboCount;
 
-            int rune = TfAmmo.CarryingRuneType(Conditions);
-            if (rune == TfAmmo.RuneHaste)
-            {
-                if (_player.PlayerClass == ClassPyro && _className == "CTFFlareGun")
-                {
-                    multiplier *= 0.25f;
-                }
-                else
-                {
-                    multiplier *= Conditions.Has(TfAmmo.PowerupModeDominant) ? 0.75f : 0.50f;
-                }
-            }
-            else if (rune == TfAmmo.RuneKing || Conditions.Has(TfAmmo.KingBuffed))
-            {
-                multiplier *= 0.75f;
-            }
-
-            return delay * multiplier;
+            return delay * TfAmmo.PowerupFireDelay(multiplier, Conditions, _player.PlayerClass, _className);
         }
 
         /// <summary>`CTFWeaponBase::CalcIsAttackCritical` (`tf_weaponbase.cpp:1526-1577`) on the client.</summary>

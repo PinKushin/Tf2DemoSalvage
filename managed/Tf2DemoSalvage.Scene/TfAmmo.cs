@@ -260,5 +260,40 @@ public static class TfAmmo
     // numbers from `ETFCond` (tf_shareddefs.h:780-801).
     private static readonly int[] RuneConditions = [90, 91, 92, 93, 94, 95, 96, 97, 103, 109, 110, 111];
 
+    /// <summary>What the power-ups make of `CTFWeaponBase::ApplyFireDelay`'s `flDelayMult` (tf_weaponbase.cpp:1906-1926).</summary>
+    /// <param name="multiplier">What the attributes have made of it.</param>
+    /// <param name="conditions">The owner's conditions.</param>
+    /// <param name="playerClass">His class.</param>
+    /// <param name="weaponClass">The weapon's class; `TF_WEAPON_FLAREGUN` is `CTFFlareGun`'s ID alone.</param>
+    /// <returns>The multiplier.</returns>
+    internal static float PowerupFireDelay(float multiplier, PlayerConditions conditions, int? playerClass, string? weaponClass)
+    {
+        const int Pyro = 7;
+        int rune = CarryingRuneType(conditions);
+
+        if (rune == RuneHaste)
+        {
+            float haste = conditions.Has(PowerupModeDominant) ? 0.75f : 0.50f;
+            return multiplier * (playerClass == Pyro && weaponClass == "CTFFlareGun" ? 0.25f : haste);
+        }
+
+        return rune == RuneKing || conditions.Has(KingBuffed) ? multiplier * 0.75f : multiplier;
+    }
+
+    /// <summary>`CTFCompoundBow::ApplyRefireSpeedModifications` (tf_weapon_compound_bow.cpp:508-527), past its `fast_reload`.</summary>
+    /// <param name="delay">The delay.</param>
+    /// <param name="master">`ability_master_sniper` on the owner.</param>
+    /// <param name="conditions">His conditions.</param>
+    /// <returns>The delay as modified.</returns>
+    internal static float BowRefire(float delay, float master, PlayerConditions conditions)
+    {
+        if (Int(master) is not 0 and int level)
+        {
+            return delay * Prediction.TfGameMovement.RemapValClamped(level, 1f, 2f, 0.6f, 0.3f);
+        }
+
+        return CarryingRuneType(conditions) == RuneHaste ? delay * 0.4f : delay;
+    }
+
     private static int Int(float value) => AttributeHooks.RoundFloatToInt(value);
 }

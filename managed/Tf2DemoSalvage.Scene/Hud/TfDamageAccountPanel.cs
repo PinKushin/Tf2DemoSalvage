@@ -182,10 +182,7 @@ public sealed class TfDamageAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
             return;
         }
 
-        (byte, byte, byte, byte) color =
-            ((byte)state.ConVars.GetInt("hud_combattext_red"), (byte)state.ConVars.GetInt("hud_combattext_green"), (byte)state.ConVars.GetInt("hud_combattext_blue"), 255);
-
-        if (Add(-damage, color, fired) is { } number)
+        if (Add(-damage, DamageColor(state), fired) is { } number)
         {
             number.PutInWorld(place.Origin, HullTop * place.Scale, near: true, new Vector3(local.X, local.Y, local.Z), Rise);
             number.Source = victim;
@@ -193,6 +190,12 @@ public sealed class TfDamageAccountPanel(VguiPanel viewport) : TfAccountPanel(vi
             number.Large = large;
         }
     }
+
+    /// <summary>`GetColor` of `ACCOUNT_DELTA_DAMAGE` (:1051), the watcher's own.</summary>
+    /// <param name="state">The game state.</param>
+    /// <returns>The color.</returns>
+    internal static (byte Red, byte Green, byte Blue, byte Alpha) DamageColor(HudState state) =>
+        ((byte)state.ConVars.GetInt("hud_combattext_red"), (byte)state.ConVars.GetInt("hud_combattext_green"), (byte)state.ConVars.GetInt("hud_combattext_blue"), 255);
 
     /// <summary>`player_healed` (:710-746): over the patient.</summary>
     private void Over(HudGameEvent fired, HudState state, int patient, int amount)

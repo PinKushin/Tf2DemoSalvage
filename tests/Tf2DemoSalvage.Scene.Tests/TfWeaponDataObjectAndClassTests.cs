@@ -8,7 +8,7 @@ public sealed class TfWeaponDataObjectAndClassTests
 {
     private static readonly Dictionary<string, byte[]> Files = new()
     {
-        ["scripts/playerclasses/scout.txt"] = Encoding.UTF8.GetBytes("\"PlayerClass\"\n{\n\t\"health\"\t\"125\"\n}\n"),
+        ["scripts/playerclasses/scout.txt"] = Encoding.UTF8.GetBytes("\"PlayerClass\"\n{\n\t\"health_max\"\t\"125\"\n}\n"),
         ["scripts/objects.txt"] = Encoding.UTF8.GetBytes("""
             "Objects"
             {
@@ -27,6 +27,7 @@ public sealed class TfWeaponDataObjectAndClassTests
             """),
     };
 
+    /// <summary>By the key TF2's own files have, `health_max` (tf_classdata.cpp:153), and not `health`, which none has (B1322).</summary>
     [Test]
     public void ClassMaxHealth_AScriptSayingHealth125_Is125()
     {

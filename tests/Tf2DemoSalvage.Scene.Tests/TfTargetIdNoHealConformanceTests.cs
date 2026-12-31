@@ -122,7 +122,7 @@ public sealed class TfTargetIdNoHealConformanceTests
                     "TargetDataLabel" { "ControlName" "Label" "fieldName" "TargetDataLabel" "wide" "315" "tall" "17" "labelText" "%targetdata%" }
                 }
                 """),
-            ["scripts/playerclasses/soldier.txt"] = Encoding.UTF8.GetBytes("\"PlayerClass\"\n{\n\t\"health\"\t\"200\"\n}\n"),
+            ["scripts/playerclasses/soldier.txt"] = Encoding.UTF8.GetBytes("\"PlayerClass\"\n{\n\t\"health_max\"\t\"200\"\n}\n"),
         };
 
         // As tf_english.txt ships them, but the streak line, which the test only needs to tell apart.

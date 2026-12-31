@@ -169,7 +169,7 @@ public sealed class TfTargetIdUpdateIdConformanceTests
                     "KillStreakIcon" { "ControlName" "ImagePanel" "fieldName" "KillStreakIcon" "visible" "0" }
                 }
                 """),
-            ["scripts/playerclasses/heavyweapons.txt"] = Encoding.UTF8.GetBytes("\"PlayerClass\"\n{\n\t\"health\"\t\"300\"\n}\n"),
+            ["scripts/playerclasses/heavyweapons.txt"] = Encoding.UTF8.GetBytes("\"PlayerClass\"\n{\n\t\"health_max\"\t\"300\"\n}\n"),
             ["scripts/objects.txt"] = Encoding.UTF8.GetBytes("""
                 "Objects"
                 {
