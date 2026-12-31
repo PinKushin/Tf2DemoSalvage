@@ -212,6 +212,22 @@ public sealed class SniperDotsConformanceTests
         SentryLaser.EndsOf(SyntheticEffects.Played(SyntheticEffects.Demo([], [], [], []), list: static () => new ClientEntityList(static _ => false))).ShouldBeNull();
     }
 
+    /// <summary>
+    /// A Short Circuit's line (`tf_weapon_mechanical_arm.cpp:389`, B1310), past who holds it: to the box of the man at 300, a building's first, or its end.
+    /// </summary>
+    [TestCase(null, 290f, 276f, true)]
+    [TestCase(Blue, 290f, 170f, false)]
+    [TestCase(null, 250f, 250f, false)]
+    public void ShotLinesOf_AShortCircuitsLine_EndsAtWhatItMeets(int? solidTeam, float reach, float end, bool player)
+    {
+        DemoHost host = Host(Red, solidTeam: solidTeam);
+
+        (Vector3 at, bool met) = ClientShots.ShotLinesOf(host).ShouldNotBeNull()(Sniper, new Vector3(0f, 0f, 40f), new Vector3(reach, 0f, 40f));
+
+        (MathF.Round(at.X, 2), met).ShouldBe((end, player));
+        ClientShots.ShotLinesOf(null).ShouldBeNull();
+    }
+
     /// <summary>What a sentry aims at itself is its man's origin and three quarters of his class's eyes, by his size: a Sniper's 75 (:435).</summary>
     [Test]
     public void AimedAt_AMan_IsThreeQuartersOfHisEyes()

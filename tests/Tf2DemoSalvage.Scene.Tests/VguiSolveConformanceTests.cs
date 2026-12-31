@@ -95,6 +95,21 @@ public sealed class VguiSolveConformanceTests
         (pinned.AbsX, pinned.AbsY).ShouldBe((100 + 20 - 15, 50 + 20 + 2));
     }
 
+    /// <summary>`m_pinSibling` is a handle, so one that was deleted is looked for again by its name (B1309).</summary>
+    [Test]
+    public void Solve_PinnedToOneDeletedAndMadeAgain_FollowsTheNew()
+    {
+        (VguiPanel sibling, VguiPanel pinned) = Pair("PIN_TOPLEFT", "PIN_TOPLEFT", x: 0, y: 0);
+        VguiPanel parent = sibling.Parent!;
+        VguiLayout.InternalSolveTraverse(parent);
+        pinned.AbsX.ShouldBe(100);
+
+        HudViewport.DeletePanel(sibling);
+        _ = new VguiPanel(parent, "Anchor") { X = 200, Y = 50, Wide = 40, Tall = 20 };
+        VguiLayout.InternalSolveTraverse(parent);
+        pinned.AbsX.ShouldBe(200);
+    }
+
     private static (VguiPanel Sibling, VguiPanel Pinned) Pair(string ownCorner, string siblingCorner, int x, int y)
     {
         VguiEditablePanel parent = new(null, "Parent") { Wide = 640, Tall = 480 };

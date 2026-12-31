@@ -392,6 +392,260 @@ public sealed class HudCarryTests
     }
 
     /// <summary>
+    /// A sudden death is carried likewise (B1309): up at 1200 for one told of at 300, gone at 1400 and not there before; and a HUD that plays on hears of it. That the
+    /// server waits for players, told of at 300 too, is up at 1400 still, for nothing ended it.
+    /// </summary>
+    [Test]
+    public void Stalemate_AHostLandedByASeek_IsTheOnePlayingThereHasUp()
+    {
+        using DemoPlayback sought = Playback(PovDemo(
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 300, new NetTickMessage(300, 0, 0),
+                new GameEventListMessage(
+                [
+                    new GameEventDefinition(1, TfHudStalemate.Opens, [new("reason", GameEventValueType.Byte)]), new GameEventDefinition(2, "teamplay_waiting_begins", []),
+                ]),
+                new GameEventMessage(1, TfHudStalemate.Opens, new Dictionary<string, object?> { ["reason"] = (byte)1 }),
+                new GameEventMessage(2, "teamplay_waiting_begins", new Dictionary<string, object?>())),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900)));
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
+
+        (Landed(1200), Landed(1400), Landed(200)).ShouldBe((true, false, false));
+        VguiHud.ListensFor.ShouldContain(TfHudStalemate.Opens);
+
+        Landed(310).ShouldBeTrue();
+        SceneGameEvent told = sought.Host.HudHeard.Events.Single(static fired => fired.Name == TfHudStalemate.Opens);
+        Landed(200).ShouldBeFalse();
+        hud.WaitingForPlayers.Visible.ShouldBeFalse();
+        Landed(1400).ShouldBeFalse();
+        hud.WaitingForPlayers.Visible.ShouldBeTrue();
+        told = told with { World = told.World! with { CurTime = sought.Host.CurTime } };
+        Frame(HudEventFeed.ResolveFrame([told, told with { Name = "teamplay_waiting_ends" }], string.Empty), reset: false);
+        Frame(null, reset: false);
+        (hud.Stalemate.Visible, hud.WaitingForPlayers.Visible).ShouldBe((true, false));
+        VguiHud.ListensFor.IsSupersetOf(TfWaitingForPlayersPanel.ListensFor).ShouldBeTrue();
+
+        bool Landed(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            Frame(null, reset: true);
+            return hud.Stalemate.Visible;
+        }
+
+        void Frame(IReadOnlyList<HudGameEvent>? fired, bool reset)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(new HudState(true, true, 0, 100, true, 100, 150, sought.Host.CurTime, 2, LocalIndex: 1), fired, reset);
+        }
+    }
+
+    /// <summary>
+    /// A recording that begins in the middle of a sudden death is told of it by its own client, as of one who joined then (teamplayroundbased_gamerules.cpp:3749-3760);
+    /// one that begins in another state is not.
+    /// </summary>
+    /// <param name="round">The state of the round as the recording begins.</param>
+    /// <param name="told">Whether it is told.</param>
+    [TestCase(HudState.RoundStateStalemate, true)]
+    [TestCase(HudState.RoundStateRunning, false)]
+    public void Stalemate_ARecordingThatBeginsInOne_IsToldAtOnce(int round, bool told)
+    {
+        using DemoPlayback played = Playback(SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, (round, 0, -1), alwaysLoser: false, new SyntheticPlayer.GestureSnapshot(100, 0f, 0), new SyntheticPlayer.GestureSnapshot(101, 0f, 0)));
+        played.AdvanceTo(100, jumped: false).ShouldBeTrue();
+        float at = played.Host.CurTime;
+        played.AdvanceTo(101, jumped: false).ShouldBeTrue();
+
+        Carry(played).Stalemate.ShouldBe(told ? (0, at) : null);
+    }
+
+    /// <summary>
+    /// A server's words on the screen are carried likewise (B1309): said at 300 for 20 seconds, they are up at 1500 and once alone at 300 itself, whose own message the
+    /// carry has heard; not at 1700 nor before; and a HUD that plays on hears them. The line in the middle of the screen goes with a seek.
+    /// </summary>
+    [Test]
+    public void Words_AHostLandedByASeek_AreTheOnesPlayingThereHasUp()
+    {
+        byte[] body = [0, .. new byte[25], .. BitConverter.GetBytes(20f), .. BitConverter.GetBytes(0f), (byte)'a', 0];
+        using DemoPlayback sought = Playback(PovDemo(
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 300, new NetTickMessage(300, 0, 0), new UserMessage(21, SceneUserMessage.HudMsg, body.Length * 8, Body: body)),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900)));
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
+        int cleared = 0;
+        hud.Chat.CenterPrint = (text, _) => cleared += text is null ? 1 : 0;
+
+        (Landed(1700), Landed(1500), Landed(300), Landed(200)).ShouldBe((0, 1, 1, 0));
+        cleared.ShouldBe(4);
+        Frame(reset: false);
+        hud.Message.Slots.Up.Count().ShouldBe(1);
+
+        int Landed(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            Frame(reset: true, tick == 300);
+            hud.Message.Visible.ShouldBe(hud.Message.Slots.Any);
+            return hud.Message.Slots.Up.Count();
+        }
+
+        void Frame(bool reset, bool told = true)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(
+                new HudState(true, true, 0, 100, true, 100, 150, sought.Host.CurTime, 2, LocalIndex: 1), reset: reset,
+                userMessages: told ? [new SceneUserMessage(300, 27, body) { Name = SceneUserMessage.HudMsg }] : []);
+        }
+    }
+
+    /// <summary>
+    /// `ResetHUD`, which comes each time the recorder is put into the world, takes away a server's words and the panel of the round before (hud_msg.cpp:24,
+    /// message.cpp:232, tf_hud_winpanel.cpp:72; B1309): where a seek lands past it, and in a HUD that plays on.
+    /// </summary>
+    [Test]
+    public void ResetHud_ARespawn_TakesAwayWhatWasUp()
+    {
+        byte[] body = [0, .. new byte[25], .. BitConverter.GetBytes(20f), .. BitConverter.GetBytes(0f), (byte)'a', 0];
+        using DemoPlayback sought = Playback(PovDemo(
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 300, new NetTickMessage(300, 0, 0),
+                new GameEventListMessage([new GameEventDefinition(1, TfWinPanel.Opens, [new("winning_team", GameEventValueType.Byte)])]),
+                new GameEventMessage(1, TfWinPanel.Opens, new Dictionary<string, object?> { ["winning_team"] = (byte)2 }),
+                new UserMessage(21, SceneUserMessage.HudMsg, body.Length * 8, Body: body)),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 600, new UserMessage(6, SceneUserMessage.ResetHud, 8, Body: new byte[1])),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900)));
+
+        (Up(500), Up(700)).ShouldBe(((true, true), (false, false)));
+
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        SceneUserMessage words = new(500, 21, body) { Name = SceneUserMessage.HudMsg }, reset = new(600, 6, new byte[1]) { Name = SceneUserMessage.ResetHud };
+        Frame(words);
+        hud.Message.Slots.Any.ShouldBeTrue();
+        Frame(reset, words);
+        hud.Message.Slots.Up.Count().ShouldBe(1, "what comes after it in the same packet stays");
+        Frame(reset);
+        hud.Message.Slots.Any.ShouldBeFalse();
+
+        // A landing on its very tick resets what that tick's earlier messages began.
+        sought.AdvanceTo(600, jumped: true).ShouldBeTrue();
+        SceneUserMessage hurt = new(600, 20, default) { Name = SceneUserMessage.DamageName, Damage = new SceneDamage(50, new System.Numerics.Vector3(9f, 0f, 0f), 10f) };
+        hud.CarryBefore = () => Carry(sought);
+        (Hurt(hurt), Hurt(hurt, reset)).ShouldBe((true, false));
+
+        bool Hurt(params SceneUserMessage[] told)
+        {
+            host.BeginFrame(640, 480);
+            HudState state = new(true, true, 0, 100, true, 100, 150, 10f, 2, LocalIndex: 1);
+            hud.Frame(state, reset: true, userMessages: told);
+            return hud.DamageIndicator.ShouldDraw(state);
+        }
+
+        (bool, bool) Up(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            return (Carry(sought).Words.Any, Carry(sought).WinPanel is not null);
+        }
+
+        void Frame(params SceneUserMessage[] told)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(new HudState(true, true, 0, 100, true, 100, 150, 10f, 2, LocalIndex: 1), userMessages: told);
+        }
+    }
+
+    /// <summary>Arena's two leaders and the stopwatch's clock hear their events of the HUD (B1309), and a seek takes the first away.</summary>
+    [Test]
+    public void Think_TheEventsOfTheNewPanels_ReachThem()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        HudState state = new(true, true, 0, 100, true, 100, 150, 10f, 2, LocalIndex: 1) { Rules = SceneGameRules.Unsent with { GameType = SceneGameRules.GameTypeArena } };
+        Frame(false, Told(TfHudArenaVsPanel.Shows, ("show", true)), Told("teamplay_timer_time_added", ("timer", 0), ("seconds_added", 30)));
+        Frame(false);
+        (hud.ArenaVs.Visible, hud.StopWatch.TimePanel.Added).ShouldBe((true, 1));
+        Frame(true);
+        hud.ArenaVs.Visible.ShouldBeFalse();
+        VguiHud.ListensFor.ShouldContain(TfHudArenaVsPanel.Shows);
+
+        HudGameEvent Told(string name, params (string Name, object Value)[] fields) => new(
+            new SceneGameEvent(0, name, fields.ToDictionary(static field => field.Name, static object? (field) => field.Value), new Dictionary<int, PlayerInfo>()) { Read = 0 },
+            10f, [], 1, state.Rules, string.Empty, 0);
+
+        void Frame(bool reset, params HudGameEvent[] fired)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(state, fired, reset);
+        }
+    }
+
+    /// <summary>
+    /// What a round asks for is carried since the round is longer than the HUD's reach (B1309): a HUD landed 13.5 seconds into it has the card, one at 18 has not,
+    /// though the round still runs, and one back at 13.5 has it again.
+    /// </summary>
+    [Test]
+    public void TeamGoal_AHostLandedByASeek_IsUpForTheRoundsFirstFifteenSeconds()
+    {
+        using DemoPlayback sought = Playback(SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, (HudState.RoundStateRunning, 0, -1), alwaysLoser: false,
+            [.. new[] { 100, 101, 1000, 1300 }.Select(static tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, 0) { RecorderSlot = 0 })]));
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet()) { CarryBefore = () => Carry(sought) };
+
+        (Landed(1000), Landed(1300), Landed(1000)).ShouldBe((true, false, true));
+
+        bool Landed(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            host.BeginFrame(640, 480);
+            SceneGameRules rules = sought.Host.Frame.ShouldNotBeNull().Rules;
+            rules.GoalOf(2).ShouldBe("#Goal");
+            hud.Frame(new HudState(true, true, 0, 100, true, 100, 150, sought.Host.CurTime, 2, LocalIndex: 1) { Rules = rules, RoundState = HudState.RoundStateRunning }, reset: true);
+            return hud.TeamGoal.Visible;
+        }
+    }
+
+    /// <summary>A server's hints and its menu hear their messages, and the hint its event too, of the HUD (B1309); a seek takes the menu away.</summary>
+    [Test]
+    public void Think_AServersHintsAndItsMenu_ReachThem()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        HudState state = new(true, true, 0, 100, true, 100, 150, 10f, 2, LocalIndex: 1);
+        List<string> heard = [];
+        hud.Viewport.SoundEmitter = heard.Add;
+        VguiHud.ListensFor.ShouldContain(TfHudHintDisplay.Tells);
+
+        Frame(false, [], (SceneUserMessage.HintText, [(byte)'a', 0]), (SceneUserMessage.KeyHintText, [1, (byte)'b', 0]), (SceneUserMessage.ShowMenu, [1, 0, 0, 0, (byte)'c', 0]));
+        (Said(hud.Hint), Said(hud.KeyHint), hud.Menu.ShouldDraw(state)).ShouldBe(("a", "b", true));
+        Frame(
+            false,
+            [new HudGameEvent(
+                new SceneGameEvent(0, TfHudHintDisplay.Tells, new Dictionary<string, object?> { ["hintmessage"] = "d" }, new Dictionary<int, PlayerInfo>()) { Read = 0 },
+                10f, [], 1, default, string.Empty, 0)]);
+        (Said(hud.Hint), heard.Count(static sound => sound == "Hud.Hint")).ShouldBe(("d", 2));
+        Frame(
+            false,
+            [new HudGameEvent(
+                new SceneGameEvent(0, TfHudTeamSwitch.Tells, new Dictionary<string, object?> { ["player"] = 1, ["team"] = 3 }, new Dictionary<int, PlayerInfo>()) { Read = 0 },
+                10f, [], 1, default, string.Empty, 0)]);
+        hud.TeamSwitch.ShouldDraw(state).ShouldBeTrue();
+        VguiHud.ListensFor.ShouldContain(TfHudTeamSwitch.Tells);
+        Frame(true, []);
+        hud.Menu.ShouldDraw(state).ShouldBeFalse();
+        hud.KeyHint.ShouldDraw(state).ShouldBeFalse();
+        hud.TeamSwitch.ShouldDraw(state).ShouldBeFalse();
+        hud.Hint.Children.Count.ShouldBe(1, "nothing of the hint goes on fading out");
+
+        static string Said(VguiPanel panel) => panel.Children.OfType<VguiLabel>().Last().Text;
+
+        void Frame(bool reset, HudGameEvent[] fired, params (string Name, byte[] Body)[] told)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(state, fired, reset, userMessages: [.. told.Select(static one => new SceneUserMessage(0, 0, one.Body) { Name = one.Name })]);
+        }
+    }
+
+    /// <summary>
     /// Arena's panel is carried likewise (B1309): a HUD landed at 700, six seconds after the round, has it up with its sides changed and without a sound, one
     /// at 1840 has none; and a HUD that plays on hears what arena's own message and event say.
     /// </summary>

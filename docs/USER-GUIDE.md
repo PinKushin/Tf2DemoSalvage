@@ -99,6 +99,11 @@ the player you watch; a dead recorder has them over his own team. `tf_spec_xray_
 `hud_combattext 0` turns the numbers off, `tf_dingalingaling 1` turns on a sound for each hit and `tf_dingalingaling_lasthit 1` one for each kill. A
 SourceTV demo has neither, as in TF2.
 
+**Menus and hints.** In a demo a player recorded, an Engineer's build and demolish menus and a Spy's disguises come up as he takes the tool out, and a
+server's hints and menus stand where TF2 has them. Where one names a key, it is yours and not the recorder's. `cl_hudhint_sound 0` silences the hints and
+`tf_simple_disguise_menu 1` gives the disguises TF2's shorter keys. The card that says what the team has to do is left out on a map you have played more
+than fifteen times yourself, by the count TF2 keeps in `tf/media/viewed.res`.
+
 **The chat.** Beside what players say it tells who joins and leaves, changes team, finds an item or earns an achievement, and which server settings
 change. TF2's `cl_chatfilters` picks among them, and the voice menu's lines ("(Voice) name: MEDIC!") stand there too.
 
@@ -355,6 +360,7 @@ prop's lighting at load, as TF2 does, so that none is built while the demo plays
 (`docs/measurements/2026-10-27-static-prop-handle-at-load.md`).
 
 `--hud <folder or .vpk>` draws a HUD laid out as in `tf/custom`. Without it the viewer draws TF2's stock HUD.
+A picture that works something out by its material, such as a HUD speedometer, stands still so far (B1326).
 
 ## Take a screenshot
 

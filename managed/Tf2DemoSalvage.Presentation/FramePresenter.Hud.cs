@@ -219,7 +219,9 @@ public sealed partial class FramePresenter
     {
         HudConVars watcher = new(null, view.ClientConVars);
         double deathNotice = Seconds(watcher.GetFloat("hud_deathnotice_time"));
-        double sayText = Seconds(watcher.GetFloat("hud_saytext_time"));
+
+        // With the line in the middle of the screen, which stands for a time of its own (vgui_centerstringpanel.cpp:24, B1309).
+        double sayText = Math.Max(Seconds(watcher.GetFloat("hud_saytext_time")), Seconds(watcher.GetFloat("scr_centertime")));
         double streak = Math.Clamp(watcher.GetInt("cl_hud_killstreak_display_time"), 1, 100);
         WindowSettings now = _hudEvents.Settings;
         WindowSettings read = now with { DeathNoticeSeconds = deathNotice, SayTextSeconds = sayText, KillStreakSeconds = streak };
@@ -253,6 +255,9 @@ public sealed partial class FramePresenter
 
     /// <summary>The HUD, once built, for the tests of what the frame hands it.</summary>
     internal VguiHud? Hud => _vguiHud;
+
+    /// <summary>The tools' panel, likewise.</summary>
+    internal VguiTools? Tools => _vguiTools;
 
 
     // Which game events the HUD has heard, so each fires once as playback crosses it.
@@ -607,6 +612,7 @@ public sealed partial class FramePresenter
         (_vguiLoads, _vguiHost, _vguiHud) = HudOf(window);
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
+        _vguiHud.Chat.CenterPrint ??= _vguiTools.CenterPrint.Print;
         _vguiTools.Parts = Parts;
 
         if (device is not null && !ReferenceEquals(device, _vguiResolverDevice))
@@ -709,6 +715,7 @@ public sealed partial class FramePresenter
         }
 
         partAt = Part("hud frame", partAt);
+        _vguiTools.CenterPrint.Think(hudState.CurTime);
         _vguiTools.Frame(
             window.RealSeconds(),
             _overlay.LastFrameSeconds,

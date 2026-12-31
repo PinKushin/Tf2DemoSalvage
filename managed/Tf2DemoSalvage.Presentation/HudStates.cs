@@ -94,6 +94,8 @@ public static class HudStates
             Pipebombs = PipebombsOf(host, players),
             ChargeBeginTime = HeldBy(host)?.ChargeBeginTime ?? 0f,
             DetonateTime = HeldBy(host)?.DetonateTime ?? 0f,
+            BuilderMenus = HeldBy(host) is not null ? host.Entities!.BuilderMenus : BuilderMenus.None,
+            DisguiseMenuTeam = host.Entities?.DisguiseMenuTeam,
             OwnObjects = host.Entities?.Get(host.LocalPlayer ?? 0)?.PlayerClass is Spy or Engineer ? host.LocalObjects() : null,
             ShieldEquipped = host.LocalShieldEquipped,
         };

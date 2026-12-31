@@ -25,8 +25,12 @@ public sealed class VguiTools
     public VguiTools(VguiSurfaceHost host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        CenterPrint = new TfCenterPrint(_root);
         Fps = new FpsPanel(_root);
     }
+
+    /// <summary>`internalCenterPrint`, of the client's tools, which are under the engine's, where the frame rate is (vgui_int.cpp:198-209); here one root has both.</summary>
+    public TfCenterPrint CenterPrint { get; }
 
     /// <summary>`CFPSPanel`.</summary>
     public FpsPanel Fps { get; }

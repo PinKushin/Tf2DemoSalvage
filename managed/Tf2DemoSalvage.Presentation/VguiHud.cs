@@ -86,15 +86,33 @@ public sealed class VguiHud
         BowCharge = new TfHudBowChargeMeter(Viewport);
         DisguiseStatus = new TfDisguiseStatus(Viewport);
         ArenaPlayerCount = new TfHudArenaPlayerCount(Viewport);
+        StopWatch = new TfHudStopWatch(Viewport);
+        Stalemate = new TfHudStalemate(Viewport);
+        BossHealth = new TfHudBossHealthMeter(Viewport);
         ArenaNotification = new TfHudArenaNotification(Viewport);
         ArenaClassLayout = new TfHudArenaClassLayout(Viewport);
+        ArenaVs = new TfHudArenaVsPanel(Viewport);
         Notifications = new TfHudNotificationPanel(Viewport);
+        Message = new TfHudMessage(Viewport);
+        Hint = new TfHudHintDisplay(Viewport);
+        KeyHint = new TfHudHintKeyDisplay(Viewport);
+        Menu = new TfHudMenu(Viewport);
+        MenuSpyDisguise = new TfHudMenuSpyDisguise(Viewport);
+        TeamSwitch = new TfHudTeamSwitch(Viewport);
+        TeamGoal = new TfHudTeamGoal(Viewport, TeamSwitch);
+
+        // `DECLARE_HUDELEMENT_DEPTH( …, 40 )`, "in front of engy building status" (tf_hud_menu_engy_build.cpp:98, tf_hud_menu_engy_destroy.cpp:37).
+        MenuEngyBuild = new TfHudMenuEngyBuild(Viewport);
+        MenuEngyDestroy = new TfHudMenuEngyDestroy(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFWinPanel, 1 )` (tf_hud_winpanel.cpp:34).
         WinPanel = new TfWinPanel(Viewport);
+
+        // `DECLARE_HUDELEMENT_DEPTH( CTFWaitingForPlayersPanel, 1 )` (tf_hud_waitingforplayers_panel.cpp:46).
+        WaitingForPlayers = new TfWaitingForPlayersPanel(Viewport);
 
         // `CTFClientScoreBoardDialog` is a viewport panel added by `CBaseViewport::CreatePanelByName`, not a
         // `CHudElement` — `ShowPanel( PANEL_SCOREBOARD, ... )` drives its visibility directly rather than
@@ -153,6 +171,48 @@ public sealed class VguiHud
     /// <summary>`CTFArenaWinPanel` (B1309).</summary>
     public TfArenaWinPanel ArenaWinPanel { get; }
 
+    /// <summary>`CHudMessage` (B1309).</summary>
+    public TfHudMessage Message { get; }
+
+    /// <summary>`CHudHintDisplay` (B1309).</summary>
+    public TfHudHintDisplay Hint { get; }
+
+    /// <summary>`CHudHintKeyDisplay` (B1309).</summary>
+    public TfHudHintKeyDisplay KeyHint { get; }
+
+    /// <summary>`CHudMenu` (B1309).</summary>
+    public TfHudMenu Menu { get; }
+
+    /// <summary>`CHudTeamSwitch` (B1309).</summary>
+    public TfHudTeamSwitch TeamSwitch { get; }
+
+    /// <summary>`CHudTeamGoal` (B1309).</summary>
+    public TfHudTeamGoal TeamGoal { get; }
+
+    /// <summary>`CHudMenuSpyDisguise` (B1309).</summary>
+    public TfHudMenuSpyDisguise MenuSpyDisguise { get; }
+
+    /// <summary>`CHudMenuEngyBuild` (B1309).</summary>
+    public TfHudMenuEngyBuild MenuEngyBuild { get; }
+
+    /// <summary>`CHudMenuEngyDestroy` (B1309).</summary>
+    public TfHudMenuEngyDestroy MenuEngyDestroy { get; }
+
+    /// <summary>`CHudStalemate` (B1309).</summary>
+    public TfHudStalemate Stalemate { get; }
+
+    /// <summary>`CHudArenaVsPanel` (B1309).</summary>
+    public TfHudArenaVsPanel ArenaVs { get; }
+
+    /// <summary>`CTFWaitingForPlayersPanel` (B1309).</summary>
+    public TfWaitingForPlayersPanel WaitingForPlayers { get; }
+
+    /// <summary>`CHudBossHealthMeter` (B1309).</summary>
+    public TfHudBossHealthMeter BossHealth { get; }
+
+    /// <summary>`CHudStopWatch` (B1309).</summary>
+    public TfHudStopWatch StopWatch { get; }
+
     /// <summary>`CHudArenaPlayerCount` (B1309).</summary>
     public TfHudArenaPlayerCount ArenaPlayerCount { get; }
 
@@ -201,8 +261,8 @@ public sealed class VguiHud
             .. TfHudDeathNotice.ListensFor, .. TfHudTimeStatus.ListensFor, .. TfHudChat.ListensFor, .. TfHudMatchStatus.ListensFor,
             .. TfHudPlayerClass.ListensFor, .. TfItemEffectMeterManager.ListensFor, .. TfHudPasstimeBallStatus.ListensFor,
             .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
-            .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts,
-            .. TfHudCrosshair.ListensFor, .. TfHudFlagObjectives.ListensFor, .. TfHudRobotDestruction.ListensFor,
+            .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts, TfHudStalemate.Opens, TfHudArenaVsPanel.Shows, .. TfWaitingForPlayersPanel.ListensFor,
+            .. TfHudCrosshair.ListensFor, .. TfHudFlagObjectives.ListensFor, .. TfHudRobotDestruction.ListensFor, TfHudHintDisplay.Tells, TfHudTeamSwitch.Tells,
         ],
         StringComparer.Ordinal);
 
@@ -410,6 +470,10 @@ public sealed class VguiHud
         KothTimeStatus.BluePanel.Reset(state.CurTime);
         KothTimeStatus.RedPanel.Reset(state.CurTime);
         ObjectiveStatus.Passtime.BallStatus.Reset();
+        Message.Slots.Take(null);
+        Hint.Reset();
+        KeyHint.Reset();
+        Menu.Reset();
         ResetSeekToo(state);
         Viewport.Animations.RunAllAnimationsToCompletion();
     }
@@ -504,6 +568,8 @@ public sealed class VguiHud
             ResetHud(state);
         }
 
+        HudMessageSlots? carriedWords = null;
+
         if (reset)
         {
             Viewport.ShiftClocks(curTimeStep, realTimeBefore, state.TickTime ?? state.RealTime);
@@ -565,8 +631,22 @@ public sealed class VguiHud
             // It stands longer than the HUD's reach, so what opened it is carried.
             WinPanel.Restore(carry?.WinPanel is { } opened ? HudEventFeed.ResolveFrame([opened], string.Empty)[0] : null, state);
             ArenaWinPanel.Restore(carry?.ArenaWinPanel is { } arena ? HudEventFeed.ResolveFrame([arena], string.Empty)[0] : null, state);
+            Stalemate.Show(carry?.Stalemate, state);
+            WaitingForPlayers.HandleGameEvent(carry?.Waiting);
+            ArenaVs.Reset();
             ArenaNotification.Reset();
             Notifications.Restore(carry?.Notice, state);
+            Message.Slots.Take(carry?.Words);
+            carriedWords = carry?.Words;
+            Hint.SeekReset();
+            KeyHint.SeekReset();
+            Menu.SeekReset();
+            MenuEngyBuild.SeekReset();
+            MenuEngyDestroy.SeekReset();
+            MenuSpyDisguise.SeekReset();
+            TeamSwitch.Reset();
+            TeamGoal.Restore(carry?.TeamGoal ?? default);
+            Chat.CenterPrint?.Invoke(null, 0f);
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
             {
@@ -620,6 +700,7 @@ public sealed class VguiHud
                 MatchStatus.TimePanel.HandleGameEvent(fired);
                 KothTimeStatus.BluePanel.HandleGameEvent(fired);
                 KothTimeStatus.RedPanel.HandleGameEvent(fired);
+                StopWatch.TimePanel.HandleGameEvent(fired);
             }
 
             if (TfHudChat.ListensFor.Contains(fired.Event.Name))
@@ -691,6 +772,31 @@ public sealed class VguiHud
             if (TfArenaWinPanel.ListensFor.Contains(fired.Event.Name) && !(reset && CarryBefore is not null))
             {
                 ArenaWinPanel.HandleGameEvent(fired, heard);
+            }
+
+            if (fired.Event.Name == TfHudStalemate.Opens)
+            {
+                Stalemate.Show((fired.Event.GetInt("reason"), fired.CurTime), heard);
+            }
+
+            if (fired.Event.Name == TfHudArenaVsPanel.Shows)
+            {
+                ArenaVs.HandleGameEvent(fired.Event, heard with { CurTime = fired.CurTime });
+            }
+
+            if (TfWaitingForPlayersPanel.ListensFor.Contains(fired.Event.Name))
+            {
+                WaitingForPlayers.HandleGameEvent(fired.Event.Name);
+            }
+
+            if (fired.Event.Name == TfHudTeamSwitch.Tells)
+            {
+                TeamSwitch.HandleGameEvent(fired.Event, heard with { CurTime = fired.CurTime });
+            }
+
+            if (fired.Event.Name == TfHudHintDisplay.Tells)
+            {
+                Hint.Show(fired.Event.GetString("hintmessage"), heard);
             }
 
             if (fired.Event.Name == TfHudArenaNotification.RoundStarts)
@@ -775,6 +881,32 @@ public sealed class VguiHud
             else if (message.Name is Core.Scene.SceneUserMessage.HudNotify or Core.Scene.SceneUserMessage.HudNotifyCustom)
             {
                 Notifications.HandleUserMessage(message, heard);
+            }
+            else if (message.Name == Core.Scene.SceneUserMessage.ResetHud)
+            {
+                // `CHud::MsgFunc_ResetHUD` (hud_msg.cpp:24). On a seek's frame the carry's words are those said after it.
+                ResetHud(heard);
+                Message.Slots.Take(carriedWords);
+            }
+            else if (message.Name == Core.Scene.SceneUserMessage.HudMsg)
+            {
+                // The carry stands on this tick, so it has heard this tick's.
+                if (carriedWords is null)
+                {
+                    Message.HandleUserMessage(message, heard);
+                }
+            }
+            else if (message.Name == Core.Scene.SceneUserMessage.HintText)
+            {
+                Hint.HandleUserMessage(message, heard);
+            }
+            else if (message.Name == Core.Scene.SceneUserMessage.KeyHintText)
+            {
+                KeyHint.HandleUserMessage(message, heard);
+            }
+            else if (message.Name == Core.Scene.SceneUserMessage.ShowMenu)
+            {
+                Menu.HandleUserMessage(message, heard);
             }
             else if (message.Name is not null and not Core.Scene.SceneUserMessage.VoiceSubtitle)
             {

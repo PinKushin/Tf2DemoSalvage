@@ -32,7 +32,7 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
     private const int ChatFilterNameChange = 0x02;
     private const int ChatFilterPublicChat = 0x04;
     private const int ChatFilterTeamChange = 0x10;
-    private const int HudPrintTalk = 3;
+    private const int HudPrintTalk = 3, HudPrintCenter = 4;
 
     private const char ColorNormal = (char)1;
     private const char ColorUseOldColors = (char)2;
@@ -54,6 +54,9 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
     private const string VoiceCommands = "scripts/voicecommands.txt", ShowTextMessages = "cl_showtextmsg";
 
     private VguiContext? _scheme;
+
+    /// <summary>`internalCenterPrint->Print`: a text and the time it is up until, or null to take down what is (<see cref="TfCenterPrint"/>, B1309).</summary>
+    public Action<string?, float>? CenterPrint { get; set; }
 
     /// <summary>`m_VoiceCommandMenus`' subtitles, read when first asked for: a level's rules read them once (`multiplay_gamerules.cpp:1543-1605`).</summary>
     private string[][]? _voiceMenus;
@@ -353,12 +356,18 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
             strings[i] = Find(raw) ?? (i > 0 ? StripEndNewline(raw) : raw);
         }
 
-        if (destination != HudPrintTalk)
+        if (destination is not (HudPrintTalk or HudPrintCenter))
         {
             return;
         }
 
         string line = VguiLocalize.ConstructString(strings[0], 256, strings[1], strings[2], strings[3], strings[4]);
+
+        if (destination == HudPrintCenter)
+        {
+            CenterPrint?.Invoke(line.Replace('\r', '\n'), state.CurTime + state.ConVars.GetFloat("scr_centertime"));
+            return;
+        }
 
         if (line.Length > 0 && line[^1] is not '\n' and not '\r')
         {

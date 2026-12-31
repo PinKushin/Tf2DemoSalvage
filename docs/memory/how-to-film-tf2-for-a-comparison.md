@@ -15,4 +15,6 @@ metadata:
 **What such a film does not show:** a film begun after `demo_gototick` lacks the bodies and decals from before the skip, and for a while has the wrong light on models (B1316). It is no evidence against ours for these.
 A remote player's absolute angles are zero in the client; do not read them as his view.
 
+**Our own film, one image a tick: `+host_framerate 66.66`, never `66.6667`.** The latter is a hair shorter than a tick, so every frame is drawn just before the next tick's packet, and a fast shot's first places collapse (B1310: a comet's "shorter tail" that was only this). Give our `viewmodel_fov` TF2's value too: 54 when the demo's `viewmodel_fov` was refused.
+
 See [[compare-with-tf2-at-its-best]], [[driving-tf2-demo-playback]], [[a-film-must-cover-the-moment]].

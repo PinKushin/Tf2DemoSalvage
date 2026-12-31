@@ -42,6 +42,9 @@ public sealed record WindowSettings(ClientInterp? Client = null, double DeathNot
     /// <summary>Robot destruction's score blink, `ATTACK_BLINK_TIME` 2 (tf_hud_robot_destruction_status.cpp).</summary>
     public const double RobotBlinkSeconds = 2d;
 
+    /// <summary>How long arena's two leaders stand against each other (tf_hud_arena_vs_panel.cpp:125, B1309).</summary>
+    public const double ArenaVsSeconds = 10d;
+
     /// <summary>
     /// **How far back a seek's HUD pre-roll starts** (D275): the longest-lived HUD effect a playthrough's earlier ticks leave,
     /// so every element the pre-roll hears from there has reached the playthrough's state by the landing.
@@ -71,7 +74,7 @@ public sealed record WindowSettings(ClientInterp? Client = null, double DeathNot
     ///   panels, timers' displays).
     /// </remarks>
     public double HudSeconds =>
-        Math.Max(Math.Max(FeedSeconds, KillStreakSeconds), Math.Max(FreezeCamSeconds, Math.Max(PasstimeNoticeSeconds, RobotBlinkSeconds)));
+        Math.Max(Math.Max(FeedSeconds, KillStreakSeconds), Math.Max(ArenaVsSeconds, Math.Max(FreezeCamSeconds, Math.Max(PasstimeNoticeSeconds, RobotBlinkSeconds))));
 }
 
 /// <summary>

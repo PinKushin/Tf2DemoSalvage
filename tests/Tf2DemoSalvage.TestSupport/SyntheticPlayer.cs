@@ -949,6 +949,7 @@ internal static class SyntheticPlayer
                         ["m_iRoundState"] = PropertyValue.FromInt(round.RoundState),
                         ["m_iWinningTeam"] = PropertyValue.FromInt(round.WinningTeam),
                         ["m_nMatchGroupType"] = PropertyValue.FromInt(round.MatchGroup),
+                        ["m_pszTeamGoalStringRed"] = PropertyValue.FromString("#Goal"),
                     }) with { SerialNumber = 1 });
             }
 
@@ -1240,7 +1241,7 @@ internal static class SyntheticPlayer
         ]));
         // `SendPropInt( SENDINFO( m_nMatchGroupType ) )` (tf_gamerules.cpp:1536): the default width, 32 bits and
         // signed, so "no match group", -1, travels as itself.
-        tables.Add(new SendTable("DT_TFGameRules", NeedsDecoder: true, [Int("m_nMatchGroupType", bits: 32)]));
+        tables.Add(new SendTable("DT_TFGameRules", NeedsDecoder: true, [Int("m_nMatchGroupType", bits: 32), String("m_pszTeamGoalStringRed")]));
         tables.Add(new SendTable("DT_TFGameRulesProxy", NeedsDecoder: true,
         [
             Table("teamplayroundbased_gamerules_data", "DT_TeamplayRoundBasedRules"),

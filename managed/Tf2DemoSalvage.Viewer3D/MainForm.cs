@@ -1564,8 +1564,17 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         // Null while the base constructor makes the handle.
         Session?.WindowMessage(m.Msg == MessageQueue.WmGetObject);
 
+        // B1085: on GitHub's machine such a command does not always begin its loop, and this tells a lost one from a refused one.
+        if (m.Msg == WmSysCommand)
+        {
+            _renderLog.LogInformation("Windows gave the window command {Command:X}, enabled {Enabled}, {State}", (long)m.WParam, Enabled, WindowState);
+        }
+
         base.WndProc(ref m);
     }
+
+    /// <summary>`WM_SYSCOMMAND`: a move, a resize, the window's menu and what is on it.</summary>
+    private const int WmSysCommand = 0x0112;
 
     private void KeepOverlayOnTheViewport(object? sender, LayoutEventArgs e) =>
         _overlay?.PositionOver(_viewport);

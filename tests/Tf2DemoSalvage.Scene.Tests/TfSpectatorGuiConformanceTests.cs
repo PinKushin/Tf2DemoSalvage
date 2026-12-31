@@ -485,25 +485,27 @@ public sealed class TfSpectatorGuiConformanceTests
         gui.ClassOrTeamLabel.Text.ShouldBe("Press [ SHIFT ] for Auto Director");
     }
 
+    /// <summary>What the tip says, by the label the last `.res` made: each load makes them anew (BuildGroup.cpp:998).</summary>
+    private static string TipOf(TfSpectatorGui gui) => ((VguiLabel)gui.FindChildByName("TipLabel")!).Text;
+
     [Test]
     public void Update_TheTip_IsRefreshedEveryTenSecondsAndAfterASeekBack()
     {
         // `m_flNextTipChangeTime = curtime + 10.0f` (:490); a seek back is caught as the player panels' timer is (:333).
         (TfSpectatorGui gui, HudState state, Dictionary<string, string> strings) = BuiltPlainWithStrings();
-        VguiLabel tip = (VguiLabel)gui.FindChildByName("TipLabel")!;
 
         gui.Update(state with { CurTime = 12.5f });
         strings["Tip_HLTV"] = "second";
 
         gui.Update(state with { CurTime = 22.4f });
-        tip.Text.ShouldBe("You are watching SourceTV.", "within ten seconds the tip stands");
+        TipOf(gui).ShouldBe("You are watching SourceTV.", "within ten seconds the tip stands");
 
         gui.Update(state with { CurTime = 22.5f });
-        tip.Text.ShouldBe("second", "at ten seconds it is read again");
+        TipOf(gui).ShouldBe("second", "at ten seconds it is read again");
 
         strings["Tip_HLTV"] = "third";
         gui.Update(state with { CurTime = 1f });
-        tip.Text.ShouldBe("third", "a seek back does not wait for the old clock");
+        TipOf(gui).ShouldBe("third", "a seek back does not wait for the old clock");
     }
 
     [Test]
@@ -512,17 +514,16 @@ public sealed class TfSpectatorGuiConformanceTests
         // Not SourceTV (:481): `g_TFTips.GetNextClassTip( m_Shared.GetDesiredPlayerClassIndex() )` (:466, :484) under
         // `#Tip_Fmt` (:486), refreshed every ten seconds (:490). Before B733's POV half the label kept `%tip%`.
         (TfSpectatorGui gui, HudState state, Dictionary<string, string> strings) = BuiltPlainWithStrings();
-        VguiLabel tip = (VguiLabel)gui.FindChildByName("TipLabel")!;
         HudState pov = Pov(state, strings, Soldier);
 
         gui.Update(pov);
-        tip.Text.ShouldBe("Tip: soldier one");
+        TipOf(gui).ShouldBe("Tip: soldier one");
 
         gui.Update(pov with { CurTime = 22.4f });
-        tip.Text.ShouldBe("Tip: soldier one", "within ten seconds the tip stands");
+        TipOf(gui).ShouldBe("Tip: soldier one", "within ten seconds the tip stands");
 
         gui.Update(pov with { CurTime = 22.5f });
-        tip.Text.ShouldBe("Tip: soldier two");
+        TipOf(gui).ShouldBe("Tip: soldier two");
     }
 
     [Test]
@@ -531,13 +532,12 @@ public sealed class TfSpectatorGuiConformanceTests
         // "or the player has changed desired class" (:470): no wait for the clock. `m_iCurrentClassTip` is one index for
         // every class (tf_tips.h), so after the soldier's first tip the scout's SECOND is next.
         (TfSpectatorGui gui, HudState state, Dictionary<string, string> strings) = BuiltPlainWithStrings();
-        VguiLabel tip = (VguiLabel)gui.FindChildByName("TipLabel")!;
         HudState pov = Pov(state, strings, Soldier);
 
         gui.Update(pov);
         gui.Update(pov with { CurTime = 13f, DesiredPlayerClass = Scout });
 
-        tip.Text.ShouldBe("Tip: scout two");
+        TipOf(gui).ShouldBe("Tip: scout two");
     }
 
     [Test]

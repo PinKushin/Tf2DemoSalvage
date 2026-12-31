@@ -205,6 +205,12 @@ public readonly record struct HudState(
     /// <summary>The same weapon's `m_flDetonateTime`, a Loose Cannon's lit fuse; 0 for none (B1309).</summary>
     public float DetonateTime { get; init; }
 
+    /// <summary>The menus of the local Engineer's or Spy's tools that are open; none while no weapon is in his hand (B1309).</summary>
+    public Core.Scene.BuilderMenus BuilderMenus { get; init; }
+
+    /// <summary>As whose classes the Spy's menu offers, `ClientEntityList.DisguiseMenuTeam`; null for RED's (B1309).</summary>
+    public int? DisguiseMenuTeam { get; init; }
+
     /// <summary>The local Engineer's or Spy's `m_aObjects`, in its order (`DemoHost.LocalObjects`); null for another, and where the demo has none (B1309).</summary>
     public IReadOnlyList<int>? OwnObjects { get; init; }
 
@@ -336,8 +342,8 @@ public readonly record struct HudState(
     /// <summary>`GR_STATE_STALEMATE` (teamplayroundbased_gamerules.h:69).</summary>
     public const int RoundStateStalemate = 7;
 
-    /// <summary>`GR_STATE_PREGAME`, `GR_STATE_RND_RUNNING`, `GR_STATE_TEAM_WIN`, `GR_STATE_GAME_OVER` and `GR_STATE_BETWEEN_RNDS` (:59-72).</summary>
-    public const int RoundStatePregame = 1, RoundStateRunning = 4, RoundStateTeamWin = 5, RoundStateGameOver = 8, RoundStateBetweenRounds = 10;
+    /// <summary>`GR_STATE_PREGAME`, `GR_STATE_PREROUND`, `GR_STATE_RND_RUNNING`, `GR_STATE_TEAM_WIN`, `GR_STATE_GAME_OVER` and `GR_STATE_BETWEEN_RNDS` (:51-78).</summary>
+    public const int RoundStatePregame = 1, RoundStatePreround = 3, RoundStateRunning = 4, RoundStateTeamWin = 5, RoundStateGameOver = 8, RoundStateBetweenRounds = 10;
 
     /// <summary>A `team_round_timer` by entity index, or null — `ClientEntityList().GetEnt` cast to `CTeamRoundTimer`.</summary>
     /// <param name="index">The entity index.</param>

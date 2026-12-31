@@ -94,11 +94,36 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// <summary>`InSetup()`: `m_bInSetup` (:111).</summary>
     public bool Setup { get; init; }
 
+    /// <summary>`SwitchedTeamsThisRound()`: `m_bSwitchedTeamsThisRound` (:112), B1309.</summary>
+    public bool SwitchedTeams { get; init; }
+
+    /// <summary>`m_pszTeamGoalStringRed` and `m_pszTeamGoalStringBlue` (tf_gamerules.cpp:1488-1489): what a map has each team do, B1309.</summary>
+    public (string? Red, string? Blue) TeamGoals { get; init; }
+
+    /// <summary>`GetTeamGoalString( iTeam )` (tf_gamerules.cpp:18395).</summary>
+    /// <param name="team">The team.</param>
+    /// <returns>It, or null for no team that plays.</returns>
+    public string? GoalOf(int team) => team switch
+    {
+        SceneTeams.Red => TeamGoals.Red,
+        SceneTeams.Blu => TeamGoals.Blue,
+        _ => null,
+    };
+
     /// <summary>`m_bStopWatch` (:120).</summary>
     public bool StopWatch { get; init; }
 
     /// <summary>`HaveStopWatchWinner()`: `m_bStopWatchWinner` (tf_gamerules.cpp:1544, B1309).</summary>
     public bool StopWatchWinner { get; init; }
+
+    /// <summary>`g_pMonsterResource->GetBossHealthPercentage()`: `m_iBossHealthPercentageByte` of 255 (c_monster_resource.cpp:72), 0 for no boss (B1309).</summary>
+    public float BossHealth { get; init; }
+
+    /// <summary>`GetBossState()`: `m_iBossState`, 0 for one who can be hurt (B1309).</summary>
+    public int BossState { get; init; }
+
+    /// <summary>`GetStopWatchState()`: `m_nStopWatchState` (tf_gamerules.cpp:1417), 0 for no time set, 1 running, 2 for time that is up (B1309).</summary>
+    public int StopWatchState { get; init; }
 
     /// <summary>`ObjectiveResource()->GetStopWatchTimer()`: `m_iStopWatchTimer` (team_objectiveresource.cpp:26), 0 for none (B1309).</summary>
     public int StopWatchTimer { get; init; }

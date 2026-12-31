@@ -19,6 +19,9 @@ public readonly record struct SceneTeam(int TeamNumber)
     /// <summary>`GetRole()`: `m_iRole` (tf_team.cpp:46), 1 for the defenders and 2 for the attackers (B1309).</summary>
     public int Role { get; init; }
 
+    /// <summary>`GetTeamLeader()`: the player `m_hLeader` names (c_tf_team.cpp:52), null for none (B1309).</summary>
+    public int? Leader { get; init; }
+
     /// <summary>`m_szTeamname` (`team.cpp:44`).</summary>
     public string Name { get; init; } = string.Empty;
 
@@ -33,7 +36,9 @@ public readonly record struct SceneTeam(int TeamNumber)
         TeamNumber == other.TeamNumber
         && Score == other.Score
         && RoundsWon == other.RoundsWon
+        && FlagCaptures == other.FlagCaptures
         && Role == other.Role
+        && Leader == other.Leader
         && Name == other.Name
         && Players.SequenceEqual(other.Players);
 

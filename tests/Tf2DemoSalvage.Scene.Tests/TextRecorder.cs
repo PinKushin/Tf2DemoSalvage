@@ -92,11 +92,17 @@ internal sealed class TextRecorder : IVguiSurface
 
     public void DrawSetTextColor((byte Red, byte Green, byte Blue, byte Alpha) color)
     {
+        _glyphColor = color;
         _textColor = $"{color.Red} {color.Green} {color.Blue} {color.Alpha}";
         Calls.Add("text color " + _textColor);
     }
 
     private string _textColor = string.Empty;
+
+    private (byte Red, byte Green, byte Blue, byte Alpha) _glyphColor;
+
+    /// <summary>The color each of <see cref="Glyphs"/> was drawn in.</summary>
+    public List<(byte Red, byte Green, byte Blue, byte Alpha)> TextColors { get; } = [];
 
     /// <summary>Each `DrawPrintText` with the text colour it was drawn in.</summary>
     public List<(string Text, string Colour)> Runs { get; } = [];
@@ -108,6 +114,7 @@ internal sealed class TextRecorder : IVguiSurface
     public void DrawUnicodeChar(char character, VguiFontDrawType drawType = VguiFontDrawType.Default)
     {
         Glyphs.Add(Text($"{character}@{_pen.X},{_pen.Y}"));
+        TextColors.Add(_glyphColor);
         _pen = (_pen.X + GetCharacterWidth(null!, character), _pen.Y);
     }
 

@@ -215,7 +215,8 @@ public class VguiPanel
     {
         get
         {
-            if (_pinSibling is null && PinToSibling is { } name)
+            // `m_pinSibling` is a handle: one deleted since is looked for again (B1309).
+            if (_pinSibling?.Parent is null && PinToSibling is { } name)
             {
                 _pinSibling = FindSiblingByName(name);
             }
@@ -887,7 +888,7 @@ public class VguiPanel
     }
 
     /// <summary>`DrawBox` (Panel.cpp:6438): three strips, then each corner rounded by its texture or filled square.</summary>
-    private void DrawBox(IVguiSurface surface, VguiContext context, int x, int y, int wide, int tall, (byte, byte, byte, byte) color)
+    private protected void DrawBox(IVguiSurface surface, VguiContext context, int x, int y, int wide, int tall, (byte, byte, byte, byte) color)
     {
         if (CornerTextures() is not { } textures)
         {

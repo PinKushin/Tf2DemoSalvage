@@ -39,6 +39,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<SoundMixer>k__BackingField", // `snd_soundmixer`, a ConVar (engine.dll `0x180001ea0`, B1019)
         "<SoundMixerWrites>k__BackingField", // and how often it was written (B1022)
         "<EyeColorsTurn>k__BackingField", // `ClientKillStreakBuffThink`'s `static bool` (`tf_player_shared.cpp:6536`, B1056)
+        "<BuilderMenus>k__BackingField", // `m_bBuilderEquipped` of the HUD's menus (`tf_hud_base_build_menu.h:63`, B1309)
+        "<DisguiseMenuTeam>k__BackingField", // `CHudMenuSpyDisguise::m_iShowingTeam` (B1309)
     ];
 
     /// <summary>The list's own, or set by the host before it is read.</summary>
@@ -86,6 +88,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<FlameTrace>k__BackingField",
         "<AttachmentToWorld>k__BackingField",
         "<LaserEnds>k__BackingField",
+        "<ShotLines>k__BackingField",
         "<SentryShields>k__BackingField", // client entities, which go with the level (B1310)
         "<ItemTauntCamera>k__BackingField",
         "<CameraTrace>k__BackingField",
@@ -170,6 +173,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         _ when type == typeof((float, float, float)) => (1f, 2f, 3f),
         _ when type == typeof(RandomStreamPosition) => new RandomStreamPosition(7, 3),
         _ when type == typeof(CommandBuffer) => new CommandBuffer(),
+        _ when type == typeof(BuilderMenus) => BuilderMenus.Destroy,
         _ when type == typeof(SoundMixerChoice) => new SoundMixerChoice(SoundMixerSetter.Soundscape, 41),
         _ => throw new NotSupportedException(type.Name),
     };

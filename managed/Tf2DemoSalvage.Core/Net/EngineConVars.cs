@@ -500,11 +500,25 @@ public static class EngineConVars
         new("training_can_pickup_tele_entrance", "1", Replicated: true, Cheat: false),
         new("training_can_pickup_tele_exit", "1", Replicated: true, Cheat: false),
 
+        // What a training map lets an Engineer build and blow up (tf_gamerules.cpp:694-698), and whether it costs (tf_shareddefs.cpp:1552).
+        new("training_can_build_sentry", "1", Replicated: true, Cheat: false),
+        new("training_can_build_dispenser", "1", Replicated: true, Cheat: false),
+        new("training_can_build_tele_entrance", "1", Replicated: true, Cheat: false),
+        new("training_can_build_tele_exit", "1", Replicated: true, Cheat: false),
+        new("training_can_destroy_buildings", "1", Replicated: true, Cheat: false),
+        new("tf_cheapobjects", "0", Replicated: true, Cheat: true),
+
+        // Whether a server's hints are heard (gamevars_shared.cpp:58).
+        new("sv_hudhint_sound", "1", Replicated: true, Cheat: false),
+
         // The HUD's client cvars: the watcher's config sets them, never the demo.
+        new("tf_simple_disguise_menu", "0", Replicated: false, Cheat: false),                  // tf/tf_hud_menu_spy_disguise.cpp:31
+        new("cl_hudhint_sound", "1", Replicated: false, Cheat: false),                         // hud_hintdisplay.cpp:283
         new("hud_deathnotice_time", "6", Replicated: false, Cheat: false),                     // tf/hud_basedeathnotice.cpp:31
         new("hud_saytext_time", "12", Replicated: false, Cheat: false),                        // hud_basechat.cpp:37
         new("cl_chatfilters", "63", Replicated: false, Cheat: false),                          // hud_basechat.cpp:39
         new("cl_showtextmsg", "1", Replicated: false, Cheat: false),                           // hud_basechat.cpp:38
+        new("scr_centertime", "5", Replicated: false, Cheat: false),                           // vgui_centerstringpanel.cpp:24
         new("cl_hud_minmode", "0", Replicated: false, Cheat: false),                           // tf/clientmode_tf.cpp:288
         new("cl_mvm_wave_status_visible_during_wave", "0", Replicated: false, Cheat: false),   // tf/tf_hud_mann_vs_machine_status.cpp:48
         new("cl_use_tournament_specgui", "0", Replicated: false, Cheat: false),                // tf/vgui/tf_spectatorgui.cpp:77

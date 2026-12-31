@@ -154,6 +154,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }
 
+    /// <summary>The menus of an Engineer's and a Spy's tools that are open (<see cref="ClientBuilderTool"/>).</summary>
+    public BuilderMenus BuilderMenus { get; internal set; }
+
+    /// <summary>
+    /// `m_iShowingTeam` of the Spy's menu once `spy_pda_reset` has set it, as whose nine classes it shows (tf_hud_menu_spy_disguise.cpp:607-625); null until then,
+    /// when it shows RED's. The client fires it as his own prediction takes the tool out by a command of his (tf_weapon_pda.cpp:316-329), and not where the server does.
+    /// </summary>
+    public int? DisguiseMenuTeam { get; set; }
+
     /// <summary>`snd_soundmixer` as the local player's data left it (B1019), copied with the list.</summary>
     public SoundMixerChoice SoundMixer { get; private set; }
 
@@ -305,7 +314,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// every member here standing for an engine global: `CClientState`'s `cl.viewangles` and `last_command_ack`;
     /// `CPrediction`'s `m_bOldCLPredictValue`, `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
     /// `m_bPreviousAckHadErrors` and what this port keeps of `m_EntsWithPredictionErrorsInLastAck` (`prediction.h:130-148`);
-    /// vstdlib's stream; `snd_soundmixer`; the kill streak eyes' `static bool`; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
+    /// vstdlib's stream; `snd_soundmixer`; the kill streak eyes' `static bool`; what the HUD's menus of his tools keep; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
     /// host (`gpGlobals->framecount` among them); `ClientEntityListClientStateConformanceTests` holds that partition.
     /// </summary>
     /// <param name="previous">The list being replaced.</param>
@@ -327,6 +336,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         SoundMixer = previous.SoundMixer;
         SoundMixerWrites = previous.SoundMixerWrites;
         EyeColorsTurn = previous.EyeColorsTurn;
+        BuilderMenus = previous.BuilderMenus;
+        DisguiseMenuTeam = previous.DisguiseMenuTeam;
     }
 
     /// <summary>
@@ -452,6 +463,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Sentry?.Removed(this, entity, curtime);
             entity.Flamethrower?.Removed(this, entity);
             entity.Held?.Removed(this, entity);
+            entity.BuilderTool?.Removed(this);
             entity.FlameManager?.Removed(this, entity);
             CritBoostRemoved(entity);
             if (entity.IsPlayer)
@@ -702,7 +714,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
 
             entity.Flamethrower?.DataChanged(this, entity);
-            entity.Held?.DataChanged(this, entity);
+            entity.Held?.DataChanged(this, entity, curtime);
+            entity.BuilderTool?.DataChanged(this, entity);
             entity.FlameManager?.DataChanged(this, entity);
 
             if (entity.IsMinigun)
@@ -1239,6 +1252,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         FlameWorld? world = null;
         Func<ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>? lasers = null;
+        Func<int, System.Numerics.Vector3, System.Numerics.Vector3, (System.Numerics.Vector3 End, bool Player)>? shots = null;
         SentryShields.Think(curtime);
 
         foreach (ClientEntity entity in _entities.Values)
@@ -1285,6 +1299,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 sentry.Think(this, entity, frameTime, resolve ?? (static _ => null), lasers ??= LaserEnds?.Invoke(host));
             }
 
+            if (entity.Held is { Zaps: true } zaps)
+            {
+                zaps.Think(this, entity, shots ??= ShotLines?.Invoke(host));
+            }
+
             // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:170-179`, `:223-229`).
             entity.FlameManager?.Think(this, entity, curtime, world ??= new FlameWorld(flames));
 
@@ -1321,6 +1340,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// at or null. Asked at most once a frame, with the first such sentry. Null for no map, and for a sentry with no such muzzle.
     /// </summary>
     public Func<DemoHost?, Func<ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>?>? LaserEnds { get; init; }
+
+    /// <summary>
+    /// On a host, `UTIL_TraceLine( …, MASK_SHOT &amp; ~CONTENTS_HITBOX, player )` (`tf_weapon_mechanical_arm.cpp:392`, B1310): a player it passes over, its
+    /// start and its end, to where it stopped and whether that was on a player. Null for no map.
+    /// </summary>
+    public Func<DemoHost?, Func<int, System.Numerics.Vector3, System.Numerics.Vector3, (System.Numerics.Vector3 End, bool Player)>?>? ShotLines { get; init; }
 
     /// <summary>
     /// `C_BaseAnimating::GetAttachment( number, matrix )` (`c_baseanimating.cpp:2148-2158`) of an entity on a host: the attachment's

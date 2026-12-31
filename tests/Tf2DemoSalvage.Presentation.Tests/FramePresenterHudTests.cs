@@ -828,6 +828,7 @@ public sealed class FramePresenterHudTests
     /// seek heard the defaults' twelve. The control: each reach is longer than the defaults'.
     /// </summary>
     [TestCase("hud_saytext_time", "20", 20d)]
+    [TestCase("scr_centertime", "20", 20d)]
     [TestCase("hud_deathnotice_time", "10", 20d)]
     [TestCase("cl_hud_killstreak_display_time", "22", 22d)]
     public void Seek_AWatcherWithALongerFade_HearsThatFadeBeforeTheTarget(string conVar, string value, double seconds)
@@ -836,7 +837,7 @@ public sealed class FramePresenterHudTests
         int target = Timeline.FirstTick + 1500;
         WindowSettings expected = conVar switch
         {
-            "hud_saytext_time" => new WindowSettings(SayTextSeconds: seconds),
+            "hud_saytext_time" or "scr_centertime" => new WindowSettings(SayTextSeconds: seconds),
             "hud_deathnotice_time" => new WindowSettings(DeathNoticeSeconds: seconds / 2d),
             _ => new WindowSettings { KillStreakSeconds = seconds },
         };
@@ -1230,6 +1231,29 @@ public sealed class FramePresenterHudTests
         Hosted.At(Hosted.DemoOf(whole).ShouldNotBeNull(), target).HudHeard.Messages.ShouldHaveSingleItem().Tick.ShouldBe(target - 700, "the control: the demo carries the line");
         playthrough.ShouldContain(("\nhi", 153),"the control: the playthrough draws the line in its fade");
         seek.ShouldBe(playthrough);
+    }
+
+    /// <summary>
+    /// The line a server prints in the middle of the screen (`HUD_PRINTCENTER`, B1309) is up for `scr_centertime`'s five seconds after it came, where a seek lands
+    /// inside them, and gone after them and before it.
+    /// </summary>
+    [Test]
+    public void Seek_AroundACenterPrint_HasItForItsFiveSeconds()
+    {
+        int line = Timeline.FirstTick + 500;
+        byte[] body = [4, .. "no\0\0\0\0\0"u8];
+        Window window = new(WithMessagesAt((line, [new UserMessage(SceneUserMessage.TextMsg, "TextMsg", body.Length * 8, Body: body)])), hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
+        window.Overlay(Timeline.FirstTick);
+
+        (At(line + 100), At(line + 700), At(line + 300), At(line - 200)).ShouldBe(("no", null, "no", null));
+
+        string? At(int tick)
+        {
+            window.Seek(tick);
+            window.Overlay(tick);
+            TfCenterPrint print = window.Frames.Tools.ShouldNotBeNull().CenterPrint;
+            return print.Visible ? print.Text : null;
+        }
     }
 
     /// <summary>

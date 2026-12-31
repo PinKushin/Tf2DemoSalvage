@@ -1,5 +1,7 @@
 - [[merge-gated-parts-as-they-land]] (D278) READ FIRST.
-- [[handoff-2026-12-30]] READ FIRST — beta.77 published 12-30 17:04; what is for beta.78, questions waiting for the owner; lead plus ONE helper.
+- [[handoff-2026-12-31]] READ FIRST — beta.78 published 12-31 00:00; what is in beta.79 and next, questions waiting for the owner; lead ALONE, no helper.
+- [[rare-is-not-never]] — no demo at hand, or no stock server sending it, is no ground to leave a part of TF2 out; it decides the order only.
+- [[a-server-line-has-two-homes]] (B1309) — TF2 reads `tf/`'s own `SourceScheme.res`, not the platform's; `hidepanel specgui`.
 - [[compare-the-whole-frame-not-the-new-part]] (B1323-B1325) — walk a TF2 frame corner to corner; read up to the enclosing `#if`; measure a guessed cause.
 - [[an-early-gate-finds-what-filtered-tests-miss]]; [[a-missing-color-is-seeded-by-the-scheme]] (B1318); [[how-to-film-tf2-for-a-comparison]]; [[tf2-with-its-own-hud]] (standard HUD, owner's settings untouched: use it); [[a-lost-class-baseline-ends-tf2]] (B1320) — the four kinds of broken demo.
 - [[compare-with-tf2-at-its-best]] — reference TF2 at frag-video max, cheats included; read settings back live before calling a fault.

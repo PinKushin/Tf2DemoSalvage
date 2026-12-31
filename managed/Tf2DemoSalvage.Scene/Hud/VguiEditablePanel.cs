@@ -119,6 +119,7 @@ public class VguiEditablePanel : VguiPanel
             VguiBuildGroup.ProcessConditionalKeys(resource, conditions);
         }
 
+        OwnGroup.DeleteCreated();
         OwnGroup.ApplySettings(resource, context);
         ForceSubPanelsToUpdateWithNewDialogVariables();
         InvalidateLayout();
@@ -213,7 +214,17 @@ public class VguiEditablePanel : VguiPanel
 /// <summary>`vgui::BuildGroup`, the part that applies a `.res` (BuildGroup.cpp).</summary>
 public sealed class VguiBuildGroup(VguiEditablePanel parent)
 {
-    private readonly List<VguiPanel> _panels = [];
+    private readonly List<VguiPanel> _panels = [], _created = [];
+
+    /// <summary>
+    /// `DeleteAllControlsCreatedByControlSettingsFile` (:1203), before each file is applied (:998): what an earlier one made goes, so another file's look has none of
+    /// it left, and what this one makes has the scheme applied after its settings, as a font its scheme has not falls to "Default" only there.
+    /// </summary>
+    internal void DeleteCreated()
+    {
+        _created.ForEach(HudViewport.DeletePanel);
+        _created.Clear();
+    }
 
     /// <summary>`PanelAdded`: registered once, in order.</summary>
     /// <param name="panel">The panel.</param>
@@ -266,6 +277,7 @@ public sealed class VguiBuildGroup(VguiEditablePanel parent)
         panel.SetParent(parent);
         panel.Name = block.Name;
         panel.ApplySettings(block, context);
+        _created.Add(panel);
     }
 
     /// <summary>`ProcessConditionalKeys` (:1021): in every block at every depth, a sub-block named by a condition has its keys promoted.</summary>
