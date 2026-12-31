@@ -211,7 +211,7 @@ public sealed class TfSpectatorItemPanelConformanceTests
         gui.ItemPanel.ModelPanel!.Item!.DefinitionIndex.ShouldBe(200);
 
         Frame(viewport, gui, Spectating(9.5f));
-        gui.ItemPanel.ModelPanel!.Item!.DefinitionIndex.ShouldBe(202);
+        gui.ItemPanel.ModelPanel.Item.DefinitionIndex.ShouldBe(202);
     }
 
     private static void Frame(HudViewport viewport, TfSpectatorGui gui, HudState state)

@@ -92,7 +92,15 @@ public record struct TfItemWalk
     /// <param name="target">Whom the local observer watches now.</param>
     /// <param name="targetsChanged">Whether a `spec_target_updated` fired.</param>
     /// <returns>Whom the show's update reads.</returns>
-    public readonly int ShowTarget(in HudState state, int target, bool targetsChanged) => state.IsHltv ? 0 : targetsChanged ? _target : target;
+    public readonly int ShowTarget(in HudState state, int target, bool targetsChanged)
+    {
+        if (state.IsHltv)
+        {
+            return 0;
+        }
+
+        return targetsChanged ? _target : target;
+    }
 
     /// <summary>Ends a frame of the walk: whom it left watched.</summary>
     /// <param name="target">Whom the local observer watches.</param>

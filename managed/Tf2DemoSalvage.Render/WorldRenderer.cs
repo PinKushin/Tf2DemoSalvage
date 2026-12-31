@@ -9209,10 +9209,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _modulate.ContainsKey(material) || IsTranslucent(material, alpha, writes);
 
     /// <summary>Whether the alpha painted on terrain is the surface's own, <c>opaqueDraw.w</c> (B1356).</summary>
-    /// <remarks>With a second texture it is the mix between the two (<c>VERTEXALPHATEXBLENDFACTOR</c>, lightmappedgeneric_vs20.fxc:219-223).</remarks>
-    private bool TakesPaintedAlpha(int materialIndex, SurfaceCategory? category) =>
-        category is SurfaceCategory.Terrain && _vertexAlphaMaterials.Contains(materialIndex) &&
-        _blendTextures[materialIndex].Handle is null;
+    /// <remarks>
+    /// With a second texture or a second bump map it is the mix between the two (<c>VERTEXALPHATEXBLENDFACTOR</c>,
+    /// lightmappedgeneric_dx9_helper.cpp:540, lightmappedgeneric_vs20.fxc:219-223).
+    /// </remarks>
+    private bool TakesPaintedAlpha(int materialIndex, SurfaceCategory? category)
+    {
+        return category is SurfaceCategory.Terrain && _vertexAlphaMaterials.Contains(materialIndex) && !Has(_blendTextures) && !Has(_bumps2);
+
+        bool Has(List<ComPtr<ID3D11ShaderResourceView>> seconds) => materialIndex < seconds.Count && seconds[materialIndex].Handle is not null;
+    }
 
     /// <summary>What a material's shader writes to alpha under a height fog, <c>opaqueDraw.y</c> (B781).</summary>
     /// <param name="material">The material index.</param>

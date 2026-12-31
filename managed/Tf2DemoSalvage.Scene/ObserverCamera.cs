@@ -359,7 +359,7 @@ public static class ObserverRagdolls
 /// <param name="ModelScale"><c>GetModelScale()</c>.</param>
 /// <param name="EyeAngles"><c>EyeAngles()</c>: the recorder's <c>pl.v_angle</c> turned by his move parent (<c>IEyeSource.RecorderEyeAngles</c>, B936), anyone else's <c>m_angEyeAngles</c>.</param>
 /// <param name="ViewOffsetZ">
-/// <c>GetViewOffset().z</c>. **Zero for anyone but the recorder**: <c>m_vecViewOffset</c> is received only in
+/// <c>GetViewOffset().z</c>. **Zero for any player but the recorder** (a sentry or a boss has its client's own, B1361): <c>m_vecViewOffset</c> is received only in
 /// <c>DT_LocalPlayerExclusive</c> (<c>c_baseplayer.cpp:219-273</c>) and <c>C_BaseEntity::Clear</c> zeroes it, so another
 /// player's <c>EyePosition()</c> is his feet.
 /// </param>
