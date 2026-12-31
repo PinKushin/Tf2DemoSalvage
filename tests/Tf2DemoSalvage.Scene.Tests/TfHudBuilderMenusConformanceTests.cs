@@ -114,8 +114,8 @@ public sealed class TfHudBuilderMenusConformanceTests
     public void Build_WithThePipBoy_ReadsItsFiles()
     {
         HudViewport viewport = Viewport();
-        bool worn = false;
-        viewport.PlayerAttribute = (_, name, plain) => name == "set_custom_buildmenu" && worn ? 1f : plain;
+        float look = 0f;
+        viewport.PlayerAttribute = (_, name, plain) => name == "set_custom_buildmenu" ? look : plain;
         TfHudMenuEngyBuild menu = Shown(new TfHudMenuEngyBuild(viewport), viewport);
         menu.ShouldDraw(Holding(BuilderMenus.Build));
         _read.ShouldContain("resource/UI/build_menu/tele_exit_cant_afford.res");
@@ -123,11 +123,11 @@ public sealed class TfHudBuilderMenusConformanceTests
         menu.FindChildByName("Divider").ShouldNotBeNull();
 
         // `BUILDMENU_PIPBOY` is 1, and any other number the plain one (:172).
-        viewport.PlayerAttribute = (_, name, plain) => name == "set_custom_buildmenu" ? (worn ? 1f : 2f) : plain;
+        look = 2f;
         menu.ShouldDraw(State());
         menu.ShouldDraw(Holding(BuilderMenus.Build));
         _read.ShouldNotContain(static name => name.Contains("pipboy", StringComparison.Ordinal));
-        worn = true;
+        look = 1f;
         menu.ShouldDraw(State());
         menu.ShouldDraw(Holding(BuilderMenus.Build));
         _read.ShouldContain("resource/UI/build_menu/pipboy/HudMenuEngyBuild.res");
