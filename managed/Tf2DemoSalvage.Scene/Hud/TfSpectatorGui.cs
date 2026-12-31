@@ -1496,8 +1496,9 @@ public class TfPlayerPanel : VguiEditablePanel
             _readyImage.Visible = _readyModeActive && slot is { Connected: true } && state.Rules.IsPlayerReady(PlayerIndex);
             _readyBackground.Visible = _readyModeActive;
             HealthIcon.Visible = !_readyModeActive;
-            changed |= state.RoundState != _prevState;
-            _prevState = state.RoundState ?? 0;
+            int round = state.RoundState ?? 0;
+            changed |= round != _prevState;
+            _prevState = round;
         }
 
         return changed;

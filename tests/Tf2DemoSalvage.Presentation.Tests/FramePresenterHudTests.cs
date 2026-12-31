@@ -743,6 +743,19 @@ public sealed class FramePresenterHudTests
         return sign;
     }
 
+    /// <summary>The HUD is told where a demo begins (B1309), which it cannot see of a frame itself.</summary>
+    [Test]
+    public void Overlay_ADemosFirstTick_IsToldToTheHud()
+    {
+        Window window = new();
+
+        window.Overlay(FirstTick);
+        window.Frames.Hud.ShouldNotBeNull().AtDemosStart.ShouldBeTrue();
+
+        window.Overlay(FirstTick + 1);
+        window.Frames.Hud.AtDemosStart.ShouldBeFalse();
+    }
+
     /// <summary>
     /// **The HUD's script sounds over a seek's window are dealt as the played frames dealt them, silently** (D270, above
     /// Valve; B876 item 2, the lead's call): the HUD asks for a three-wave script at 400 and 450 of the window (367-499) of a

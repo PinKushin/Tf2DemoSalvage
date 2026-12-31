@@ -52,6 +52,7 @@ public sealed class SceneGameRulesTests
             [
                 Property("DT_TeamplayRoundBasedRules", "m_bAwaitingReadyRestart", PropertyValue.FromInt(1), SendPropType.Int),
                 Property("DT_TeamplayRoundBasedRules", "m_flRestartRoundTime", PropertyValue.FromFloat(42.5f), SendPropType.Float),
+                Property("DT_TeamplayRoundBasedRules", "m_flCountdownTime", PropertyValue.FromFloat(7.5f), SendPropType.Float),
                 Property("m_bTeamReady", "003", PropertyValue.FromInt(1), SendPropType.Int),
                 Property("m_bPlayerReady", "001", PropertyValue.FromInt(1), SendPropType.Int),
                 Property("m_bPlayerReady", "002", PropertyValue.FromInt(0), SendPropType.Int),
@@ -63,8 +64,8 @@ public sealed class SceneGameRulesTests
         SceneGameRules rules = ClientReads.ReadFrame(
             1, table, null, null, static _ => false, static _ => null, new NameTable(), 0f, new MannVsMachineTally(), 0).Rules;
 
-        (rules.AwaitingReadyRestart, rules.RestartRoundTime, rules.TeamReady, rules.HaveMinPlayersToEnableReady)
-            .ShouldBe(sent ? (true, 42.5f, (false, true), true) : (false, -1f, (false, false), false));
+        (rules.AwaitingReadyRestart, rules.RestartRoundTime, rules.CountdownTime, rules.TeamReady, rules.HaveMinPlayersToEnableReady)
+            .ShouldBe(sent ? (true, 42.5f, 7.5f, (false, true), true) : (false, -1f, -1f, (false, false), false));
         (rules.IsPlayerReady(1), rules.IsPlayerReady(2), rules.IsPlayerReady(101), rules.IsPlayerReady(-1), rules.IsPlayerReady(129))
             .ShouldBe((sent, false, sent, false, false));
 

@@ -100,6 +100,9 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     /// <summary>Since when what a stopwatch's sides have to beat may be up (<see cref="TfHudTeamGoalTournament"/>, B1309).</summary>
     public StopWatchGoalClock StopWatchGoal { get; private set; }
 
+    /// <summary>Which teams were ready as the panel before a match last looked (<see cref="TfHudTournament"/>, B1309): a change is heard.</summary>
+    public (bool Red, bool Blue) TeamsReady { get; private set; }
+
     /// <summary>Until when the word of a changed team has its place.</summary>
     private float _switchedUntil = float.MinValue;
 
@@ -229,6 +232,7 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         }
 
         StopWatchGoal = StopWatchGoal.Step(state);
+        TeamsReady = TfHudTournament.Prepares(state) ? state.Rules.TeamReady : TeamsReady;
 
         if (host.Entities?.Get(host.LocalPlayer ?? 0) is { } local)
         {

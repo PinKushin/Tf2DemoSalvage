@@ -578,6 +578,27 @@ public sealed class HudCarryTests
         }
     }
 
+    /// <summary>Which teams the panel before a match has told of as ready is carried (B1309): as it stands in a tournament that waits, and not of a server that holds none.</summary>
+    [TestCase("1", true)]
+    [TestCase("0", false)]
+    public void TeamsReady_AWaitingTournament_IsCarried(string tournament, bool carried)
+    {
+        using DemoPlayback sought = Playback(SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            [
+                .. DemoCommandReader.Read(SyntheticPlayer.DemoWithRoundTimer(paused: false, redReady: true).AsMemory(DemoHeader.SizeBytes))
+                    .Where(static command => command.Type != DemoCommandType.Stop),
+                SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 150, new SetConVarMessage([new KeyValuePair<string, string>("mp_tournament", tournament)])),
+                SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 200),
+            ])));
+
+        sought.AdvanceTo(120, jumped: true).ShouldBeTrue();
+        Carry(sought).TeamsReady.ShouldBe((false, false), "the control: ready, and no tournament yet");
+
+        sought.AdvanceTo(190, jumped: true).ShouldBeTrue();
+        Carry(sought).TeamsReady.ShouldBe((carried, false));
+    }
+
     /// <summary>
     /// What a round asks for is carried since the round is longer than the HUD's reach (B1309): a HUD landed 13.5 seconds into it has the card, one at 18 has not,
     /// though the round still runs, and one back at 13.5 has it again.
