@@ -5,6 +5,54 @@ using Tf2DemoSalvage.Content.Assets;
 
 namespace Tf2DemoSalvage.Scene.Hud;
 
+/// <summary>`CExRichText` (game/client/econ/econ_controls.cpp:586-920): a `RichText` whose `font` and `fgcolor` outlast the scheme, on no ground, read from its top.</summary>
+/// <param name="parent">The parent, or null.</param>
+/// <param name="name">The panel's name, or null.</param>
+/// <remarks>*Not here*: its scroll bar's pictures, which show where the text is longer than the panel, and `SetBorder( "NoBorder" )`, of which it has none.</remarks>
+public sealed class TfExRichText(VguiPanel? parent, string? name) : VguiRichText(parent, name)
+{
+    private string _font = string.Empty, _color = string.Empty;
+
+    /// <inheritdoc/>
+    public override string ClassName => "CExRichText";
+
+    /// <inheritdoc/>
+    public override void ApplySettings(KeyValuesTree block, VguiContext context)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+
+        base.ApplySettings(block, context);
+        _font = block.Find("font")?.Value ?? "Default";
+        _color = block.Find("fgcolor")?.Value ?? "RichText.TextColor";
+        Restyle(context);
+    }
+
+    /// <inheritdoc/>
+    public override void ApplySchemeSettings(VguiContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        base.ApplySchemeSettings(context);
+        Restyle(context);
+        BgColor = context.Scheme.GetColor("Blank", (0, 0, 0, 0));
+        UnusedScrollbarInvisible = true;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>`PerformLayout` (:783): with a bar up, to the top.</remarks>
+    protected override void PerformLayout()
+    {
+        base.PerformLayout();
+        GotoTextStart();
+    }
+
+    private void Restyle(VguiContext context)
+    {
+        SetFont(context.GetFont(_font, true));
+        SetFgColor(context.Scheme.GetColor(_color, (255, 255, 255, 255)));
+    }
+}
+
 /// <summary>`CExLabel` (game/client/econ/econ_controls.cpp:531): a label whose `fgcolor` outlasts the scheme.</summary>
 /// <param name="parent">The parent, or null.</param>
 /// <param name="name">The panel's name, or null.</param>

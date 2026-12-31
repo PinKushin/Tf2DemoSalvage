@@ -88,6 +88,29 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// <summary>`IsInWaitingForPlayers()`: `m_bInWaitingForPlayers` (teamplayroundbased_gamerules.cpp:108).</summary>
     public bool WaitingForPlayers { get; init; }
 
+    /// <summary>`IsWaitingForTeams()`: `m_bAwaitingReadyRestart` (:93), B1309.</summary>
+    public bool AwaitingReadyRestart { get; init; }
+
+    /// <summary>`GetRoundRestartTime()`: `m_flRestartRoundTime` (:94), when a match begins; below 0, the constructor's (:444), for not set (B1309).</summary>
+    public float RestartRoundTime { get; init; } = -1f;
+
+    /// <summary>`m_flCountdownTime` (:104), when a competitive round's doors open; below 0, the constructor's (:450), for not set (B1309).</summary>
+    public float CountdownTime { get; init; } = -1f;
+
+    /// <summary>`IsTeamReady( iTeam )`: `m_bTeamReady` (:99), B1309.</summary>
+    public (bool Red, bool Blue) TeamReady { get; init; }
+
+    /// <summary>`m_bPlayerReady` (:102), a bit for each player by his entity's number (B1309).</summary>
+    public UInt128 PlayersReady { get; init; }
+
+    /// <summary>`IsPlayerReady( iIndex )`.</summary>
+    /// <param name="index">The player's entity.</param>
+    /// <returns>Whether he has said so.</returns>
+    public bool IsPlayerReady(int index) => index is >= 0 and < 128 && ((PlayersReady >> index) & 1) != 0;
+
+    /// <summary>`PlayerReadyStatus_HaveMinPlayersToEnable()` on the client: `m_bHaveMinPlayersToEnableReady` (tf_gamerules.cpp:1454), B1309.</summary>
+    public bool HaveMinPlayersToEnableReady { get; init; }
+
     /// <summary>`InOvertime()`: `m_bInOvertime` (:110).</summary>
     public bool Overtime { get; init; }
 

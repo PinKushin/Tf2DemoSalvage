@@ -48,9 +48,11 @@ public sealed class HudEventFeed
         float secondsPerTick, DemoHost? host, int tick)
     {
         float interval = Interval(secondsPerTick);
+
+        // At a demo's first tick the first frames come before anything is read: what that tick has is still to be heard (B1331).
         if (host is null)
         {
-            return Hear([], [], interval, tick, tick);
+            return Hear([], [], interval, tick - 1, tick);
         }
 
         host.HudReach = Settings;

@@ -151,7 +151,7 @@ public static class HudStates
     }
 
     /// <summary>
-    /// The same state with no player built, for <see cref="HudCarry"/>, which steps every tick: the clock, the rules, the round,
+    /// The same state with no player built, for <see cref="HudCarry"/>, which steps every tick: the clock, the rules, the round and its timers, the teams,
     /// the kind, the spectator GUI, the ConVars and the class the local player asked for.
     /// </summary>
     /// <param name="host">The host that ran the frame.</param>
@@ -163,6 +163,8 @@ public static class HudStates
         return Local([], null, host.CurTime, host.IsHltv, host.SpectatorGuiShown, new HudConVars(host.ConVars.Lookup()), host.Frame, null, null) with
         {
             RoundState = host.Frame?.RoundState,
+            RoundTimers = host.Frame?.RoundTimers ?? [],
+            Teams = host.Frame?.Teams ?? [],
             Wave = host.Frame?.Wave,
             DesiredPlayerClass = host.LocalDesiredClass,
         };

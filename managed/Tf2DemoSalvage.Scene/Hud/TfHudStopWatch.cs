@@ -58,6 +58,28 @@ public sealed class TfHudStopWatch : VguiEditablePanel, IHudElement, IVguiTickSi
         base.ApplySchemeSettings(context);
     }
 
+    /// <summary>The teams by what they do, null for a side nobody has.</summary>
+    /// <param name="state">The game state.</param>
+    /// <returns>Who attacks and who defends.</returns>
+    internal static (SceneTeam? Attacks, SceneTeam? Defends) Sides(HudState state)
+    {
+        SceneTeam? attacker = null, defender = null;
+
+        foreach (SceneTeam team in state.Teams ?? [])
+        {
+            if (team is { TeamNumber: SceneTeams.Red or SceneTeams.Blu, Role: Attackers })
+            {
+                attacker = team;
+            }
+            else if (team is { TeamNumber: SceneTeams.Red or SceneTeams.Blu, Role: Defenders })
+            {
+                defender = team;
+            }
+        }
+
+        return (attacker, defender);
+    }
+
     /// <summary>`OnTick` (:1399).</summary>
     public void OnTick()
     {
@@ -84,19 +106,7 @@ public sealed class TfHudStopWatch : VguiEditablePanel, IHudElement, IVguiTickSi
         }
 
         TimePanel.SetTimerIndex(rules.StopWatchTimer);
-        SceneTeam? attacker = null, defender = null;
-
-        foreach (SceneTeam team in state.Teams ?? [])
-        {
-            if (team is { TeamNumber: SceneTeams.Red or SceneTeams.Blu, Role: Attackers })
-            {
-                attacker = team;
-            }
-            else if (team is { TeamNumber: SceneTeams.Red or SceneTeams.Blu, Role: Defenders })
-            {
-                defender = team;
-            }
-        }
+        (SceneTeam? attacker, SceneTeam? defender) = Sides(state);
 
         // Three bits hold eight states and TF2 has three (:1453-1532); at another it leaves all as it is.
         if (attacker is not { } attacks || defender is not { } defends || rules.StopWatchState is < 0 or > Overtime)

@@ -1181,6 +1181,12 @@ public class TfPlayerPanel : VguiEditablePanel
     private string _playerName = string.Empty;
     private int _team;
 
+    /// <summary>`m_pReadyBG`, `m_pReadyImage`, `m_bPlayerReadyModeActive` and `m_iPrevState` (B1309).</summary>
+    private readonly VguiScalableImagePanel _readyBackground;
+    private readonly VguiImagePanel _readyImage;
+    private bool _readyModeActive;
+    private int _prevState = HudState.RoundStatePregame;
+
     /// <summary>`CTFPlayerPanel( parent, name )` (:50): the health cross and the ready images, and an empty charge.</summary>
     /// <param name="parent">The spectator GUI.</param>
     /// <param name="name">`playerpanel%d`.</param>
@@ -1188,8 +1194,8 @@ public class TfPlayerPanel : VguiEditablePanel
         : base(parent, name)
     {
         HealthIcon = new TfPlayerPanelGuiHealth(this, "HealthIcon");
-        _ = new VguiScalableImagePanel(this, "ReadyBG");
-        _ = new VguiImagePanel(this, "ReadyImage");
+        _readyBackground = new VguiScalableImagePanel(this, "ReadyBG");
+        _readyImage = new VguiImagePanel(this, "ReadyImage");
         SetDialogVariable("chargeamount", string.Empty);
     }
 
@@ -1268,6 +1274,8 @@ public class TfPlayerPanel : VguiEditablePanel
         _prevAlive = false;
         _prevRespawnWait = -999;
         _prevCharge = -1;
+        _prevState = HudState.RoundStatePregame;
+        _readyModeActive = false;
     }
 
     /// <summary>
@@ -1325,7 +1333,7 @@ public class TfPlayerPanel : VguiEditablePanel
     public void SetSpecIndex(int index)
     {
         SpecIndex = index;
-        SetDialogVariable("specindex", index is > 0 and <= 12 ? index.ToString(CultureInfo.InvariantCulture) : string.Empty);
+        SetDialogVariable("specindex", index is > 0 and <= 12 && !_readyModeActive ? index.ToString(CultureInfo.InvariantCulture) : string.Empty);
     }
 
     /// <summary>`Update` (:81): class, health, respawn time and charge from the player resource.</summary>
@@ -1343,6 +1351,8 @@ public class TfPlayerPanel : VguiEditablePanel
         _team = PlayerIndex > 0 ? ResourceTeam(state, PlayerIndex) : 0;
         bool visible = _team >= FirstGameTeam;
         int respawnWait = -1;
+        bool readyMode = TfHudTournament.UsesPlayerReadyStatus(state);
+        _readyModeActive = !observer && readyMode && state.RoundState == HudState.RoundStateBetweenRounds;
 
         if (Visible != visible)
         {
@@ -1467,7 +1477,7 @@ public class TfPlayerPanel : VguiEditablePanel
 
         if (charge != _prevCharge)
         {
-            if (charge > 0)
+            if (charge > 0 && !(readyMode && !observer))
             {
                 SetDialogVariable("chargeamount", string.Create(CultureInfo.InvariantCulture, $"{charge}%"));
                 changed = true;
@@ -1478,6 +1488,17 @@ public class TfPlayerPanel : VguiEditablePanel
             }
 
             _prevCharge = charge;
+        }
+
+        if (readyMode)
+        {
+            // Before a round his mark stands where his health does otherwise (:266-300).
+            _readyImage.Visible = _readyModeActive && slot is { Connected: true } && state.Rules.IsPlayerReady(PlayerIndex);
+            _readyBackground.Visible = _readyModeActive;
+            HealthIcon.Visible = !_readyModeActive;
+            int round = state.RoundState ?? 0;
+            changed |= round != _prevState;
+            _prevState = round;
         }
 
         return changed;
