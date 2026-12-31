@@ -448,14 +448,14 @@ public sealed class VguiHud
         // The chat's own scheme, which `CBaseHudChat` loads and sets on itself and its history (hud_basechat.cpp:611).
         Chat.SchemeContext = _host.LoadScheme(ChatSchemePath);
 
-        // `CHud::Init` loads the icons once; each reload after it refreshes them, below.
-        HudTextures? held = Viewport.Icons;
+        // `CHud::Init` loads the icons once, the first of a name; every reload refreshes them, below, to the last of a name. The game's first is
+        // `ClientModeShared::Enable`'s own `Layout` (clientmode_shared.cpp:949, :977), before anything is drawn, so TF2's own icons win (B1339).
         Viewport.Icons ??= HudTextures.Load(context);
 
         // `CBaseViewport::ReloadScheme`: the animation scripts, then the layout.
         Viewport.LoadHudAnimations(context);
         Viewport.LoadControlSettings(LayoutPath, context);
-        held?.Refresh(context);
+        Viewport.Icons.Refresh(context);
 
         // `InvalidateLayout( true, true )` (baseviewport.cpp:750): the scheme and the layout at once.
         Viewport.InvalidateLayout(layoutNow: true, reloadScheme: true, context);

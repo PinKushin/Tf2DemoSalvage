@@ -48614,6 +48614,18 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1340 — the fill of a control point has the icon's round corners, where TF2's is a plain square (2026-12-31) — OPEN, low
+
+*Seen* in TF2's film beside ours (B1336): TF2's fill reaches two or three pixels past the icon's drawn edge, its own white line above and below, and a capture begins as a small tip outside the icon. Ours is cut by `icon_obj_cap_mask`, which the material names as `$detail` with `$detailblendmode 9` and `$separatedetailuvs 1` (`icon_obj_cap_blu.vmt`), as the SDK's shader reads it (common_ps_fxc.h:730). *Tried in TF2* with `mat_picmip 0` and `mat_alphacoverage 0`: the same. Why the shipped game does not cut it is not known: the shipped shader was not read. The sapper's and the upgrade's pictures are drawn the same way (`DrawTexturedQuadSeparateDetail`) and are to be looked at with it.
+
+## B1339 — a watched player's crosshair is three sides of a small square, not his weapon's (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
+
+*Seen* beside TF2's film of a match on `cp_process_f12`: TF2 has the rocket launcher's ring in the middle of a watched Soldier's view, ours three sides of a small square. Two faults, one over the other.
+
+**Whose weapon.** In eye `C_BasePlayer::GetActiveWeapon` answers with the watched player's (c_baseplayer.cpp:2223-2240), and so the crosshair is his weapon's, and a Spy's disguise kit or an Engineer's tool has none. Ours asked the local player's, who on SourceTV has none, and drew the default. `TfHudWeapon.Holder`. Test: `Paint_WatchingAnother_HasHisWeaponsInHisEyes`. *Looked at*: the same ring in the same place.
+
+**Which default.** `crosshair_default` is in Half-Life 2's `hud_textures.txt` and in TF2's `mod_textures.txt`, with another rectangle of the same sheet. `CHud::Init` keeps the first of a name; but `ClientModeShared::Enable` lays the screen out before anything is drawn (clientmode_shared.cpp:949, :977), which reloads the scheme and so runs `RefreshHudTextures`, where the last one stands. Ours refreshed from the second reload on, so it was right only after the window had been resized. It is the only name in both files. Test: `Frame_AnIconInBothFiles_IsTheGamesOwn`.
+
 ## B1338 — sounds TF2's client plays by itself which nothing of ours plays (2026-12-31) — OPEN
 
 *Counted* by listing every sound script named in the SDK's client code and asking which ours names. A demo carries none of them. **Done**: a body turned to gold or to ice, and a shocked one, `Saxxy.TurnGold`, `Icicle.TurnToIce` and `TFPlayer.MedicChargedDeath` (c_tf_player.cpp:732, :738, :938), in `DecapitationSounds`. The others a demo can call for, most wanted first:

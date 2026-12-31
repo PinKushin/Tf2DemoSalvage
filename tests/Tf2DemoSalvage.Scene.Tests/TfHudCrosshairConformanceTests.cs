@@ -216,6 +216,22 @@ public sealed class TfHudCrosshairConformanceTests
         crosshair.ShouldDraw(Alive("CTFRocketLauncher") with { Alive = false, ObserverMode = ObserverModes.InEye }).ShouldBeTrue();
     }
 
+    /// <summary>In eye the weapon is the watched player's (`C_BasePlayer::GetActiveWeapon`, c_baseplayer.cpp:2223, B1339); behind him it is the local player's, who has none.</summary>
+    [TestCase(ObserverModes.InEye, "sprites/crosshairs")]
+    [TestCase(ObserverModes.Chase, "sprites/default")]
+    public void Paint_WatchingAnother_HasHisWeaponsInHisEyes(int mode, string file)
+    {
+        HudState watching = new(true, true, 0, 0, false, CurTime: 1f, Team: 1, LocalIndex: 1)
+        {
+            ObserverMode = mode, ObserverTarget = 2, Players = [new ScenePlayer(2, 0f, 0f, 0f, 2, 200, 3) { WeaponClass = "CTFRocketLauncher" }],
+        };
+
+        (TfHudCrosshair crosshair, _) = Painted(watching);
+
+        crosshair.Crosshair!.TextureFile.ShouldBe(file);
+        crosshair.ShouldDraw(watching with { Players = [watching.Players![0] with { WeaponClass = "CTFWeaponPDA_Spy" }] }).ShouldBeFalse("his tool has none");
+    }
+
     private static HudState Alive(string weapon) =>
         new(true, true, 0, 200, true, CurTime: 1f, Team: 2, WeaponClass: weapon, PlayerClass: 3);
 
