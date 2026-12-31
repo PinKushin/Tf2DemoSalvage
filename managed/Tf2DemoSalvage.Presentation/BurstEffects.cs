@@ -3116,9 +3116,13 @@ public sealed class BurstEffects
     /// Where a view model's effect is while its owner's eyes are the view, by name on the weapon attached to the hands, else on
     /// the view model (<see cref="FlashPoint"/>); null otherwise.
     /// </summary>
+    /// <remarks>
+    /// There with the view model hidden too (B1270), but for a minigun's, which asks `ShouldDrawViewModel` as it starts
+    /// (`tf_weapon_minigun.cpp:1214`, `:1246`). *Interpolated*: here it is asked each frame, so a view model hidden in the middle of a burst takes it.
+    /// </remarks>
     private ParticleControlPoint? ViewModelPoint(ViewModelEffect held)
     {
-        if (!_frame.FirstPerson || !_frame.DrawViewmodel || _frame.Followed != held.Owner)
+        if (!_frame.FirstPerson || _frame.Followed != held.Owner || (!_frame.DrawViewmodel && held.WeaponClass is "CTFMinigun"))
         {
             return null;
         }

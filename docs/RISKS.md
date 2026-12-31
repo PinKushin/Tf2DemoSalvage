@@ -48544,14 +48544,17 @@ for each class of weapon that reads its mode. *Seen* on the Manmelter alone; the
 
 **What was done**: `VisionEntity.BottleActive`, which `VisionStep.ReapplyProvision` asks after the owner's own.
 
-## B1270 — with the view model switched off, what hangs on it is not drawn either (2026-12-30) — OPEN
+## B1270 — with the view model switched off, what hangs on it is not drawn either (2026-12-30) — FIXED (branch `fix/b1310-predicted`)
 
 *Found* in the first film for B1310, whose recorder has `r_drawviewmodel 0`: TF2 draws the Classic's beam all the same. *Read*: a muzzle flash, a minigun's
 effects, the brass a view model throws out and the spellbook's glow ask `ShouldDrawViewModel` as they are made (`tf_weaponbase.cpp:3121`, `:4952`,
 `tf_weapon_minigun.cpp:1214`, `:1246`, `tf_weapon_spellbook.cpp:718`); every other effect is made on the view model whether or not it is drawn, and shows unless its own
 definition puts it in the view model's pass. The Classic's beam is one of the weapon's own and not of the view model (`tf_weapon_sniperrifle.cpp:2053`), but the
-weapon hands on the attachments of the model in his hands (`econ_entity.cpp:1967-1985`), put where the world's field of view shows them (`:903-907`), so it is the same case. `BurstEffects.ViewModelPoint` answers nothing with it
-off. It needs the view model posed though it is not drawn.
+weapon hands on the attachments of the model in his hands (`econ_entity.cpp:1967-1985`), put where the world's field of view shows them (`:903-907`), so it is the same case.
+
+**What was done**: the view model is posed whether or not it is drawn, so `BurstEffects.ViewModelPoint` now answers with it off, but for a minigun's. A zoomed
+Sniper's is off too. *Looked at*: the Classic's beam stands in the same place with the rifle shown and hidden. *Not beside TF2* with it hidden, but for the film
+that found it.
 
 ## B1271 — a particle that is to fade with how much of it is seen is drawn full (2026-12-30) — OPEN, gated parts merge (D278)
 

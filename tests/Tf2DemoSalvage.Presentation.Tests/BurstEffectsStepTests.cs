@@ -1592,6 +1592,25 @@ public sealed class BurstEffectsStepTests
             .ShouldBe(system is null ? [] : [(system, spray)]);
     }
 
+    /// <summary>
+    /// B1270: with `r_drawviewmodel 0`, or zoomed, what hangs on the view model is made and drawn all the same, but for what asks `ShouldDrawViewModel`:
+    /// a minigun's muzzle and brass (`tf_weapon_minigun.cpp:1214`, `:1246`).
+    /// </summary>
+    [TestCase("CTFSniperRifleClassic", false, 1)]
+    [TestCase("CTFMinigun", false, 0)]
+    [TestCase("CTFMinigun", true, 1)]
+    public void StepOver_AnEffectOnAHiddenViewModel_IsThereButAMiniguns(string weapon, bool drawViewmodel, int seen)
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(60, "rocketjump_smoke", 4, 0, 100, new ViewModelEffect(Scout, weapon, null, Red, "laser"));
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Named[(ViewmodelScene.WeaponEntityIndex, "laser")] = ParticleControlPoint.Unoriented(new Vector3(10f, 0f, 60f));
+
+        bursts.StepOver(Frame(Timeline(), 100, firstPerson: true, followed: Scout, drawViewmodel: drawViewmodel) with { Effects = feeds }, World());
+
+        bursts.Bursts.Count(static burst => !burst.Undrawn).ShouldBe(seen);
+    }
+
     /// <remarks>
     /// **A finished entity effect is not offered again while playing** (finding 86): `ProcessPSystem` flags a finished
     /// effect for removal (particlemgr.cpp:1581-1584), and nothing updates its control points after that. A stopless
