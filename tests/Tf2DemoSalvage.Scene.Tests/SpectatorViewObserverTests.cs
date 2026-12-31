@@ -38,6 +38,29 @@ public sealed class SpectatorViewObserverTests
     }
 
     /// <summary>
+    /// Killed by a sentry, the freeze cam stands at its eyes' height and the drawn offset (`c_baseplayer.cpp:1689-1690`, B1361). With no eyes it
+    /// stood under them, met the ground on the way there, and stopped right at the sentry.
+    /// </summary>
+    [Test]
+    public void Eye_ARecorderKilledByASentry_StandsAtItsEyesHeight()
+    {
+        const int Sentry = 60;
+        SpectatorView view = new(new RecordingLogger())
+        {
+            Eyes = new Demo(ObserverModes.FreezeCam, target: Sentry),
+            SecondsPerTick = 0.015f,
+            EntityOf = (entity, _) => entity == Sentry ? (new Vector3(500f, 0f, 0f), (0f, 0f, 0f), ObserverSubjectKind.Building, 1f, 40f) : null,
+        };
+
+        FreeCamera eye = view.Eye(tick: 100, aspect: 16f / 9f).ShouldNotBeNull();
+
+        UniformRandomStream random = new();
+        float distance = random.RandomFloat(ObserverCamera.FreezeDistanceMin, ObserverCamera.FreezeDistanceMax);
+
+        (eye.Origin.X, eye.Origin.Z).ShouldBe((500f - distance, 40f + random.RandomFloat(-30f, 20f)));
+    }
+
+    /// <summary>
     /// One who has not joined a team: `OBS_MODE_FIXED` on the map's own camera is `CalcRoamingView`, that entity's `EyePosition()` and
     /// `EyeAngles()` (`c_baseplayer.cpp:1612-1625`, B1096), not his own recorded eyes. The control: with no such entity, his own.
     /// </summary>
@@ -50,7 +73,7 @@ public sealed class SpectatorViewObserverTests
         {
             Eyes = new Demo(ObserverModes.Fixed, target: Camera),
             SecondsPerTick = 0.015f,
-            EntityOf = (entity, _) => known && entity == Camera ? (new Vector3(100f, 200f, 300f), (20f, 45f, 0f), ObserverSubjectKind.Other, 1f) : null,
+            EntityOf = (entity, _) => known && entity == Camera ? (new Vector3(100f, 200f, 300f), (20f, 45f, 0f), ObserverSubjectKind.Other, 1f, 0f) : null,
         };
 
         FreeCamera eye = view.Eye(tick: 100, aspect: 16f / 9f).ShouldNotBeNull();

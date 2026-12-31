@@ -88,15 +88,19 @@ public sealed class TfHudControlPointIcons : VguiEditablePanel, IHudElement
             _icons.Add(new TfControlPointIcon(this, "ControlPointIcon"));
         }
 
+        // `IsInFreezeCam` hides the panel and each icon (:475, :766); the countdowns' ticks go on, and so their announcer.
+        bool freezeCam = state.ObserverMode == ObserverModes.FreezeCam;
+
         for (int slot = 0; slot < _icons.Count; slot++)
         {
-            _icons[slot].Visible = slot < count;
+            _icons[slot].Visible = slot < count && !freezeCam;
 
             if (slot < count)
             {
                 _icons[slot].Update(state, _shown[slot]);
             }
-            else
+
+            if (slot >= count || freezeCam)
             {
                 // The timer sits among the icons, so it does not hide with its icon.
                 _icons[slot].HideTimer();

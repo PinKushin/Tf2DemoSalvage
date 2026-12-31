@@ -296,8 +296,11 @@ public static class ObserverRagdolls
     /// </summary>
     /// <param name="host">The client, or null.</param>
     /// <param name="entity">The entity's index.</param>
-    /// <returns>Where it is drawn, `GetAbsOrigin()`, where it looks, `GetAbsAngles()`, and what it is, or null when no entity has that index.</returns>
-    public static (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale)? EntityOf(DemoHost? host, int entity)
+    /// <returns>
+    /// Where it is drawn, `GetAbsOrigin()`, where it looks, `GetAbsAngles()`, what it is, and how high its eyes are, `GetViewOffset()`; null when no
+    /// entity has that index.
+    /// </returns>
+    public static (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale, float EyeHeight)? EntityOf(DemoHost? host, int entity)
     {
         if (host?.Table is not { } table || !table.TryGet(entity, out EntityState? state) || host.Entities?.Get(entity) is not { } drawn)
         {
@@ -305,8 +308,20 @@ public static class ObserverRagdolls
         }
 
         (float x, float y, float z) = drawn.AbsOrigin;
-        return (new Vector3(x, y, z), drawn.AbsAngles, KindOf(state, drawn), state.ModelScale() ?? 1f);
+        return (new Vector3(x, y, z), drawn.AbsAngles, KindOf(state, drawn), state.ModelScale() ?? 1f, EyeHeight(drawn));
     }
+
+    /// <summary>
+    /// `m_vecViewOffset` of what is no player: a sentry's by its level, `SENTRYGUN_EYE_OFFSET_LEVEL_1` to `_3` (`c_obj_sentrygun.cpp:97-116`,
+    /// `tf_shareddefs.h:1351-1353`), a mini sentry's the same; nothing else has one, and none is sent (B1361).
+    /// </summary>
+    private static float EyeHeight(ClientEntity drawn) => drawn.Sentry?.Sent.UpgradeLevel switch
+    {
+        1 => 32f,
+        2 => 40f,
+        3 => 46f,
+        _ => 0f,
+    };
 
     private static ObserverSubjectKind KindOf(EntityState state, ClientEntity drawn)
     {

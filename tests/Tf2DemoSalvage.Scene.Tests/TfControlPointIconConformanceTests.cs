@@ -309,6 +309,26 @@ public sealed class TfControlPointIconConformanceTests
         (icon.TimerLabel.Visible, icon.TimerLabel.Text, icon.TimerLabel.FgColor).ShouldBe((true, "5", ((byte)192, (byte)28, (byte)0, (byte)255)));
     }
 
+    /// <remarks>`IsInFreezeCam` hides the panel and its icons, the timers among them (:475, :766, B1360), and the count behind them goes on.</remarks>
+    [TestCase(ObserverModes.FreezeCam, false)]
+    [TestCase(ObserverModes.Chase, true)]
+    public void Think_InAnObserverMode_HidesTheIconsInTheFreezeCamAlone(int mode, bool shown)
+    {
+        HudViewport viewport = new();
+        TfHudControlPointIcons icons = new(viewport);
+        SceneObjectives objectives = FivePoints() with
+        {
+            Points = [Point(Blue) with { InMiniRound = true, Visible = true, TimerTime = 14.5f, UnlockTime = 13f }],
+        };
+
+        viewport.SetState(Running(10f) with { Objectives = objectives, ObserverMode = mode });
+        icons.Think();
+
+        TfControlPointIcon icon = icons.Icons.ShouldHaveSingleItem();
+
+        (icon.Visible, icon.TimerLabel.Visible, icon.Countdown.UnlockTime).ShouldBe((shown, shown, 13f));
+    }
+
     /// <remarks>Set 30 s out at 0: ticks every 0.15 s; the first at or under ten seconds left is tick 134 (20.1 s), red.</remarks>
     [TestCase(20.05f, false)]
     [TestCase(20.12f, true)]

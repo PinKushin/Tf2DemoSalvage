@@ -4,6 +4,8 @@
 
 - **Sea foam, surf and waterfalls are as faint as in TF2 (B1356).** On nine of TF2's maps, `zi_atoll`, `koth_krampus` and `cp_cargo` among them, foam painted on the ground was a hard white. Every version had it.
 - **A locked control point counts down to the right second (B1355).** The count over it, and the announcer's, could be up to a second late. Every version had it. Compared with TF2.
+- **Killed by a sentry, the freeze-frame shows the sentry (B1361).** The camera stood right on top of it, with its engineer behind you; now it stands off as TF2's does. Every version had it. Compared with TF2.
+- **The control points are hidden in the freeze-frame (B1360),** as in TF2. Every version showed them.
 - **"X is carrying" begins with the first item (B1358).** Watching someone after your death, the card left out his first weapon, and was blank for eight seconds the first time. Compared with TF2.
 
 ## Changes in 0.1.0-beta.79
