@@ -92,8 +92,7 @@ public readonly record struct LuxelMapping(
 /// </param>
 /// <param name="TextureT">`textureVecsTexelsPerWorldUnits[1]`.</param>
 /// <param name="PlaneNormal">
-/// The PLANE's normal, not flipped for the face's side. The engine's decal basis and push-off read the plane, so a face
-/// on the back of its plane takes a mirrored decal pushed into the wall — reproduced, not corrected.
+/// The PLANE's normal, which faces out of the solid whatever the face's side (B687). The engine's decal basis and push-off read it.
 /// </param>
 /// <param name="PlaneDistance">That plane's `dist`.</param>
 /// <param name="OnNode">`dface_t.onNode`: the face lies on a node's plane, which the engine's leaf pass skips.</param>

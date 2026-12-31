@@ -40,7 +40,9 @@ internal static class OverlayFragments
     {
         List<List<OverlayCorner>> fragments = [];
         Vector3 basis = Of(overlay.BasisNormal);
-        Vector3 normal = Vector3.Normalize(Of(face.Normal));
+
+        // The plane's own, which faces out whatever side of its node the face is on: `Normal` is turned into the wall there, and the mark with it (B1323).
+        Vector3 normal = Vector3.Normalize(Of(face.PlaneNormal));
         Vector3 onto = CornerOf(face, 0);
         List<Point> quad = Quad(overlay);
 
