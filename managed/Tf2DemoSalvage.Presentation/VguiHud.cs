@@ -827,6 +827,14 @@ public sealed class VguiHud
             {
                 Notifications.HandleUserMessage(message, heard);
             }
+            else if (message.Name == Core.Scene.SceneUserMessage.ResetHud)
+            {
+                // `CHud::MsgFunc_ResetHUD` (hud_msg.cpp:24). On a seek's frame the carry stands past it, and the seek has reset the rest.
+                if (!wordsCarried)
+                {
+                    ResetHud(heard);
+                }
+            }
             else if (message.Name == Core.Scene.SceneUserMessage.HudMsg)
             {
                 // The carry stands on this tick, so it has heard this tick's.

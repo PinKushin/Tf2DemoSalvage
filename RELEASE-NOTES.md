@@ -4,6 +4,7 @@
 
 - **The stopwatch of a payload or attack and defend match (B1309).** Beside the match clock: "Capture time not yet set" in the first half, then the time and the points the other team has to beat, and whose time it is. No version had it. In a SourceTV demo TF2's own black bar at the top hides it, and so does ours; a player's recording has no such bar. Compared with TF2 on `pl_upward_f12`: the same words, times and points in the same place.
 - **What a server or a map writes on the screen (B1309).** Lines in color where the server puts them, faded in and out or written out a letter at a time, as community servers use for damage, timers and messages; and the white line in the middle of the screen, such as why you cannot build here. No version had either. Compared with TF2 on a recording made for it.
+- **The recorder's screen starts afresh as he is back (B1309).** TF2 clears it each time he comes back to life; here a server's old words or a running animation could stay. It follows TF2's source and was not compared.
 - **Sudden death says so, and a Halloween boss has his health on the screen (B1309).** So have the banner of a server that waits for players and arena's "Team … VS Team …", which only a server with plugins shows. No version had any of them. They follow TF2's source and were not compared.
 
 ## Changes in 0.1.0-beta.78

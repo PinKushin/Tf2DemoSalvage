@@ -61,7 +61,7 @@ public sealed class TfHudStopWatch : VguiEditablePanel, IHudElement, IVguiTickSi
     /// <summary>`OnTick` (:1399).</summary>
     public void OnTick()
     {
-        if (HudViewport.Of(this) is not { } viewport || viewport.State is not { Rules.Present: true } state || !(state.HasLocalPlayer || state.IsHltv))
+        if (HudViewport.Of(this) is not { State: HudState state } || !(state.HasLocalPlayer || state.IsHltv))
         {
             return;
         }
@@ -98,7 +98,8 @@ public sealed class TfHudStopWatch : VguiEditablePanel, IHudElement, IVguiTickSi
             }
         }
 
-        if (attacker is not { } attacks || defender is not { } defends)
+        // Three bits hold eight states and TF2 has three (:1453-1532); at another it leaves all as it is.
+        if (attacker is not { } attacks || defender is not { } defends || rules.StopWatchState is < 0 or > Overtime)
         {
             return;
         }
@@ -147,6 +148,7 @@ public sealed class TfHudStopWatch : VguiEditablePanel, IHudElement, IVguiTickSi
     /// <summary>The time is up, and so many points win it still (:1532-1567). The number is hexadecimal, `L"%x"` (:1551).</summary>
     private void Overrun(HudState state, SceneTeam attacks, SceneTeam defends)
     {
+        SetDialogVariable("descriptionlabel", Find("Tournament_StopWatch_CapVictory"));
         int points = defends.Score - attacks.Score + 1;
         string whose = "Spectator";
 

@@ -435,7 +435,7 @@ internal static partial class ClientReads
     private const string ControlPointEndTouch = "controlpoint_endtouch";
 
     /// <summary>`CHud::ResetHUD`'s message, at which `CHudControlPointIcons::Reset` (:753) clears `m_iCurrentCP`.</summary>
-    internal const string ResetHudMessage = "ResetHUD";
+    internal const string ResetHudMessage = SceneUserMessage.ResetHud;
 
     /// <summary>
     /// What `CHudControlPointIcons::FireGameEvent` reads for `m_iCurrentCP` (hud_controlpointicons.cpp:874-891): the player a
@@ -468,7 +468,7 @@ internal static partial class ClientReads
             Name: SceneUserMessage.PlayerPickupWeapon or SceneUserMessage.MvmAnnouncement or SceneUserMessage.MvmVictory or
                 SceneUserMessage.MvmWaveFailed or SceneUserMessage.MvmServerKickTimeUpdate or SceneUserMessage.VoiceSubtitle or
                 SceneUserMessage.HudArenaNotify or SceneUserMessage.HudNotify or SceneUserMessage.HudNotifyCustom or
-                SceneUserMessage.HudMsg
+                SceneUserMessage.HudMsg or SceneUserMessage.ResetHud
         } named => new SceneUserMessage(tick, named.UserMessageType, named.Body) { Name = named.Name },
         _ => null,
     };

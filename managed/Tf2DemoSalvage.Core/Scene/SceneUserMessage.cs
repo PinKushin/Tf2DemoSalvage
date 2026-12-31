@@ -51,6 +51,9 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
     /// <summary>`HudNotifyCustom`: a map's text, an icon's name and a team's number (tf_gamerules.cpp:18675), B1309.</summary>
     public const string HudNotifyCustom = "HudNotifyCustom";
 
+    /// <summary>`ResetHUD`: each time the recorder is put into the world (player.cpp:5121, :6947), at which every element of his HUD is reset (hud_msg.cpp:24-45), B1309.</summary>
+    public const string ResetHud = "ResetHUD";
+
     /// <summary>`HudMsg`: words a server or a map writes on the screen, with where, in what colors and for how long (util.cpp's `UTIL_HudMessage`), B1309.</summary>
     public const string HudMsg = "HudMsg";
 

@@ -256,6 +256,9 @@ public sealed partial class FramePresenter
     /// <summary>The HUD, once built, for the tests of what the frame hands it.</summary>
     internal VguiHud? Hud => _vguiHud;
 
+    /// <summary>The tools' panel, likewise.</summary>
+    internal VguiTools? Tools => _vguiTools;
+
 
     // Which game events the HUD has heard, so each fires once as playback crosses it.
     private readonly HudEventFeed _hudEvents = new();

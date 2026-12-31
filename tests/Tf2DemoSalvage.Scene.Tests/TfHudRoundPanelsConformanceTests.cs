@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// <summary>`CHudStalemate` and `CHudBossHealthMeter` (tf_hud_stalemate.cpp, tf_hud_boss_health.cpp), B1309.</summary>
 public sealed class TfHudRoundPanelsConformanceTests
 {
-    /// <summary>That sudden death began and why, by the reason and by whether it is arena's (tf_hud_stalemate.cpp:152-212); arena has one reason of its own and no other.</summary>
+    /// <summary>That sudden death began and why, by the reason and by whether it is arena's (tf_hud_stalemate.cpp:141-184); arena has one reason of its own and no other.</summary>
     [TestCase(1, 0, "mode", "join")]
     [TestCase(1, 1, "sudden death", "timer")]
     [TestCase(1, 2, "sudden death", "limit")]
@@ -30,7 +30,7 @@ public sealed class TfHudRoundPanelsConformanceTests
         (((VguiLabel)panel.FindChildByName("StalemateLabel")!).Text, ((VguiLabel)panel.FindChildByName("ReasonLabel")!).Text).ShouldBe((says, why));
     }
 
-    /// <summary>It is up for fifteen seconds (:91, :107), with the rest of the HUD hidden too, and a seek to where none was leaves none.</summary>
+    /// <summary>It is up for fifteen seconds (:84, :101), with the rest of the HUD hidden too, and a seek to where none was leaves none.</summary>
     [Test]
     public void ShouldDraw_ASuddenDeath_IsUpForFifteenSeconds()
     {
@@ -63,7 +63,7 @@ public sealed class TfHudRoundPanelsConformanceTests
     }
 
     /// <summary>
-    /// One leader against the other, by name, or by his team's where it has none (tf_hud_arena_vs_panel.cpp:117-178); for ten seconds, in arena alone, and gone as the
+    /// One leader against the other, by name, or by his team's where it has none or he was not sent (tf_hud_arena_vs_panel.cpp:114-175); for ten seconds, in arena alone, and gone as the
     /// event says so.
     /// </summary>
     [Test]
@@ -73,8 +73,9 @@ public sealed class TfHudRoundPanelsConformanceTests
         TfHudArenaVsPanel panel = Built(viewport, new TfHudArenaVsPanel(viewport));
         HudState state = State() with
         {
-            Rules = SceneGameRules.Unsent with { GameType = SceneGameRules.GameTypeArena }, Names = new Dictionary<int, string> { [3] = "Ann" },
-            Teams = [new SceneTeam(1), new SceneTeam(SceneTeams.Red), new SceneTeam(SceneTeams.Blu) { Leader = 3 }],
+            Rules = SceneGameRules.Unsent with { GameType = SceneGameRules.GameTypeArena }, Names = new Dictionary<int, string> { [3] = "Ann", [4] = "Bob" },
+            Players = [new ScenePlayer(3, 0f, 0f, 0f, SceneTeams.Blu, 125, 1)],
+            Teams = [new SceneTeam(1), new SceneTeam(SceneTeams.Red) { Leader = 4 }, new SceneTeam(SceneTeams.Blu) { Leader = 3 }],
         };
         panel.ShouldDraw(state).ShouldBeFalse();
 
@@ -91,7 +92,7 @@ public sealed class TfHudRoundPanelsConformanceTests
             new(0, TfHudArenaVsPanel.Shows, new Dictionary<string, object?> { ["show"] = show }, new Dictionary<int, PlayerInfo>()) { Read = 0 };
     }
 
-    /// <summary>The bar is as long as his health, green with its frame while he cannot be hurt, and stands lower while the recorder is dead (tf_hud_boss_health.cpp:97-160).</summary>
+    /// <summary>The bar is as long as his health, green with its frame while he cannot be hurt, and stands lower while the recorder is dead (tf_hud_boss_health.cpp:100-157).</summary>
     [TestCase(1f, 0, 0, 168, 42, 255)]
     [TestCase(0.5f, 1, 0, 84, 42, 0)]
     [TestCase(0.5f, 0, 5, 84, 90, 255)]
@@ -109,7 +110,7 @@ public sealed class TfHudRoundPanelsConformanceTests
             (int)((VguiImagePanel)((VguiEditablePanel)panel.FindChildByName("HealthBarPanel")!).FindChildByName("BarImage")!).DrawColor.Red).ShouldBe((red, red));
     }
 
-    /// <summary>None without a boss, nor in the freeze cam (:72-92).</summary>
+    /// <summary>None without a boss, nor in the freeze cam (:79-97).</summary>
     [TestCase(0f, 0)]
     [TestCase(1f, ObserverModes.FreezeCam)]
     public void ShouldDraw_NoBossOrAFrozenPicture_IsFalse(float health, int observes)

@@ -29,7 +29,7 @@ public sealed class VguiTools
         Fps = new FpsPanel(_root);
     }
 
-    /// <summary>`internalCenterPrint`, made before the frame-rate panel (vgui_int.cpp:204-209).</summary>
+    /// <summary>`internalCenterPrint`, of the client's tools, which are under the engine's, where the frame rate is (vgui_int.cpp:198-209); here one root has both.</summary>
     public TfCenterPrint CenterPrint { get; }
 
     /// <summary>`CFPSPanel`.</summary>

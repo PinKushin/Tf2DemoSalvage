@@ -7,7 +7,7 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Hud;
 
-/// <summary>What a `HudMsg` says (message.cpp:855-905): where, in what colors, how it comes and goes, and the words.</summary>
+/// <summary>What a `HudMsg` says (message.cpp:817-866): where, in what colors, how it comes and goes, and the words.</summary>
 /// <param name="X">From 0 at the left to 1, below 0 from the right, -1 in the middle.</param>
 /// <param name="Y">The same from the top.</param>
 /// <param name="First">`r1`, `g1` and `b1`: the words' color.</param>
@@ -25,32 +25,32 @@ public sealed record HudTextMessage(
 {
     private const int HeadBytes = 34, TextBytes = 511;
 
-    /// <summary>`MsgFunc_HudMsg` (:855): the channel, and what is said on it.</summary>
+    /// <summary>`MsgFunc_HudMsg` (:817): the channel, and what is said on it. A field the body ends in or before is 0, as `bf_read` answers.</summary>
     /// <param name="body">The message's body.</param>
     /// <returns>Both.</returns>
     public static (int Channel, HudTextMessage Message) Read(ReadOnlySpan<byte> body)
     {
-        Span<byte> head = stackalloc byte[HeadBytes];
-        head.Clear();
-        body[..Math.Min(body.Length, HeadBytes)].CopyTo(head);
-
         ReadOnlySpan<byte> words = body[Math.Min(body.Length, HeadBytes)..];
         int end = words.IndexOf((byte)0);
         words = words[..Math.Min(end < 0 ? words.Length : end, TextBytes)];
 
-        return (head[0] % HudMessageSlots.Channels, new HudTextMessage(
-            Float(head, 1), Float(head, 5), (head[9], head[10], head[11]), (head[13], head[14], head[15]), head[17],
-            Float(head, 18), Float(head, 22), Float(head, 26), Float(head, 30), Encoding.UTF8.GetString(words), words.Length));
+        return (Byte(body, 0) % HudMessageSlots.Channels, new HudTextMessage(
+            Float(body, 1), Float(body, 5), (Byte(body, 9), Byte(body, 10), Byte(body, 11)), (Byte(body, 13), Byte(body, 14), Byte(body, 15)), Byte(body, 17),
+            Float(body, 18), Float(body, 22), Float(body, 26), Float(body, 30), Encoding.UTF8.GetString(words), words.Length));
 
-        static float Float(ReadOnlySpan<byte> bytes, int at) => BinaryPrimitives.ReadSingleLittleEndian(bytes[at..]);
+        static byte Byte(ReadOnlySpan<byte> bytes, int at) => at < bytes.Length ? bytes[at] : (byte)0;
+
+        static float Float(ReadOnlySpan<byte> bytes, int at) => at + sizeof(float) <= bytes.Length ? BinaryPrimitives.ReadSingleLittleEndian(bytes[at..]) : 0f;
     }
 
-    /// <summary>How long it is up (`Paint`, :660-678); a kind the client does not know ends at once.</summary>
-    public float Seconds => Effect switch
+    /// <summary>`endTime` of `Paint` (:669-684); 0 for a kind the client does not know.</summary>
+    /// <param name="start">When it was said.</param>
+    /// <returns>Until when it is up.</returns>
+    public float Ends(float start) => Effect switch
     {
-        0 or 1 => FadeIn + FadeOut + Hold,
-        2 => (FadeIn * Bytes) + FadeOut + Hold,
-        _ => float.NegativeInfinity,
+        0 or 1 => start + FadeIn + FadeOut + Hold,
+        2 => start + (FadeIn * Bytes) + FadeOut + Hold,
+        _ => 0f,
     };
 }
 
@@ -61,10 +61,10 @@ public sealed record HudTextMessage(
 /// </remarks>
 public sealed class HudMessageSlots
 {
-    /// <summary>`MAX_NETMESSAGE` (:36).</summary>
+    /// <summary>`MAX_NETMESSAGE` (:39).</summary>
     public const int Channels = 6;
 
-    /// <summary>`maxHUDMessages` (:42).</summary>
+    /// <summary>`maxHUDMessages` (:46).</summary>
     private const int Places = 16;
 
     private readonly HudTextMessage?[] _channels = new HudTextMessage?[Channels];
@@ -88,11 +88,15 @@ public sealed class HudMessageSlots
         }
     }
 
-    /// <summary>`MsgFunc_HudMsg` and `MessageAdd` (:770): the first free place, or none.</summary>
+    /// <summary>`MsgFunc_HudMsg` (:817) and `MessageAdd` (:721): the first free place, or none.</summary>
     /// <param name="body">The message's body.</param>
     /// <param name="now">`gpGlobals->curtime`.</param>
+    /// <remarks>
+    /// *Interpolated*: what is over gives its place back here too, where TF2 waits for the next `Paint`; a seek's pre-roll paints nothing, and its places would fill.
+    /// </remarks>
     public void Hear(ReadOnlySpan<byte> body, float now)
     {
+        Step(now);
         (int channel, HudTextMessage message) = HudTextMessage.Read(body);
         _channels[channel] = message;
         int free = Array.FindIndex(_places, static place => place is null);
@@ -103,20 +107,22 @@ public sealed class HudMessageSlots
         }
     }
 
-    /// <summary>`Paint` (:648-705): what is over gives its place back.</summary>
+    /// <summary>`Paint` (:686-702): what is over gives its place back, and so does what has no number for its time.</summary>
     /// <param name="now">`gpGlobals->curtime`.</param>
     public void Step(float now)
     {
         for (int at = 0; at < _places.Length; at++)
         {
-            if (_places[at] is { } taken && now > taken.Start + (_channels[taken.Channel]?.Seconds ?? 0f))
+            bool stays = _places[at] is { } taken && _channels[taken.Channel] is { } message && now <= message.Ends(taken.Start);
+
+            if (!stays)
             {
                 _places[at] = null;
             }
         }
     }
 
-    /// <summary>`Reset` (:289), or another's state (D270).</summary>
+    /// <summary>`Reset` (:232), or another's state (D270).</summary>
     /// <param name="other">The other, or null for none up.</param>
     public void Take(HudMessageSlots? other)
     {
@@ -139,9 +145,12 @@ public sealed class HudMessageSlots
 /// </remarks>
 public sealed class TfHudMessage : VguiPanel, IHudElement
 {
+    /// <summary>`MAX_TEXTMESSAGE_CHARS` (:42): how many letters, lines and changes of font a frame draws, and no more.</summary>
+    private const int MostCharacters = 2048;
+
     private VguiFontAmalgam? _font;
 
-    /// <summary>`CHudMessage( pElementName )` (:180).</summary>
+    /// <summary>`CHudMessage( pElementName )` (:183).</summary>
     /// <param name="viewport">The viewport.</param>
     public TfHudMessage(HudViewport viewport)
         : base(viewport, "HudMessage") => PaintBackgroundEnabled = false;
@@ -158,7 +167,7 @@ public sealed class TfHudMessage : VguiPanel, IHudElement
     /// <inheritdoc/>
     public IReadOnlyList<string> RenderGroups { get; } = ["global"];
 
-    /// <summary>`ShouldDraw` (:575).</summary>
+    /// <summary>`ShouldDraw` (:601).</summary>
     /// <param name="state">The game state.</param>
     /// <returns>Whether it draws.</returns>
     public bool ShouldDraw(HudState state) => Slots.Any && HudVisibility.ShouldDraw(state, this);
@@ -175,7 +184,7 @@ public sealed class TfHudMessage : VguiPanel, IHudElement
         _font = context.GetFont("CenterPrintText", proportional: true);
     }
 
-    /// <summary>`MsgFunc_HudMsg` (:855), after which it is up in this same frame (:812).</summary>
+    /// <summary>`MsgFunc_HudMsg` (:817), after which it is up in this same frame (:769).</summary>
     /// <param name="message">The message.</param>
     /// <param name="state">The game state when it came.</param>
     public void HandleUserMessage(SceneUserMessage message, HudState state)
@@ -198,19 +207,20 @@ public sealed class TfHudMessage : VguiPanel, IHudElement
         }
 
         float now = viewport.State.CurTime;
+        int room = MostCharacters;
         Slots.Step(now);
         surface.DrawSetTextFont(font);
 
         foreach ((HudTextMessage message, float start) in Slots.Up)
         {
-            Scan(surface, font, message, now - start, context);
+            Scan(surface, font, message, now - start, context, ref room);
         }
     }
 
-    /// <summary>`MessageDrawScan` (:465) with `MessageScanStart` (:415), one message at one moment of its life.</summary>
-    private static void Scan(IVguiSurface surface, VguiFontAmalgam font, HudTextMessage message, float time, VguiContext context)
+    /// <summary>`MessageDrawScan` (:463) with `MessageScanStart` (:411), one message at one moment of its life.</summary>
+    private static void Scan(IVguiSurface surface, VguiFontAmalgam font, HudTextMessage message, float time, VguiContext context, ref int room)
     {
-        // "strip off any trailing newlines", for the lookup alone.
+        // "strip off any trailing newlines" (:476), for the lookup alone.
         string key = message.Text.Length > 0 && char.IsControl(message.Text[^1]) ? message.Text[..^1] : message.Text;
         string text = context.Localize?.Invoke(key.StartsWith('#') ? key[1..] : key) ?? message.Text;
         string[] lines = text.Split('\n');
@@ -231,9 +241,17 @@ public sealed class TfHudMessage : VguiPanel, IHudElement
         {
             int x = XPosition(message.X, Width(line), widest, context.ScreenWide);
 
+            // `SetPosition` takes a place of the list, and so does each letter (:913-966).
+            room--;
+
             foreach (char letter in line)
             {
                 (int red, int green, int blue) = Color();
+
+                if (room-- <= 0)
+                {
+                    return;
+                }
 
                 if (letter > ' ')
                 {
@@ -249,6 +267,9 @@ public sealed class TfHudMessage : VguiPanel, IHudElement
             y += fontTall;
         }
 
+        // `SetDefaultFont` (:595).
+        room--;
+
         int Width(string line)
         {
             int width = 0;
@@ -261,7 +282,7 @@ public sealed class TfHudMessage : VguiPanel, IHudElement
             return width;
         }
 
-        // `m_parms.fadeBlend`: 0 is all there and 255 all gone. What is written out does not fade in, nor go with no time to go in.
+        // `m_parms.fadeBlend` (:414-447): 0 is all there and 255 all gone. What is written out does not fade in, nor go with no time to go in.
         int Fade()
         {
             double gone = 0d;
@@ -282,7 +303,7 @@ public sealed class TfHudMessage : VguiPanel, IHudElement
             return Math.Clamp((int)gone, 0, 255);
         }
 
-        // `MessageScanNextChar` (:349). A letter not yet written is black, which the font, being added, does not show.
+        // `MessageScanNextChar` (:329). A letter not yet written is black, which the font, being added, does not show.
         (int Red, int Green, int Blue) Color()
         {
             if (!written)
@@ -308,7 +329,7 @@ public sealed class TfHudMessage : VguiPanel, IHudElement
         }
     }
 
-    /// <summary>`((src * (255-blend)) + (dest * blend)) >> 8` (:404-406): never quite the color asked for.</summary>
+    /// <summary>`((src * (255-blend)) + (dest * blend)) >> 8` (:383-385): never quite the color asked for.</summary>
     private static (int Red, int Green, int Blue) Blend((byte Red, byte Green, byte Blue) from, (byte Red, byte Green, byte Blue) to, int blend)
     {
         int share = Math.Clamp(blend, 0, 255);
@@ -318,7 +339,7 @@ public sealed class TfHudMessage : VguiPanel, IHudElement
         int Mix(int one, int other) => ((one * (255 - share)) + (other * share)) >> 8;
     }
 
-    /// <summary>`XPosition` (:326).</summary>
+    /// <summary>`XPosition` (:275).</summary>
     private static int XPosition(float x, int width, int widest, int screen)
     {
         int place = x switch
@@ -331,7 +352,7 @@ public sealed class TfHudMessage : VguiPanel, IHudElement
         return place + width > screen ? screen - width : Math.Max(place, 0);
     }
 
-    /// <summary>`YPosition` (:348).</summary>
+    /// <summary>`YPosition` (:303).</summary>
     private static int YPosition(float y, int height, int screen)
     {
         int place = y switch

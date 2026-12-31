@@ -6,18 +6,18 @@ namespace Tf2DemoSalvage.Scene.Hud;
 
 /// <summary>`CHudBossHealthMeter` (tf_hud_boss_health.cpp): how much is left of a Halloween boss, B1309.</summary>
 /// <remarks>
-/// *Not here*: how stunned he is, which only a developer's `cl_boss_show_stun` shows (:24). *Interpolated*: it is brought up to date each frame, where TF2 does so
+/// *Not here*: how stunned he is, which only a developer's `cl_boss_show_stun` shows (:30). *Interpolated*: it is brought up to date each frame, where TF2 does so
 /// as each of the three values comes (`RecvProxy_UpdateBossHud`, c_monster_resource.cpp:16-22).
 /// </remarks>
 public sealed class TfHudBossHealthMeter : VguiEditablePanel, IHudElement
 {
-    /// <summary>`m_inactiveColor` (:36).</summary>
+    /// <summary>`m_inactiveColor` (:45).</summary>
     private static readonly (byte, byte, byte, byte) Inactive = (0, 255, 0, 255);
 
     private readonly VguiEditablePanel _bar;
     private (byte, byte, byte, byte) _barColor = Inactive, _borderColor = Inactive;
 
-    /// <summary>`CHudBossHealthMeter( pElementName )` (:26).</summary>
+    /// <summary>`CHudBossHealthMeter( pElementName )` (:34).</summary>
     /// <param name="viewport">The viewport.</param>
     public TfHudBossHealthMeter(HudViewport viewport)
         : base(viewport, "HudBossHealth")
@@ -37,7 +37,7 @@ public sealed class TfHudBossHealthMeter : VguiEditablePanel, IHudElement
     /// <inheritdoc/>
     public IReadOnlyList<string> RenderGroups { get; } = ["global"];
 
-    /// <summary>`ShouldDraw` (:72).</summary>
+    /// <summary>`ShouldDraw` (:79).</summary>
     /// <param name="state">The game state.</param>
     /// <returns>Whether it draws.</returns>
     public bool ShouldDraw(HudState state) =>
@@ -53,7 +53,7 @@ public sealed class TfHudBossHealthMeter : VguiEditablePanel, IHudElement
     }
 
     /// <inheritdoc/>
-    /// <remarks>`OnTick` (:97) and `Update` (:115).</remarks>
+    /// <remarks>`OnTick` (:100) and `Update` (:118).</remarks>
     protected override void OnThink()
     {
         if (HudViewport.Of(this) is not { State: HudState state })

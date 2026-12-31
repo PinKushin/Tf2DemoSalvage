@@ -23,6 +23,6 @@ public sealed class HudReachTests
     {
         (new WindowSettings().HudSeconds, WindowReach.HudTicks(new WindowSettings(), 0.015f)).ShouldBe((12d, 800));
         new WindowSettings { KillStreakSeconds = 20d }.HudSeconds.ShouldBe(20d);
-        new WindowSettings(DeathNoticeSeconds: 1d, SayTextSeconds: 1d).HudSeconds.ShouldBe(WindowSettings.FreezeCamSeconds, 1e-9d);
+        new WindowSettings(DeathNoticeSeconds: 1d, SayTextSeconds: 1d).HudSeconds.ShouldBe(WindowSettings.ArenaVsSeconds, "the longest of those no setting has a say in");
     }
 }

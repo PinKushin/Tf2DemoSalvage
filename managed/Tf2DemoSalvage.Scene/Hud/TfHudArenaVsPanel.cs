@@ -7,17 +7,20 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <summary>`CHudArenaVsPanel` (tf_hud_arena_vs_panel.cpp): one team's leader against the other's, slid in before a round of arena, B1309.</summary>
 /// <remarks>
 /// No server of the SDK sends its event by itself; a plugin can. Its `ShouldDraw` asks nothing of the HUD (:86), so what hides the rest leaves it.
-/// *Not here*: the two leaders' pictures, which are Steam's. It stands ten seconds, less than the HUD's reach, so a seek hears of it again.
+/// *Not here*: the two leaders' pictures, which are Steam's. It stands <see cref="Seconds"/>, which the HUD's reach never falls below (`WindowSettings.HudSeconds`), so a seek hears of it again.
 /// </remarks>
 public sealed class TfHudArenaVsPanel : VguiEditablePanel, IHudElement
 {
-    /// <summary>The event it listens for (:53).</summary>
+    /// <summary>The event it listens for (:57).</summary>
     public const string Shows = "show_vs_panel";
+
+    /// <summary>For how long it stands (:125).</summary>
+    private const float Seconds = (float)WindowSettings.ArenaVsSeconds;
 
     /// <summary>`m_flHideTime`, 0 while `m_bVisible` is false.</summary>
     private float _hideTime;
 
-    /// <summary>`CHudArenaVsPanel( pElementName )` (:35).</summary>
+    /// <summary>`CHudArenaVsPanel( pElementName )` (:37).</summary>
     /// <param name="viewport">The viewport.</param>
     public TfHudArenaVsPanel(HudViewport viewport)
         : base(viewport, "HudArenaVsPanel")
@@ -48,12 +51,12 @@ public sealed class TfHudArenaVsPanel : VguiEditablePanel, IHudElement
     /// <summary>A seek: not up until it is heard of again.</summary>
     public void Reset() => _hideTime = 0f;
 
-    /// <summary>`FireGameEvent` (:117).</summary>
+    /// <summary>`FireGameEvent` (:114).</summary>
     /// <param name="fired">The event.</param>
     /// <param name="state">The game state.</param>
     public void HandleGameEvent(SceneGameEvent fired, HudState state)
     {
-        _hideTime = fired?.GetInt("show") is > 0 ? state.CurTime + 10f : 0f;
+        _hideTime = fired is not null && fired.GetInt("show") != 0 ? state.CurTime + Seconds : 0f;
 
         if (_hideTime <= 0f)
         {
@@ -67,7 +70,9 @@ public sealed class TfHudArenaVsPanel : VguiEditablePanel, IHudElement
             if (team.TeamNumber is SceneTeams.Blu or SceneTeams.Red)
             {
                 (string side, string plain) = team.TeamNumber == SceneTeams.Blu ? ("blue", "Team BLU") : ("red", "Team RED");
-                string says = team.Leader is { } leader && state.Names?.GetValueOrDefault(leader) is { } name ? $"Team {name}" : plain;
+
+                // `GetTeamLeader()` is the entity, null for one the recorder was not sent.
+                string says = team.Leader is { } leader && state.Player(leader) is not null && state.Names?.GetValueOrDefault(leader) is { } name ? $"Team {name}" : plain;
 
                 // `char buf[100]` (:141).
                 (FindChildByName($"{side}panel") as VguiEditablePanel)?.SetDialogVariable($"{side}leader", says.Length > 99 ? says[..99] : says);

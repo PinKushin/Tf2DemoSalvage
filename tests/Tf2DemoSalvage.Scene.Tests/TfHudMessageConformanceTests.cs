@@ -18,7 +18,7 @@ public sealed class TfHudMessageConformanceTests
     [SetUp]
     public void Forget() => _drawn.Clear();
 
-    /// <summary>`XPosition` and `YPosition` (:326-368): from the left and the top, from the right and the bottom, in the middle, and never off the screen.</summary>
+    /// <summary>`XPosition` and `YPosition` (:275-324): from the left and the top, from the right and the bottom, in the middle, and never off the screen.</summary>
     [TestCase(0.25f, 0.5f, "a@160,240 b@170,240")]
     [TestCase(-1f, -1f, "a@310,234 b@320,234")]
     [TestCase(-0.5f, -0.25f, "a@300,348 b@310,348")]
@@ -30,7 +30,7 @@ public sealed class TfHudMessageConformanceTests
         string.Join(' ', _drawn).ShouldBe(drawn);
     }
 
-    /// <summary>Each line in the middle for itself, and one sent from the right by the widest of them; a line that starts a new one takes its room (:483-560).</summary>
+    /// <summary>Each line in the middle for itself, and one sent from the right by the widest of them; a line that starts a new one takes its room (:463-596).</summary>
     [TestCase(-1f, "a@305,228 b@315,228 c@325,228 d@315,240")]
     [TestCase(-0.5f, "a@290,228 b@300,228 c@310,228 d@290,240")]
     public void Paint_AMessageOfLines_SetsThemUnderEachOther(float x, string drawn)
@@ -55,7 +55,7 @@ public sealed class TfHudMessageConformanceTests
     }
 
     /// <summary>
-    /// Effect 2 writes a letter each half second, in the second color, which goes over into the first in a second (:363-392). "\n" is a letter of the count,
+    /// Effect 2 writes a letter each half second, in the second color, which goes over into the first in a second (:350-376). "\n" is a letter of the count,
     /// by which it stands for `strlen` of them, and the letters not written yet are black.
     /// </summary>
     [TestCase(10.4f, "black black")]
@@ -73,7 +73,7 @@ public sealed class TfHudMessageConformanceTests
 
     /// <summary>
     /// A channel is one text: a message on it changes the one that is up, and is drawn a second time over it until that one's own time is out. One of another
-    /// channel stands beside it, and the seventh channel is the first (:857, :795-806).
+    /// channel stands beside it, and the seventh channel is the first (:721-770, :817).
     /// </summary>
     [Test]
     public void HandleUserMessage_AnotherOnItsChannel_ChangesTheOneThatIsUp()
@@ -87,7 +87,7 @@ public sealed class TfHudMessageConformanceTests
         string.Join(' ', _drawn).ShouldBe("b@0,0 c@320,0");
     }
 
-    /// <summary>Sixteen are up at most, and one more is not shown; a kind the client does not know is never drawn (:675).</summary>
+    /// <summary>Sixteen are up at most, and one more is not shown; a kind the client does not know is never drawn (:681).</summary>
     [Test]
     public void HandleUserMessage_PastTheSixteenth_IsNotShown()
     {
@@ -103,16 +103,62 @@ public sealed class TfHudMessageConformanceTests
         shown.At(10f).Count.ShouldBe(16);
     }
 
-    /// <summary>A name of the game's own words is those, with its newline or without (:474-491); a body cut short says nothing and breaks nothing.</summary>
+    /// <summary>What is over leaves its place to the next though nothing was painted between, as in a seek's pre-roll: the fortieth is up.</summary>
+    [Test]
+    public void HandleUserMessage_FortyInTurnWithNothingPainted_HasTheLast()
+    {
+        Shown shown = Said(Words("a", hold: 0.5f));
+
+        for (int at = 1; at < 40; at++)
+        {
+            shown.Say(Words(at == 39 ? "z" : "a", hold: 0.5f), 10f + at);
+        }
+
+        shown.At(49.2f);
+        string.Join(' ', _drawn).ShouldBe("z@0,0");
+    }
+
+    /// <summary>A time that is no number ends at once (`curtime &lt;= endTime`, message.cpp:686), and one that goes with no time to go in is there to its last moment.</summary>
+    [Test]
+    public void Paint_ATimeThatIsNoNumber_IsOver()
+    {
+        Shown shown = Said(Words("a", hold: float.NaN));
+        shown.At(10f).ShouldBeEmpty();
+        shown.Panel.Slots.Any.ShouldBeFalse();
+        Said(Words("a", hold: 3f)).At(13f).Single().ShouldBe(((byte)254, (byte)0, (byte)0, (byte)255));
+    }
+
+    /// <summary>A frame draws 2048 letters, lines and changes of font and no more (:42, :917): five of 511 are cut in the fourth.</summary>
+    [Test]
+    public void Paint_MoreThanItsRoom_IsCut()
+    {
+        string all = new('a', 511);
+        Shown shown = Said(Words(all));
+
+        for (int at = 1; at < 5; at++)
+        {
+            shown.Say(Words(all, channel: at), 10f);
+        }
+
+        // Four lines and the three changes of font between them take the room of seven letters.
+        shown.At(10f).Count.ShouldBe(2048 - 4 - 3);
+    }
+
+    /// <summary>A name of the game's own words is those, with its newline or without (:470-486); a body cut short says nothing and breaks nothing.</summary>
     [Test]
     public void Paint_ANameOfTheGamesWords_IsThose()
     {
         Said(Words("#Greeting\n", hold: 3f)).At(10f);
         string.Join(' ', _drawn).ShouldBe("h@0,0 i@10,0");
         Said([1, 0]).At(10f).ShouldBeEmpty();
+
+        // Four bytes are a number and three are none, and the words need no end.
+        (int channel, HudTextMessage cut) = HudTextMessage.Read([8, 0, 0, 128, 63, 0, 0, 128]);
+        (channel, cut.X, cut.Y, cut.Text).ShouldBe((2, 1f, 0f, string.Empty));
+        HudTextMessage.Read(Words("ab").AsSpan()[..^1]).Message.Text.ShouldBe("ab");
     }
 
-    /// <summary>It is there only while something is up, and goes with the rest of the HUD (:575).</summary>
+    /// <summary>It is there only while something is up, and goes with the rest of the HUD (:601).</summary>
     [Test]
     public void ShouldDraw_WithNothingUp_IsFalse()
     {

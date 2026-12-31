@@ -261,6 +261,12 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
             {
                 Words.Hear(messages[at].Body.Span, state.CurTime);
             }
+            else if (messages[at].Name is SceneUserMessage.ResetHud)
+            {
+                // `CHudMessage::Reset` (message.cpp:232) and `CTFWinPanel::Reset` (tf_hud_winpanel.cpp:72).
+                Words.Take(null);
+                WinPanel = null;
+            }
 
             mannVsMachine.Hear(messages[at], state.Wave, state.CurTime);
         }

@@ -498,6 +498,73 @@ public sealed class HudCarryTests
     }
 
     /// <summary>
+    /// `ResetHUD`, which comes each time the recorder is put into the world, takes away a server's words and the panel of the round before (hud_msg.cpp:24,
+    /// message.cpp:232, tf_hud_winpanel.cpp:72; B1309): where a seek lands past it, and in a HUD that plays on.
+    /// </summary>
+    [Test]
+    public void ResetHud_ARespawn_TakesAwayWhatWasUp()
+    {
+        byte[] body = [0, .. new byte[25], .. BitConverter.GetBytes(20f), .. BitConverter.GetBytes(0f), (byte)'a', 0];
+        using DemoPlayback sought = Playback(PovDemo(
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 300, new NetTickMessage(300, 0, 0),
+                new GameEventListMessage([new GameEventDefinition(1, TfWinPanel.Opens, [new("winning_team", GameEventValueType.Byte)])]),
+                new GameEventMessage(1, TfWinPanel.Opens, new Dictionary<string, object?> { ["winning_team"] = (byte)2 }),
+                new UserMessage(21, SceneUserMessage.HudMsg, body.Length * 8, Body: body)),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 600, new UserMessage(6, SceneUserMessage.ResetHud, 8, Body: new byte[1])),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900)));
+
+        (Up(500), Up(700)).ShouldBe(((true, true), (false, false)));
+
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        SceneUserMessage words = new(500, 21, body) { Name = SceneUserMessage.HudMsg }, reset = new(600, 6, new byte[1]) { Name = SceneUserMessage.ResetHud };
+        Frame(words);
+        hud.Message.Slots.Any.ShouldBeTrue();
+        Frame(reset, words);
+        hud.Message.Slots.Up.Count().ShouldBe(1, "what comes after it in the same packet stays");
+        Frame(reset);
+        hud.Message.Slots.Any.ShouldBeFalse();
+
+        (bool, bool) Up(int tick)
+        {
+            sought.AdvanceTo(tick, jumped: true).ShouldBeTrue();
+            return (Carry(sought).Words.Any, Carry(sought).WinPanel is not null);
+        }
+
+        void Frame(params SceneUserMessage[] told)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(new HudState(true, true, 0, 100, true, 100, 150, 10f, 2, LocalIndex: 1), userMessages: told);
+        }
+    }
+
+    /// <summary>Arena's two leaders and the stopwatch's clock hear their events of the HUD (B1309), and a seek takes the first away.</summary>
+    [Test]
+    public void Think_TheEventsOfTheNewPanels_ReachThem()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        HudState state = new(true, true, 0, 100, true, 100, 150, 10f, 2, LocalIndex: 1) { Rules = SceneGameRules.Unsent with { GameType = SceneGameRules.GameTypeArena } };
+        Frame(false, Told(TfHudArenaVsPanel.Shows, ("show", true)), Told("teamplay_timer_time_added", ("timer", 0), ("seconds_added", 30)));
+        Frame(false);
+        (hud.ArenaVs.Visible, hud.StopWatch.TimePanel.Added).ShouldBe((true, 1));
+        Frame(true);
+        hud.ArenaVs.Visible.ShouldBeFalse();
+        VguiHud.ListensFor.ShouldContain(TfHudArenaVsPanel.Shows);
+
+        HudGameEvent Told(string name, params (string Name, object Value)[] fields) => new(
+            new SceneGameEvent(0, name, fields.ToDictionary(static field => field.Name, static object? (field) => field.Value), new Dictionary<int, PlayerInfo>()) { Read = 0 },
+            10f, [], 1, state.Rules, string.Empty, 0);
+
+        void Frame(bool reset, params HudGameEvent[] fired)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(state, fired, reset);
+        }
+    }
+
+    /// <summary>
     /// Arena's panel is carried likewise (B1309): a HUD landed at 700, six seconds after the round, has it up with its sides changed and without a sound, one
     /// at 1840 has none; and a HUD that plays on hears what arena's own message and event say.
     /// </summary>

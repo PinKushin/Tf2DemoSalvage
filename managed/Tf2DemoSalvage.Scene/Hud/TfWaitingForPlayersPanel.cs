@@ -5,7 +5,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 
 /// <summary>`CTFWaitingForPlayersPanel` (tf_hud_waitingforplayers_panel.cpp): that the server waits for players, and that it is about to begin, B1309.</summary>
 /// <remarks>
-/// Its `ShouldDraw` asks nothing of the HUD (:128), so what hides the rest leaves it. No server of the five builds looked at sends its events by itself; a
+/// Its `ShouldDraw` asks nothing of the HUD (:122), so what hides the rest leaves it. No server of the five builds looked at sends its events by itself; a
 /// server's plugin can.
 /// </remarks>
 public sealed class TfWaitingForPlayersPanel : VguiEditablePanel, IHudElement
@@ -14,7 +14,7 @@ public sealed class TfWaitingForPlayersPanel : VguiEditablePanel, IHudElement
 
     private bool _up;
 
-    /// <summary>`CTFWaitingForPlayersPanel( pElementName )` (:51).</summary>
+    /// <summary>`CTFWaitingForPlayersPanel( pElementName )` (:50).</summary>
     /// <param name="viewport">The viewport.</param>
     public TfWaitingForPlayersPanel(HudViewport viewport)
         : base(viewport, "WaitingForPlayersPanel")
@@ -33,7 +33,7 @@ public sealed class TfWaitingForPlayersPanel : VguiEditablePanel, IHudElement
     /// <inheritdoc/>
     public IReadOnlyList<string> RenderGroups { get; } = ["global"];
 
-    /// <summary>`ShouldDraw` (:128).</summary>
+    /// <summary>`ShouldDraw` (:122).</summary>
     /// <param name="state">The game state.</param>
     /// <returns>Whether it draws.</returns>
     public bool ShouldDraw(HudState state) => _up;
