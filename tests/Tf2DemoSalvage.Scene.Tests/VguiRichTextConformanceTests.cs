@@ -1,5 +1,6 @@
 using System.Linq;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Scene.Hud;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -17,6 +18,28 @@ public sealed class VguiRichTextConformanceTests
         TextRecorder surface = Painted(text => text.InsertString("ab"));
 
         surface.Glyphs.ShouldBe(["a@3,1", "b@13,1"]);
+    }
+
+    /// <remarks>The offsets grow with the screen where the constructor has a proportional parent (RichText.cpp:176); one a `.res` makes gets its parent later. *Seen* in TF2.</remarks>
+    [TestCase(true, "a@6,2")]
+    [TestCase(false, "a@3,1")]
+    public void ApplySchemeSettings_OnATwiceAsWideScreen_ScalesTheOffsetsOfOneMadeInItsParent(bool parented, string expected)
+    {
+        KeyValuesTree scheme = KeyValuesTree.Load(System.Text.Encoding.UTF8.GetBytes("Scheme { Colors { } Borders { } Fonts { } }"), "scheme.res", static _ => null);
+        VguiScheme colors = VguiScheme.Load(scheme);
+        VguiContext context = new(colors, VguiBorders.Load(scheme, colors, 720), scheme.Find("Fonts")!, 1280, 720, "english") { Surface = new TextRecorder() };
+        HudViewport viewport = new() { Wide = 1280, Tall = 720, Context = context };
+        VguiRichText text = new(parented ? viewport : null, "t") { Wide = 100, Tall = 100 };
+        text.SetParent(viewport);
+        text.PerformApplySchemeSettings(context);
+        text.TextFont = new VguiFontAmalgam();
+        text.InsertString("a");
+        text.Think();
+
+        TextRecorder surface = new();
+        text.Paint(surface, context);
+
+        surface.Glyphs.ShouldBe([expected]);
     }
 
     [Test]

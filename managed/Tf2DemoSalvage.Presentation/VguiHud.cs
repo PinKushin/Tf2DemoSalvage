@@ -104,6 +104,7 @@ public sealed class VguiHud
         MenuSpyDisguise = new TfHudMenuSpyDisguise(Viewport);
         TeamSwitch = new TfHudTeamSwitch(Viewport);
         TeamGoal = new TfHudTeamGoal(Viewport, TeamSwitch);
+        TeamGoalTournament = new TfHudTeamGoalTournament(Viewport, TeamSwitch);
 
         // `DECLARE_HUDELEMENT_DEPTH( …, 40 )`, "in front of engy building status" (tf_hud_menu_engy_build.cpp:98, tf_hud_menu_engy_destroy.cpp:37).
         MenuEngyBuild = new TfHudMenuEngyBuild(Viewport);
@@ -193,6 +194,9 @@ public sealed class VguiHud
     /// <summary>`CHudTeamGoal` (B1309).</summary>
     public TfHudTeamGoal TeamGoal { get; }
 
+    /// <summary>`CHudTeamGoalTournament` (B1309).</summary>
+    public TfHudTeamGoalTournament TeamGoalTournament { get; }
+
     /// <summary>`CHudMenuSpyDisguise` (B1309).</summary>
     public TfHudMenuSpyDisguise MenuSpyDisguise { get; }
 
@@ -270,7 +274,7 @@ public sealed class VguiHud
             .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor, .. TfHealthAccountPanel.ListensFor, .. TfDamageAccountPanel.ListensFor,
             .. TfWinPanel.ListensFor, .. TfArenaWinPanel.ListensFor, TfHudArenaNotification.RoundStarts, TfHudStalemate.Opens, TfHudArenaVsPanel.Shows, .. TfWaitingForPlayersPanel.ListensFor,
             .. TfHudCrosshair.ListensFor, .. TfHudFlagObjectives.ListensFor, .. TfHudRobotDestruction.ListensFor, TfHudHintDisplay.Tells, TfHudTeamSwitch.Tells,
-            .. TfHudTournament.ListensFor,
+            .. TfHudTournament.ListensFor, .. StopWatchGoalClock.ListensFor,
         ],
         StringComparer.Ordinal);
 
@@ -666,6 +670,7 @@ public sealed class VguiHud
             MenuSpyDisguise.SeekReset();
             TeamSwitch.Reset();
             TeamGoal.Restore(carry?.TeamGoal ?? default);
+            TeamGoalTournament.Restore(carry?.StopWatchGoal ?? default);
             Chat.CenterPrint?.Invoke(null, 0f);
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
@@ -807,6 +812,12 @@ public sealed class VguiHud
             if (TfHudTournament.ListensFor.Contains(fired.Event.Name))
             {
                 Tournament.HandleGameEvent(fired.Event, heard);
+            }
+
+            // What the carry stands on has heard a landing's events already.
+            if (StopWatchGoalClock.ListensFor.Contains(fired.Event.Name) && !(reset && CarryBefore is not null))
+            {
+                TeamGoalTournament.HandleGameEvent(fired.Event, heard with { CurTime = fired.CurTime });
             }
 
             if (TfWaitingForPlayersPanel.ListensFor.Contains(fired.Event.Name))

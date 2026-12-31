@@ -713,6 +713,9 @@ public sealed class TfHudChatLine(VguiPanel? parent, string? name) : VguiRichTex
         base.ApplySchemeSettings(context);
         BgColor = (0, 0, 0, 0);
         SetFgColor((0, 0, 0, 0));
-        SetFont(context.GetFont("ChatFont", proportional: false));
+
+        // TF2's own `ChatScheme.res` has a "ChatFont" in proportion alone, so what the line asks for is not there, and it is as tall as the base's "Default"
+        // (hud_basechat.cpp:235): *measured* in TF2 at 720, 768, 900 and 1080 lines, where 7, 7, 9 and 9 rows of chat fit and with no font at all 8 to 11 would (B1330).
+        SetFont(context.GetFont("ChatFont", proportional: false) ?? context.GetFont("Default", proportional: true));
     }
 }

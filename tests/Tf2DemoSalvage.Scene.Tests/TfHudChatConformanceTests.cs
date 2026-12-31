@@ -57,6 +57,32 @@ public sealed class TfHudChatConformanceTests
         HudVisibility.ShouldDraw(State(), chat).ShouldBeFalse("the control");
     }
 
+    /// <summary>The line that sizes the history asks for a "ChatFont" out of proportion, which TF2's own scheme has not, and is as tall as "Default" then: *measured* in TF2 (B1330).</summary>
+    [TestCase("only", 13)]
+    [TestCase("0", 14)]
+    public void ApplySchemeSettings_TheLineThatSizesTheHistory_FallsBackToTheDefaultFont(string proportional, int tall)
+    {
+        KeyValuesTree scheme = KeyValuesTree.Load(
+            Encoding.UTF8.GetBytes($$"""
+                Scheme { Colors { } Borders { } Fonts {
+                    Default { isproportional only 1 { name "Verdana" tall 13 yres "600 767" } }
+                    ChatFont { isproportional "{{proportional}}" 1 { name "Verdana" tall 14 yres "600 767" } }
+                } }
+                """),
+            "scheme.res",
+            static _ => null);
+        VguiScheme colors = VguiScheme.Load(scheme);
+        VguiFontManager manager = new(new FakeGdi());
+        VguiSchemeFonts fonts = VguiSchemeFonts.Load(scheme, manager, static _ => null, "english", 720);
+        VguiContext context = new(colors, VguiBorders.Load(scheme, colors, 720), scheme.Find("Fonts")!, 1280, 720, "english", fonts) { Surface = new TextRecorder() };
+        TfHudChatLine line = new(new HudViewport { Wide = 1280, Tall = 720, Context = context }, "ChatLine1");
+
+        line.PerformApplySchemeSettings(context);
+
+        line.TextFont.ShouldBeSameAs(fonts.GetFont(tall == 13 ? "Default" : "ChatFont", proportional: tall == 13));
+        line.TextFont.ShouldNotBeNull();
+    }
+
     /// <summary>`scripts/voicecommands.txt` as the game ships it, cut to two menus.</summary>
     private const string VoiceMenus = """
         "voicemenus"
