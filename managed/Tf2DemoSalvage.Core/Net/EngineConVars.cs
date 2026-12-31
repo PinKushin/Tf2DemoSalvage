@@ -500,7 +500,11 @@ public static class EngineConVars
         new("training_can_pickup_tele_entrance", "1", Replicated: true, Cheat: false),
         new("training_can_pickup_tele_exit", "1", Replicated: true, Cheat: false),
 
+        // Whether a server's hints are heard (gamevars_shared.cpp:58).
+        new("sv_hudhint_sound", "1", Replicated: true, Cheat: false),
+
         // The HUD's client cvars: the watcher's config sets them, never the demo.
+        new("cl_hudhint_sound", "1", Replicated: false, Cheat: false),                         // hud_hintdisplay.cpp:283
         new("hud_deathnotice_time", "6", Replicated: false, Cheat: false),                     // tf/hud_basedeathnotice.cpp:31
         new("hud_saytext_time", "12", Replicated: false, Cheat: false),                        // hud_basechat.cpp:37
         new("cl_chatfilters", "63", Replicated: false, Cheat: false),                          // hud_basechat.cpp:39

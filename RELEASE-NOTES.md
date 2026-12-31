@@ -8,6 +8,7 @@
 - **With the weapon in hand hidden, its effects stay (B1270).** With `r_drawviewmodel 0`, or while a Sniper is zoomed in, the Classic's beam, a flame or a splash was hidden with the weapon. TF2 keeps them, but for muzzle flashes and a minigun's.
 - **The recorder's screen starts afresh as he is back (B1309).** TF2 clears it each time he comes back to life; here a server's old words or a running animation could stay. It follows TF2's source and was not compared.
 - **Sudden death says so, and a Halloween boss has his health on the screen (B1309).** So have the banner of a server that waits for players and arena's "Team … VS Team …", which only a server with plugins shows. No version had any of them. They follow TF2's source and were not compared.
+- **Hints and a plugin's menu (B1309).** A server's hint in its dark box below the middle, a map's keys and what they do at the right, and the numbered list a server's plugin asks a player to choose from. No version had any of them. The hints were compared with TF2 on a recording made for it: the same words, places and colors; the menu follows TF2's source and was not compared.
 
 ## Changes in 0.1.0-beta.78
 
@@ -1601,7 +1602,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   effects TF2's client makes by itself that are still missing: the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
 - **The HUD (beta.77), open:**
-  what is still missing: in a player's own recording the list of his weapons as he switches, the menus of a Spy's disguise kit and an Engineer's build and destroy tools, a map's hints, votes, and the panel of records after a death; in any demo what a round asks for, which TF2 shows on a map you have not played often; and, seen in few demos, a medic's list of callers, a duel and training (B1309, B1310).
+  what is still missing: in a player's own recording the list of his weapons as he switches, the menus of a Spy's disguise kit and an Engineer's build and destroy tools, and the panel of records after a death; in any demo what a round asks for, which TF2 shows on a map you have not played often; and, seen in few demos, a medic's list of callers, a duel and training (B1309, B1310).
 - **Effects, hats and corpses (beta.72), open:**
   a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);

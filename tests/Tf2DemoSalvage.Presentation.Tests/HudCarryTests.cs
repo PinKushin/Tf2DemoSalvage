@@ -578,6 +578,38 @@ public sealed class HudCarryTests
         }
     }
 
+    /// <summary>A server's hints and its menu hear their messages, and the hint its event too, of the HUD (B1309); a seek takes the menu away.</summary>
+    [Test]
+    public void Think_AServersHintsAndItsMenu_ReachThem()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        HudState state = new(true, true, 0, 100, true, 100, 150, 10f, 2, LocalIndex: 1);
+        List<string> heard = [];
+        hud.Viewport.SoundEmitter = heard.Add;
+        VguiHud.ListensFor.ShouldContain(TfHudHintDisplay.Tells);
+
+        Frame(false, [], (SceneUserMessage.HintText, [(byte)'a', 0]), (SceneUserMessage.KeyHintText, [1, (byte)'b', 0]), (SceneUserMessage.ShowMenu, [1, 0, 0, 0, (byte)'c', 0]));
+        (Said(hud.Hint), Said(hud.KeyHint), hud.Menu.ShouldDraw(state)).ShouldBe(("a", "b", true));
+        Frame(
+            false,
+            [new HudGameEvent(
+                new SceneGameEvent(0, TfHudHintDisplay.Tells, new Dictionary<string, object?> { ["hintmessage"] = "d" }, new Dictionary<int, PlayerInfo>()) { Read = 0 },
+                10f, [], 1, default, string.Empty, 0)]);
+        (Said(hud.Hint), heard.Count(static sound => sound == "Hud.Hint")).ShouldBe(("d", 2));
+        Frame(true, []);
+        hud.Menu.ShouldDraw(state).ShouldBeFalse();
+        hud.KeyHint.ShouldDraw(state).ShouldBeFalse();
+
+        static string Said(VguiPanel panel) => panel.Children.OfType<VguiLabel>().Last().Text;
+
+        void Frame(bool reset, HudGameEvent[] fired, params (string Name, byte[] Body)[] told)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(state, fired, reset, userMessages: [.. told.Select(static one => new SceneUserMessage(0, 0, one.Body) { Name = one.Name })]);
+        }
+    }
+
     /// <summary>
     /// Arena's panel is carried likewise (B1309): a HUD landed at 700, six seconds after the round, has it up with its sides changed and without a sound, one
     /// at 1840 has none; and a HUD that plays on hears what arena's own message and event say.

@@ -20,9 +20,12 @@ public sealed class SceneUserMessageTests
             new UserMessage(ChatMessage.SayText2Type, "SayText2", sayText2.Length * 8, Body: sayText2),
             new UserMessage(SceneUserMessage.TextMsg, "TextMsg", textMsg.Length * 8, Body: textMsg),
             new UserMessage(SceneUserMessage.SayText, "SayText", sayText.Length * 8, Body: sayText),
-            new UserMessage(0, "Geiger", 8, Body: new byte[] { 0 }), new UserMessage(6, SceneUserMessage.ResetHud, 8, Body: new byte[] { 0 })));
+            new UserMessage(0, "Geiger", 8, Body: new byte[] { 0 }), new UserMessage(6, SceneUserMessage.ResetHud, 8, Body: new byte[] { 0 }),
+            new UserMessage(19, SceneUserMessage.HintText, 8, Body: new byte[] { 0 }), new UserMessage(20, SceneUserMessage.KeyHintText, 8, Body: new byte[] { 0 }),
+            new UserMessage(9, SceneUserMessage.ShowMenu, 8, Body: new byte[] { 0 })));
 
-        played.UserMessages.ShouldContain(static message => message.Name == SceneUserMessage.ResetHud, "at which the HUD is reset (B1309)");
+        played.UserMessages.Select(static message => message.Name).Where(static name => name is not null).ShouldBe(
+            [SceneUserMessage.ResetHud, SceneUserMessage.HintText, SceneUserMessage.KeyHintText, SceneUserMessage.ShowMenu], "what else the HUD hears by name (B1309)");
         played.UserMessages.Where(static message => message.Name is null).Select(message => (message.Tick, message.Type, System.Convert.ToHexString(message.Body.Span)))
             .ShouldBe(
             [
@@ -30,7 +33,7 @@ public sealed class SceneUserMessageTests
                 (10, SceneUserMessage.TextMsg, System.Convert.ToHexString(textMsg)),
                 (10, SceneUserMessage.SayText, System.Convert.ToHexString(sayText)),
             ]);
-        played.UserMessages.Count.ShouldBe(4, "none is kept that the HUD has no use for");
+        played.UserMessages.Count.ShouldBe(7, "none is kept that the HUD has no use for");
     }
 
     /// <summary>
