@@ -337,6 +337,11 @@ public sealed class ClientEntityPackets(
             {
                 flame.PostDataUpdate(list, FlameOf(state, table), SpawnTimes(state), clock.CurTime, world ??= new FlameWorld(flames));
             }
+
+            if (created)
+            {
+                entity.Gas = string.Equals(state.ClassName, ClientGas.ClassName, StringComparison.Ordinal) ? GasOf(state, clock.CurTime) : null;
+            }
         }
 
         // Then the walk over the entity list (engine.dll `CL_ProcessPacketEntities`, `0x180089550`, after every
@@ -768,6 +773,14 @@ public sealed class ClientEntityPackets(
             Number("m_flFlameGravity"),
             Number("m_flFlameDrag"),
             Number("m_flFlameUp"));
+    }
+
+    private ClientGas GasOf(EntityState state, float curtime)
+    {
+        (float x, float y, float z) = state.Origin() ?? default;
+        return new ClientGas(
+            state.Integer("DT_BaseEntity.m_iTeamNum") == SceneTeams.Blu, new Vector3(x, y, z), state.Integer("DT_TFPointManager.m_nRandomSeed") ?? 0,
+            state.Integer("DT_TFPointManager.m_unNextPointIndex") ?? 0, SpawnTimes(state), curtime, list.IntervalPerTick);
     }
 
     private static int[] SpawnTimes(EntityState state)

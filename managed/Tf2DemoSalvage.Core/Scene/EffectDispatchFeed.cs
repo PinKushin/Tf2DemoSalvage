@@ -118,6 +118,9 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>For a wrangled sentry's beam, `SetControlPoint( 2, … )`: its point 1 is its sentry's <see cref="ClientSentry.LaserEnd"/> (B1310); else null.</summary>
     public (float X, float Y, float Z)? Laser { get; init; }
 
+    /// <summary>For one whose maker moves its point itself, where it has been; else null.</summary>
+    public EffectTrack? Track { get; init; }
+
     /// <summary>Whether `StopEmissionAndDestroyImmediately` has taken it, particles and all.</summary>
     public bool Removed { get; init; }
 
@@ -308,6 +311,7 @@ public sealed class EffectDispatchFeed
     /// <param name="pointsRaised"><see cref="SceneEffectDispatch.PointsRaised"/>.</param>
     /// <param name="laser"><see cref="SceneEffectDispatch.Laser"/>.</param>
     /// <param name="ahead"><see cref="SceneEffectDispatch.Ahead"/>.</param>
+    /// <param name="track"><see cref="SceneEffectDispatch.Track"/>.</param>
     /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
     internal int Create(
         int entity,
@@ -331,7 +335,8 @@ public sealed class EffectDispatchFeed
         (float X, float Y, float Z)? color = null,
         float pointsRaised = 0f,
         (float X, float Y, float Z)? laser = null,
-        float ahead = 0f)
+        float ahead = 0f,
+        EffectTrack? track = null)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0,
@@ -354,6 +359,7 @@ public sealed class EffectDispatchFeed
             Raised = raised,
             Ahead = ahead,
             Laser = laser,
+            Track = track,
         });
         int index = _created.Count - 1;
         Run(entity, created: true, index, system, tick);

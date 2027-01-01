@@ -327,7 +327,8 @@ public sealed partial class ClientEntityList
 
     /// <summary>The game events a player's body is built again on, and the one his bubble pulses by (`C_TFPlayer::FireGameEvent`, `c_tf_player.cpp:10975-11136`).</summary>
     /// <param name="heard">The event, as its packet is read.</param>
-    internal void BodiesHear(SceneGameEvent heard)
+    /// <param name="curtime">`gpGlobals->curtime` then.</param>
+    internal void BodiesHear(SceneGameEvent heard, float curtime = 0f)
     {
         switch (heard.Name)
         {
@@ -347,6 +348,10 @@ public sealed partial class ClientEntityList
             // `m_flLastResistTime` (`:11129-11136`), which his bubble pulses by.
             case "damage_resisted":
                 Shields.Resisted(heard.GetInt("entindex"), FrameTick);
+                break;
+
+            case "deploy_buff_banner" when PlayerAt(heard.PlayerForUserId(heard.GetInt("buff_owner"))) is { } bearer:
+                Banners.Deployed(this, bearer, curtime);
                 break;
 
             // `CTFRocketPack::FireGameEvent` (`tf_weapon_rocketpack.cpp:351-365`).

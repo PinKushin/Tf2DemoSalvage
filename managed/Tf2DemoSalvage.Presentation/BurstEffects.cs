@@ -3259,6 +3259,11 @@ public sealed class BurstEffects
             return then => ((_drawn.ShotAt(then, dispatch.Entity, born) is { } was ? HeldBy(dispatch, was) : null) ?? now, null);
         }
 
+        if (dispatch.Track is { } track)
+        {
+            return then => (ParticleControlPoint.Unoriented(track.At(then)), null);
+        }
+
         return dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
             ? then => (_drawn.PlayersAt(then).TryGetValue(dispatch.Entity, out ScenePlayer was)
                 ? OnPlayer(new Vector3(was.X, was.Y, was.Z + dispatch.Raised), was.AbsAngles)
@@ -3478,6 +3483,11 @@ public sealed class BurstEffects
         if (dispatch.Projectile is { } born)
         {
             return ShotPoint(dispatch, born, out unplaced);
+        }
+
+        if (dispatch.Track is { } track)
+        {
+            return ParticleControlPoint.Unoriented(track.At(_frame.Tick));
         }
 
         // One made by the client that stays where it was made knows where: no pose is asked, so a seek past it agrees.

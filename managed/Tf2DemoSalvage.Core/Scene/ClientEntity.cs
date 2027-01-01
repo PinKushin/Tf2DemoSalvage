@@ -1255,6 +1255,9 @@ public sealed class ClientEntity
     /// <summary>A `CTFFlameManager`'s points and effect, set on creation; null for every other class (B1023).</summary>
     public ClientFlameManager? FlameManager { get; internal set; }
 
+    /// <summary>A `CTFGasManager`'s points and effects, set by its first packet; null for every other class (B1396).</summary>
+    public ClientGas? Gas { get; internal set; }
+
     /// <summary>A minigun's `m_bCritShot`.</summary>
     public bool CritShot { get; internal set; }
 

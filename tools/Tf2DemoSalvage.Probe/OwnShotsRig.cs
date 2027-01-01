@@ -23,6 +23,7 @@ public sealed class OwnShotsRig
     private readonly GameContent _game;
     private readonly IPlayerAppearance _appearance;
     private readonly OwnPrediction _prediction;
+    private readonly MapLevel _level;
 
     private OwnShotsRig(byte[] file, GameContent game, byte[] map, string mapPath)
     {
@@ -32,6 +33,7 @@ public sealed class OwnShotsRig
         _appearance = DemoAppearance.Ensure(
             DemoAppearance.None, new FaceFeed(static _ => [], static () => null, PlaybackClock.DefaultIntervalPerTick), game, NullLogger.Instance);
         LoadedMap level = LoadedMap.Read(map, game, DemoPreRead.Read(file).Precached, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
+        _level = level.Level;
         AttributeHooks? hooks = game.Weapons.Items is { } schema ? new AttributeHooks(schema) : null;
         TfWeaponData scripts = new(one => game.HudArchives.Read(one));
         scripts.Precache();
@@ -124,5 +126,6 @@ public sealed class OwnShotsRig
     public IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(Func<int, float>? ticksPerFrame = null) => HostTicks.Frames(
         _file, ProbeInstall.LevelFacts(_file, _game), ProbeInstall.Interp(), Shots, sounds: Sounds,
         players: (_game, _appearance), thrown: Shells, prediction: _prediction, ticksPerFrame: ticksPerFrame, physics: Physics,
-        view: DemoPreRead.Read(_file) is { } read ? new DemoPlayer(read, read.Interpolation(ProbeInstall.Interp())) : null);
+        view: DemoPreRead.Read(_file) is { } read ? new DemoPlayer(read, read.Interpolation(ProbeInstall.Interp())) : null,
+        brushes: host => FlameTraces.ForCamera(_level, host));
 }

@@ -3,6 +3,8 @@
 ## Changes in 0.1.0-beta.81
 
 - **In a demo you recorded on your own server, rockets and other shots are where TF2 has them (B861).** TF2 smooths such a demo's shots over one tick instead of a tenth of a second, so ours flew behind. Practice and jump maps recorded alone are such demos; one recorded on someone else's server is not. Compared with TF2.
+- **A Gas Passer leaves its cloud (B1396),** in the thrower's color, where the can bursts. Every version left it out. Compared with TF2.
+- **A Soldier's banner stands on his back while it lasts (B1397),** the Buff Banner's, the Battalion's Backup's and the Concheror's. Every version left it out. Compared with TF2.
 - **At Halloween a soul flies from the dead to who killed them (B1395),** a white light with a violet trail, on every Halloween map. Every version left it out. Compared with TF2.
 - **A zombie is not blown to pieces, and the Bombinomicon blows its wearer up (B1305),** a little over a second after they fall, as in TF2. Every version left both out. Compared with TF2.
 - **The glow of a plasma kill is on the body (B1394).** For one in four it stood beside it, since beta.77. Compared with TF2.
