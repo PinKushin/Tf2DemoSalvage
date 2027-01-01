@@ -133,7 +133,7 @@ public sealed class PlayerGestureFeed
             return false;
         }
 
-        (int who, int which, _) = Fields(effect);
+        (int who, int which, _, _) = Fields(effect);
 
         if (who <= 0)
         {
@@ -146,15 +146,16 @@ public sealed class PlayerGestureFeed
 
     /// <summary>A `CTEPlayerAnimEvent`'s player, event and data word, either spelling of the player.</summary>
     /// <param name="effect">The decoded event.</param>
-    /// <returns>The player, the event and the data.</returns>
+    /// <returns>The player, the event, the data, and the handle's serial; null in the older spelling, which has none.</returns>
     /// <remarks>
     /// **What is not sent is 0**, as an event is written against zero (<see cref="EntityDecoder.DecodeTempEntities"/>): a shot, event 0, comes with its player
     /// alone. Read as "no event" until B1377, which left most shots without their gesture.
     /// </remarks>
-    internal static (int Player, int Event, int Data) Fields(DecodedTempEntity effect)
+    internal static (int Player, int Event, int Data, int? Serial) Fields(DecodedTempEntity effect)
     {
         ArgumentNullException.ThrowIfNull(effect);
         int player = 0;
+        int? serial = null;
         int anEvent = 0;
         int data = 0;
 
@@ -170,6 +171,7 @@ public sealed class PlayerGestureFeed
             {
                 // A handle packs the entity index in its low bits and a serial above them.
                 player = (int)(property.Value.AsInt & ((1 << EntityIndexBits) - 1));
+                serial = (int)(property.Value.AsInt >> EntityIndexBits);
             }
             else if (string.Equals(name, EventProperty, StringComparison.Ordinal))
             {
@@ -181,7 +183,7 @@ public sealed class PlayerGestureFeed
             }
         }
 
-        return (player, anEvent, data);
+        return (player, anEvent, data, serial);
     }
 
     /// <summary>`DoAnimationEvent( event )` for one player, less its gesture (<see cref="PlayerAnimState.DoAnimationEvent"/>).</summary>

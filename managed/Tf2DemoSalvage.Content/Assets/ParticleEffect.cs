@@ -633,6 +633,9 @@ public sealed partial class ParticleEffect
         }
     }
 
+    /// <summary>The first of its renderers' pixel visibility handles (`m_nQueryHandle`, B1382); 0 until one is asked for.</summary>
+    public int VisibilityHandle { get; set; }
+
     /// <summary>`m_Children[i].m_flDelay`: how long after its parent it starts.</summary>
     private readonly float _delay;
 

@@ -56,6 +56,25 @@ public sealed class EconParticleItemsTests
         item.Holder.OwnerDrawnAsWorldModel.ShouldBeTrue();
     }
 
+    /// <summary>A weapon on the ground, whose owner nobody is: its effect from its creation on, for an item with an id alone (tf_dropped_weapon.cpp:154, :332-390, B1379).</summary>
+    [TestCase(303, true, 1)]
+    [TestCase(303, false, 0)]
+    [TestCase(301, true, 0)]
+    public void Of_AWeaponOnTheGround_CarriesItsItemsEffect(int definition, bool hasId, int count)
+    {
+        SceneProp gun = Prop(Gun, definition) with
+        {
+            ClassName = "CTFDroppedWeapon",
+            OwnedBy = null,
+            Econ = new EconAttributeWire([], [], hasId),
+        };
+
+        List<EconParticleItem> items = Items([gun], []);
+
+        items.Count.ShouldBe(count);
+        items.ShouldAllBe(static item => item.State == EconParticleState.Visible && !item.Dormant && item.Systems[0].System == "superrare_burning1");
+    }
+
     /// <summary>`m_bHasParticleSystems` false: `UpdateParticleSystems` returns (econ_entity.cpp:1224-1227).</summary>
     [Test]
     public void Of_AHatWithoutSystems_IsLeftOut() =>

@@ -214,6 +214,7 @@ public sealed class LoadedMap
                 .. ClientSentry.Systems,
                 .. ClientBoss.Systems,
                 ClientPasstimeLogic.Beam,
+                ClientDroppedWeapon.Drain,
                 .. HitEffects.Systems,
 
                 // And what the models of a match list for themselves (B1026).

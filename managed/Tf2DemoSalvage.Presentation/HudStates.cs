@@ -91,6 +91,7 @@ public static class HudStates
             LevelBaseName = host.LevelName is { } level ? level[(level.LastIndexOfAny(PathSeparators) + 1)..] : null,
             KeyLookupBinding = bindings is null ? null : bindings.KeyForCommand,
             PlaceOf = index => PlaceOf(host.Entities?.Get(index)),
+            LastReceived = index => host.Entities?.Get(index) is { } held ? host.PlayerOf(held) : null,
             LocalVelocity = host.Entities?.Get(host.LocalPlayer ?? 0)?.AbsVelocity ?? default,
             Pipebombs = PipebombsOf(host, players),
             ChargeBeginTime = HeldBy(host)?.ChargeBeginTime ?? 0f,

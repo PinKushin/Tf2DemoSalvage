@@ -58,13 +58,13 @@ public sealed class ClientEventsConformanceTests
         ticks.ShouldBe([7, 9]);
     }
 
-    private static DecodedTempEntity AnimEvent(int player, PlayerAnimEvent which)
+    private static DecodedTempEntity AnimEvent(int player, PlayerAnimEvent which, string named = PlayerGestureFeed.PlayerIndexProperty)
     {
         DecodedProperty Field(int index, string name, int value) =>
             new(index, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), "DT_TEPlayerAnimEvent", null), PropertyValue.FromInt(value));
 
         return new DecodedTempEntity(
-            1, 0f, [Field(0, PlayerGestureFeed.PlayerIndexProperty, player), Field(1, PlayerGestureFeed.EventProperty, (int)which), Field(2, PlayerGestureFeed.DataProperty, 0)]);
+            1, 0f, [Field(0, named, player), Field(1, PlayerGestureFeed.EventProperty, (int)which), Field(2, PlayerGestureFeed.DataProperty, 0)]);
     }
 
     /// <summary>
@@ -75,7 +75,24 @@ public sealed class ClientEventsConformanceTests
     [TestCase(false, PlayerAnimEvent.Jump, true)]
     [TestCase(true, PlayerAnimEvent.Jump, false)]
     [TestCase(false, PlayerAnimEvent.StunBegin, false)]
-    public void PlayerAnimEvent_ToAPlayer_StartsHisJumpUnlessDormantOrIgnored(bool dormant, PlayerAnimEvent which, bool jumps)
+    public void PlayerAnimEvent_ToAPlayer_StartsHisJumpUnlessDormantOrIgnored(bool dormant, PlayerAnimEvent which, bool jumps) =>
+        Jumps(AnimEvent(3, which), dormant).ShouldBe(jumps);
+
+    /// <summary>
+    /// `m_hPlayer.Get()` (`c_tf_player.cpp:461`): a handle names the player of its serial, 5 here, and nobody once his slot is another's.
+    /// </summary>
+    [TestCase(5, true)]
+    [TestCase(4, false)]
+    public void PlayerAnimEvent_ByHandle_StartsTheJumpOfThePlayerOfItsSerialAlone(int serial, bool jumps) =>
+        Jumps(AnimEvent(3 | (serial << 11), PlayerAnimEvent.Jump, PlayerGestureFeed.PlayerHandleProperty)).ShouldBe(jumps);
+
+    /// <summary>Behind the join of two recordings a handle has the second's serial, which the player held since the first has not (B1294).</summary>
+    [Test]
+    public void PlayerAnimEvent_ByAHandleOfTheSecondRecording_StartsTheJumpOfThePlayerHeld() =>
+        Jumps(AnimEvent(3 | (4 << 11), PlayerAnimEvent.Jump, PlayerGestureFeed.PlayerHandleProperty), joined: true).ShouldBeTrue();
+
+    /// <summary>Whether player 3, of serial 5, jumps at an event.</summary>
+    private static bool Jumps(DecodedTempEntity anEvent, bool dormant = false, bool joined = false)
     {
         ClientEntityList list = new(_ => false);
         ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
@@ -85,9 +102,14 @@ public sealed class ClientEventsConformanceTests
         packets.Apply([enter], table, new ClientFrameClock(1f, 0.1f, 1f));
         list.Get(3)!.IsDormant = dormant;
 
-        list.PlayerAnimEvent(AnimEvent(3, which), table, curTime: 1f, alwaysLoser: false);
+        if (joined)
+        {
+            table.TablesReplaced();
+        }
 
-        list.Gestures.HandleJumping(3, 0f, 0, false, false, false, 1.1, default).HasValue.ShouldBe(jumps);
+        list.PlayerAnimEvent(anEvent, table, curTime: 1f, alwaysLoser: false);
+
+        return list.Gestures.HandleJumping(3, 0f, 0, false, false, false, 1.1, default).HasValue;
     }
 
     [Test]

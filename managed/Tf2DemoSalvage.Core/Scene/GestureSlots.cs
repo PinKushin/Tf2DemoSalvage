@@ -87,6 +87,9 @@ public sealed class GestureSlots
     /// <returns>Whether a gesture holds it.</returns>
     public bool IsActive(GestureSlot slot) => _slots[(int)slot].Active;
 
+    /// <summary>Whether any slot is active.</summary>
+    internal bool AnyActive => Array.Exists(_slots, static slot => slot.Active);
+
     /// <summary>`IsGestureSlotPlaying` (`:566-576`): active, and on that activity.</summary>
     /// <param name="slot">The slot.</param>
     /// <param name="activity">The activity.</param>

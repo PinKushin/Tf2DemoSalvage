@@ -243,11 +243,12 @@ public sealed class TfFreezePanel : VguiEditablePanel, IHudElement
     private void ShowFor(int killer, HudState state)
     {
         _killerIndex = killer;
-        ScenePlayer? killerPlayer = state.Player(killer);
+        // `GetBaseEntity( m_iKillerIndex )` and `pObj->GetOwner()` answer for one out of sight too (B1383).
+        ScenePlayer? killerPlayer = state.HeldPlayer(killer);
         SceneBuilding? killerBuilding = killerPlayer is null ? state.Building(killer) : null;
 
         // `pTFPlayerKiller`: the player, or a building's owner.
-        ScenePlayer? owner = killerPlayer ?? (killerBuilding?.BuilderEntityIndex is { } builder ? state.Player(builder) : null);
+        ScenePlayer? owner = killerPlayer ?? (killerBuilding?.BuilderEntityIndex is { } builder ? state.HeldPlayer(builder) : null);
 
         // `if ( !g_TF_PR )`: no player resource, no panel.
         if (state.Players is null)

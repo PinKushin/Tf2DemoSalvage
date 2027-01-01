@@ -39,6 +39,77 @@ public sealed class ClientEntityProjectileConformanceTests
         return (list, entity);
     }
 
+    /// <summary>
+    /// `m_bAnimatedEveryTick` and `m_bSimulatedEveryTick` are as sent, but for a player's second, which the client sets for the local one and clears for the
+    /// rest (`c_baseplayer.cpp:845-851`, B861).
+    /// </summary>
+    [TestCase(false, 1, 1, 9, true, true)]
+    [TestCase(false, 1, 0, 9, true, false)]
+    [TestCase(false, 0, 1, Index, false, true)]
+    [TestCase(true, 1, 1, 9, true, false)]
+    [TestCase(true, 1, 0, Index, true, true)]
+    public void Apply_WhatTheServerMovesEveryTick_IsAsSentButForAPlayersMoves(
+        bool player, int animated, int simulated, int localPlayer, bool animatedHere, bool simulatedHere)
+    {
+        static DecodedProperty Flag(int index, string name, int value) =>
+            new(index, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 1, 0), "DT_BaseEntity", null), PropertyValue.FromInt(value));
+
+        ClientEntityList list = new(_ => false) { LocalPlayer = localPlayer };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => player);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity enter = new(
+            Index, 1, 5, EntityUpdateType.Enter, [Flag(0, "m_bAnimatedEveryTick", animated), Flag(1, "m_bSimulatedEveryTick", simulated)]);
+        table.Apply(enter);
+
+        packets.Apply([enter], table, new ClientFrameClock(1f, 0.1f, 1f));
+
+        ClientEntity entity = list.Get(Index)!;
+        (entity.AnimatedEveryTick, entity.SimulatedEveryTick).ShouldBe((animatedHere, simulatedHere));
+    }
+
+    /// <summary>
+    /// `GetInterpolationAmount( flags )` (`c_baseentity.cpp:5940-5960`, B861): in a locally recorded demo one tick for a variable whose kind the server
+    /// moves every tick, and for every variable of what it moves and animates so; in any other demo the full amount always.
+    /// </summary>
+    [TestCase(true, false, true, ClientEntity.LatchSimulationVar, 0.015f)]
+    [TestCase(true, false, true, ClientEntity.LatchAnimationVar, 0.1f)]
+    [TestCase(true, true, false, ClientEntity.LatchAnimationVar, 0.015f)]
+    [TestCase(true, true, false, ClientEntity.LatchSimulationVar, 0.1f)]
+    [TestCase(true, true, true, 0, 0.015f)]
+    [TestCase(true, true, false, 0, 0.1f)]
+    [TestCase(false, true, true, ClientEntity.LatchSimulationVar, 0.1f)]
+    public void InterpolationOf_AnEntityMovedEveryTick_IsOneTickInALocallyRecordedDemo(
+        bool local, bool animated, bool simulated, int flags, float expected)
+    {
+        ClientEntityList list = new(_ => true) { LocallyRecorded = local, IntervalPerTick = 0.015f };
+        ClientEntity entity = list.Create(Index, animating: true);
+        (entity.AnimatedEveryTick, entity.SimulatedEveryTick) = (animated, simulated);
+
+        list.InterpolationOf(entity, flags, 0.1f).ShouldBe(expected);
+    }
+
+    /// <summary>The same rocket a hundred units on, drawn a frame later: near its newest place in a locally recorded demo, near its first in any other.</summary>
+    [TestCase(true, 200f)]
+    [TestCase(false, 100f)]
+    public void InterpolateServerEntities_ARocketInALocallyRecordedDemo_IsDrawnATickBehind(bool local, float x)
+    {
+        ClientEntityList list = new(_ => true) { LocallyRecorded = local, IntervalPerTick = 0.1f };
+        ClientEntity entity = list.Create(Index, animating: true);
+        entity.SimulatedEveryTick = true;
+
+        foreach ((float at, float place, bool created) in new[] { (10f, 100f, true), (10.5f, 200f, false) })
+        {
+            ClientEntityList.PreDataUpdate(entity, created);
+            entity.NetworkOrigin[0] = place;
+            entity.SimulationTime = at;
+            list.PostDataUpdate(entity, created, new ClientFrameClock(at, 0.5f, at));
+        }
+
+        list.InterpolateServerEntities(new ClientFrameClock(10.6f, 0.6f, 10.6f), interpolate: true, extrapolate: false);
+
+        entity.Origin[0].ShouldBe(x, 0.5f);
+    }
+
     private static float[] Behind() => [Position[0] - Velocity[0], Position[1] - Velocity[1], Position[2] - Velocity[2]];
 
     [TestCase(ProjectileKind.Rocket)]

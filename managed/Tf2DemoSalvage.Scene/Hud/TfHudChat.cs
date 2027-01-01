@@ -209,7 +209,7 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
     {
         int shown = client;
 
-        if (state.HasLocalPlayer && state.Player(client) is { } player && player.Conditions.Has(PlayerConditions.Disguised) &&
+        if (state.HasLocalPlayer && state.HeldPlayer(client) is { } player && player.Conditions.Has(PlayerConditions.Disguised) &&
             player.DisguiseTeam != player.Team && TeamOf(state, state.LocalIndex) != player.Team && player.DisguiseTarget is { } target &&
             state.Names?.ContainsKey(target) == true)
         {
@@ -557,7 +557,7 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
 
         // "if this player is on the other team, disguised as my team, show disguised color" (tf_hud_chat.cpp:325-333).
         int local = TeamOf(state, state.LocalIndex);
-        bool dressedAsOurs = _voice && state.Player(clientIndex) is { } spy && spy.Conditions.Has(PlayerConditions.Disguised) && spy.DisguiseTeam == local;
+        bool dressedAsOurs = _voice && state.HeldPlayer(clientIndex) is { } spy && spy.Conditions.Has(PlayerConditions.Disguised) && spy.DisguiseTeam == local;
 
         return (dressedAsOurs ? local : TeamOf(state, clientIndex)) switch
         {

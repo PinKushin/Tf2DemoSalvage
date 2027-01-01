@@ -59,9 +59,10 @@ public readonly record struct OwnSound(int Weapon, string Slot, string? Script =
 
     /// <summary>
     /// `SND_CHANGE_VOL | SND_CHANGE_PITCH` with what they set, in place of the script's (`SoundEmitterSystem.cpp:475-484`); null for the
-    /// script's. Played as a start, which such a one is where its last has ended: for a sound shorter than the time to its next.
+    /// script's, a null volume for the script's alone. Played as a start, which such a one is where its last has ended: for a sound shorter
+    /// than the time to its next.
     /// </summary>
-    public (float Volume, int Pitch)? Changed { get; init; }
+    public (float? Volume, int Pitch)? Changed { get; init; }
 }
 
 /// <summary>

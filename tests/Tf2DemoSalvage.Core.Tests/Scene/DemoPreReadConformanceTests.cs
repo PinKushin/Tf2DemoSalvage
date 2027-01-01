@@ -53,6 +53,18 @@ public sealed class DemoPreReadConformanceTests
             .Precached.ShouldHaveSingleItem().Name.ShouldBe("ab000000");
     }
 
+    /// <summary>`IsPlayingDemoALocallyRecordedDemo` (`engine.dll` `0x180072900`): the header's server begins with "localhost", as a listen server's does (B861).</summary>
+    [TestCase("localhost:27025", true)]
+    [TestCase("169.254.1.2:27015", false)]
+    public void LocallyRecorded_ByTheHeadersServer_IsAListenServersAlone(string server, bool local)
+    {
+        byte[] file = Demo(Full(SyntheticViews.Packet(6, (6f, 0f, 0f)))).ToArray();
+        System.Array.Clear(file, 16, 260);
+        System.Text.Encoding.ASCII.GetBytes(server).CopyTo(file, 16);
+
+        DemoPreRead.Read(file).LocallyRecorded.ShouldBe(local);
+    }
+
     /// <summary>A signon's block tick is the server's when recording began, not where playback starts.</summary>
     [Test]
     public void FirstTick_ASignonStampedWithTheServersTick_IsTheFirstPacketsReadTick()

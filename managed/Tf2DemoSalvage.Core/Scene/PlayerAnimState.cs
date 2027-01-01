@@ -258,10 +258,9 @@ public sealed class PlayerAnimState
             ComputeMainSequence(player, model, velocity, inputs);
         }
 
-        // `GetGesturePlaybackRate()` is the player's `mult_gesture_time` (`tf_playeranimstate.cpp:1414-1422`); attributes
-        // are not ported, so it is the base's 1.
+        // `GetGesturePlaybackRate()`, asked only when a gesture is there to play at it.
         Slots.Update(
-            frameTime, 1f, sequence => model.SequenceCycleRate?.Invoke(sequence, player.PoseParameters) ?? 0f);
+            frameTime, Slots.AnyActive ? frame?.GestureRate?.Invoke(player) ?? 1f : 1f, sequence => model.SequenceCycleRate?.Invoke(sequence, player.PoseParameters) ?? 0f);
 
         _indices ??= (
             LookupPoseParameter(model, "move_x"),
@@ -804,6 +803,7 @@ public sealed class PlayerAnimState
 /// <param name="WeaponPoseParameters">The active weapon's `GetPlayerPoseParamList`, answered by the install; null for none.</param>
 /// <param name="KartGround">The ground's normal under a player in a kart (<see cref="ClientEntityList.KartGround"/>); null for none met, or no kart.</param>
 /// <param name="ChargesThrow">Whether his Pass Time gun's `GetCurrentCharge()` is above 0 (<see cref="ClientReads.ChargesPasstimeThrow"/>); null for no gun.</param>
+/// <param name="GestureRate">A player's `GetGesturePlaybackRate()` (`tf_playeranimstate.cpp:1414-1422`); null for 1.</param>
 public readonly record struct AnimStateFrame(
     PlayerBody Body,
     PlayerGestureFeed Gestures,
@@ -812,7 +812,8 @@ public readonly record struct AnimStateFrame(
     Func<GestureHolder, string, Func<string, bool>?, string>? Translate,
     Func<GestureHolder, IReadOnlyList<(string Name, float Value)>>? WeaponPoseParameters = null,
     Vector3? KartGround = null,
-    bool? ChargesThrow = false);
+    bool? ChargesThrow = false,
+    Func<ClientEntity, float>? GestureRate = null);
 
 /// <summary>`TFPassTimeThrowAnimState_t` (`tf_player_shared.h:212-217`).</summary>
 internal enum ThrowAnimState

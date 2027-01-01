@@ -14,11 +14,11 @@ public sealed class PlayerGestureFeedTests
     /// **Two spellings of one field.** The published SDK declares <c>m_hPlayer</c> as an <c>EHANDLE</c>
     /// (<c>tf_player.cpp:335</c>) while modern TF2 sends <c>m_iPlayerIndex</c>; a handle is masked to its entity index.
     /// </remarks>
-    [TestCase(PlayerGestureFeed.PlayerIndexProperty, 4)]
-    [TestCase(PlayerGestureFeed.PlayerHandleProperty, 4 | (3 << 11))]
-    public void Fields_EitherSpellingOfThePlayer_ReadsHisEntityIndex(string property, int value) =>
+    [TestCase(PlayerGestureFeed.PlayerIndexProperty, 4, null)]
+    [TestCase(PlayerGestureFeed.PlayerHandleProperty, 4 | (3 << 11), 3)]
+    public void Fields_EitherSpellingOfThePlayer_ReadsHisEntityIndex(string property, int value, int? serial) =>
         PlayerGestureFeed.Fields(Event(value, (int)PlayerAnimEvent.Reload, data: 7, property))
-            .ShouldBe((4, (int)PlayerAnimEvent.Reload, 7));
+            .ShouldBe((4, (int)PlayerAnimEvent.Reload, 7, serial));
 
     /// <remarks>**The control for the class match**: every other temp entity of a demo goes through this same call.</remarks>
     [Test]

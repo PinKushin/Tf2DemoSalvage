@@ -1,5 +1,5 @@
 - [[merge-gated-parts-as-they-land]] (D278) READ FIRST.
-- [[handoff-2027-01-01]] READ FIRST — beta.79 published, beta.80 merged on main; next, questions waiting for the owner; lead ALONE, no helper.
+- [[handoff-2027-01-01]] READ FIRST — beta.80 published; next, questions waiting for the owner; lead ALONE, no helper.
 - [[the-sdk-copy-can-be-a-year-old]] (B1372) READ FIRST — newer Valve source in `F:/src/source-sdk-2013-2026-12`; cite the old tree, check the new.
 - [[stage-every-game-mode-and-film-it]] (B1347-B1354) — staged modes on a listen server found eight faults in a day; how, and which modes are left.
 - [[rare-is-not-never]] — no demo at hand, or no stock server sending it, is no ground to leave a part of TF2 out; it decides the order only.

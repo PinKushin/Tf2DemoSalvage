@@ -81,6 +81,12 @@ public sealed class DemoPreRead
     public string? Broken { get; private set; }
 
     /// <summary>
+    /// `engine->IsPlayingDemoALocallyRecordedDemo()` (*disassembled*, `engine.dll` of 2026-12 `0x180072900`): the nine first letters of the header's server
+    /// are "localhost", so a listen server's recording of itself and not a player's on someone else's (B861).
+    /// </summary>
+    public bool LocallyRecorded { get; private set; }
+
+    /// <summary>
     /// Whether the recording carries a camera of its own: a packet's `democmdinfo_t` with an origin, in a demo SourceTV did not
     /// record. SourceTV leaves every one blank.
     /// </summary>
@@ -108,9 +114,10 @@ public sealed class DemoPreRead
     public static DemoPreRead Read(ReadOnlyMemory<byte> file)
     {
         string? broken = null;
-        DemoPreRead read = Read(
-            DemoHeader.Parse(file.Span).NetworkProtocol, DemoCommandReader.Read(file[DemoHeader.SizeBytes..], reason => broken = reason));
+        DemoHeader header = DemoHeader.Parse(file.Span);
+        DemoPreRead read = Read(header.NetworkProtocol, DemoCommandReader.Read(file[DemoHeader.SizeBytes..], reason => broken = reason));
         read.Broken = broken;
+        read.LocallyRecorded = header.ServerName.StartsWith("localhost", StringComparison.Ordinal);
         return read;
     }
 

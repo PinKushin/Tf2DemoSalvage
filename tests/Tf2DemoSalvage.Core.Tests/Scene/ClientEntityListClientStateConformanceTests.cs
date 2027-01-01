@@ -96,6 +96,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<ItemTauntCamera>k__BackingField",
         "<CameraTrace>k__BackingField",
         "<KartGround>k__BackingField",
+        "<LocallyRecorded>k__BackingField", // the demo's header's
         "<BlueprintWorld>k__BackingField",
         "<PaintedCalcViews>k__BackingField",
         "<ClientDecals>k__BackingField",

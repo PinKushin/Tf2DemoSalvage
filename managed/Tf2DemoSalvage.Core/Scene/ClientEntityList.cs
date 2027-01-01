@@ -91,8 +91,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="tick">The client tick it fires on, which keys a gesture's variant roll (D233).</param>
     internal void PlayerAnimEvent(DecodedTempEntity effect, EntityStateTable table, float curTime, bool alwaysLoser, long tick = 0)
     {
-        (int index, int which, int data) = PlayerGestureFeed.Fields(effect);
+        (int index, int which, int data, int? serial) = PlayerGestureFeed.Fields(effect);
+
+        // A handle names one player, not whoever has his slot now (`m_hPlayer.Get()`, `c_tf_player.cpp:461`).
         if (Get(index) is not { IsPlayer: true, IsDormant: false } target ||
+            (serial is { } named && table.Resolve((named << EntityState.EdictBitCount) | index) is null) ||
             which is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
         {
             return;
@@ -766,6 +769,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Dispenser?.DataChanged(this, entity);
             entity.Boss?.DataChanged(this, entity, created);
             entity.Robot?.DataChanged(this, entity);
+            entity.Dropped?.DataChanged(this, entity);
             entity.RobotLogic?.DataChanged(this, curtime);
             entity.Sentry?.DataChanged(this, entity, curtime);
 
@@ -983,8 +987,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>
-    /// `CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list, then what provides to him but his other weapons, his
-    /// worn items (`CAttributeManager::ApplyAttributeFloat`, `attribute_manager.cpp:456-491`; B1056); 0 without an install.
+    /// `CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install. No other item of his: "Don't allow
+    /// weapons to provide to other weapons" (`attribute_manager.cpp:467-473`) compares provider types, and every econ entity, a hat too, is
+    /// `PROVIDER_WEAPON` (`econ_entity.cpp:240`), which the server sends as `m_ProviderType` 1 (B1380).
     /// </summary>
     internal int WeaponAttribute(ClientEntity weapon, string attributeClass) =>
         (int)MathF.Round(WeaponHook(weapon, attributeClass, 0f), MidpointRounding.ToEven);
@@ -998,23 +1003,32 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         ClientEntity? owner = weapon.WeaponOwner is { } held ? Get(held) : null;
-        List<AttributeSource> sources =
-        [
-            new(weapon.Item?.DefinitionIndex, weapon.Item?.Wire, null),
-            new(null, null, owner?.OwnAttributes),
-        ];
+        return install.AttributeHook(
+            attributeClass, value, [new(weapon.Item?.DefinitionIndex, weapon.Item?.Wire, null), new(null, null, owner?.OwnAttributes)]);
+    }
 
-        // "Don't allow weapons to provide to other weapons being carried by the same person".
-        foreach (int provider in owner?.Providers ?? [])
+    /// <summary>`CALL_ATTRIB_HOOK_FLOAT` on a player: his own list, then every item that provides to him; the value handed in without an install.</summary>
+    internal float PlayerHook(ClientEntity player, string attributeClass, float value)
+    {
+        if (Install?.Invoke() is not { } install)
         {
-            if (Get(provider)?.Item is { IsWeapon: false } worn)
+            return value;
+        }
+
+        List<AttributeSource> sources = [new(null, null, player.OwnAttributes)];
+        foreach (int provider in player.Providers)
+        {
+            if (Get(provider)?.Item is { } item)
             {
-                sources.Add(new(worn.DefinitionIndex, worn.Wire, null));
+                sources.Add(new(item.DefinitionIndex, item.Wire, null));
             }
         }
 
         return install.AttributeHook(attributeClass, value, sources);
     }
+
+    /// <summary>`CTFPlayerAnimState::GetGesturePlaybackRate` (`tf_playeranimstate.cpp:1414-1422`), less Valve's own item-testing bots.</summary>
+    private float GesturePlaybackRate(ClientEntity player) => PlayerHook(player, "mult_gesture_time", 1f);
 
     /// <summary>`TF_IsHolidayActive( kHoliday_HalloweenOrFullMoon )`; false with no game rules or no install.</summary>
     internal bool HalloweenOrFullMoon() =>
@@ -1341,7 +1355,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 ArrowThink(entity, curtime);
             }
 
-            entity.Trails?.Think(this, entity, curtime, interpolation);
+            entity.Trails?.Think(this, entity, curtime, InterpolationOf(entity, 0, interpolation));
 
             if (entity.Trails is not null && string.Equals(entity.ClassName, ProjectileTrails.FireballClass, StringComparison.Ordinal))
             {
@@ -2884,7 +2898,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         Span<float> velocity = stackalloc float[3];
-        entity.OriginWatcher.SmoothVelocity(clock.CurTime, clock.Interpolation, velocity, extrapolation: 0f);
+        entity.OriginWatcher.SmoothVelocity(
+            clock.CurTime, InterpolationOf(entity, ClientEntity.LatchSimulationVar, clock.Interpolation), velocity, extrapolation: 0f);
         return (velocity[0], velocity[1], velocity[2]);
     }
 
@@ -2966,6 +2981,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         ClientFrameClock clock, float frameTime, long tick = 0, EntityStateTable? entities = null, bool alwaysLoser = false)
     {
         Func<ClientEntity, System.Numerics.Vector3?>? under = null;
+        Func<ClientEntity, float>? gestureRate = null;
         foreach (ClientEntity entity in _clientSideAnimationList)
         {
             if (!entity.AdvancesSequenceCycle)
@@ -2987,7 +3003,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                             TranslateActivity,
                             WeaponPoseParameters,
                             ground,
-                            ClientReads.ChargesPasstimeThrow(entity.Index, entities, clock.CurTime, entity.ThrowAnim.State != ThrowAnimState.None))
+                            ClientReads.ChargesPasstimeThrow(entity.Index, entities, clock.CurTime, entity.ThrowAnim.State != ThrowAnimState.None),
+                            gestureRate ??= GesturePlaybackRate)
                         : null;
                 (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);
@@ -3201,7 +3218,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// values"), the element loops as the head's sequence does, and it is interpolated again at once. Bone setup calls it
     /// again (`:325`); with the entries already rewritten, that second call finds nothing.
     /// </summary>
-    private static void CheckForLayerChanges(ClientEntity entity, ModelFacts model, ClientFrameClock clock)
+    private void CheckForLayerChanges(ClientEntity entity, ModelFacts model, ClientFrameClock clock)
     {
         for (int element = 0; element < entity.Layers.Count; element++)
         {
@@ -3209,7 +3226,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             InterpolatedVar watcher = layer.Watcher;
 
             // `GetInterpolationInfo( currentTime, &iHead, &iPrev1, &iPrev2 )` with the watcher's own amount (`:892-905`).
-            if (!watcher.Info(clock.CurTime - clock.Interpolation, out InterpolationInfo info) ||
+            float interpolation = InterpolationOf(entity, ClientEntity.LatchAnimationVar, clock.Interpolation);
+            if (!watcher.Info(clock.CurTime - interpolation, out InterpolationInfo info) ||
                 info.Older < 0 || info.Newer < 0)
             {
                 continue;
@@ -3246,12 +3264,31 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `SetLooping` sets the struct's one flag, which only the cycle's blend reads.
             watcher.SetLooping(loops, ClientEntity.LayerCycle);
-            watcher.Interpolate(clock.CurTime, clock.Interpolation, layer.Data, watcher.Looping, layer.Kinds.Span, extrapolation: null);
+            watcher.Interpolate(clock.CurTime, interpolation, layer.Data, watcher.Looping, layer.Kinds.Span, extrapolation: null);
 
             // "reset event indexes" (`:281`).
             entity.OverlayEventCycles[element] = (float)(head[ClientEntity.LayerPrevCycle] - 0.01d);
         }
     }
+
+    /// <summary>
+    /// `engine->IsPlayingDemoALocallyRecordedDemo()` (*disassembled*, `engine.dll` of 2026-12 `0x180072900`): the demo's header names a server whose name
+    /// begins with "localhost", a listen server's own recording (B861).
+    /// </summary>
+    public bool LocallyRecorded { get; init; }
+
+    /// <summary>`GetInterpolationAmount( flags )` of an entity that is not predicted (`c_baseentity.cpp:5916-5961`, B861).</summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="flags">The variable's `LATCH_*` flags.</param>
+    /// <param name="amount">The amount of one not simulated every tick: `GetClientInterpAmount()` in whole ticks and one.</param>
+    /// <returns>That, or one tick for what a locally recorded demo's server moved or animated every tick.</returns>
+    internal float InterpolationOf(ClientEntity entity, int flags, float amount) =>
+        LocallyRecorded &&
+        ((entity.AnimatedEveryTick && entity.SimulatedEveryTick) ||
+            ((flags & ClientEntity.LatchAnimationVar) != 0 && entity.AnimatedEveryTick) ||
+            ((flags & ClientEntity.LatchSimulationVar) != 0 && entity.SimulatedEveryTick))
+                ? IntervalPerTick
+                : amount;
 
     /// <summary>`OnLatchInterpolatedVariables` (`c_baseentity.cpp:2806-2836`) with `GetLastChangeTime` (`:5964-5992`).</summary>
     /// <param name="entity">The entity.</param>
@@ -3267,11 +3304,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         // A predictable's change time is `curtime` (`:5966-5968`), and its amount one tick (`GetInterpolationAmount`, `:5925-5928`).
-        float interpolation = clock.Interpolation;
         if (entity.Predictable)
         {
             changeTime = clock.CurTime;
-            interpolation = IntervalPerTick;
         }
 
         float? lastTimeStamp = omitLastNetworked ? null : clock.LastTimeStamp;
@@ -3283,7 +3318,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         foreach (VarMapEntry entry in entity.Vars)
         {
             if ((entry.Type & flags) != 0
-                && entry.Watcher.NoteChanged(clock.CurTime, changeTime, interpolation, entry.Data, lastTimeStamp))
+                && entry.Watcher.NoteChanged(
+                    clock.CurTime,
+                    changeTime,
+                    entity.Predictable ? IntervalPerTick : InterpolationOf(entity, entry.Type, clock.Interpolation),
+                    entry.Data,
+                    lastTimeStamp))
             {
                 entry.NeedsToInterpolate = true;
             }
@@ -3566,7 +3606,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>`Interp_Interpolate` (`c_baseentity.cpp:861-893`).</summary>
-    private static bool InterpInterpolate(ClientEntity entity, ClientFrameClock clock, float? lastTimeStamp)
+    private bool InterpInterpolate(ClientEntity entity, ClientFrameClock clock, float? lastTimeStamp)
     {
         bool noMoreChanges = true;
         if (clock.CurTime < entity.LastInterpolationTime)
@@ -3588,7 +3628,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
 
             if (entry.Watcher.Interpolate(
-                clock.CurTime, clock.Interpolation, entry.Data, entry.Watcher.Looping, entry.Kinds.Span, lastTimeStamp))
+                clock.CurTime,
+                InterpolationOf(entity, entry.Type, clock.Interpolation),
+                entry.Data,
+                entry.Watcher.Looping,
+                entry.Kinds.Span,
+                lastTimeStamp))
             {
                 entry.NeedsToInterpolate = false;
             }

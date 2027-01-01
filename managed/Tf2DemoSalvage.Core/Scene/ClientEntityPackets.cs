@@ -243,6 +243,7 @@ public sealed class ClientEntityPackets(
                 }
 
                 entity.Robot = ClientRobot.For(state.ClassName);
+                entity.Dropped = ClientDroppedWeapon.For(state.ClassName);
                 entity.RobotLogic = ClientRobotLogic.For(state.ClassName);
                 entity.PasstimeLogic = ClientPasstimeLogic.For(state.ClassName);
                 entity.IsFlagReturnIcon = string.Equals(state.ClassName, "CCaptureFlagReturnIcon", StringComparison.Ordinal);
@@ -472,6 +473,12 @@ public sealed class ClientEntityPackets(
 
         entity.Team = state.Team() ?? 0;
         entity.LifeState = state.LifeState() ?? 0;
+        entity.AnimatedEveryTick = state.Integer("DT_BaseEntity.m_bAnimatedEveryTick") is not (null or 0);
+
+        // A player's is the client's own: `C_BasePlayer::PostDataUpdate` sets it for the local one and clears it for the rest (`c_baseplayer.cpp:845-851`).
+        entity.SimulatedEveryTick = entity.IsPlayer
+            ? entity.Index == list.LocalPlayer
+            : state.Integer("DT_BaseEntity.m_bSimulatedEveryTick") is not (null or 0);
         entity.Collision = state.Collision();
         entity.MoveType = state.MoveType ?? MoveTypeNone;
         entity.InterpolationFrame = (byte)state.HeldNoInterpolationParity;
@@ -573,6 +580,7 @@ public sealed class ClientEntityPackets(
         entity.Sentry?.Receive(state);
         entity.Boss?.Receive(state);
         entity.Robot?.Receive(state);
+        entity.Dropped?.Receive(state);
         entity.RobotLogic?.Receive(state);
         entity.PasstimeLogic?.Receive(state, table);
         entity.BallCarrier = state.ClassName == "CPasstimeBall" ? state.Integer("DT_PasstimeBall.m_hCarrier") : null;

@@ -49,7 +49,7 @@ public sealed class ClientRobotDestructionConformanceTests
         {
             int before = list.OwnSounds.Count;
             list.PerformThinkFunctions(at, 0.015f, (int)(at / 0.015f));
-            heard.AddRange(list.OwnSounds.Skip(before).Select(own => (at, own.Script, own.Changed!.Value.Volume, own.Changed.Value.Pitch)));
+            heard.AddRange(list.OwnSounds.Skip(before).Select(own => (at, own.Script, own.Changed!.Value.Volume!.Value, own.Changed.Value.Pitch)));
         }
 
         heard.Select(static one => one.At).ShouldBe([135f, 136f, 137f, 138f, 139f, 140f, 141f, 142f, 143f, 144f]);

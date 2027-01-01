@@ -219,7 +219,7 @@ return AdjustInterpolationAmount( this, TICKS_TO_TIME( TIME_TO_TICKS( GetClientI
 tick-skipping case.
 
 **The engine treats a locally recorded demo differently from one that is not, and names the distinction**
-(`c_baseentity.cpp:5930`; which demos are which is unread, B861):
+(`c_baseentity.cpp:5930`; one is locally recorded when its header's server begins with `localhost`, B861):
 
 ```cpp
 // Always fully interpolate during multi-player or during demo playback, if the recorded
@@ -229,9 +229,8 @@ if ( bPlayingMultiplayer || bPlayingNonLocallyRecordedDemo )
 	return AdjustInterpolationAmount( this, TICKS_TO_TIME( TIME_TO_TICKS( GetClientInterpAmount() ) + serverTickMultiple ) );
 ```
 
-A **non-locally-recorded** demo — an STV recording, *interpolated*: not read (B861) — takes the full `cl_interp` path. A **locally
-recorded** one — a POV, *interpolated*: what `IsPlayingDemoALocallyRecordedDemo` answers is engine code not read (B861)
-— falls through to the tick-based branches below it, where anything both
+A **non-locally-recorded** demo — an STV recording, or a player's on a server elsewhere — takes the full `cl_interp` path. A **locally
+recorded** one — a listen server's recording of itself (B861; this said "a POV" until 2027) — falls through to the tick-based branches below it, where anything both
 animated and simulated every tick gets `TICK_INTERVAL * expandedServerTickMultiple` instead: about
 one tick rather than a whole interp window.
 
@@ -241,8 +240,8 @@ code is what runs; recorded here because a reader checking only the comment woul
 opposite.
 
 **What this means for this project.** The delay is reproduced since B267 (eight ticks at TF2's
-defaults; per tick since B849), on the non-local path for every demo (B861 questions that). The *shape* of it matters when
-comparing our output against what a player saw: a POV and an STV recording of the same moment may have been displayed (if the POV counts as locally recorded, B861) by
+defaults; per tick since B849), and a locally recorded demo's one tick since B861. The *shape* of it matters when
+comparing our output against what a player saw: a listen server's POV and an STV recording of the same moment were displayed by
 the engine with different amounts of smoothing, so neither is "what really happened". The stored
 positions are the server's either way, which is what this project interpolates, and that is the
 closer thing to truth.

@@ -150,7 +150,7 @@ public sealed partial class TfHudChat
                 break;
 
             case Achieved when TfAchievements.NameOf(fired.GetInt("achievement")) is { } achievement && Find($"#{achievement}_NAME") is { } title &&
-                state.Player(fired.GetInt("player")) is not null:
+                state.HeldPlayer(fired.GetInt("player")) is not null:
                 Write(fired.GetInt("player"), ChatFilterServerMessage, "#Achievement_Earned", 128, state, NameOf(fired.GetInt("player"), state), title);
                 break;
 
@@ -301,7 +301,7 @@ public sealed partial class TfHudChat
         int definition = fired.GetInt("itemdef");
         int method = fired.GetInt("method");
 
-        if (HudViewport.Of(this) is not { Items: { } items } viewport || state.Player(player) is null || !items.HasDefinition(definition) ||
+        if (HudViewport.Of(this) is not { Items: { } items } viewport || state.HeldPlayer(player) is null || !items.HasDefinition(definition) ||
             items.IsItemHidden(definition) || FoundMethods[method >= 0 && method < FoundMethods.Length ? method : 0] is not { } token ||
             Find(token) is not { } format)
         {

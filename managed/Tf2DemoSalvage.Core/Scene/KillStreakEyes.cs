@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// **`IsFirstPersonView` is where the view is now** and not where it was at the update: the effect is made whoever watches and
 /// a view from his eyes leaves it out, as an animation's is.
 /// *Not built*: a Soldier's or Demoman's secondary wearable asked by itself (`:10457-10473`), whose equipped slot is the watcher's own
-/// inventory's to say. What he wears is asked all the same: it provides to him, and so to the weapon's own hook (`attribute_manager.cpp:456-491`).
+/// inventory's to say. Nor does a weapon's own hook reach what he wears (<see cref="ClientEntityList.WeaponAttribute"/>, B1380).
 /// </remarks>
 public sealed class KillStreakEyes
 {

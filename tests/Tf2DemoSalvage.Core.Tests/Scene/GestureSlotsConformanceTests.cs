@@ -180,6 +180,23 @@ public sealed class GestureSlotsConformanceTests
         state.Slots.Layers[0].Sequence.ShouldBe(sequence);
     }
 
+    /// <summary>A gesture plays at its player's `mult_gesture_time` (`tf_playeranimstate.cpp:1414-1422`), 1 for one who has none (B1379).</summary>
+    [TestCase("mult_gesture_time", 0.2f)]
+    [TestCase(null, 0.1f)]
+    public void UpdateClientSideAnimations_AGesture_PlaysAtItsPlayersRate(string? hooked, float cycle)
+    {
+        AnimatedPlayer player = new(
+            new ModelFacts([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = static (_, _) => 1f },
+            install: new FixedFacts(new Dictionary<string, ModelFacts>()) { Hooked = hooked, Answer = 2f });
+        player.Frame(1f);
+        GestureSlots slots = player.Entity.AnimState!.Slots;
+        slots.AddVcd(GestureSlot.Vcd, sequence: 1, cycle: 0f, autoKill: false);
+
+        player.Frame(1.1f, frameTime: 0.1f);
+
+        slots.Layers[(int)GestureSlot.Vcd].Cycle.ShouldBe(cycle, 0.0001f);
+    }
+
     /// <summary>A respawn clears the slots (`multiplayer_animstate.cpp:310-313`).</summary>
     [Test]
     public void DoAnimationEvent_Spawn_ResetsEverySlot()

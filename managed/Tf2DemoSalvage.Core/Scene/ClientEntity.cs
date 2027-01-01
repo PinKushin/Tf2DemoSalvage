@@ -1426,6 +1426,15 @@ public sealed class ClientEntity
     /// <summary>A robot destruction robot's fire; null for anything else (B1348).</summary>
     public ClientRobot? Robot { get; internal set; }
 
+    /// <summary>`m_bAnimatedEveryTick` and `m_bSimulatedEveryTick`, which a locally recorded demo's interpolation asks (<see cref="ClientEntityList.InterpolationOf"/>, B861).</summary>
+    internal bool AnimatedEveryTick { get; set; }
+
+    /// <inheritdoc cref="AnimatedEveryTick"/>
+    internal bool SimulatedEveryTick { get; set; }
+
+    /// <summary>A dropped medigun's draining; null for anything but a weapon on the ground (B1379).</summary>
+    public ClientDroppedWeapon? Dropped { get; internal set; }
+
     /// <summary>The robot destruction logic's last beeps; null for anything else (B1348).</summary>
     public ClientRobotLogic? RobotLogic { get; internal set; }
 

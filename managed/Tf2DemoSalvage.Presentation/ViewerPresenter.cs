@@ -1675,6 +1675,8 @@ public sealed partial class ViewerPresenter : IDisposable
                 _settings.Interp,
                 _ => new ClientEntityList(_ => false, DecodedWith is { } models ? models.FactsOf : null)
                 {
+                    LocallyRecorded = preRead.LocallyRecorded,
+
                     // Asked per player, not captured: the install can arrive after the demo (as `CorpseModels`).
                     Install = () => DecodedWith,
 
@@ -1805,7 +1807,7 @@ public sealed partial class ViewerPresenter : IDisposable
             _playback is { } played && decoded.PreRead is { } read1
                 ? FaceFeed.Of(played, read1.IntervalPerTick) with
                 {
-                    Interpolation = decoded.Interpolation,
+                    Interpolation = decoded.FaceInterpolation,
                     PlayedSounds = _items.PlayedSounds,
                 }
                 : null);
