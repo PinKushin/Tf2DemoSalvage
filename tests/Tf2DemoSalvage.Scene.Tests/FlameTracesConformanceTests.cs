@@ -66,6 +66,26 @@ public sealed class FlameTracesConformanceTests
         (camera(Vector3.Zero, to, 9f, debris: true) < 1f, camera(Vector3.Zero, to, 14f, debris: false) < 1f).ShouldBe((metByDebris, true));
     }
 
+    /// <remarks>
+    /// A building of its own collide, 39.37 before its middle: from less than the trace's 1/32 before it the hit is at 0 with the face's normal, and
+    /// the flame is turned by it; only from inside is it `startsolid`, which ends a flame (B1390).
+    /// </remarks>
+    [TestCase(300f - 39.37f - 12.01f, false)]
+    [TestCase(300f, true)]
+    public void Through_ACollideFromItsFaceOrFromInside_StartsSolidFromInsideAlone(float from, bool inside)
+    {
+        SceneProp building = Entity(0, type: 6) with
+        {
+            Collision = new SceneCollision(6, 0, 0) { Mins = (-40f, -40f, -40f), Maxs = (40f, 40f, 40f) },
+        };
+        ShotWorld at = new(Empty, new HitscanTracers(static _ => null), []) { Collide = static _ => StaticPropCollisionConformanceTests.Collide() };
+
+        FlameHit hit = FlameTraces.Through(at, [], [building])(new Vector3(from, 0f, 0f), new Vector3(1000f, 0f, 0f), 12f).ShouldNotBeNull();
+
+        (hit.Fraction, hit.StartSolid).ShouldBe((0f, inside));
+        hit.Normal.X.ShouldBe(inside ? 0f : -1f, 1e-5f);
+    }
+
     [Test]
     public void Through_ABox_IsMetAtTheFaceFlownInto()
     {

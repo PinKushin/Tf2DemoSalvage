@@ -1091,7 +1091,8 @@ public static class RagdollProps
     /// <remarks>Found once per list and class and kept beside the list: the paths are normalised strings, and this runs a frame.</remarks>
     private static int? HeadPiece(SceneRagdoll corpse, IReadOnlyList<PhysicsBreakPiece> pieces)
     {
-        int playerClass = corpse.PlayerClass ?? 0;
+        // `GetPlayerClass()->GetClassIndex()`, the player's own, whoever he is drawn as (`:7466`, B1392).
+        int playerClass = corpse.OwnersClass ?? corpse.PlayerClass ?? 0;
 
         if (playerClass is not (> 0 and < 10))
         {

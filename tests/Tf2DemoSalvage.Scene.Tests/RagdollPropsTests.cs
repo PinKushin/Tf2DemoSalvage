@@ -938,6 +938,18 @@ public sealed class RagdollPropsTests
         RagdollProps.Fill([corpse], 150d, DisguiseClasses, scene, gibsOf: HeadedGibs, intervalPerTick: 0.015f).ShouldBe(drawn);
     }
 
+    /// <remarks>One who died a soldier and is a medic as the corpse is made loses the medic's head (`GetPlayerClass()->GetClassIndex()`, `:7466`, B1392).</remarks>
+    [Test]
+    public void Fill_ADecapitatedPlayerOfAnotherClassByNow_ThrowsTheHeadOfTheOneHeIs()
+    {
+        List<SceneProp> scene = [];
+        SceneRagdoll corpse = Corpse(SceneTeams.Blu) with { DamageCustom = Decapitation, PlayerClass = 3, OwnersClass = 5 };
+
+        RagdollProps.Fill([corpse], 150d, DisguiseClasses, scene, gibsOf: HeadedGibs, intervalPerTick: 0.015f).ShouldBe(2);
+
+        Head(scene).EntityIndex.ShouldBe(RagdollProps.GibEntityIndex(0, 2));
+    }
+
     /// <summary>The medic, and the soldier a disguise names.</summary>
     private static string? DisguiseClasses(int playerClass) =>
         playerClass == 3 ? "models/player/soldier.mdl" : Classes(playerClass);
