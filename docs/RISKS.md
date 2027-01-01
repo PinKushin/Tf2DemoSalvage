@@ -48620,9 +48620,9 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
-## B1378 — a reload's body is played at one speed whatever the weapon (2026-12-31) — OPEN, gated parts merge (D278)
+## B1378 — a reload's body is played at one speed whatever the weapon (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 
-*Read*: after it starts a reload's gesture, its start, loop and end, `CMultiPlayerAnimState::DoAnimationEvent` sets the layer's rate to one over the weapon's `mult_reload_time`, `mult_reload_time_hidden` and `fast_reload`, between -4 and 12 (multiplayer_animstate.cpp:174-289). Ours leaves it 1, as `PlayerAnimState.DoAnimationEvent` says. It shows since B1377 on weapons that reload faster or slower than their stock one, in others' hands.
+*Read*: after it starts a reload's gesture, its start, loop and end, `CMultiPlayerAnimState::DoAnimationEvent` sets the layer's rate to one over the weapon's `mult_reload_time`, `mult_reload_time_hidden` and `fast_reload`, between -4 and 12 (multiplayer_animstate.cpp:174-289). Ours left it 1, which B1377 would have shown on every weapon that reloads faster or slower than its stock one. **Fixed**: `ClientEntityList.ReloadRate`. Test: `PlayerAnimEvent_AReload_IsAsFastAsItsWeapon`. Not compared.
 
 ## B1377 — most shots and, in recent demos, every reload of another player move no one's body (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 

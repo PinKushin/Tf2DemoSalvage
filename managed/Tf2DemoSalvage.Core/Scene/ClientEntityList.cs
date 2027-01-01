@@ -126,8 +126,32 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                     ? translate(holder, activity, declared)
                     : activity,
                 tick);
+
+            // TF's own case for one in his air walk starts the gesture and leaves the rate (`tf_playeranimstate.cpp:1138-1177`).
+            if (!posture.InAirWalk && (Scene.PlayerAnimEvent)which is Scene.PlayerAnimEvent.Reload or Scene.PlayerAnimEvent.ReloadLoop or Scene.PlayerAnimEvent.ReloadEnd)
+            {
+                animState.Slots.Layers[(int)GestureSlot.AttackAndReload].PlaybackRate = ReloadRate(target);
+            }
+
             ActOnFired(curTime);
         }
+    }
+
+    /// <summary>How fast a reload's body is played: one over what the weapon's reload takes of its usual time (`multiplayer_animstate.cpp:189-205`, B1378).</summary>
+    /// <param name="player">Who reloads.</param>
+    /// <returns>`m_flPlaybackRate`.</returns>
+    internal float ReloadRate(ClientEntity player)
+    {
+        float time = 1f;
+
+        if (ActiveWeaponOf(player) is { } weapon)
+        {
+            time = WeaponHook(weapon, "mult_reload_time", time);
+            time = WeaponHook(weapon, "mult_reload_time_hidden", time);
+            time = WeaponHook(weapon, "fast_reload", time);
+        }
+
+        return time > 0f ? Math.Clamp(1f / time, -4f, 12f) : time;
     }
 
     /// <summary>

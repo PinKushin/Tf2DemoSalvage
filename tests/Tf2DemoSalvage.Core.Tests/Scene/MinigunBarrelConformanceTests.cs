@@ -74,11 +74,13 @@ public sealed class MinigunBarrelConformanceTests
         private static DecodedProperty Property(int index, string table, string name, int value) =>
             new(index, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), PropertyValue.FromInt(value));
 
-        public Held(int localPlayer = 0, int flags = 0, int item = 15)
+        public ClientEntity Man => List.Get(Player)!;
+
+        public Held(int localPlayer = 0, int flags = 0, int item = 15, Dictionary<string, float>? multiplies = null)
         {
             Table.SetClassName(1, "CTFPlayer");
             Table.SetClassName(2, "CTFMinigun");
-            RecordingWeaponFacts facts = new(null, new Dictionary<string, ModelFacts>()) { Silent = new HashSet<int> { Tomislav }, HolstersSpinning = new HashSet<int> { Tomislav } };
+            RecordingWeaponFacts facts = new(null, new Dictionary<string, ModelFacts>()) { Silent = new HashSet<int> { Tomislav }, HolstersSpinning = new HashSet<int> { Tomislav }, Multiplies = multiplies ?? [] };
             List = new ClientEntityList(_ => false) { LocalPlayer = localPlayer, IntervalPerTick = 0.015f, Install = () => facts };
             Packets = new ClientEntityPackets(
                 List, _ => false, animating: _ => true, player: state => state.EntityIndex == Player, tfWeapon: state => state.EntityIndex == Weapon);
@@ -136,6 +138,24 @@ public sealed class MinigunBarrelConformanceTests
             Table,
             curTime: 1f,
             alwaysLoser: false);
+    }
+
+    /// <summary>
+    /// A reload's start, loop and end are played at one over the time the weapon's three attributes leave of it, 12 at most
+    /// (`multiplayer_animstate.cpp:174-289`, B1378). The control, a shot, leaves the rate alone: 0 here, as he has no model to start a gesture of.
+    /// </summary>
+    [TestCase(PlayerAnimEvent.Reload, 0.8f, 1f, 1f, 1.25f)]
+    [TestCase(PlayerAnimEvent.ReloadLoop, 0.5f, 0.5f, 1f, 4f)]
+    [TestCase(PlayerAnimEvent.ReloadEnd, 2f, 1f, 0.5f, 1f)]
+    [TestCase(PlayerAnimEvent.Reload, 0.01f, 1f, 1f, 12f)]
+    [TestCase(PlayerAnimEvent.AttackPrimary, 0.8f, 1f, 1f, 0f)]
+    public void PlayerAnimEvent_AReload_IsAsFastAsItsWeapon(PlayerAnimEvent which, float time, float hidden, float fast, float rate)
+    {
+        Held held = new(multiplies: new() { ["mult_reload_time"] = time, ["mult_reload_time_hidden"] = hidden, ["fast_reload"] = fast });
+
+        held.Fire(which, asSent: true);
+
+        held.Man.AnimState.ShouldNotBeNull().Slots.Layers[(int)GestureSlot.AttackAndReload].PlaybackRate.ShouldBe(rate, 1e-5f);
     }
 
     /// <summary>
