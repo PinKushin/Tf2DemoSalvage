@@ -652,8 +652,12 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// festive entries against 42 plain means an open gate without the attribute decorates the
     /// whole game for Christmas.
     /// </remarks>
+    /// <param name="translate">
+    /// The vision filter over a festive entry, null for a name no table of the demo's holds (`GetModelIndex` -1): of an item drawn in the world
+    /// (econ_entity.cpp:1119-1122, 2026-12 SDK, B1372). Null for none, as on the view model.
+    /// </param>
     public IReadOnlyList<string> AttachmentsFor(
-        int? item, int? team, bool festivized, int displayFlagMask)
+        int? item, int? team, bool festivized, int displayFlagMask, Func<string, string?>? translate = null)
     {
         // Stryker disable all : a mutant that empties the guard body leaves 'definition' and
         // 'schema' unassigned below (CS0165), and Safe Mode then drops every mutation in this
@@ -672,9 +676,10 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         {
             // `(m_iModelDisplayFlags & iMatchDisplayFlags)` — the draw's own test, verbatim. An
             // entry that names neither bit of the mask belongs to the other view.
-            if ((attached.DisplayFlags & displayFlagMask) != 0)
+            if ((attached.DisplayFlags & displayFlagMask) != 0 &&
+                (attached.Festive && translate is not null ? translate(attached.Model) : attached.Model) is { } model)
             {
-                models.Add(attached.Model);
+                models.Add(model);
             }
         }
 
@@ -874,6 +879,15 @@ public sealed partial class WeaponModels : IWeaponModelFacts
                     item, team, festivized: true, AttachedModel.MaskAll))
                 {
                     yield return model;
+
+                    // And what the vision filter may make of it, which the glasses decide on the way.
+                    foreach (int vision in (int[])[0, VisionModels.PyroFlag])
+                    {
+                        if (VisionModels.ForWeapon(model, vision) is { } seen && !string.Equals(seen, model, StringComparison.Ordinal))
+                        {
+                            yield return seen;
+                        }
+                    }
                 }
             }
         }

@@ -500,6 +500,23 @@ public sealed class ClientFrameSoundsTests
         (made.Name, made.EntityIndex, made.Channel, made.IsStop, made.Order.Phase).ShouldBe(("Test.Reload.wav", weapon, 4, stops, ClientSoundPhase.Prediction));
     }
 
+    /// <summary>A sound with a switch is on as its ConVar is by default, and off where the watcher has it at 0 (`tf_sniper_fullcharge_bell`, B1372).</summary>
+    [TestCase(null, 1)]
+    [TestCase("0", 0)]
+    public void Frame_ASoundTheWatcherCanTurnOff_IsHeardUnlessHeDid(string? set, int heard)
+    {
+        ClientSoundWorld world = World with { ConVars = name => name == "tf_sniper_fullcharge_bell" ? set : null };
+        using DemoHost host = Host(Walking(waterLevel: 0, recorder: true, weaponItem: 35), StudioEvent.FootstepId, world: world);
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        int before = Made(host).Count;
+
+        list.AddOwnSound(new OwnSound(list.Get(Player)?.ActiveWeapon ?? -1, string.Empty, "Test.Reload") { Switch = "tf_sniper_fullcharge_bell" });
+        list.ClientSounds.ShouldNotBeNull().Frame(host);
+
+        Made(host).Skip(before).Count(static made => made.EntityIndex == Player).ShouldBe(heard);
+    }
+
     /// <summary>
     /// What comes out of a near miss (B1034): `EmitSound( localFilter, pLocalPlayer->entindex(), params )` (`cdll_util.cpp:1367-1375`) from the projectile's
     /// `ClientThink`, so the script's wave, from him, among `SimulateEntities`' sounds.

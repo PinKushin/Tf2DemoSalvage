@@ -655,6 +655,13 @@ public sealed class MomentScene : IGameSystemPerFrame
         // this is a delegate rather than a schema reference over there.
         //
         // Set every rebuild rather than once, because `players` is this moment's list.
+        IReadOnlyDictionary<string, int>? tables = ModelTables;
+        double at = info.Tick;
+        Func<string, string?>? seenLights = info.Vision is { } sight
+            ? model => VisionModels.ForWeapon(model, sight.WeaponVision) is { } seen &&
+                (tables is null || (tables.TryGetValue(seen, out int arrived) && arrived <= at)) ? seen : null
+            : null;
+
         _models.Attachments = prop => Weapons.AttachmentsFor(
             prop.ItemDefinitionIndex,
             TeamOf(prop.OwnedBy ?? prop.AttachedTo, players),
@@ -668,7 +675,10 @@ public sealed class MomentScene : IGameSystemPerFrame
             // (`tf_viewmodel.cpp:304`), `WorldModel` from `CEconEntity::DrawModel`. A
             // `model_display_flags 2` entry must not leak onto the world weapon, nor a `1` into
             // the first-person hands.
-            prop.FirstPerson ? AttachedModel.ViewModel : AttachedModel.WorldModel);
+            prop.FirstPerson ? AttachedModel.ViewModel : AttachedModel.WorldModel,
+
+            // `pOwner->ShouldDrawThisPlayer()`: the view model's own lights are as the item has them.
+            prop.FirstPerson ? null : seenLights);
 
         // **The paint, asked per prop for the same reason and needing the same team** (B330).
         // `CProxyItemTintColor` picks between a two-tone paint's two colours on
@@ -2062,11 +2072,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// **A cloaked corpse** — a Your Eternal Reward victim's, <see cref="SceneProp.CorpseInvisibility"/> — is the
     /// `C_TFRagdoll` branch of both proxies: `spy_invis` writes the corpse's own percent and no tint
     /// (`c_tf_player.cpp:1720-1725`), and `invis` leaves that value alone (`tf_viewmodel.cpp:565-572`). No cap: the
-    /// corpse is nobody's teammate.
-    ///
-    /// **Not ported, named:** the cosmetics on that corpse. `CreateBoneAttachmentsFromWearables` attaches them with
-    /// `AttachEntityToBone( this, … )` where `this` is the PLAYER (`c_tf_player.cpp:10240`), so whose invisibility they
-    /// take is the living player's — not what this project hangs them on.
+    /// corpse is nobody's teammate. What it wears has the corpse's since 2026-12-15 (B1372), before which it stayed whole.
     /// </remarks>
     /// <param name="motionCloak">
     /// `m_bMotionCloak` per player (<see cref="Hud.TfHudPlayerClass.HasMotionCloak(ScenePlayer, Func{ScenePlayer, SceneItem, string, float, float}?)"/>);

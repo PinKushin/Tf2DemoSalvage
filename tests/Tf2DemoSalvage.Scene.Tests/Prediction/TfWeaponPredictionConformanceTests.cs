@@ -1608,6 +1608,34 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The bell of a full charge (`tf_weapon_sniperrifle.cpp:387-395`, `:1932-1940`, B1372) rings once however long he aims, not as a command is run again,
+    /// and once more after he let the charge go.
+    /// </summary>
+    [TestCase("CTFSniperRifle", 0, InAttack2)]
+    [TestCase("CTFSniperRifleClassic", InAttack, 0)]
+    public void Run_ASniperRifleFullyCharged_RingsOnce(string className, int charging, int letsGo)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper(className);
+
+        // 12.5 a command here.
+        (Rang(10f, 137f), Rang(10.1f), Rang(10.2f), Rang(10.2f, first: false), Rang(10.3f, 149f)).ShouldBe((0, 1, 1, 1, 1));
+
+        player.Conditions = new PlayerConditions(Aiming | Zoomed, 0, 0, 0, 0);
+        player.PlayerNetworked = player.PlayerNetworked with { Fov = 20 };
+        Prediction().Run(list, Command(12f, letsGo), firstTime: true);
+        weapon.Weapon.ChargedDamage.ShouldBe(0f, "the control");
+        Rang(15f, 149f).ShouldBe(2);
+
+        int Rang(float at, float? charged = null, bool first = true)
+        {
+            player.Conditions = new PlayerConditions(Aiming, 0, 0, 0, 0);
+            weapon.Weapon = weapon.Weapon with { ChargedDamage = charged ?? weapon.Weapon.ChargedDamage };
+            Prediction().Run(list, Command(at, charging), firstTime: first);
+            return list.OwnSounds.Count(static sound => sound is { Script: "TFPlayer.ReCharged", Switch: "tf_sniper_fullcharge_bell", FromWeapon: false });
+        }
+    }
+
+    /// <summary>
     /// **A command run paused neither charges nor uncharges** (B949): both run by `gpGlobals->frametime`
     /// (`tf_weapon_sniperrifle.cpp`, `ItemPostFrame`), which `RunCommand` sets to 0 while the engine is paused
     /// (`prediction.cpp:895`). The controls are <see cref="Run_ASniperRifle_ChargesWhileAimingAndUnchargesOtherwise"/>'s.

@@ -73,6 +73,7 @@ public sealed class TfItemEffectMeterManager(HudViewport viewport)
     /// <param name="player">The player as it is now, or null for none.</param>
     public void SetPlayer(ScenePlayer? player)
     {
+        _rebuildPending = false;
         Listening = true;
         ClearExistingMeters();
 
@@ -86,6 +87,11 @@ public sealed class TfItemEffectMeterManager(HudViewport viewport)
     /// <param name="player">The local player.</param>
     public void Update(ScenePlayer? player)
     {
+        if (_rebuildPending)
+        {
+            SetPlayer(player);
+        }
+
         foreach (TfHudItemEffectMeter meter in _meters)
         {
             meter.Update(player);
@@ -115,11 +121,11 @@ public sealed class TfItemEffectMeterManager(HudViewport viewport)
             _ => false,
         };
 
-        if (needsUpdate)
-        {
-            SetPlayer(state.HasLocalPlayer ? state.Player(state.LocalIndex) : null);
-        }
+        _rebuildPending |= needsUpdate;
     }
+
+    /// <summary>`m_bRebuildPending` (2026-12 SDK, B1372): the meters are made anew at the next update, not within the event.</summary>
+    private bool _rebuildPending;
 }
 
 /// <summary>`CHudItemEffectMeter` (tf_hud_itemeffectmeter.cpp:187-554): one meter, by default the spy's cloak.</summary>
@@ -316,7 +322,7 @@ public class TfHudItemEffectMeter : VguiEditablePanel, IHudElement
                 return;
             }
 
-            add(new TfItemAttributeEffectMeter(manager, player, slot, MeterLabel(item, schema, slot), beep));
+            add(new TfItemAttributeEffectMeter(manager, player, slot, itemClass, MeterLabel(item, schema, slot), beep));
             return;
         }
     }
@@ -701,6 +707,7 @@ public sealed class TfItemEffectMeterRune(TfItemEffectMeterManager manager, int 
 public sealed class TfItemAttributeEffectMeter : TfHudItemEffectMeter, IVguiTickSignal
 {
     private readonly int _loadoutSlot;
+    private readonly string _itemClass;
     private readonly string _labelText;
     private readonly bool _beeps;
     private int? _entity;
@@ -709,19 +716,18 @@ public sealed class TfItemAttributeEffectMeter : TfHudItemEffectMeter, IVguiTick
     /// <param name="manager">The manager.</param>
     /// <param name="player">`pPlayer`, as it is when the meter is made.</param>
     /// <param name="loadoutSlot">The slot.</param>
+    /// <param name="itemClass">The item's class: what else comes into the slot has no meter here (`IsEntityOfItemClass`, :1645, 2026-12 SDK, B1372).</param>
     /// <param name="labelText">The label.</param>
     /// <param name="beeps">Whether a refill beeps.</param>
-    public TfItemAttributeEffectMeter(TfItemEffectMeterManager manager, ScenePlayer player, int loadoutSlot, string labelText, bool beeps)
+    public TfItemAttributeEffectMeter(
+        TfItemEffectMeterManager manager, ScenePlayer player, int loadoutSlot, string itemClass, string labelText, bool beeps)
         : base(manager, player.EntityIndex)
     {
         _loadoutSlot = loadoutSlot;
+        _itemClass = itemClass;
         _labelText = labelText;
         _beeps = beeps;
-
-        if (Manager.Viewport.Items is { } schema)
-        {
-            _entity = EntityForLoadoutSlot(player, loadoutSlot, schema)?.EntityIndex;
-        }
+        _entity = Find(player);
 
         if (_entity is null)
         {
@@ -781,13 +787,18 @@ public sealed class TfItemAttributeEffectMeter : TfHudItemEffectMeter, IVguiTick
     /// <summary>`OnTick` (:1697), on the viewport's tick list: "if the handle for the item is no longer valid, look for it again".</summary>
     public void OnTick()
     {
-        if (Item() is null && Player is { } player && Manager.Viewport.Items is { } schema
-            && EntityForLoadoutSlot(player, _loadoutSlot, schema) is { } found)
+        if (Item() is null && Player is { } player && Find(player) is { } found)
         {
-            _entity = found.EntityIndex;
+            _entity = found;
         }
     }
 
+    /// <summary>The entity of the slot, of the meter's item class.</summary>
+    private int? Find(ScenePlayer player) =>
+        Manager.Viewport.Items is { } schema && EntityForLoadoutSlot(player, _loadoutSlot, schema) is { DefinitionIndex: { } definition } item &&
+        schema.ItemClass(definition) == _itemClass
+            ? item.EntityIndex
+            : null;
 
     /// <summary>
     /// `GetEntityForLoadoutSlot( slot, true )` (tf_player_shared.cpp:11928): a worn item in that slot first, then the first

@@ -10,6 +10,7 @@ using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
+using Tf2DemoSalvage.Scene.Hud;
 
 namespace Tf2DemoSalvage.Presentation;
 
@@ -35,6 +36,9 @@ public sealed record ClientSoundWorld(
 
     /// <summary>The item schema, which says whose steps leave Halloween's prints; null without an install.</summary>
     public ItemSchema? Items { get; init; }
+
+    /// <summary>The watcher's own ConVars by name, null where unset; null for none set.</summary>
+    public Func<string, string?>? ConVars { get; init; }
 }
 
 /// <summary>
@@ -354,7 +358,8 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         // His own guns and swings (`WeaponSound`, B945): the server's sound leaves him out, whatever weapon he holds by now.
         foreach (OwnSound own in list.OwnSounds)
         {
-            if (list.Get(list.LocalPlayer) is not { } shooter || list.Get(own.Weapon) is not { } weapon)
+            if (list.Get(list.LocalPlayer) is not { } shooter || list.Get(own.Weapon) is not { } weapon ||
+                (own.Switch is { } turned && !new HudConVars(null, at.ConVars).GetBool(turned)))
             {
                 continue;
             }

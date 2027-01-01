@@ -1054,6 +1054,12 @@ internal sealed class TfWeaponModels
             : Index(translated, context.Precache);
     }
 
+    /// <summary><see cref="VisionModels.ForWeapon"/>.</summary>
+    internal static string ForVision(string model, int weaponVision) =>
+        WeaponTranslations.TryGetValue(model, out (string? Plain, string? Pyro) row)
+            ? ((weaponVision & PyroVision) != 0 ? row.Pyro : null) ?? row.Plain ?? model
+            : model;
+
     /// <summary>`modelinfo->GetModelIndex( name )` as a model: null (-1) for NULL or a name no table holds.</summary>
     /// <remarks>
     /// `engine.dll` (read 2026-11-27, `CModelInfoClient::GetModelIndex`): NULL is -1; then `FindStringIndex` in the model

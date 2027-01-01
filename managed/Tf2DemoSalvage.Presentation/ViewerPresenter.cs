@@ -1740,6 +1740,7 @@ public sealed partial class ViewerPresenter : IDisposable
                             MedigunMode = _demoSystems.MedigunMode,
                             WeaponSound = (item, weapon, holder, team, slot) => _game?.WeaponSound(item, weapon, holder, team, slot),
                             Items = _game?.Weapons.Items,
+                            ConVars = name => _settings.ConVars.TryGetValue(name, out string? value) ? value : null,
                         }
                         : null),
 

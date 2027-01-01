@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -59,6 +60,17 @@ public sealed record VisionModels(
     /// <returns>The choices without the world model's translation or the parachute.</returns>
     /// <remarks>A method, not a property: a reflection walk of the record would recurse into it.</remarks>
     public VisionModels AtCreation() => this with { World = null, WorldPyro = null, ParachuteOwner = null };
+
+    /// <summary>`TranslateEffectForVisionFilter( "weapons", name )` of what hangs on a weapon (`econ_entity.cpp:1119-1122`, 2026-12 SDK, B1372).</summary>
+    /// <param name="model">The model's path.</param>
+    /// <param name="weaponVision">The local player's weapon vision flags.</param>
+    /// <returns>Its translation, or the name itself.</returns>
+    public static string ForWeapon(string model, int weaponVision)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        return TfWeaponModels.ForVision(model, weaponVision);
+    }
 
     /// <summary>`TF_VISION_FILTER_ROME`.</summary>
     public const int RomeFlag = 4;
