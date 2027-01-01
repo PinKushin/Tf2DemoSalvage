@@ -1269,6 +1269,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </summary>
     public Func<ClientEntityList, ClientEntity, Func<ClientEntity, System.Numerics.Vector3?>?>? KartGround { get; init; }
 
+    /// <summary>What a blueprint is set down on, for the player who holds it (B1370): asked once a frame for each. Null for no map.</summary>
+    public Func<ClientEntityList, ClientEntity, BlueprintTrace?>? BlueprintWorld { get; init; }
+
     /// <summary>What the taunt camera is kept out of on a host (B1042): asked only in a frame whose camera is out. Null for no map.</summary>
     public Func<DemoHost, TauntCameraTrace?>? CameraTrace { get; init; }
 
@@ -3082,6 +3085,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             if (!entity.IsDormant)
             {
                 entity.Trails?.Simulate(this, entity, clock.CurTime);
+                entity.Building?.Simulate(this, entity, frameTime);
             }
 
             if (!entity.IsAnimating)

@@ -3,6 +3,7 @@
 ## Changes in 0.1.0-beta.80
 
 - **Sea foam, surf and waterfalls are as faint as in TF2 (B1356).** On nine of TF2's maps, `zi_atoll`, `koth_krampus` and `cp_cargo` among them, foam painted on the ground was a hard white. Every version had it.
+- **An Engineer's blueprint is where he points it (B1370, B1371),** with the ring that shows how far a sentry will reach. Every version left both out. Compared with TF2 for a sentry.
 - **A map's goal is in words (B1365).** At the start of a round on `cp_granary` and others the notice said "Granary_red_setup_goal" instead of "Capture all five Control Points to win the game!".
 - **An Engineer's and a Spy's building panels stand under the bar while he is dead (B1368),** where the top of them was hidden behind it.
 - **Foam on a shore is whole (B1364).** Foam and other marks a mapper laid flush on water or on a wall were cut through by it. Compared with TF2 on `zi_atoll`.

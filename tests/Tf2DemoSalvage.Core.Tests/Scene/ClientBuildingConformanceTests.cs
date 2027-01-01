@@ -192,12 +192,15 @@ public sealed class ClientBuildingConformanceTests
         [
             Sent(0, "m_iHealth", 40), Sent(1, "m_iMaxHealth", 150), Sent(2, "m_iUpgradeLevel", 2),
             Sent(3, "m_bBuilding", building ? 1 : 0), Sent(4, "m_bCarryDeploy", redeploying ? 1 : 0),
+            Sent(5, "m_bPlacing", building ? 1 : 0), Sent(6, "m_iDesiredBuildRotations", 3), Sent(7, "m_bServerOverridePlacement", building ? 1 : 0),
+            Sent(8, "m_bMiniBuilding", 1), Sent(9, "m_fObjectFlags", 1),
         ]);
         table.Apply(sent);
 
         new ClientEntityPackets(list, static _ => false).Apply([sent], table, Clock);
 
-        list.Get(Thing).ShouldNotBeNull().Building.ShouldNotBeNull().Sent.ShouldBe(new BuildingSent(40, 150, 2, building, redeploying));
+        list.Get(Thing).ShouldNotBeNull().Building.ShouldNotBeNull().Sent.ShouldBe(
+            new BuildingSent(40, 150, 2, building, redeploying) { Placing = building, Turns = 3, Allowed = building, Mini = true });
     }
 
     private static DecodedProperty Sent(int index, string name, int value) =>

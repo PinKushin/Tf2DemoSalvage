@@ -5,6 +5,7 @@ using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Scene.Prediction;
 
@@ -151,6 +152,26 @@ public sealed class MovementWorld
                     : null;
         };
     }
+
+    /// <summary>What a blueprint is set down on (`baseobject_shared.cpp:509-700`, B1370): this world, past its builder.</summary>
+    /// <param name="host">The host's entity list.</param>
+    /// <param name="level">The map.</param>
+    /// <param name="builder">Who holds it.</param>
+    /// <returns>The trace.</returns>
+    public static BlueprintTrace UnderBlueprint(ClientEntityList host, MapLevel level, ClientEntity builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        MovementWorld world = At(host, level, RecorderInputs.From(builder, host, items: null));
+        return (from, to, mins, maxs, others) => world.Trace(from, to, mins, maxs, others ? BspLeafTree.MaskSolid : BrushOnly) is { } met
+            ? new BlueprintHit(met.Fraction, met.StartSolid, met.Normal.Z, IsTrain(host, met.BrushEntity))
+            : new BlueprintHit(1f);
+    }
+
+    /// <summary>`MASK_PLAYERSOLID_BRUSHONLY` (`bspflags.h:134`): `MASK_SOLID` as the tree has it, and player clip.</summary>
+    private const int BrushOnly = BspLeafTree.MaskSolid | BspLeafTree.ContentsPlayerClip;
+
+    private static bool IsTrain(ClientEntityList host, int entity) => entity > 0 && host.Get(entity)?.ClassName == SchemaClasses.TrainClass;
 
     private static Vector3 Position((float X, float Y, float Z) value) => new(value.X, value.Y, value.Z);
 
