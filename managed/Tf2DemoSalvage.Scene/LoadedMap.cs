@@ -213,6 +213,7 @@ public sealed class LoadedMap
                 .. ClientDispenser.Systems,
                 .. ClientSentry.Systems,
                 .. ClientBoss.Systems,
+                .. ClientSoul.Systems,
                 ClientPasstimeLogic.Beam,
                 ClientDroppedWeapon.Drain,
                 .. HitEffects.Systems,

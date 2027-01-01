@@ -384,6 +384,7 @@ public sealed class CorpseFeed
     /// <param name="posed">A player as his last frame posed him (<see cref="SceneRagdoll.Died"/>).</param>
     /// <param name="fadeTime"><see cref="SceneRagdoll.FadeTime"/> of those built.</param>
     /// <param name="started">Where a player is drawn and how he moved (<see cref="SceneRagdoll.Stood"/>, <see cref="SceneRagdoll.Motion"/>).</param>
+    /// <param name="halloween">What he is at Halloween (<see cref="SceneRagdoll.Zombie"/>, <see cref="SceneRagdoll.Bombinomicon"/>).</param>
     internal void DataChanged(
         EntityStateTable table,
         int? recorderSlot,
@@ -392,12 +393,13 @@ public sealed class CorpseFeed
         int? frameTick = null,
         Func<int, HostPlayerPose?>? posed = null,
         float fadeTime = SceneRagdoll.DefaultFadeTime,
-        Func<int?, ((float X, float Y, float Z)? Stood, (float X, float Y, float Z) Motion)>? started = null)
+        Func<int?, ((float X, float Y, float Z)? Stood, (float X, float Y, float Z) Motion)>? started = null,
+        Func<int?, (bool Zombie, bool Bombinomicon)>? halloween = null)
     {
         // The caller names no child when there is nothing to build: most frames, which skip the build's closures.
         if (child is not null)
         {
-            Build(table, recorderSlot, child, renders, frameTick, posed, fadeTime, started);
+            Build(table, recorderSlot, child, renders, frameTick, posed, fadeTime, started, halloween);
         }
 
         _created.Clear();
@@ -416,7 +418,8 @@ public sealed class CorpseFeed
         int? frameTick,
         Func<int, HostPlayerPose?>? posed,
         float fadeTime,
-        Func<int?, ((float X, float Y, float Z)? Stood, (float X, float Y, float Z) Motion)>? started)
+        Func<int?, ((float X, float Y, float Z)? Stood, (float X, float Y, float Z) Motion)>? started,
+        Func<int?, (bool Zombie, bool Bombinomicon)>? halloween)
     {
         // Built in creation order, so each is appended in place (a frame's ticks follow the frames before); a slot's released
         // corpse before the one made in it after, the order being stable.
@@ -458,10 +461,66 @@ public sealed class CorpseFeed
             }
 
             ((float X, float Y, float Z)? Stood, (float X, float Y, float Z) Motion)? start = started?.Invoke(dead);
-            _all.Add(built with
+            (bool zombie, bool bombinomicon) = halloween?.Invoke(dead) ?? default;
+            built = built.AtHalloween(zombie, bombinomicon) with
             {
                 LastTick = last, GearVision = gearVision, BuiltTick = frameTick, FadeTime = fadeTime, Motion = start?.Motion, Stood = start?.Stood,
+            };
+            if (built.Fuse is { } fuse)
+            {
+                // A whole one that dissolves is given its time by its first think, which counts nothing off it (`:1404-1407`).
+                _fuses.Add((_all.Count, fuse, Lit: !built.Dissolves || built.Gib));
+            }
+
+            _all.Add(built);
+        }
+    }
+
+    /// <summary>Those that will blow up: their place in <see cref="_all"/>, and `m_flTimeToDissolve`.</summary>
+    private readonly List<(int At, float Left, bool Lit)> _fuses = [];
+
+    /// <summary>
+    /// The end of `C_TFRagdoll::ClientThink` for a wearer of the Bombinomicon (`c_tf_player.cpp:1427-1492`, B1305): when his time is up
+    /// `CreateTFGibs( true, true )` throws his pieces from where the player is, and the corpse is gone. The pieces are a corpse of their own in the
+    /// list, so that whatever follows one blown up at once follows them.
+    /// </summary>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    /// <param name="tick">The frame's playback tick.</param>
+    /// <param name="drawnAt">`pPlayer->GetRenderOrigin()`; null for one who is not there.</param>
+    internal void Think(float frameTime, int tick, Func<int?, (float X, float Y, float Z)?> drawnAt)
+    {
+        for (int index = 0; index < _fuses.Count; index++)
+        {
+            (int at, float left, bool lit) = _fuses[index];
+            SceneRagdoll whole = _all[at];
+            left -= lit ? frameTime : 0f;
+            _fuses[index] = (at, left, Lit: true);
+
+            if (left > 0f && whole.LastTick >= tick)
+            {
+                continue;
+            }
+
+            _fuses.RemoveAt(index--);
+
+            // Its entity went first, or it is out of sight, and is asked nothing more.
+            if (whole.LastTick < tick)
+            {
+                continue;
+            }
+
+            (float x, float y, float z) = drawnAt(whole.PlayerIndex) ?? whole.Start;
+
+            if (_held.TryGetValue(whole.EntityIndex, out int held) && held == at)
+            {
+                _held[whole.EntityIndex] = _all.Count;
+            }
+
+            _all.Add(whole with
+            {
+                X = x, Y = y, Z = z, Stood = null, Gib = true, FirstTick = tick, BuiltTick = tick, BlownFrom = at, Worn = null, Gear = null,
             });
+            _all[at] = whole with { LastTick = tick - 1 };
         }
     }
 

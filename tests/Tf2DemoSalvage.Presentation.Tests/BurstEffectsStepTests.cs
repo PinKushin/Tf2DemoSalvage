@@ -638,6 +638,9 @@ public sealed class BurstEffectsStepTests
         BurstEffects.MadeWith(all with { Team = Blue, Ice = false, Burning = false }).ShouldBe(["electrocuted_blue"]);
         BurstEffects.MadeWith(all with { Ice = false, Ash = true }).ShouldBe(["burningplayer_corpse", "electrocuted_red", "drg_fiery_death"]);
         BurstEffects.MadeWith(all with { Gib = true, Ash = true }).ShouldBeEmpty();
+        BurstEffects.MadeWith(all with { Gib = true, Bombinomicon = true }).ShouldBe(["bombinomicon_burningdebris"], "`CreateTFGibs`' own (B1305)");
+        BurstEffects.MadeWith(all with { Gib = true, Bombinomicon = true }, halloween: true).ShouldBe(["bombinomicon_burningdebris_halloween"]);
+        BurstEffects.MadeWith(Corpse(90, null) with { Bombinomicon = true }, halloween: true).ShouldBeEmpty("not before it blows up");
         BurstEffects.MadeWith(Corpse(90, null)).ShouldBeEmpty();
     }
 

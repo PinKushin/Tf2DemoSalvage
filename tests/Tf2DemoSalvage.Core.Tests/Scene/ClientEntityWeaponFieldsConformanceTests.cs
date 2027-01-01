@@ -84,12 +84,12 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     /// <summary>
     /// Every econ entity keeps its item, which its attribute hooks read (`CAttributeContainer::ApplyAttributeFloat`,
     /// `attribute_manager.cpp:730-745`) and its owner's `m_Providers` walk (D295): a TF weapon whoever owns it, and a
-    /// wearable, which is no weapon but carries `CEconEntity`'s attribute container. Only the local player keeps his own
-    /// attribute list. The control is an entity with neither, which keeps no item.
+    /// wearable, which is no weapon but carries `CEconEntity`'s attribute container. A player keeps his own attribute list, whoever
+    /// he is (`CAttributeContainerPlayer::ApplyAttributeFloat`, `:751-768`, B1305). The control is an entity with neither, which keeps no item.
     /// </summary>
-    [TestCase(Player, true)]
-    [TestCase(Player + 1, false)]
-    public void Apply_AnEconEntity_KeepsItsItemWhoeverOwnsIt(int localPlayer, bool ownList)
+    [TestCase(Player)]
+    [TestCase(Player + 1)]
+    public void Apply_AnEconEntity_KeepsItsItemWhoeverOwnsIt(int localPlayer)
     {
         const int Wearable = 71;
         const int Plain = 72;
@@ -126,7 +126,7 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
 
         (list.Get(Weapon)!.Item?.DefinitionIndex, list.Get(Wearable)!.Item?.DefinitionIndex, list.Get(Wearable)!.Item?.IsWeapon,
             list.Get(Plain)!.Item, list.Get(Player)!.OwnAttributes is not null)
-            .ShouldBe((13, 30, false, null, ownList));
+            .ShouldBe((13, 30, false, null, true));
     }
 
     /// <summary>

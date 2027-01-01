@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Scene;
@@ -59,6 +60,18 @@ public sealed class DecapitationSoundsConformanceTests
         Of(plain with { DamageCustom = 35 }).ShouldBe(["Saxxy.TurnGold"], "an old demo's golden wrench");
         Of(plain).ShouldBeEmpty();
         Of(plain with { Gold = true, Gib = true }).ShouldBeEmpty();
+        Of(plain with { Gold = true, Gib = true, Bombinomicon = true }).ShouldBe(["Bombinomicon.Explode"]);
+        Of(plain with { Bombinomicon = true }).ShouldBeEmpty("it has not blown up");
+
+        // Where it lay when it did, in the thinks of that frame (`c_tf_player.cpp:1097-1099`, B1305).
+        SceneSound blast = DecapitationSounds.For(
+            [plain with { Gib = true, Bombinomicon = true, BlownFrom = 0 }], scripts, blasts: new Dictionary<int, Vector3> { [0] = new(7f, 8f, 9f) }).ShouldHaveSingleItem();
+        (blast.OriginX, blast.OriginY, blast.OriginZ, blast.Order.Phase).ShouldBe((7f, 8f, 9f, ClientSoundPhase.Simulate));
+
+        // One in pieces at once: its entity was never put anywhere.
+        SceneSound nowhere = DecapitationSounds.For(
+            [plain with { Gib = true, Bombinomicon = true }], scripts, blasts: new Dictionary<int, Vector3> { [0] = new(7f, 8f, 9f) }).ShouldHaveSingleItem();
+        (nowhere.OriginX, nowhere.OriginY, nowhere.OriginZ, nowhere.Order.Phase).ShouldBe((0f, 0f, 0f, ClientSoundPhase.DataChanged));
 
         IEnumerable<string?> Of(SceneRagdoll corpse) => DecapitationSounds.For([corpse], scripts).Select(static sound => sound.Script);
     }

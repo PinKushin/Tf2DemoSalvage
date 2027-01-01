@@ -530,6 +530,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Minigun?.Removed(this);
             entity.Dispenser?.Removed(this);
             entity.Boss?.Removed(this, entity);
+            entity.Soul?.Removed(this, entity);
             entity.Sentry?.Removed(this, entity, curtime);
             entity.Flamethrower?.Removed(this, entity);
             entity.Held?.Removed(this, entity);
@@ -768,6 +769,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Building?.DataChanged(this, entity);
             entity.Dispenser?.DataChanged(this, entity);
             entity.Boss?.DataChanged(this, entity, created);
+            entity.Soul?.DataChanged(this, entity, created, curtime);
             entity.Robot?.DataChanged(this, entity);
             entity.Dropped?.DataChanged(this, entity);
             entity.RobotLogic?.DataChanged(this, curtime);
@@ -1408,6 +1410,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             entity.Screen?.Think(this, entity, curtime);
             entity.Boss?.Think(this, entity, curtime, frameTime);
+            entity.Soul?.Think(this, entity, curtime, resolve ?? (static _ => null));
             entity.RobotLogic?.Think(this, entity, curtime);
             entity.PasstimeLogic?.Think(this, resolve ?? (static _ => null));
 
@@ -2015,6 +2018,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             _pausedHold.Add((entity, [.. entity.Origin], [.. entity.Angles], entity.Cycle[0]));
             entity.MoveToLastReceivedPosition(false);
             entity.Boss?.HoldPaused(entity);
+            entity.Soul?.Place(entity);
             if (entity.IsViewModel)
             {
                 entity.Cycle[0] = ViewModelCycle(entity, curtime, paused: true);

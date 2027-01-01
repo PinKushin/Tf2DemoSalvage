@@ -117,7 +117,7 @@ public static class Disguise
 
         // `if ( BRenderAsZombie() ) AdjustSkinIndexForZombie( iClass, nSkin )`, the disguise's class when disguised, and
         // "no spy masks for zombies" (c_tf_player.cpp:7836-7847).
-        if (RendersAsZombie(player, viewerHalloweenVision))
+        if (player.RendersAsZombie(viewerHalloweenVision))
         {
             int? zombieClass = player.Conditions.Has(PlayerConditions.Disguised) ? player.DisguiseClass : player.PlayerClass;
 
@@ -191,31 +191,6 @@ public static class Disguise
         player.Conditions.IsInvulnerable
         && (!player.Conditions.Has(PlayerConditions.InvulnerableHideUnlessDamaged)
             || curTime < (player.LastDamageTimeMvMOnly ?? 0f) + ShownAfterDamageSeconds);
-
-    /// <summary>`C_TFPlayer::BRenderAsZombie` (c_tf_player.cpp:7751-7779).</summary>
-    /// <param name="player">The player drawn.</param>
-    /// <param name="viewerHalloweenVision">Whether the local player — the recorder — has Halloween vision.</param>
-    /// <returns>Whether the player draws in a zombie skin.</returns>
-    public static bool RendersAsZombie(ScenePlayer player, bool viewerHalloweenVision)
-    {
-        if (!viewerHalloweenVision)
-        {
-            return false;
-        }
-
-        if (player.Conditions.Has(PlayerConditions.Disguised))
-        {
-            // Teammates see the mask, and so does anyone looking at an enemy disguised as a spy (:7765-7771).
-            if (!player.IsEnemy || player.DisguiseClass == SpyClass)
-            {
-                return false;
-            }
-
-            return player.DisguiseSkinOverride == 1;
-        }
-
-        return player.PlayerSkinOverride == 1;
-    }
 
     /// <summary>The body part TF2 shows a disguised spy's mask on.</summary>
     /// <remarks>

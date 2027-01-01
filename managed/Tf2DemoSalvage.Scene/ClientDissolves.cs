@@ -33,7 +33,8 @@ public sealed record DissolveDraw(int Tick, int Entity, float Age, Vector3 Color
 ///                               on each body; the color down to black in a second; the alpha out from 1.9 to 2; past 2, EF_NODRAW and StopEmission
 /// DrawModel                     sparks and glows in each hitbox (<see cref="DissolveEffects"/>)
 /// </code>
-/// *Not here*: `HasBombinomiconEffectOnDeath`, whose dead blow up in the middle of it (B1305).
+/// One who wears the Bombinomicon blows up in the middle of it and neither turns to ash nor leaves pieces that dissolve: the corpse feed's to time
+/// (<see cref="CorpseFeed"/>, B1305).
 /// </remarks>
 public sealed class ClientDissolves
 {
@@ -190,7 +191,7 @@ public sealed class ClientDissolves
                     Begin(frame, corpses, _met, entity);
                 }
             }
-            else if (corpse.Dissolves || (corpse.Ash && !corpse.Gib))
+            else if (!corpse.Bombinomicon && (corpse.Dissolves || (corpse.Ash && !corpse.Gib)))
             {
                 _waiting.Add((_met, corpse.Gib ? UntilPiecesDissolve : UntilAsh));
             }

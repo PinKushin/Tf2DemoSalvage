@@ -253,6 +253,35 @@ public readonly record struct SceneRagdoll(
     /// <summary>Its player's `IsMiniBoss()`: a giant robot, which nothing dissolves.</summary>
     public bool MiniBoss { get; init; }
 
+    /// <summary>Its player's `BRenderAsZombie()` as it is made: its skin is a zombie's and it is never in pieces (`c_tf_player.cpp:723-726`, `:1225-1230`, B1305).</summary>
+    public bool Zombie { get; init; }
+
+    /// <summary>
+    /// Its player's `HasBombinomiconEffectOnDeath()`: one in pieces is blown there harder and with a blast of its own, and a whole one blows up later
+    /// (`c_tf_player.cpp:1092-1100`, <see cref="Fuse"/>, B1305). *Interpolated:* the engine asks at every think, and this once, as it is made.
+    /// </summary>
+    public bool Bombinomicon { get; init; }
+
+    /// <summary>It with what its player is at Halloween: "Don't gib zombies, always just ragdoll" (`c_tf_player.cpp:1224-1230`), whatever killed him.</summary>
+    internal SceneRagdoll AtHalloween(bool zombie, bool bombinomicon) => this with { Gib = Gib && !zombie, Zombie = zombie, Bombinomicon = bombinomicon };
+
+    /// <summary>
+    /// The place in the host's list of the corpse whose `CreateTFGibs( true, true )` this is (`c_tf_player.cpp:1427-1492`, B1305): no entity of its own but
+    /// what became of that one, in pieces. Null for one the demo sent.
+    /// </summary>
+    public int? BlownFrom { get; init; }
+
+    /// <summary>
+    /// `m_flTimeToDissolve` of one that is to blow up: 1.2 seconds lying whole (`:947-950`, over the 0.5 of one to be ash; `:1407`), 0.3 in pieces that
+    /// were to dissolve (`:575`, `:1478-1492`); null for one that will not.
+    /// </summary>
+    internal float? Fuse => (Bombinomicon && BlownFrom is null, Gib, Dissolves) switch
+    {
+        (false, _, _) or (_, true, false) => null,
+        (_, true, true) => 0.3f,
+        _ => 1.2f,
+    };
+
     /// <summary><c>TF_DMG_CUSTOM_PLASMA</c> (`tf_shareddefs.h:1227`): a Cow Mangler's, a Righteous Bison's or a Pomson's kill.</summary>
     public const int PlasmaDamage = 46;
 
@@ -260,7 +289,7 @@ public readonly record struct SceneRagdoll(
     public const int ChargedPlasmaDamage = 47;
 
     /// <summary>`m_bDissolving`, as `C_TFRagdoll::OnDataChanged` sets it (`c_tf_player.cpp:1202-1222`, B1303).</summary>
-    public bool Dissolves => DamageCustom is PlasmaDamage or ChargedPlasmaDamage && !Ash && !MiniBoss;
+    public bool Dissolves => DamageCustom is PlasmaDamage or ChargedPlasmaDamage && !Ash && !MiniBoss && BlownFrom is null;
 
     /// <summary>`m_bGib`, which a plasma kill overrules either way whatever was sent (`c_tf_player.cpp:1202-1222`, B1303).</summary>
     /// <param name="damageCustom">`m_iDamageCustom`.</param>

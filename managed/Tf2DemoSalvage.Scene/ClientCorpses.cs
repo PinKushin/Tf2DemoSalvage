@@ -202,6 +202,13 @@ public sealed class ClientCorpses
 
     private readonly List<CorpseOutfit> _outfits = [];
 
+    /// <summary>Where the Bombinomicon's blast of each corpse in pieces went off, by its place in the host's list (`c_tf_player.cpp:1097-1099`, B1305).</summary>
+    public IReadOnlyDictionary<int, Vector3> Blasts => _blasts;
+
+    private readonly Dictionary<int, Vector3> _blasts = [];
+
+    private static Vector3 At((float X, float Y, float Z) place) => new(place.X, place.Y, place.Z);
+
     /// <summary>Counts each one put in the environment and each taken out.</summary>
     internal int Changes { get; private set; }
 
@@ -219,6 +226,7 @@ public sealed class ClientCorpses
         _fell.Clear();
         _refused.Clear();
         _outfits.Clear();
+        _blasts.Clear();
         _corpses = 0;
         _thrown = 0;
         _wearables = 0;
@@ -268,6 +276,15 @@ public sealed class ClientCorpses
             if (dead[_corpses].LastTick < Math.Max(dead[_corpses].FirstTick, host.PlaybackTick))
             {
                 continue;
+            }
+
+            if (dead[_corpses] is { Bombinomicon: true, Gib: true } blown)
+            {
+                // `bCurrentPosition ? GetAbsOrigin() : m_vecRagdollOrigin` (`c_tf_player.cpp:1097-1098`): where the whole one lies yet, before `Leave`.
+                // One that was in pieces has stood nowhere, for only `CreateTFRagdoll` puts it anywhere (`:772`, `:798`), so its second is at the map's origin.
+                _blasts[_corpses] = blown.BlownFrom is { } whole
+                    ? dead[whole].Gib ? Vector3.Zero : Place(RagdollProps.FirstCorpseEntityIndex + whole) ?? At(dead[whole].Start)
+                    : At((blown.X, blown.Y, blown.Z));
             }
 
             ClientPhysics.PieceCount pieces = physics.Breaks(host);

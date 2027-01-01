@@ -168,7 +168,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
         _frame.AddRange(MedigunSounds.For(acts, at.Scripts, at.MedigunMode, act));
         Weapons(host, list, weapons.Acts, at);
-        _frame.AddRange(DecapitationSounds.For(corpses, at.Scripts, corpse));
+        _frame.AddRange(DecapitationSounds.For(corpses, at.Scripts, corpse, ClientPhysics.Of(host)?.Corpses.Blasts));
 
         if (ClientPhysics.Of(host) is { } physics)
         {

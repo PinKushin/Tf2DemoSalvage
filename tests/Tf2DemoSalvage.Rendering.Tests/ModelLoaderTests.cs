@@ -76,6 +76,20 @@ public sealed class ModelLoaderTests
         still.Shape.Elements.Count.ShouldBeGreaterThan(10);
         still.Limbs.ShouldBeNull("the control: nobody said how he moved");
 
+        // B1394: what a dissolving one glows from moves as his death animation does; the control, one that plays none, stands.
+        float Moved(string? sequence)
+        {
+            SceneProp dying = dead with { DeathSequence = sequence, FirstTick = 100 };
+            CorpseBody body = new() { Entity = dying.EntityIndex, Died = 100, Corpse = 0, FadeTime = 0f, Waiting = dying };
+            Vector3[] At(int tick) =>
+                [.. bodies.Boxes(body, [], new PhysicsFrame(tick, tick * 0.015f, 0.015f, 0.015f, ClientClock.None)).ShouldHaveSingleItem().Boxes.Select(static box => box.Within(new Vector3(0.5f)))];
+
+            return At(100).Zip(At(140), Vector3.Distance).Max();
+        }
+
+        Moved(RagdollDeath.DissolveSequence).ShouldBeGreaterThan(20f);
+        Moved(null).ShouldBe(0f);
+
         // B1227: with other pose parameters 0.05 seconds before, his limbs swing, by body; with the same ones none does.
         int standing = assets.Geometry(soldier).ShouldNotBeNull().Skinned.ShouldNotBeNull().Find("stand_PRIMARY");
         standing.ShouldBeGreaterThan(0, "the control: a sequence that aims, by autolayer, where the first does not");

@@ -118,9 +118,9 @@ public readonly record struct RagdollAppearance(string? Model, int? Skin, string
     ///   under `if ( !m_bFeignDeath || m_bWasDisguised )` (`c_tf_player.cpp:790-793`). It needs the
     ///   player's bodygroup state at the moment of death, which is a different question from this
     ///   one and has its own guard.
-    /// - **The zombie skin swap.** `if ( pPlayer &amp;&amp; pPlayer-&gt;BRenderAsZombie() )` runs
-    ///   `AdjustSkinIndexForZombie` over the skin this method chose (`c_tf_player.cpp:722-726`) —
-    ///   a Halloween mode, its own flag, and it needs the living player rather than the corpse.
+    ///
+    /// **A zombie's skin is done** (B1305): `AdjustSkinIndexForZombie( m_iClass, m_nSkin )` over the skin chosen here
+    /// (`c_tf_player.cpp:722-726`), for a player who was one as the corpse was made (<see cref="SceneRagdoll.Zombie"/>).
     ///
     /// **Gold and ice ARE done**, in <see cref="MaterialFor"/>, and are carried as a material rather
     /// than a skin because that is what the engine does with them (B325).
@@ -158,9 +158,11 @@ public readonly record struct RagdollAppearance(string? Model, int? Skin, string
         // custom model when one is set (B763).
         string model = corpse.DrawnAsDisguise ? classModel : corpse.CustomModel ?? classModel;
 
+        int skin = corpse.Team == SceneTeams.Red ? 0 : 1;
+
         return new RagdollAppearance(
             model,
-            Skin: corpse.Team == SceneTeams.Red ? 0 : 1,
+            Skin: corpse.Zombie ? PlayerSkin.AdjustSkinIndexForZombie(corpse.PlayerClass, skin) : skin,
             Material: MaterialFor(corpse));
     }
 }
