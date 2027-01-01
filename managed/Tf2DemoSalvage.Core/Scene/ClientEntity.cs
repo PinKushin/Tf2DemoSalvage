@@ -1116,7 +1116,7 @@ public sealed class ClientEntity
     /// </summary>
     public IReadOnlyList<int> Providers { get; set; } = [];
 
-    /// <summary>The local player's own `m_AttributeList` (`DT_AttributeList`), which every hook he owns reads; null for anyone else.</summary>
+    /// <summary>A player's own `m_AttributeList` (`DT_AttributeList`), which every hook he owns reads; null for what is no player.</summary>
     public IReadOnlyList<EconAttributeValue>? OwnAttributes { get; set; }
 
     /// <summary>`MAX_AMMO_SLOTS` (`shareddefs.h`).</summary>
@@ -1422,6 +1422,22 @@ public sealed class ClientEntity
 
     /// <summary>What a Halloween boss's class adds; null for anything else (B1343).</summary>
     public ClientBoss? Boss { get; internal set; }
+
+    /// <summary>A Halloween soul on its way; null for anything else (B1395).</summary>
+    public ClientSoul? Soul { get; internal set; }
+
+    /// <summary>`WorldSpaceCenter()` of one whose box is never turned, as a player's and a NextBot's.</summary>
+    internal System.Numerics.Vector3 Center
+    {
+        get
+        {
+            (float x, float y, float z) = AbsOrigin;
+            System.Numerics.Vector3 at = new(x, y, z);
+            return Collision is { } box
+                ? at + (new System.Numerics.Vector3(box.Mins.X + box.Maxs.X, box.Mins.Y + box.Maxs.Y, box.Mins.Z + box.Maxs.Z) * 0.5f)
+                : at;
+        }
+    }
 
     /// <summary>A robot destruction robot's fire; null for anything else (B1348).</summary>
     public ClientRobot? Robot { get; internal set; }

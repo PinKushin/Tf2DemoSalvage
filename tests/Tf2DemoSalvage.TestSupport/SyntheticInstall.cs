@@ -52,7 +52,10 @@ internal sealed class SyntheticInstall : IModelFacts
     public string? TauntProp(int tauntItem, int playerClass) => null;
 
     /// <inheritdoc/>
-    public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) => value;
+    public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) => attributeClass == Hooked ? 1f : value;
+
+    /// <summary>The attribute class everybody has at 1; null for none.</summary>
+    public string? Hooked { get; init; }
 
     /// <inheritdoc/>
     public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;

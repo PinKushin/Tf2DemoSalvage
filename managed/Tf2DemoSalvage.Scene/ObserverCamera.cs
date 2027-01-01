@@ -192,8 +192,7 @@ public static class ObserverRagdolls
                 return at;
             }
 
-            if ((threw && dead.FeignDeath) || RagdollProps.Before(corpses, at, player) is not { } earlier ||
-                !corpses[earlier].FeignDeath)
+            if ((threw && dead.FeignDeath) || RagdollProps.Holding(corpses, at, player) is not { } earlier)
             {
                 return null;
             }
@@ -251,8 +250,7 @@ public static class ObserverRagdolls
                 return (dead, own, massCentres[own]);
             }
 
-            if ((threw && dead.FeignDeath) || RagdollProps.Before(corpses, at, player) is not { } earlier ||
-                !corpses[earlier].FeignDeath)
+            if ((threw && dead.FeignDeath) || RagdollProps.Holding(corpses, at, player) is not { } earlier)
             {
                 return null;
             }

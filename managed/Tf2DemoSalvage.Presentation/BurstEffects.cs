@@ -1358,7 +1358,9 @@ public sealed class BurstEffects
         {
             SceneRagdoll made = corpses[_bleedingListed];
             long next = CorpseKeys + ((long)_bleedingListed << 2);
-            foreach (string system in MadeWith(made))
+            bool halloween = made.Bombinomicon && host is not null &&
+                TfHolidays.IsHalloweenActive(host.ConVars.Value, host.Frame?.Rules.MapHolidayType ?? 0, TfHolidays.WatcherClock);
+            foreach (string system in MadeWith(made, halloween))
             {
                 _corpseEffects.Add((_bleedingListed, system, next++));
             }
@@ -1374,6 +1376,17 @@ public sealed class BurstEffects
             SceneRagdoll corpse = corpses[index];
             if (corpse.FirstTick > tick || (_played && _particles.IsGone(key)) || !systems.TryGetValue(system, out ParticleSystem? definition))
             {
+                continue;
+            }
+
+            // `DispatchParticleEffect( name, origin, GetAbsAngles() )`: the world's, where the blast went off.
+            if (corpse.Gib)
+            {
+                if (ClientPhysics.Of(host)?.Corpses.Blasts.TryGetValue(index, out Vector3 blast) == true)
+                {
+                    _burstsNow.Add(new ParticleBurst(key, definition, ParticleControlPoint.Facing(blast, 0f), corpse.FirstTick));
+                }
+
                 continue;
             }
 
@@ -1393,7 +1406,8 @@ public sealed class BurstEffects
             }
 
             int? stops = hidden is { Ash: false } gone ? gone.Tick : null;
-            bool atOnce = corpse.Ash && system != AshEffect;
+            // One who blows up first stops them all as it goes, and they go out (`EndFadeOut`, `c_tf_player.cpp:1634-1650`).
+            bool atOnce = corpse is { Ash: true, Bombinomicon: false } && system != AshEffect;
 
             if (system == DecapitationBlood)
             {
@@ -1429,12 +1443,21 @@ public sealed class BurstEffects
     private static ParticleControlPoint? Lying(DemoHost? host, int body, bool hidden) =>
         hidden && ClientPhysics.Of(host)?.Corpses.Place(body) is { } root ? ParticleControlPoint.Facing(root, 0f) : null;
 
-    /// <summary>The effects `CreateTFRagdoll` makes on a corpse, in its order; none on one in pieces, which it never makes.</summary>
+    /// <summary>
+    /// The effects `CreateTFRagdoll` makes on a corpse, in its order; on one in pieces, which it never makes, only the blast of the Bombinomicon
+    /// (`CreateTFGibs`, `c_tf_player.cpp:1092-1098`, B1305).
+    /// </summary>
     /// <param name="corpse">The corpse.</param>
-    internal static IEnumerable<string> MadeWith(SceneRagdoll corpse)
+    /// <param name="halloween">`IsHolidayActive( kHoliday_Halloween )`.</param>
+    internal static IEnumerable<string> MadeWith(SceneRagdoll corpse, bool halloween = false)
     {
         if (corpse.Gib)
         {
+            if (corpse.Bombinomicon)
+            {
+                yield return halloween ? "bombinomicon_burningdebris_halloween" : "bombinomicon_burningdebris";
+            }
+
             yield break;
         }
 

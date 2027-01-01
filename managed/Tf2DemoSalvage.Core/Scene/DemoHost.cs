@@ -978,7 +978,8 @@ public sealed partial class DemoHost : IDisposable
                 PlaybackTick,
                 Corpses.Building ? player => Entities?.PoseOfTheDead(player, frame) : null,
                 Corpses.Building ? SceneRagdoll.FadeTimeOf(Entities?.ClientConVars) : SceneRagdoll.DefaultFadeTime,
-                Corpses.Building ? player => Entities?.StartOfTheDead(player, frame) ?? default : null);
+                Corpses.Building ? player => Entities?.StartOfTheDead(player, frame) ?? default : null,
+                Corpses.Building ? HalloweenOf : null);
         }
 
         // The place of a brush hung from a model's attachment, which what follows traces against (B942).
@@ -988,6 +989,7 @@ public sealed partial class DemoHost : IDisposable
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
         Entities?.PerformThinkFunctions(
             frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames, this);
+        Corpses.Think(FrameTime, PlaybackTick, player => Entities?.StartOfTheDead(player, frame).Stood);
         foreach (NearMiss miss in Entities?.NearMisses ?? [])
         {
             Entities!.TempEntities?.NearMiss(this, miss);
@@ -2312,6 +2314,20 @@ public sealed partial class DemoHost : IDisposable
         _asked.Begin(table, _playerSlot);
 
         return Received(_asked, entity, state);
+    }
+
+    /// <summary>What a dead player is at Halloween, as his corpse is made (<see cref="SceneRagdoll.Zombie"/>, <see cref="SceneRagdoll.Bombinomicon"/>, B1305).</summary>
+    private (bool Zombie, bool Bombinomicon) HalloweenOf(int? index)
+    {
+        if (Entities is not { } list || list.Get(index ?? ClientEntity.NoParent) is not { IsPlayer: true } player)
+        {
+            return default;
+        }
+
+        bool sees = (RenderVision.Vision & VisionModels.HalloweenFlag) != 0;
+        return (
+            sees && ReceivedOf(player) is { } received && received.RendersAsZombie(sees),
+            (int)MathF.Round(list.PlayerHook(player, "bombinomicon_effect_on_death", 0f), MidpointRounding.ToEven) != 0);
     }
 
     /// <summary>

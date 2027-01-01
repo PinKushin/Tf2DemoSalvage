@@ -233,6 +233,7 @@ public sealed class ClientEntityPackets(
                 entity.Building = SceneBuilding.IsBuilding(state.ClassName) ? new ClientBuilding() : null;
                 entity.Dispenser = ClientDispenser.Is(state.ClassName) ? new ClientDispenser() : null;
                 entity.Boss = ClientBoss.For(state.ClassName, clock.CurTime);
+                entity.Soul = string.Equals(state.ClassName, ClientSoul.ClassName, StringComparison.Ordinal) ? new ClientSoul() : null;
                 if (string.Equals(state.ClassName, "CBonusPack", StringComparison.Ordinal))
                 {
                     // Its constructor's `SetCycle( RandomFloat() )` (`entity_bonuspack.cpp:45`). The engine's stream is in no
@@ -579,6 +580,7 @@ public sealed class ClientEntityPackets(
         entity.Dispenser?.Receive(state, table, sent.HealingTargets);
         entity.Sentry?.Receive(state);
         entity.Boss?.Receive(state);
+        entity.Soul?.Receive(state);
         entity.Robot?.Receive(state);
         entity.Dropped?.Receive(state);
         entity.RobotLogic?.Receive(state);
@@ -890,9 +892,12 @@ public sealed class ClientEntityPackets(
         entity.ShowPlayerSent();
     }
 
-    /// <summary>The local player's own attribute list, which his items' hooks read after their own (B862); null for anyone else.</summary>
-    private void ReceiveOwnAttributes(ClientEntity entity, EntityState state) =>
-        entity.OwnAttributes = entity.Index == list.LocalPlayer ? state.EconAttributes(EconAttributeList.Local) : null;
+    /// <summary>
+    /// A player's own attribute list, which his items' hooks read after their own (B862), whoever he is: a hook asks it of any owner
+    /// (`CAttributeContainerPlayer::ApplyAttributeFloat`, `attribute_manager.cpp:751-768`, B1305).
+    /// </summary>
+    private static void ReceiveOwnAttributes(ClientEntity entity, EntityState state) =>
+        entity.OwnAttributes = state.EconAttributes(EconAttributeList.Local);
 
     /// <summary>`C_TFPlayer::ValidateModelIndex`'s model (`c_tf_player.cpp:8988-9022`); null when the install names none.</summary>
     /// <remarks>

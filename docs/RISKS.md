@@ -48482,8 +48482,8 @@ black in a cloud of red. The first pictures had no red, for a model of one bone 
 (`GibEntityIndex_OfTheLastCorpseThereIsRoomFor_IsNobodyElses`).
 
 *Interpolated*: the sparks and glows come once a tick, where TF2 makes them in every frame it draws, so at 300 pictures a second TF2 has some four
-times as many; at the 66 of a film they are alike. The sound stays where he died. *Not here*: `HasBombinomiconEffectOnDeath`, whose dead blow up in
-the middle of it, and a zombie, whom nothing blows to pieces (`:1226-1229`): both B1305. *Not checked*: whether the two damage numbers, 46 and 47, were
+times as many; at the 66 of a film they are alike. The sound stays where he died. A wearer of the Bombinomicon, whose dead blow up in
+the middle of it, and a zombie, whom nothing blows to pieces: B1305. *Not checked*: whether the two damage numbers, 46 and 47, were
 others in the builds of 2011 that first had such weapons.
 
 **Tests**: `ClientDissolvesConformanceTests`, `PhysicsMotionConformanceTests`, `StepOver_ACorpseThatIsHidden_KeepsItsAshAloneOrStopsItsFlames`,
@@ -48582,7 +48582,7 @@ weapon hands on the attachments of the model in his hands (`econ_entity.cpp:1967
 Sniper's is off too. *Looked at*: the Classic's beam stands in the same place with the rifle shown and hidden. *Not beside TF2* with it hidden, but for the film
 that found it.
 
-## B1271 — a particle that is to fade with how much of it is seen is drawn full (2026-12-30) — OPEN, gated parts merge (D278)
+## B1271 — a particle that is to fade with how much of it is seen is drawn full (2026-12-30) — FIXED as B1382, where what is left of it stands
 
 *Found* beside TF2 in the film for B1310: a Manmelter's comet is not there on its first frame, dim on its second and full by its fourth, where ours is full at once.
 *Read*: `manmelter_projectile_trail`'s renderer names a "Visibility Proxy Input Control Point Number" with a radius of 8; the engine asks
@@ -48621,6 +48621,14 @@ does not carry.
 *Seen* beside TF2 on a round of `arena_lumberyard`: three who die at once at the other end of the map are blue in TF2's feed, and here one is blue and two are white; arena's panel had no class for them either. *Read*: `g_PR->GetTeam` (c_playerresource.cpp:172) is the player resource's, which every client is sent whole, where a player's entity comes only once he is near. `HudGameEvent.Team` read the entity, and said so as an interpolation. A SourceTV recording has every player and was right.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
+
+## B1395 — at Halloween no soul flies from the dead to who killed him (2027-01-01) — FIXED (branch `fix/b1305-halloween-dead`)
+
+*Seen* beside TF2 in `b1305hlw.dem`, recorded on `koth_lakeside_event`: a white light with a violet trail leaves each dead man, circles wide and ends in the recorder's chest, 1 to 3 seconds later. It is `C_HalloweenSoulPack`, an entity without a model, of which no version drew anything. *Read* (tf_halloween_souls_pickup.cpp:90-113, :172-217): three effects as it is made, and its client flies it each frame along a spline to where the target stands now, by `Bias`. **Fixed** in `ClientSoul`. *Looked at*: twelve moments of four flights, the same curve at the same time; ours ends a little thinner. The sound at its end is the server's. Tests: `ClientSoulConformanceTests`.
+
+## B1394 — one who dissolves in a death animation glows beside himself (2027-01-01) — FIXED (branch `fix/b1305-halloween-dead`)
+
+*Seen* beside TF2 in `b1305hlw.dem`, a Cow Mangler's kill: he rose black, and the glow stood below him in the pose he died in. One in four of those killed by plasma plays `dieviolent` (B1303, whose films had none), and `CorpseBodies.Boxes`, which poses him for the glow apart from the drawing, never gave him that animation. Since B1303, in beta.77 to beta.80. **Fixed**: `EntityModelSet.Occupy` there too. *Looked at*: the glow is on him. Test: `Geometry_ACorpseWhoseModelNothingHasRead_HasItsRagdollInTheAskingCall`, on TF2's own Soldier. TF2's own draw gave that man no animation, so the two films differ in his pose.
 
 ## B1393 — at the very start of one demo the "Healer" line shows where TF2 has neither it nor the beam (2027-01-01) — OPEN, gated parts merge (D278), low
 
@@ -49080,13 +49088,23 @@ watch's panels and of none of these, so no server has ever asked for one. Ours d
 973 demos (`stringtable-entries`) names the dispenser's two, a blank and the watch's four, and nothing else; it is each table as its recording began, and 16 of
 the oldest demos keep none there. A map that had one would show nothing in ours. It is not built, since there is nothing to see it on.
 
-## B1305 — Halloween's dead: a zombie blown to pieces, and the Bombinomicon's blast (2026-12-30) — OPEN
+## B1305 — Halloween's dead: a zombie blown to pieces, and the Bombinomicon's blast (2026-12-30) — FIXED 2027-01-01 (branch `fix/b1305-halloween-dead`)
 
-*Read*, while B1303 was built; nothing here does either, and no demo at hand has been looked through for them.
-- "Don't gib zombies, always just ragdoll": one who `BRenderAsZombie()` as he dies is left whole, whatever the server sent (`c_tf_player.cpp:1225-1232`).
-  `Disguise.RendersAsZombie` answers for a living player; a corpse would need it as it is made.
-- A wearer of the Bombinomicon (`bombinomicon_effect_on_death`) blows up in 1.2 seconds, where his corpse then is, with `bombinomicon_burningdebris`, its
-  Halloween twin and `Bombinomicon.Explode` (`:947-950`, `:1088-1101`, `:1427-1475`), dissolving or not.
+*Read*, while B1303 was built; nothing here did either, and no version had them.
+- **A zombie** ("Don't gib zombies, always just ragdoll"): one who `BRenderAsZombie()` as he dies is left whole, whatever the server sent
+  (`c_tf_player.cpp:1224-1230`), in a zombie's skin (`:723-726`). `SceneRagdoll.AtHalloween`, asked as the corpse is made.
+- **A wearer of the Bombinomicon** (`bombinomicon_effect_on_death`) blows up in 1.2 seconds, where his corpse then is, with `bombinomicon_burningdebris`
+  or its Halloween twin and `Bombinomicon.Explode` (`:947-950`, `:1088-1101`, `:1402-1492`). One that dissolves does so a frame later, one to be ash at 1.2
+  seconds and not at 0.5, one blown to pieces at once; the pieces of a charged shot's victim do not dissolve, and there is a second blast at 0.3, at the
+  map's origin, for the entity of one in pieces is never put anywhere. So is the sound of his first. The pieces
+  are thrown with twice the force and six times the lift, from where the player is and not where his corpse is. `CorpseFeed.Think` times it and gives the
+  pieces a place of their own among the dead (`SceneRagdoll.BlownFrom`), which the limit on bodies, the drawing and the decals take for one blown to
+  pieces at once; the death camera, the throw, the blast and its sound ask whom they were. One whose watcher set `cl_ragdoll_fade_time` under 3.6 may be
+  gone before his time in TF2, and blows up here all the same.
+
+**A wrong turn**: the first film showed no blast, for only the recorder kept his own attribute list among the client's players (B862), and every hook on another answered as if he had none. They all keep it now, as `CAttributeContainerPlayer::ApplyAttributeFloat` reads it (attribute_manager.cpp:751-768), which also gives others' gestures and weapon effects what a server set on the player himself. *And another*: an attribute set by a script is taken from him as he dies, so TF2 had no blast either; only the worn item has one. `tf_forced_holiday` is not in a demo recorded on one's own server: a zombie needs a Halloween map. *Looked at* in `b1305hlw.dem`: the zombie is left whole as TF2's; and in `b1305bom.dem`, with the item on: a man shot, one blown up, one killed by plasma and one by a charged shot, each blast in the same picture, as large and as violet as TF2's. TF2's film showed the second blast of the last to be elsewhere, which the source bears out; *interpolated* for the sound, which was not heard.
+
+*Interpolated*: TF2 asks for the attribute at every think, ours once, so one whose player leaves the server in that second still blows up here. *Left*: the second blast of a feigned death by a charged shot, which alone throws pieces again, throws them with the force doubled once and not twice. Tests: `HalloweenDeadConformanceTests`, `Apply_AnEconEntity_KeepsItsItemWhoeverOwnsIt`, `StepOver_AWearerOfTheBombinomicon_BlastsWhereHeLay`, and the two recordings themselves, `CorpusHalloweenDeadTests`, which the gate skips as it does every local demo; the same was read from both with the probe `corpses <demo> 20`.
 
 ## B1307 — one who calls for a medic has no bubble over him and no line in the chat (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
 
@@ -53389,7 +53407,7 @@ nor is his cycle or a view model's put back by prediction, whose field is privat
 *Read*, left of B1093 and B1094; seen in no picture. `GetRagdollInitBoneArrays` interpolates the player anew at each of its two times, and his pose parameters with him (`c_baseanimating.cpp:890`, `:4763-4782`), so a man who dies turning his aim throws his arms; the recorder's also by his cycle, set 0.05 seconds back
 (`c_baseplayer.cpp:2666-2686`). Ours gives every limb his place's motion and poses him as his last frame left him, where TF2's pose parameters are some two ticks older. *How much is not measured.* His gestures are not among them: `SetNumAnimOverlays` makes his layers without a history (`c_baseanimatingoverlay.cpp:156-166`, against `:107`).
 And a corpse is put at `PhysGetSyncCreateTime()` (`physics.cpp:1038-1052`, `c_baseanimating.cpp:4784-4793`), up to a frame back along its player's way, so as to reach his place at `curtime`: ours starts there and is up to a frame ahead, some units and no more.
-Two more of its places: the death animation of a player out of the client's sight stands where he was last drawn (`c_tf_player.cpp:844`) and ours where the server says; and pieces made late, of a body that dissolves or bursts by the Bombinomicon, start where the player is drawn (`:1106`, `bCurrentPosition`, `:1432-1490`), which ours does not have.
+Two more of its places: the death animation of a player out of the client's sight stands where he was last drawn (`c_tf_player.cpp:844`) and ours where the server says; and pieces made late, of a body that bursts by the Bombinomicon, start where the player is drawn (`:1106`, `bCurrentPosition`, `:1432-1490`), which B1305 built.
 
 ## B1094 — a corpse started where the server had moved its player back to, not where he was seen (2026-12-27) — FIXED 2026-12-29 (branch `fix/b1094-corpse-place`)
 

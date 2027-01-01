@@ -233,6 +233,9 @@ public sealed class CorpseBodies
         List<SceneProp> posed = [prop, .. worn.Where(item => poser.HoldForTrace(item.ModelPath, Geometry))];
         poser.BeginTracePoses();
 
+        // His death animation and how far it is, as the drawn one is given them (B1394).
+        poser.Occupy(posed);
+
         if (poser.PoseForTrace(posed, Geometry, frame.CurTime))
         {
             Vector3 origin = new(prop.Pose.X, prop.Pose.Y, prop.Pose.Z);

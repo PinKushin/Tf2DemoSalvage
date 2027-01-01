@@ -3,6 +3,9 @@
 ## Changes in 0.1.0-beta.81
 
 - **In a demo you recorded on your own server, rockets and other shots are where TF2 has them (B861).** TF2 smooths such a demo's shots over one tick instead of a tenth of a second, so ours flew behind. Practice and jump maps recorded alone are such demos; one recorded on someone else's server is not. Compared with TF2.
+- **At Halloween a soul flies from the dead to who killed them (B1395),** a white light with a violet trail, on every Halloween map. Every version left it out. Compared with TF2.
+- **A zombie is not blown to pieces, and the Bombinomicon blows its wearer up (B1305),** a little over a second after they fall, as in TF2. Every version left both out. Compared with TF2.
+- **The glow of a plasma kill is on the body (B1394).** For one in four it stood beside it, since beta.77. Compared with TF2.
 - **An Engineer with a Pip-Boy has his green building menus (B1388),** and a Spy with a Diamondback of his own the count of his stored crits. Some numbers in the attributes of an item someone owns were read as billions, since September. The menus were compared with TF2; the rest follows its source.
 - **The weapon in your hands is lit where it is (B1389).** It was lit by the light at the eye, so at the edge of a shadow it could stay pale where TF2's is dark. Compared with TF2.
 - **An explosion inside a prop throws no embers out of it (B1390).** They stay where they were made, as in TF2. Compared with TF2. The same mend halves the moments in which the one who recorded was taken to stand still while he ran beside a prop.

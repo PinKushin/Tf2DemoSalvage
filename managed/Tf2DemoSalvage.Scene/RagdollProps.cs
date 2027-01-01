@@ -464,7 +464,7 @@ public static class RagdollProps
 
         int current = at;
 
-        while (Before(corpses, current, player) is { } earlier && corpses[earlier].FeignDeath)
+        while (Holding(corpses, current, player) is { } earlier)
         {
             SceneRagdoll feigned = corpses[earlier];
 
@@ -593,6 +593,13 @@ public static class RagdollProps
 
     /// <summary>Whether a corpse's death calls <c>CreatePlayerGibs</c>: a gibbing, or a decapitation's head.</summary>
     internal static bool Throws(SceneRagdoll corpse) => corpse.Gib || IsDecapitation(corpse);
+
+    /// <summary>
+    /// The corpse before this one whose pieces its player's handles can still be on: a feign death's, after which he did not come back, or the one this is
+    /// the blowing up of (B1305); null for none.
+    /// </summary>
+    internal static int? Holding(IReadOnlyList<SceneRagdoll> corpses, int at, int player) =>
+        corpses[at].BlownFrom ?? (Before(corpses, at, player) is { } earlier && corpses[earlier].FeignDeath ? earlier : null);
 
     /// <summary>The same player's corpse made last before this one, or null.</summary>
     internal static int? Before(IReadOnlyList<SceneRagdoll> corpses, int at, int player)

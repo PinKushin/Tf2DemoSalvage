@@ -208,13 +208,22 @@ public static class PlayerGibs
         (float fx, float fy, float fz) = corpse.Force ?? (0f, 0f, 0f);
         (float vx, float vy, float vz) = corpse.Velocity ?? (0f, 0f, 0f);
 
-        if (!corpse.Gib && RagdollDeath.SequenceFor(corpse) is not null)
+        // One that blew up was a whole one first, unless it was the pieces of a charged shot's victim (B1305).
+        bool whole = !corpse.Gib || (corpse.BlownFrom is not null && (corpse.Zombie || !SceneRagdoll.Gibbed(corpse.DamageCustom, sent: false)));
+
+        if (whole && RagdollDeath.SequenceFor(corpse with { Gib = false, BlownFrom = null }) is not null)
         {
             (fx, fy, fz) = (0f, 0f, 0f);
         }
-        else if (!corpse.Gib && corpse.DamageCustom == DamageCustoms.Kart)
+        else if (whole && corpse.DamageCustom == DamageCustoms.Kart)
         {
             (fx, fy, fz) = (fx * 100f, fy * 100f, fz * 100f);
+        }
+
+        // `m_vecForce *= 2.0f; m_vecForce.z *= 3.0f;` (`CreateTFGibs`, `:1094-1095`, B1305).
+        if (corpse is { Gib: true, Bombinomicon: true })
+        {
+            (fx, fy, fz) = (fx * 2f, fy * 2f, fz * 6f);
         }
 
         return (fx + vx, fy + vy, fz + vz);

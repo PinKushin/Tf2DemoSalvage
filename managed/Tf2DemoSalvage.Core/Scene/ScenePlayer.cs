@@ -363,6 +363,25 @@ public readonly record struct ScenePlayer(
     /// <summary>`GetSkinOverride()`: `m_iPlayerSkinOverride` (c_tf_player.cpp:3833), 1 for a zombie; null when unsent.</summary>
     public int? PlayerSkinOverride { get => D.PlayerSkinOverride; init => _detail = ScenePlayerDetail.Normal(D with { PlayerSkinOverride = value }); }
 
+    /// <summary>`C_TFPlayer::BRenderAsZombie` (c_tf_player.cpp:7751-7779).</summary>
+    /// <param name="viewerHalloweenVision">Whether the local player — the recorder — has Halloween vision.</param>
+    /// <returns>Whether the player draws in a zombie skin.</returns>
+    public bool RendersAsZombie(bool viewerHalloweenVision)
+    {
+        if (!viewerHalloweenVision)
+        {
+            return false;
+        }
+
+        if (Conditions.Has(PlayerConditions.Disguised))
+        {
+            // Teammates see the mask, and so does anyone looking at an enemy disguised as a spy (:7765-7771).
+            return IsEnemy && DisguiseClass != LoserState.Spy && DisguiseSkinOverride == 1;
+        }
+
+        return PlayerSkinOverride == 1;
+    }
+
     /// <summary>`IsUsingVRHeadset()`: `m_bUsingVRHeadset` (c_tf_player.cpp:3816), which the TF2VRH's draw reads.</summary>
     public bool UsingVRHeadset { get => D.UsingVRHeadset; init => _detail = ScenePlayerDetail.Normal(D with { UsingVRHeadset = value }); }
 

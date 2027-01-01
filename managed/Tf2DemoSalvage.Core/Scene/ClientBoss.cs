@@ -231,16 +231,7 @@ public sealed class ClientBoss
     private void Look(ClientEntity boss, float frameTime)
     {
         (Vector3 forward, Vector3 right, Vector3 up) = Vectors(_angles);
-        (float x, float y, float z) = boss.AbsOrigin;
-        Vector3 center = new(x, y, z);
-
-        // `WorldSpaceCenter()` of a NextBot, whose box is `SOLID_BBOX` and so never turned.
-        if (boss.Collision is { } box)
-        {
-            center += new Vector3(box.Mins.X + box.Maxs.X, box.Mins.Y + box.Maxs.Y, box.Mins.Z + box.Maxs.Z) * 0.5f;
-        }
-
-        Vector3 toTarget = Unit(_lookAt - center);
+        Vector3 toTarget = Unit(_lookAt - boss.Center);
         Vector3 ahead = Unit(forward + (toTarget * 3f * frameTime));
 
         // `VectorAngles( forward )` (`mathlib_base.cpp:1000-1028`), whose turns of 360 say the same.
