@@ -2111,7 +2111,8 @@ public sealed class ParticleEffects
                         material.SecondSequenceZoom is { } zoom
                             ? ((float)renderer.Number("second sequence animation rate", 0d), zoom)
                             : null,
-                        sorted);
+                        sorted,
+                        (float)renderer.Number("Visibility Camera Depth Bias", 0d));
                     break;
 
                 // `C_OP_RenderSpriteTrail`, read out of `client.dll` — see `ParticleSpriteTrails`. Its defaults are

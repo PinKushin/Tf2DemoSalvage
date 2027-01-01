@@ -243,6 +243,7 @@ public sealed class ClientEntityPackets(
                 }
 
                 entity.Robot = ClientRobot.For(state.ClassName);
+                entity.Dropped = ClientDroppedWeapon.For(state.ClassName);
                 entity.RobotLogic = ClientRobotLogic.For(state.ClassName);
                 entity.PasstimeLogic = ClientPasstimeLogic.For(state.ClassName);
                 entity.IsFlagReturnIcon = string.Equals(state.ClassName, "CCaptureFlagReturnIcon", StringComparison.Ordinal);
@@ -573,6 +574,7 @@ public sealed class ClientEntityPackets(
         entity.Sentry?.Receive(state);
         entity.Boss?.Receive(state);
         entity.Robot?.Receive(state);
+        entity.Dropped?.Receive(state);
         entity.RobotLogic?.Receive(state);
         entity.PasstimeLogic?.Receive(state, table);
         entity.BallCarrier = state.ClassName == "CPasstimeBall" ? state.Integer("DT_PasstimeBall.m_hCarrier") : null;

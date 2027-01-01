@@ -95,6 +95,36 @@ public static class EconParticleItems
         {
             SceneProp prop = props[each];
 
+            if (prop.ClassName == ClientDroppedWeapon.ClassName)
+            {
+                if (Dropped(prop, schema, hooks) is { Count: > 0 } lying)
+                {
+                    // `PATTACH_ABSORIGIN_FOLLOW` and each named control point (:378-388), which is what an item with an owner in the world gets.
+                    into.Add(new EconParticleItem(
+                        prop.EntityIndex,
+                        Wearable: true,
+                        prop.Received,
+                        Dormant: dormant(prop.EntityIndex),
+                        EconParticleState.Visible,
+                        lying,
+                        new EconParticleHolder(
+                            HasLocalPlayer: HasLocalPlayer,
+                            HasOwner: true,
+                            IsWeapon: false,
+                            ExtraWearable: false,
+                            ExtraWearableViewModel: false,
+                            OwnerDrawnAsWorldModel: true,
+                            InLocalViewModel: false,
+                            HasViewModelOwner: false,
+                            ParticleSuffix: schema.ParticleSuffix(prop.ItemDefinitionIndex ?? 0)))
+                    {
+                        Model = prop.ModelPath,
+                    });
+                }
+
+                continue;
+            }
+
             if (prop.ItemDefinitionIndex is not { } definition || prop.OwnedBy is not { } owner)
             {
                 continue;
@@ -252,6 +282,22 @@ public static class EconParticleItems
             });
         }
     }
+
+    /// <summary>
+    /// `CTFDroppedWeapon::SetupParticleEffect` (`tf_dropped_weapon.cpp:332-390`, B1379): its item's `attach particle effect` alone, none of the
+    /// definition's own, and for an item with an id only (`:154`). No quality sparkle, as for any item in a demo (<see cref="EconParticleSystems.Of"/>).
+    /// </summary>
+    private static IReadOnlyList<EconParticle> Dropped(SceneProp weapon, ItemSchema schema, AttributeHooks hooks) =>
+        weapon is { Econ: { HasValidItemId: true } wire, ItemDefinitionIndex: { } definition }
+            ? EconParticleSystems.Of(
+                schema,
+                definitionIndex: null,
+                weapon.TeamNumber ?? 0,
+                staticEffect: 0,
+                AttributeHooks.RoundFloatToInt(hooks.OnOwnedItem(
+                    null, new SceneItem(weapon.EntityIndex, weapon.ClassName, definition, wire, IsWeapon: false), "set_attached_particle", 0f)),
+                throwableTrailOnly: false)
+            : [];
 
     /// <summary>
     /// What an item's definition, attributes and owner decide that no frame changes, kept per item entity in

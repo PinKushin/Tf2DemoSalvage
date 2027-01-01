@@ -1,5 +1,11 @@
 # Tf2DemoSalvage 0.1.0-beta.80
 
+## Changes in 0.1.0-beta.81
+
+- **A weapon no longer takes on what its owner wears (B1380).** The attributes of a shield or a hat counted for the weapon in hand too, in how fast others reload and fire, and in the glow of a kill streak. Follows TF2's source; not compared.
+- **The mist, glow and sparks of unusual weapons and taunts lie over them, not inside (B1381).** TF2 draws them a little nearer to the camera; every version drew them where they are, so the weapon hid most of them. Compared with TF2.
+- **A weapon on the ground keeps its unusual effect, and a dropped medigun puffs as it loses its charge (B1379).** Every version left both out. The effect was compared with TF2; the puff follows its source.
+
 ## Changes in 0.1.0-beta.80
 
 - **A Sniper's view zooms in as he scopes (D310),** seen from his eyes. The viewer's own default of 90 degrees held through the scope, as any number in `demo_fov_override` does in TF2; the default now lets the zoom show and is 90 otherwise. Put `demo_fov_override 90` in a config to have it as before, or 0 for TF2's default, the player's own view throughout.

@@ -48620,14 +48620,33 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1382 — an effect's brightness and size do not follow how much of its light is in sight (2027-01-01) — OPEN, gated parts merge (D278), low
+
+*Read in disassembly*, `SetupParticleVisibility` in `builtin_particle_render_ops.obj`: where a renderer's `Visibility Proxy Input Control Point Number` is 0 or more, the pixels in sight of a proxy of `Visibility Proxy Radius` at that control point (`IParticleSystemQuery::GetPixelVisibility`) scale the whole collection's alpha and radius, between the `Visibility input` bounds and the two `Scale` pairs. No renderer here asks it. *Measured* (the `particle-functions` probe): 108 systems ask it of point 0 and 5 of point 1, the Cow Mangler's charged hit, the Manmelter's shot, the Pomson's flare, a high five's ring, the isotope unusual's muzzle and the eyes of Mann vs. Machine's upgraded robots among them. Without it such a light stays whole behind a corner that hides its middle.
+
+## B1381 — mist and glow on a weapon are hidden inside it (2027-01-01) — FIXED (branch `fix/b1379-gestures`)
+
+*Seen* beside TF2 as B1379's unusual flamethrower on the ground was compared (`tf2-2026-pub-pov-clean.dem` tick 16,250): blue mist lies over the whole end of TF2's, and ours had a faint glow at the tip. Every version had it, on a weapon in the hand as well. *Read in disassembly*: each way `C_OP_RenderSprites` draws first moves the particle toward the eye by the renderer's `Visibility Camera Depth Bias` (`RenderSpriteCard`, `RenderNonSpriteCardCameraFacing`, `…Oriented`, `…ZRotating`; `InitializeContextData` copies it with a proxy or without). A sprite trail and a rope do not. Nothing here read it. *Measured*: 156 shipped systems ask for 5 units, 109 for 1 and 10 for 10, most on unusual weapons and taunts. **Fixed**: `ParticleSprites.Build`'s `cameraBias`. *Looked at* after: the mist is where TF2's is. Test: `Build_ACameraDepthBias_MovesTheCardTowardTheEye`.
+
+## B1380 — what a player wears gave its attributes to the weapon in his hands (2027-01-01) — FIXED (branch `fix/b1379-gestures`)
+
+*Read*: a hook on a weapon passes over a provider when both are `PROVIDER_WEAPON` (attribute_manager.cpp:467-473), and every econ entity is one, a hat too (econ_entity.cpp:240; `SetProviderType` is called nowhere else). *Measured*: `m_ProviderType` is 1 on all 3,123 `CTFWearable` and 1 on every weapon that `tf2-2026-pub-pov-clean.dem` sends, 0 on its players. `AttributeHooks` had it so (B69 f); `ClientEntityList.WeaponHook` walked what he wears since B1056, whose reading missed what the type is set to. So a shield's or a hat's attributes counted in a weapon's reload, its fire delay, its kill streak's glow and its sounds. **Fixed**: the walk is gone; a hook on the player himself, `PlayerHook`, has every item. Test: `Think_AnAttributeOfAnotherItemOfHis_CountsOnHimAndNotOnTheWeapon`, whose last version asserted the opposite. Not compared with TF2.
+
 ## B1379 — small parts of a gesture, a dropped weapon and a blueprint that are not built (2026-12-31) — OPEN, gated parts merge (D278), low
 
-*Read* by the review of B1370 to B1378; none has been seen missing:
+*Read* by the review of B1370 to B1378; none has been seen missing. **Done 2027-01-01** (branch `fix/b1379-gestures`), the unusual effect alone compared with TF2 (B1381):
 
-- a gesture's own rate, the player's `mult_gesture_time` (tf_playeranimstate.cpp:1414-1422): 1 here;
-- what an attack's event sends the weapon besides the minigun's, `ACT_VM_PRIMARYATTACK` of a zoomed rifle and `ACT_VM_SECONDARYATTACK` (tf_playeranimstate.cpp:1026, :1067, :1250-1258);
-- an event for a player who has left, by his handle's serial, which ours plays on who has his slot (c_tf_player.cpp:461-464);
-- a dropped weapon's unusual or quality effect (tf_dropped_weapon.cpp:254, :332-399), its StatTrak module (:155-205), and `drain_effect` with `Medigun.DrainCharge` of a dropped medigun (:264-272);
+- a gesture's own rate, the player's `mult_gesture_time` (tf_playeranimstate.cpp:1414-1422), which no item of today's schema has: `ClientEntityList.PlayerHook`;
+- an event for a player who has left, by his handle's serial, which played on who has his slot (c_tf_player.cpp:461-464);
+- a dropped weapon's unusual effect (tf_dropped_weapon.cpp:332-399): `EconParticleItems.Dropped`; and `drain_effect` with `Medigun.DrainCharge` of a dropped medigun (:264-280): `ClientDroppedWeapon`.
+
+**Nothing to build**, *read* and *measured*:
+
+- `ACT_VM_PRIMARYATTACK` and `ACT_VM_SECONDARYATTACK` sent to another's weapon (tf_playeranimstate.cpp:1026, :1067, :1250-1258) end at `SelectWeightedSequence` of its world model (basecombatweapon_shared.cpp:2393-2399). Of the 729 weapon models in `tf2_misc`, 16 name either, all of them old `v_` models of a player's own view;
+- a dropped weapon's StatTrak module (:155-205), and a held one's: its model is a string attribute, and a demo's list of an item with an id "only copies the default type and floats" (econ_item_view.cpp:633-637), so `GetStattrak` finds none. Nor has a demo a quality effect (`EconParticleSystems.Of`).
+
+**Open:**
+
 - a blueprint may stand where any other solid thing is, a map's `prop_dynamic` or the tank, and not where a passable door is; and a crouched player other than the recorder stops it at his standing height.
 
 ## B1378 — a reload's body is played at one speed whatever the weapon (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
@@ -49617,9 +49636,7 @@ world did, in any version. Found in B1042's review, since the taunt camera calls
 HUD's `TfKillStreakEyes` (`KillStreakEyes.ColorsOf`, `ItemSchema.EyeGlow`). The effects go through `EffectDispatchFeed.Create` like the Eyelander's eye, and `BurstEffects.AddOwned` gives a held one its player's color each frame.
 
 **What still differs**: the first-person test is where the view is now, not where it was at the last update, as every effect of a player's is here. A Soldier's or Demoman's secondary wearable is not asked by itself (`:10457-10473`): its equipped slot comes from the watcher's own inventory
-(`GetEquippedPositionForClass`, `shared/econ/econ_item_view.h:321`, *read*: no slot without the item's inventory data, which no demo carries). Its kit counts all the same, by another way (*read*): what he wears provides to him
-(`CEconEntity::ReapplyProvision`, `econ_entity.cpp:285-308`), and the hook on a weapon walks its item, its owner's list and his providers, leaving out only his other weapons (`attribute_manager.cpp:456-491`). `ClientEntityList.WeaponHook`, which every
-client class here asks, walked the first two alone; it walks all three now. An eye his model has no attachment for has no effect: `LookupAttachment` answers 0 for a name it has not, and 0 is the client's `INVALID_PARTICLE_ATTACHMENT` (`particle_property.h:24-28`; -1 is the server's). A seek replays an eye's last seconds in one color. Which player's think turns the bool first is by our list, not the engine's (*inferred* to be alike).
+(`GetEquippedPositionForClass`, `shared/econ/econ_item_view.h:321`, *read*: no slot without the item's inventory data, which no demo carries). Nor does its kit count by way of the weapon's own hook, as this entry said until B1380. An eye his model has no attachment for has no effect: `LookupAttachment` answers 0 for a name it has not, and 0 is the client's `INVALID_PARTICLE_ATTACHMENT` (`particle_property.h:24-28`; -1 is the server's). A seek replays an eye's last seconds in one color. Which player's think turns the bool first is by our list, not the engine's (*inferred* to be alike).
 The robots' eyes are B1102.
 
 **Checked** (2026-12-28): a listen server's recording made for it, a BLU Medic and then an Engineer with `killstreak effect` 2002 and `killstreak idleeffect` 1 at 4, 5 and 10 kills, filmed in TF2 and here from the recorder's eyes. *Measured* on the

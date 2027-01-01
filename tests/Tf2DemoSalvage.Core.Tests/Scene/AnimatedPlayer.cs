@@ -28,7 +28,9 @@ internal sealed class AnimatedPlayer
     /// <param name="recorder">Whether he is the local player.</param>
     /// <param name="ground">The ground's normal under a kart; null for none met.</param>
     /// <param name="attribute">An item definition's attribute, by name; null for no items.</param>
-    public AnimatedPlayer(ModelFacts facts, bool recorder = false, Vector3? ground = null, Func<int, string, int?>? attribute = null)
+    /// <param name="install">What answers his attribute hooks; null for none.</param>
+    public AnimatedPlayer(
+        ModelFacts facts, bool recorder = false, Vector3? ground = null, Func<int, string, int?>? attribute = null, IModelFacts? install = null)
     {
         List = new ClientEntityList(_ => true, _ => facts)
         {
@@ -37,6 +39,7 @@ internal sealed class AnimatedPlayer
             ClassModel = static _ => "class.mdl",
             KartGround = (_, _) => _ => ground,
             ItemDefinitionAttribute = attribute,
+            Install = () => install,
         };
         _packets = new ClientEntityPackets(List, _ => false, animating: _ => true, player: _ => true);
         Receive(

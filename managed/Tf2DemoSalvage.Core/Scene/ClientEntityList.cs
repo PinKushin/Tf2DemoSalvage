@@ -91,8 +91,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="tick">The client tick it fires on, which keys a gesture's variant roll (D233).</param>
     internal void PlayerAnimEvent(DecodedTempEntity effect, EntityStateTable table, float curTime, bool alwaysLoser, long tick = 0)
     {
-        (int index, int which, int data) = PlayerGestureFeed.Fields(effect);
+        (int index, int which, int data, int? serial) = PlayerGestureFeed.Fields(effect);
+
+        // A handle names one player, not whoever has his slot now (`m_hPlayer.Get()`, `c_tf_player.cpp:461`).
         if (Get(index) is not { IsPlayer: true, IsDormant: false } target ||
+            (serial is { } named && table.TryGet(index, out EntityState? now) && now.SerialNumber != named) ||
             which is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
         {
             return;
@@ -766,6 +769,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Dispenser?.DataChanged(this, entity);
             entity.Boss?.DataChanged(this, entity, created);
             entity.Robot?.DataChanged(this, entity);
+            entity.Dropped?.DataChanged(this, entity);
             entity.RobotLogic?.DataChanged(this, curtime);
             entity.Sentry?.DataChanged(this, entity, curtime);
 
@@ -983,8 +987,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>
-    /// `CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list, then what provides to him but his other weapons, his
-    /// worn items (`CAttributeManager::ApplyAttributeFloat`, `attribute_manager.cpp:456-491`; B1056); 0 without an install.
+    /// `CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install. No other item of his: "Don't allow
+    /// weapons to provide to other weapons" (`attribute_manager.cpp:467-473`) compares provider types, and every econ entity, a hat too, is
+    /// `PROVIDER_WEAPON` (`econ_entity.cpp:240`), which the server sends as `m_ProviderType` 1 (B1380).
     /// </summary>
     internal int WeaponAttribute(ClientEntity weapon, string attributeClass) =>
         (int)MathF.Round(WeaponHook(weapon, attributeClass, 0f), MidpointRounding.ToEven);
@@ -998,23 +1003,32 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         ClientEntity? owner = weapon.WeaponOwner is { } held ? Get(held) : null;
-        List<AttributeSource> sources =
-        [
-            new(weapon.Item?.DefinitionIndex, weapon.Item?.Wire, null),
-            new(null, null, owner?.OwnAttributes),
-        ];
+        return install.AttributeHook(
+            attributeClass, value, [new(weapon.Item?.DefinitionIndex, weapon.Item?.Wire, null), new(null, null, owner?.OwnAttributes)]);
+    }
 
-        // "Don't allow weapons to provide to other weapons being carried by the same person".
-        foreach (int provider in owner?.Providers ?? [])
+    /// <summary>`CALL_ATTRIB_HOOK_FLOAT` on a player: his own list, then every item that provides to him; the value handed in without an install.</summary>
+    internal float PlayerHook(ClientEntity player, string attributeClass, float value)
+    {
+        if (Install?.Invoke() is not { } install)
         {
-            if (Get(provider)?.Item is { IsWeapon: false } worn)
+            return value;
+        }
+
+        List<AttributeSource> sources = [new(null, null, player.OwnAttributes)];
+        foreach (int provider in player.Providers)
+        {
+            if (Get(provider)?.Item is { } item)
             {
-                sources.Add(new(worn.DefinitionIndex, worn.Wire, null));
+                sources.Add(new(item.DefinitionIndex, item.Wire, null));
             }
         }
 
         return install.AttributeHook(attributeClass, value, sources);
     }
+
+    /// <summary>`CTFPlayerAnimState::GetGesturePlaybackRate` (`tf_playeranimstate.cpp:1414-1422`), less Valve's own item-testing bots.</summary>
+    private float GesturePlaybackRate(ClientEntity player) => PlayerHook(player, "mult_gesture_time", 1f);
 
     /// <summary>`TF_IsHolidayActive( kHoliday_HalloweenOrFullMoon )`; false with no game rules or no install.</summary>
     internal bool HalloweenOrFullMoon() =>
@@ -2966,6 +2980,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         ClientFrameClock clock, float frameTime, long tick = 0, EntityStateTable? entities = null, bool alwaysLoser = false)
     {
         Func<ClientEntity, System.Numerics.Vector3?>? under = null;
+        Func<ClientEntity, float>? gestureRate = null;
         foreach (ClientEntity entity in _clientSideAnimationList)
         {
             if (!entity.AdvancesSequenceCycle)
@@ -2987,7 +3002,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                             TranslateActivity,
                             WeaponPoseParameters,
                             ground,
-                            ClientReads.ChargesPasstimeThrow(entity.Index, entities, clock.CurTime, entity.ThrowAnim.State != ThrowAnimState.None))
+                            ClientReads.ChargesPasstimeThrow(entity.Index, entities, clock.CurTime, entity.ThrowAnim.State != ThrowAnimState.None),
+                            gestureRate ??= GesturePlaybackRate)
                         : null;
                 (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);

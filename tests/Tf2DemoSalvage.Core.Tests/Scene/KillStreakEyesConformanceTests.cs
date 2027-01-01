@@ -189,12 +189,12 @@ public sealed class KillStreakEyesConformanceTests
     }
 
     /// <summary>
-    /// The hook on a weapon walks its item, then its owner's list and his providers, but no other weapon (`attribute_manager.cpp:456-491`), and what
-    /// he wears provides to him (`CEconEntity::ReapplyProvision`, `econ_entity.cpp:285-308`): so a worn item's kit lights his eyes.
+    /// The hook on a weapon walks its item, then its owner's list, and passes over his other items: every econ entity is `PROVIDER_WEAPON`, a hat too
+    /// (`attribute_manager.cpp:467-473`, `econ_entity.cpp:240`; `m_ProviderType` is 1 on every `CTFWearable` of a 2026 demo). On him all count.
     /// </summary>
-    [TestCase(Worn, true)]
-    [TestCase(OtherGun, false)]
-    public void Think_AnAttributeOfAnotherItemOfHis_CountsWhenItIsWorn(int provider, bool glows)
+    [TestCase(Worn)]
+    [TestCase(OtherGun)]
+    public void Think_AnAttributeOfAnotherItemOfHis_CountsOnHimAndNotOnTheWeapon(int provider)
     {
         Client client = new(effect: 0f, sheen: 0f);
 
@@ -202,7 +202,8 @@ public sealed class KillStreakEyesConformanceTests
         client.Carry(provider, isWeapon: provider == OtherGun);
         client.Frame(110, streak: 5);
 
-        client.Glowing.Count.ShouldBe(glows ? 2 : 0);
+        client.Glowing.ShouldBeEmpty();
+        client.List.PlayerHook(client.List.Get(Player).ShouldNotBeNull(), "killstreak_effect", 0f).ShouldBeGreaterThan(0f, "the control");
     }
 
     /// <summary>

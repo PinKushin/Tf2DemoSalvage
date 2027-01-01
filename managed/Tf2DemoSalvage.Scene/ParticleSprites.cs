@@ -55,6 +55,7 @@ public static class ParticleSprites
     /// <param name="facing">Which way the cards are turned (B984); null for sprite cards that face the view.</param>
     /// <param name="second">A `$dualsequence` card's second sequence: its `second sequence animation rate` and `$zoomanimateseq2` (B984); null for none.</param>
     /// <param name="sorted">The definition's "Sort particles" (<see cref="ParticleDrawOrder"/>); nothing sorts with no <paramref name="eye"/>.</param>
+    /// <param name="cameraBias">Its <c>Visibility Camera Depth Bias</c> (B1381): how far each card is moved toward the eye.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **Two triangles rather than a quad**, because the existing pass draws a triangle list. The
@@ -79,7 +80,8 @@ public static class ParticleSprites
         bool gammaTint = false,
         SpriteFacing? facing = null,
         (float Rate, float Zoom)? second = null,
-        bool sorted = true)
+        bool sorted = true,
+        float cameraBias = 0f)
     {
         SpriteFacing faces = facing ?? SpriteFacing.View;
 
@@ -92,6 +94,14 @@ public static class ParticleSprites
             float radius = particles.RadiusOf(index);
             Vector3 centre = particles.PositionOf(index);
             float fade = 1f;
+
+            // `m_flCameraBias`, *read in disassembly* out of `builtin_particle_render_ops.obj` (B1381): each of `C_OP_RenderSprites`' ways to draw moves the
+            // particle that far toward the eye first, whether or not the system has a visibility proxy (`InitializeContextData`). Its order is the unmoved one's.
+            if (eye is { } viewer && cameraBias is not 0f)
+            {
+                Vector3 toward = viewer - centre;
+                centre += toward * (cameraBias / MathF.Sqrt(toward.LengthSquared() + 1e-10f));
+            }
 
             // The vertex shader's size clamps and fades (`spritecard_vsxx.fxc:199-229`), done here with the corners.
             if (eye is { } from && size is { } sized)

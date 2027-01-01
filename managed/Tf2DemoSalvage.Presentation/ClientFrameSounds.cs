@@ -688,7 +688,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         bool fromAttachment,
         ClientSoundWorld at,
         ClientSoundPhase phase = ClientSoundPhase.Simulate,
-        (float Volume, int Pitch)? changed = null)
+        (float? Volume, int Pitch)? changed = null)
     {
         // `GetAbsOrigin()`. ponytail: a parented entity's is its root parent's, whose offset and turn are not applied; the
         // channel follows the entity wherever the drawn scene has it.
@@ -696,7 +696,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
                 host.PlaybackTick, entity.Index, Modified(host, entity, script, at), RootOf(entity).LocalOrigin, at.Scripts, emitted: true, phase) is { } sound)
         {
             sound = sound with { FromAttachment = fromAttachment };
-            Keep(changed is { } to ? sound with { Volume = to.Volume, Pitch = to.Pitch } : sound);
+            Keep(changed is { } to ? sound with { Volume = to.Volume ?? sound.Volume, Pitch = to.Pitch } : sound);
         }
     }
 

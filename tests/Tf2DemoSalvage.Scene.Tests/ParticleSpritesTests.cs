@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -75,6 +76,23 @@ public sealed class ParticleSpritesTests
 
         corners.Count.ShouldBe(ParticleSprites.CornersPerParticle);
         corners.ShouldAllBe(static corner => MathF.Abs(corner.Alpha - (51f / 255f)) < 1e-6f);
+    }
+
+    /// <summary>`m_flCameraBias` moves each card that far toward the eye (`RenderSpriteCard`, `builtin_particle_render_ops.obj`, B1381), whichever way it is turned.</summary>
+    [TestCase(0, 5f, 15f)]
+    [TestCase(1, 5f, 15f)]
+    [TestCase(0, 0f, 10f)]
+    public void Build_ACameraDepthBias_MovesTheCardTowardTheEye(int facing, float bias, float expected)
+    {
+        ParticleStore particles = new();
+        particles.Add(new Vector3(0f, 10f, 0f), lives: 1f);
+        List<DetailSpriteVertex> corners = [];
+
+        ParticleSprites.Build(
+            particles, Vector3.UnitX, Vector3.UnitZ, corners, [], 0f, false, false,
+            eye: new Vector3(0f, 110f, 0f), facing: SpriteFacing.View with { Type = facing }, cameraBias: bias);
+
+        corners.Average(static corner => corner.Y).ShouldBe(expected, 0.001f);
     }
 
     /// <remarks>`texCoord2` (`spritecard_vsxx.fxc:282-283`), what `$addbasetexture2` adds (B1023): the frame's second image, corner for corner.</remarks>
