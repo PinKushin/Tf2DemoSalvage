@@ -748,7 +748,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     {
         if (!string.Equals(label.Text, text, StringComparison.Ordinal))
         {
-            label.SetText(text, null);
+            label.SetText(text, null, clearUnlocalizedSymbol: true);
         }
     }
 

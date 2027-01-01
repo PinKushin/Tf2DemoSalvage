@@ -59,6 +59,25 @@ public sealed class VguiTextImageConformanceTests
     }
 
     /// <summary>
+    /// A plain text, "" among them, leaves `_unlocalizedTextSymbol` (TextImage.cpp:100-172), so a label blanked for want of data shows the next (B1385);
+    /// only `bClearUnlocalizedSymbol` and a token not found drop it.
+    /// </summary>
+    [TestCase("", false, "%data%")]
+    [TestCase("plain", false, "%data%")]
+    [TestCase("plain", true, null)]
+    [TestCase("#Missing", false, null)]
+    public void SetText_AfterAToken_KeepsItsFormatUnlessCleared(string then, bool clear, string? format)
+    {
+        VguiTextImage text = new(Font);
+        Dictionary<string, string> strings = new() { ["var"] = "%data%" };
+        text.SetText("#var", strings.GetValueOrDefault);
+
+        text.SetText(then, strings.GetValueOrDefault, clear);
+
+        (text.Text, text.UnlocalizedFormat).ShouldBe((then, format));
+    }
+
+    /// <summary>
     /// `SetFont` (TextImage.cpp:289-293) has the text measured again even for the handle it had: a scheme applied again after a new screen size gives
     /// the same handle, filled with a bigger font.
     /// </summary>

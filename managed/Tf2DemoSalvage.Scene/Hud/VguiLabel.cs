@@ -100,9 +100,10 @@ public class VguiLabel : VguiPanel
     /// <summary>`SetText`.</summary>
     /// <param name="text">The text, or a `#` token.</param>
     /// <param name="localize">The localisation lookup, or null.</param>
-    public void SetText(string? text, Func<string, string?>? localize)
+    /// <param name="clearUnlocalizedSymbol">`bClearUnlocalizedSymbol`, as of <see cref="VguiTextImage.SetText"/>.</param>
+    public void SetText(string? text, Func<string, string?>? localize, bool clearUnlocalizedSymbol = false)
     {
-        _textImage.SetText(text ?? string.Empty, localize);
+        _textImage.SetText(text ?? string.Empty, localize, clearUnlocalizedSymbol);
         _autoWideDirty = _autoWideToContents;
         _autoTallDirty = _autoTallToContents;
         InvalidateLayout();
