@@ -51,6 +51,21 @@ public sealed class TfHudArenaCapPointCountdownConformanceTests
             "Announcer.RoundBegins2Seconds", "Announcer.RoundBegins1Seconds", "Announcer.AM_CapEnabledRandom"]);
     }
 
+    /// <remarks>
+    /// `flTimeDiff` is of the time as stored, a whole second (:1816-1823, B1355): an unlock at 10.9 told at 5.5 has 4.5 left, so "5" is spent.
+    /// </remarks>
+    [Test]
+    public void Update_AnUnlockToldUnderFiveWholeSecondsBefore_BeginsWithFour()
+    {
+        List<string> played = [];
+        HudViewport viewport = new() { SoundEmitter = played.Add };
+        TfControlPointCountdown countdown = new(viewport, "CountdownLabel");
+
+        countdown.Update(new HudState(true, true, 0, 125, true, CurTime: 5.5f, RealTime: 5.5f, Team: 2, LocalIndex: 1, RoundState: 4), 10.9f);
+
+        played.ShouldBe(["Announcer.RoundBegins4Seconds"]);
+    }
+
     /// <remarks>A seek to three seconds left spends "5" and "4", as the ticks it skipped would have, and plays "3" then "2".</remarks>
     [Test]
     public void OnThink_ASeekIntoTheCount_PlaysOnlyTheLinesStillAhead()

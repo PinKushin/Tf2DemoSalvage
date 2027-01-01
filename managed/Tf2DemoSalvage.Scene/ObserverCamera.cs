@@ -296,8 +296,11 @@ public static class ObserverRagdolls
     /// </summary>
     /// <param name="host">The client, or null.</param>
     /// <param name="entity">The entity's index.</param>
-    /// <returns>Where it is drawn, `GetAbsOrigin()`, where it looks, `GetAbsAngles()`, and what it is, or null when no entity has that index.</returns>
-    public static (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale)? EntityOf(DemoHost? host, int entity)
+    /// <returns>
+    /// Where it is drawn, `GetAbsOrigin()`, where it looks, `GetAbsAngles()`, what it is, and how high its eyes are, `GetViewOffset()`; null when no
+    /// entity has that index.
+    /// </returns>
+    public static (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale, float EyeHeight)? EntityOf(DemoHost? host, int entity)
     {
         if (host?.Table is not { } table || !table.TryGet(entity, out EntityState? state) || host.Entities?.Get(entity) is not { } drawn)
         {
@@ -305,8 +308,26 @@ public static class ObserverRagdolls
         }
 
         (float x, float y, float z) = drawn.AbsOrigin;
-        return (new Vector3(x, y, z), drawn.AbsAngles, KindOf(state, drawn), state.ModelScale() ?? 1f);
+        return (new Vector3(x, y, z), drawn.AbsAngles, KindOf(state, drawn), state.ModelScale() ?? 1f, EyeHeight(state.ClassName, drawn.Sentry?.Sent.UpgradeLevel));
     }
+
+    /// <summary>
+    /// `m_vecViewOffset` of what is no player, which TF2's client sets itself and is not sent (B1361): a sentry's by its level,
+    /// `SENTRYGUN_EYE_OFFSET_LEVEL_1` to `_3` (`c_obj_sentrygun.cpp:97-116`, `tf_shareddefs.h:1351-1353`), a mini sentry's the same; the
+    /// Horsemann's and Merasmus' (`c_headless_hatman.cpp:55`, `c_merasmus.cpp:64`) and the two unused bosses' (`c_bot_npc.cpp:50`, `c_boss_alpha.cpp:43`).
+    /// </summary>
+    /// <param name="className">The networked class.</param>
+    /// <param name="sentryLevel">A sentry's `m_iUpgradeLevel`, or null.</param>
+    /// <returns>The height, 0 for what has none.</returns>
+    internal static float EyeHeight(string? className, int? sentryLevel) => (className, sentryLevel) switch
+    {
+        (_, 1) => 32f,
+        (_, 2) => 40f,
+        (_, 3) => 46f,
+        ("CHeadlessHatman" or "CMerasmus", _) => 100f,
+        ("CBotNPC" or "CBossAlpha", _) => 180f,
+        _ => 0f,
+    };
 
     private static ObserverSubjectKind KindOf(EntityState state, ClientEntity drawn)
     {
@@ -338,7 +359,7 @@ public static class ObserverRagdolls
 /// <param name="ModelScale"><c>GetModelScale()</c>.</param>
 /// <param name="EyeAngles"><c>EyeAngles()</c>: the recorder's <c>pl.v_angle</c> turned by his move parent (<c>IEyeSource.RecorderEyeAngles</c>, B936), anyone else's <c>m_angEyeAngles</c>.</param>
 /// <param name="ViewOffsetZ">
-/// <c>GetViewOffset().z</c>. **Zero for anyone but the recorder**: <c>m_vecViewOffset</c> is received only in
+/// <c>GetViewOffset().z</c>. **Zero for any player but the recorder** (a sentry or a boss has its client's own, B1361): <c>m_vecViewOffset</c> is received only in
 /// <c>DT_LocalPlayerExclusive</c> (<c>c_baseplayer.cpp:219-273</c>) and <c>C_BaseEntity::Clear</c> zeroes it, so another
 /// player's <c>EyePosition()</c> is his feet.
 /// </param>

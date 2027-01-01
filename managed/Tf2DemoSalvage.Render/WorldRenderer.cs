@@ -514,7 +514,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // x: 1 for a draw that does not use its own alpha, `bFullyOpaque`, whose alpha is the view's to use (B781).
             // y: what its shader writes there under a height fog (`AlphaUnderFog`): 0 the fog's factor, but its depth where the view asks for that,
             //    1 the fog's factor even so, 2 no fog's factor ever.
-            // z: 1 where the base's alpha is a distance and b9 holds its shape (`$distancealpha`, B1099). w unused.
+            // z: 1 where the base's alpha is a distance and b9 holds its shape (`$distancealpha`, B1099).
+            // w: 1 where the alpha painted on terrain is the surface's own and not a mix (`TakesPaintedAlpha`, B1356).
             float4 opaqueDraw;
         };
 
@@ -1592,6 +1593,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 albedo.a = 1.0f;
             }
 
+            // `alpha *= i.vertexColor.a` (lightmappedgeneric_ps2_3_x.h:429), which the vertex shader fills from `vColor` for
+            // `$vertexcolor` without a second texture (lightmappedgeneric_vs20.fxc:213-232, B1356). Of the output alone: a base alpha
+            // that is a mask, `$selfillum`'s or the reflection's, is `baseColor.a` as it was (:410, :518).
+            float painted = opaqueDraw.w > 0.5f && combine.x <= 0.5f ? input.a : 1.0f;
+
             // **The detail goes in before the lighting, as Valve's shader does it.** It modifies
             // the albedo - the surface's own colour - and the lightmap then multiplies the result.
             // Applied after the light instead, the pattern would sit on top of the shading rather
@@ -1629,7 +1635,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // reference is kept - which is why the subtraction is clipped rather than compared.
             if (bump.w > 0.0f)
             {
-                clip(albedo.a - bump.w);
+                clip((albedo.a * painted) - bump.w);
             }
 
             // **The category view draws Valve's dev grid, tinted by what the surface IS.**
@@ -2477,12 +2483,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // called white (modulate_dx9.cpp:226-237). DecalModulate asks no alpha.
             if (tintControl.w > 1.5f)
             {
-                lit = lerp(float3(0.5f, 0.5f, 0.5f), saturate(lit), saturate(albedo.a));
+                lit = lerp(float3(0.5f, 0.5f, 0.5f), saturate(lit), saturate(albedo.a * painted));
             }
 
             float4 result = float4(
                 ViewFog(lit, input.wpos, tintControl.z, tintControl.w),
-                DestinationAlpha(input.wpos, tintControl.z, alphaIsMask ? modulation.a : albedo.a));
+                DestinationAlpha(input.wpos, tintControl.z, (alphaIsMask ? modulation.a : albedo.a) * painted));
 
             // **A modulating material works in GAMMA values from sample to blend, on every path** (B641). Valve's
             // DecalModulate and Modulate read their texture and write the target with sRGB off
@@ -8102,6 +8108,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         ((float*)mapped.PData)[OpaqueDrawSlot] = UsesItsAlpha(materialIndex, alpha, writes: modulate is not null) ? 0f : 1f;
         ((float*)mapped.PData)[OpaqueDrawSlot + 1] = AlphaUnderFog(materialIndex, skin: contents[PhongSlot] > 0.5f);
         ((float*)mapped.PData)[OpaqueDrawSlot + 2] = _distanceAlphas.ContainsKey(materialIndex) ? 1f : 0f;
+        ((float*)mapped.PData)[OpaqueDrawSlot + 3] = TakesPaintedAlpha(materialIndex, category) ? 1f : 0f;
 
         context.Unmap(_material, 0);
         BindDistanceAlpha(context, materialIndex);
@@ -9201,6 +9208,18 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private bool UsesItsAlpha(int material, float alpha, bool writes) =>
         _modulate.ContainsKey(material) || IsTranslucent(material, alpha, writes);
 
+    /// <summary>Whether the alpha painted on terrain is the surface's own, <c>opaqueDraw.w</c> (B1356).</summary>
+    /// <remarks>
+    /// With a second texture or a second bump map it is the mix between the two (<c>VERTEXALPHATEXBLENDFACTOR</c>,
+    /// lightmappedgeneric_dx9_helper.cpp:540, lightmappedgeneric_vs20.fxc:219-223).
+    /// </remarks>
+    private bool TakesPaintedAlpha(int materialIndex, SurfaceCategory? category)
+    {
+        return category is SurfaceCategory.Terrain && _vertexAlphaMaterials.Contains(materialIndex) && !Has(_blendTextures) && !Has(_bumps2);
+
+        bool Has(List<ComPtr<ID3D11ShaderResourceView>> seconds) => materialIndex < seconds.Count && seconds[materialIndex].Handle is not null;
+    }
+
     /// <summary>What a material's shader writes to alpha under a height fog, <c>opaqueDraw.y</c> (B781).</summary>
     /// <param name="material">The material index.</param>
     /// <param name="skin">Whether the skin shader draws it, `$phong` on a bump map with both on.</param>
@@ -9474,6 +9493,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _modulate.Clear();
         _noCull.Clear();
         _decalPolyOffsetMaterials.Clear();
+        _decalMaterials.Clear();
+        _vertexAlphaMaterials.Clear();
         ReleaseWaters();
         ReleaseOverlayTextures();
 

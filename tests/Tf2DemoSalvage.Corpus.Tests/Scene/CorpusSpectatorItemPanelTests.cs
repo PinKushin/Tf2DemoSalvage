@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
@@ -56,6 +59,47 @@ public sealed class CorpusSpectatorItemPanelTests
 
         label.ShouldBe("slugmundo is carrying:");
         target.Items.ShouldNotBeNull().Select(item => item.DefinitionIndex).ShouldContain(definition, "an item the target carries");
+    }
+
+    /// <summary>
+    /// The walk the host's HUD carries for a seek starts where the GUI's does (B1358, D270): in `b1355kh1` one packet of tick 1666 opens the panel and
+    /// names Black Mesa, whom TF2 then shows carrying the grenade launcher (19), and the stickybomb launcher (20) eight seconds on. The carry
+    /// builds the players only on the ticks that read one, so it must know whom the recorder watched on the others.
+    /// </summary>
+    [Test]
+    public void ItemWalk_AHostPlayedPastARecordersDeath_BeginsWithTheFirstItem()
+    {
+        string? schemaPath = SdkReference.GameInstall.Find("scripts/items/items_game.txt");
+
+        if (schemaPath is null || !System.IO.File.Exists(schemaPath))
+        {
+            Assert.Ignore("the game is not present");
+        }
+
+        byte[] file = System.IO.File.ReadAllBytes(Corpus.Demo("b1355kh1"));
+        ItemSchema schema = ItemSchema.Read(System.IO.File.ReadAllBytes(schemaPath));
+        HudCarry carry = new(() => schema);
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(new ReadOnlyMemory<byte>(file)[DemoHeader.SizeBytes..])],
+            (ushort)DemoHeader.Parse(file).NetworkProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, null),
+            hud: carry);
+
+        ItemAt(1700).ShouldBe(19);
+        ItemAt(2300).ShouldBe(20);
+
+        int? ItemAt(int tick)
+        {
+            while (!host.Stopped && host.PlaybackTick < tick)
+            {
+                host.RunFrame(host.IntervalPerTick);
+            }
+
+            TfItemWalk walk = carry.ItemWalk(HudStates.For(host), spectating: null);
+
+            return walk.Reloaded ? null : walk.Item?.Item.DefinitionIndex;
+        }
     }
 
     private static (HudViewport Viewport, TfSpectatorGui Gui) Built(ItemSchema schema)

@@ -725,6 +725,7 @@ public sealed class MapAssets
     /// <param name="details">Each material's <c>$detail</c> by the same index, or null for none (B991).</param>
     /// <param name="lightmaps">The lightmap page, or null for one that holds only the reserved white texels (B1084).</param>
     /// <param name="water">The map's water, or null for none (B1229).</param>
+    /// <param name="blends">Each material's second texture by the same index, or null for none (B1356).</param>
     /// <returns>Assets whose every other per-material slot is empty.</returns>
     internal static MapAssets ForMaterials(
         IReadOnlyList<MapTexture?> textures,
@@ -747,7 +748,8 @@ public sealed class MapAssets
         IReadOnlyList<IReadOnlyDictionary<string, (float Red, float Green, float Blue)>?>? variables = null,
         IReadOnlyList<MapDetail?>? details = null,
         LightmapAtlas? lightmaps = null,
-        BspWater? water = null)
+        BspWater? water = null,
+        IReadOnlyList<MapTexture?>? blends = null)
     {
         ArgumentNullException.ThrowIfNull(textures);
         ArgumentNullException.ThrowIfNull(shaders);
@@ -756,7 +758,7 @@ public sealed class MapAssets
 
         return new MapAssets(
             textures,
-            new MapTexture?[count],
+            blends ?? new MapTexture?[count],
             details ?? new MapDetail?[count],
             bumps ?? new MapBump?[count],
             cubemaps ?? new MapCubemap?[count],

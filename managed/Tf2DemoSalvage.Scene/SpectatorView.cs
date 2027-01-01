@@ -946,7 +946,7 @@ public sealed class SpectatorView
 
     /// <summary>A non-player observer target — a building that killed the recorder, a map's own camera (B1096) — by entity index and tick.</summary>
     /// <remarks>Its scale is its own <c>m_flModelScale</c>, which a mini building carries below one.</remarks>
-    public Func<int, int, (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale)?>? EntityOf { get; set; }
+    public Func<int, int, (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale, float EyeHeight)?>? EntityOf { get; set; }
 
     /// <summary>
     /// The view the last frame computed: its tick, whether it was asked playing, its recorded viewpoint, and what
@@ -1030,7 +1030,7 @@ public sealed class SpectatorView
         }
 
         return EntityOf?.Invoke(index, whole) is { } entity
-            ? new ObserverSubject(index, entity.Origin, entity.Kind, IsAlive: true, Ducking: false, entity.Scale, entity.Angles)
+            ? new ObserverSubject(index, entity.Origin, entity.Kind, IsAlive: true, Ducking: false, entity.Scale, entity.Angles, entity.EyeHeight)
             : null;
     }
 

@@ -229,6 +229,20 @@ public sealed class TfControlPointIconConformanceTests
         countdown.Visible.ShouldBeTrue();
     }
 
+    /// <remarks>
+    /// `int m_flUnlockTime` (hud_controlpointicons.h:80): 14.9 is kept as 14, so at 10.5 the count is `(int)( 14 - 10.5 )`. Filmed in TF2 on
+    /// four unlocks, 58.655, 69.905, 81.155 and 92.405 (B1355).
+    /// </remarks>
+    [Test]
+    public void Update_AnUnlockBetweenTwoSeconds_CountsToTheWholeSecondBeforeIt()
+    {
+        TfControlPointCountdown countdown = new(new VguiPanel(null, "icon"), "Countdown");
+
+        countdown.Update(Running(10.5f), 14.9f);
+
+        (countdown.DialogVariable("capturetime"), countdown.UnlockTime).ShouldBe(("3", 14f));
+    }
+
     [Test]
     public void Update_SixSecondsBeforeUnlock_IsHidden()
     {
@@ -293,6 +307,26 @@ public sealed class TfControlPointIconConformanceTests
         icon.Update(Running(10f) with { Objectives = objectives }, 0);
 
         (icon.TimerLabel.Visible, icon.TimerLabel.Text, icon.TimerLabel.FgColor).ShouldBe((true, "5", ((byte)192, (byte)28, (byte)0, (byte)255)));
+    }
+
+    /// <remarks>`IsInFreezeCam` hides the panel and its icons, the timers among them (:475, :766, B1360), and the count behind them goes on.</remarks>
+    [TestCase(ObserverModes.FreezeCam, false)]
+    [TestCase(ObserverModes.Chase, true)]
+    public void Think_InAnObserverMode_HidesTheIconsInTheFreezeCamAlone(int mode, bool shown)
+    {
+        HudViewport viewport = new();
+        TfHudControlPointIcons icons = new(viewport);
+        SceneObjectives objectives = FivePoints() with
+        {
+            Points = [Point(Blue) with { InMiniRound = true, Visible = true, TimerTime = 14.5f, UnlockTime = 13f }],
+        };
+
+        viewport.SetState(Running(10f) with { Objectives = objectives, ObserverMode = mode });
+        icons.Think();
+
+        TfControlPointIcon icon = icons.Icons.ShouldHaveSingleItem();
+
+        (icon.Visible, icon.TimerLabel.Visible, icon.Countdown.UnlockTime).ShouldBe((shown, shown, 13f));
     }
 
     /// <remarks>Set 30 s out at 0: ticks every 0.15 s; the first at or under ten seconds left is tick 134 (20.1 s), red.</remarks>

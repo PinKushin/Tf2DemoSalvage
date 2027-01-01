@@ -305,6 +305,35 @@ public sealed class ObserverRagdollsTests
         ObserverRagdolls.EntityOf(host, 1999).ShouldBeNull("no entity there");
     }
 
+    /// <summary>A sentry's eyes by its level, which the client sets and no demo carries (`c_obj_sentrygun.cpp:97-116`, B1361): 32 at the first, 46 at the third.</summary>
+    [TestCase(1, 32f)]
+    [TestCase(3, 46f)]
+    public void EntityOf_ASentry_HasItsLevelsEyes(int level, float height)
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoWithBuilding(wrangled: level == 1 ? (110, 160) : null);
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false, null));
+
+        while (!host.Stopped && host.PlaybackTick < 105)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        ObserverRagdolls.EntityOf(host, 55).ShouldNotBeNull().EyeHeight.ShouldBe(height);
+    }
+
+    [TestCase("CObjectSentrygun", 2, 40f)]
+    [TestCase("CObjectSentrygun", 0, 0f)]
+    [TestCase("CHeadlessHatman", null, 100f)]
+    [TestCase("CMerasmus", null, 100f)]
+    [TestCase("CEyeballBoss", null, 0f)]
+    [TestCase("CBossAlpha", null, 180f)]
+    public void EyeHeight_OfWhatIsNoPlayer_IsTheClients(string className, int? level, float height) =>
+        ObserverRagdolls.EyeHeight(className, level).ShouldBe(height);
+
     /// <summary>Any other entity as a target (B1096): its place, its angles and what it is, which `CalcChaseCamView` asks (`c_baseplayer.cpp:1498-1588`).</summary>
     [TestCase(SyntheticEffects.DoorClass, false, ObserverSubjectKind.Point)]
     [TestCase(SyntheticEffects.DoorClass, true, ObserverSubjectKind.Other)]
@@ -329,10 +358,10 @@ public sealed class ObserverRagdollsTests
 
         using DemoHost host = SyntheticEffects.Played(SyntheticEffects.Demo([new SyntheticEffects.Placed(Target, className, values)], [], [], []));
 
-        (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale) entity =
+        (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale, float EyeHeight) entity =
             ObserverRagdolls.EntityOf(host, Target).ShouldNotBeNull();
 
-        entity.Kind.ShouldBe(kind);
+        (entity.Kind, entity.EyeHeight).ShouldBe((kind, 0f));
         if (className == SyntheticEffects.DoorClass)
         {
             (entity.Origin, entity.Angles).ShouldBe((new Vector3(100f, 200f, 300f), (20f, 45f, 0f)));

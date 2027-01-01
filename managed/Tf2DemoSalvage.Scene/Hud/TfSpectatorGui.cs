@@ -350,14 +350,18 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         // `spec_target_updated` (`FireGameEvent`, :906), heard whether shown or not: `C_BasePlayer::SetObserverTarget`, the
         // receive proxy of EVERY player's `m_hObserverTarget`, fires it when one arrives changed (c_baseplayer.cpp:598-609).
         // A second in the same frame finds the eight-second gate shut (:946), so one update stands for all.
-        if (TfItemWalk.TargetsChanged(_observerTargets, state.Players))
-        {
-            UpdateItemPanel(state);
-        }
-
+        // It comes after the show the same packet asks for (B1358).
+        bool targetsChanged = TfItemWalk.TargetsChanged(_observerTargets, state.Players);
         bool shown = IsShown(state);
 
-        ShowPanel(shown);
+        ShowWatching(shown, _itemWalk.ShowTarget(state, state.ObserverTarget, targetsChanged));
+
+        if (targetsChanged)
+        {
+            UpdateItemPanel(state, state.ObserverTarget);
+        }
+
+        _itemWalk.Stepped(state.ObserverTarget);
 
         if (!shown)
         {
@@ -375,7 +379,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
 
         if (_itemWalk.Due(state.CurTime))
         {
-            UpdateItemPanel(state);
+            UpdateItemPanel(state, state.ObserverTarget);
         }
 
         bool tournamentGui = InTournamentGui(state);
@@ -806,7 +810,10 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     /// does not draw, the item attribute tracker's relayout and the replay message. The tip and key labels are set every
     /// <see cref="Update"/> instead (B733).
     /// </remarks>
-    public void ShowPanel(bool show)
+    public void ShowPanel(bool show) => ShowWatching(show, HudViewport.Of(this)?.State.ObserverTarget ?? 0);
+
+    /// <summary><see cref="ShowPanel"/>, its item update reading whom the observer watched as it came (<see cref="TfItemWalk.ShowTarget"/>).</summary>
+    private void ShowWatching(bool show, int itemTarget)
     {
         if (show != Visible)
         {
@@ -835,7 +842,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
                 // :887-893, before `BaseClass::ShowPanel`'s reload below.
                 HudState state = HudViewport.Of(this)?.State ?? default;
 
-                UpdateItemPanel(state);
+                UpdateItemPanel(state, itemTarget);
                 RecalculatePlayerPanels(state);
             }
         }
@@ -932,9 +939,10 @@ public sealed class TfSpectatorGui : VguiEditablePanel
 
     /// <summary>`UpdateItemPanel` (:928): the walk's step (<see cref="TfItemWalk.Update"/>), and what it left into the panel.</summary>
     /// <param name="state">The game state.</param>
-    private void UpdateItemPanel(HudState state)
+    /// <param name="target">Whom the local observer watches.</param>
+    private void UpdateItemPanel(HudState state, int target)
     {
-        if (_itemWalk.Update(state, state.ObserverTarget, HudViewport.Of(this)?.Items))
+        if (_itemWalk.Update(state, target, HudViewport.Of(this)?.Items))
         {
             ItemPanel.Visible = ShowItem();
         }

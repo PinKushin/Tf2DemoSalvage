@@ -599,7 +599,7 @@ public sealed partial class ViewerPresenter : IDisposable
             : null;
 
     /// <summary>An observer target that is no player (B745, B1096): <see cref="ObserverRagdolls.EntityOf"/>.</summary>
-    private (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale)? ObjectOf(int entity, int tick) =>
+    private (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale, float EyeHeight)? ObjectOf(int entity, int tick) =>
         ObserverRagdolls.EntityOf(_client?.Host, entity);
 
     /// <summary>Closes the sound device, which a closing window does after the display device.</summary>
