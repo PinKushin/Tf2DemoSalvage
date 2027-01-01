@@ -13,8 +13,11 @@ namespace Tf2DemoSalvage.Core.Scene;
 ///                          it ends 10 seconds on, or by `mod_buff_duration`
 /// CreateTFRagdoll          moved to his corpse (c_tf_player.cpp:870), and the pack has none out
 /// ClientThink              past its end, or its pack or whom it is on gone → gone
-/// NotifyShouldTransmit     the pack out of sight → gone                  ClientPlayerRespawn (:7984) → gone
+/// NotifyShouldTransmit     the pack goes out of sight → gone; one put out while it is so stays
+/// ClientPlayerRespawn      a new `m_iSpawnCounter` → gone (:4543, :7984)
 /// </code>
+/// *Above Valve*: one blown in the recorder's own first person is hidden for its whole life (`C_BaseAnimating::NotifyBoneAttached`,
+/// c_baseanimating.cpp:6627-6635; c_tf_buff_banner.cpp:92), also as his view leaves his eyes. Here it is seen whenever he is.
 /// *Not here*: the parachute's, which is one of these too, kept up without an end, and which B463 draws from the pack's own model.
 /// </remarks>
 public sealed class BuffBanners
@@ -56,7 +59,7 @@ public sealed class BuffBanners
 
         foreach (ClientEntity pack in list.All)
         {
-            if (pack.ClassName != PackClass || pack.WeaponOwner != player.Index || pack.IsDormant || _out.Exists(one => one.Held && one.Pack == pack.Index))
+            if (pack.ClassName != PackClass || pack.WeaponOwner != player.Index || _out.Exists(one => one.Held && one.Pack == pack.Index))
             {
                 continue;
             }
@@ -68,6 +71,8 @@ public sealed class BuffBanners
                     Pack = pack.Index,
                     Item = pack.Item?.DefinitionIndex,
                     Player = player.Index,
+                    Spawn = player.SpawnCounter,
+                    OutOfSight = pack.IsDormant,
                     Model = Models[type - 1],
                     Entity = FirstEntityIndex + pack.Index + (Packs * (_made++ % Slots)),
                     Made = list.FrameTick,
@@ -111,8 +116,17 @@ public sealed class BuffBanners
         {
             ClientEntity? pack = list.Get(banner.Pack);
 
-            // The pack's entity itself, and not another in its slot. One out of sight takes its own banner, and not one it has let go of.
-            if (pack?.ClassName != PackClass || pack.Item?.DefinitionIndex != banner.Item || (banner.Held && pack.IsDormant) || curtime > banner.Ends)
+            // The pack's entity itself, and not another in its slot.
+            if (pack?.ClassName != PackClass || pack.Item?.DefinitionIndex != banner.Item || curtime > banner.Ends)
+            {
+                return true;
+            }
+
+            // One that goes out of sight takes its own banner, and not one it has let go of.
+            bool left = pack.IsDormant && !banner.OutOfSight;
+            banner.OutOfSight = pack.IsDormant;
+
+            if (left && banner.Held)
             {
                 return true;
             }
@@ -122,15 +136,7 @@ public sealed class BuffBanners
                 return corpses[on].LastTick < tick;
             }
 
-            if (list.PlayerAt(banner.Player) is not { } player)
-            {
-                return true;
-            }
-
-            bool dead = player.LifeState != 0;
-            bool back = banner.Died && !dead;
-            banner.Died = dead;
-            return back;
+            return list.PlayerAt(banner.Player) is not { } player || player.SpawnCounter != banner.Spawn;
         });
 
     /// <summary>Adds each to a frame's props, on him or on his corpse.</summary>
@@ -178,7 +184,10 @@ public sealed class BuffBanners
         /// <summary>The place in the host's list of the corpse it is on; null for one on him.</summary>
         public int? Corpse { get; set; }
 
-        /// <summary>Whether he was dead at its last think.</summary>
-        public bool Died { get; set; }
+        /// <summary>His `m_iSpawnCounter` as it was put out.</summary>
+        public required int Spawn { get; init; }
+
+        /// <summary>Whether its pack was dormant at its last think.</summary>
+        public required bool OutOfSight { get; set; }
     }
 }

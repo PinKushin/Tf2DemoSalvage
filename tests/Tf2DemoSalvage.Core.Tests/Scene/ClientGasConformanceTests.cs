@@ -5,6 +5,7 @@ using System.Numerics;
 
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -91,9 +92,17 @@ public sealed class ClientGasConformanceTests
         list.Particles.Created[0].Track!.At(Made + 299).ShouldBe(gas.Points.Single());
         list.Particles.CreatedStops.ShouldBe([null]);
 
+        Vector3 rest = gas.Points.Single();
+        list.FrameTick = Made + 300;
+        gas.Think(list, manager, (Made + 300) * Interval, static (_, _, _, _) => 1f);
+        gas.Points.Single().ShouldBe(rest, "once nothing moved, nothing does again: m_bKeepMovingPoints");
+
         Think(334);
         gas.Points.ShouldBeEmpty("five seconds");
-        list.Particles.CreatedStops.ShouldBe([Made + 334]);
+        list.Particles.CreatedStops.ShouldBe([null], "with none left it does not come to its effects");
+        list.FrameTick = Made + 340;
+        gas.Removed(list, manager);
+        list.Particles.CreatedStops.ShouldBe([Made + 340]);
 
         void Think(int tick)
         {
@@ -136,6 +145,34 @@ public sealed class ClientGasConformanceTests
         }
 
         static float Nearest(List<Vector3> of) => of.SelectMany((one, at) => of.Skip(at + 1).Select(other => Vector3.Distance(one, other))).Min();
+    }
+
+    /// <summary>A manager's first packet makes its points from what it says, and the client's thinks run it; the control is another class.</summary>
+    [TestCase("CTFGasManager", 2)]
+    [TestCase("CTFFlameManager", 0)]
+    public void Apply_AManagersFirstPacket_MakesItsCloud(string className, int effects)
+    {
+        ClientEntityList list = new(static _ => false) { FrameTick = Made };
+        EntityStateTable table = new(EntityBaselines.None);
+        ClientEntityPackets packets = new(list, static _ => false);
+        table.SetClassName(7, className);
+        DecodedEntity[] sent =
+        [
+            new(Manager, 7, 5, EntityUpdateType.Enter,
+            [
+                Sent(0, "DT_BaseEntity", "m_iTeamNum", 3), Sent(1, "DT_TFPointManager", "m_nRandomSeed", Seed), Sent(2, "DT_TFPointManager", "m_unNextPointIndex", 2),
+                Sent(3, "m_nSpawnTime", "000", Made), Sent(4, "m_nSpawnTime", "001", Made),
+            ]),
+        ];
+        table.Apply(sent[0]);
+
+        packets.Apply(sent, table, new ClientFrameClock(Made * Interval, 0f, Made * Interval));
+        list.PerformThinkFunctions(Made * Interval);
+
+        list.Particles.Created.Select(static made => made.System).ShouldBe(Enumerable.Repeat("gas_can_blue", effects));
+
+        static DecodedProperty Sent(int index, string table, string name, int value) =>
+            new(index, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), PropertyValue.FromInt(value));
     }
 
     /// <summary>A manager removed stops them all.</summary>

@@ -48627,7 +48627,7 @@ does not carry.
 *Counted* by reading every networked class of TF2's client that has code of its own against the names in `managed/`: of 377, some 120 are named nowhere. A class not named can still be drawn, by its model; what is missing is what its client adds. Most are Half-Life 2's or unused grenades. **Those a TF2 map or match has**, each read only as far as to see that it does something, none looked for in a demo:
 - **Halloween**: `CTeleportVortex` and `CHightower_TeleportVortex` (an effect by state, a scale, teleport_vortex.cpp:523), `CBonusDuckPickup` (three effects, entity_halloween_pickup.cpp:581-589), `CHalloweenGiftPickup`, `CTFHellZap`, the karts' `CTFProjectile_SpellKartMirv` and `SpellKartPumpkin`.
 - **Mann vs. Machine**: `CTFBotHintEngineerNest` (`teleporter_mvm_bot_persist`, c_tf_bot_hint_engineer_nest.cpp:65), `CCurrencyPack` (a glow nothing calls for, c_entity_currencypack.cpp:42-59, so perhaps nothing).
-- **Everyone**: `CTFProjectile_GrapplingHook` (its rope is B's own; its class is not named), `CTFTauntProp`.
+- **Everyone**: `CTFProjectile_GrapplingHook` (its rope is drawn as every rope is; its class is not named), `CTFTauntProp`.
 - **Maps**: `CEntityFlame` and `CFireSmoke` (c_fire_smoke.cpp:191, :336), `CBreakableSurface`, `CEntityParticleTrail`, `CEmbers`, `CEnvQuadraticBeam`, `CDynamicLight`, `CEnvProjectedTexture`, `CEnvScreenOverlay`, `CTesla`, `CFish`, `CFuncAreaPortalWindow`, `SmokeTrail`, `CFireTrail`, `CMaterialModifyControl`, `CSlideshowDisplay`; and the temp entities of beams, sprites, smoke and bubbles a map's logic can fire.
 
 Found so: B1395, B1396, B1397.
@@ -48646,7 +48646,9 @@ Found so: B1395, B1396, B1397.
 
 *Two things the source does not say.* `Vector( RandomFloat( … ), RandomFloat( … ), 0 )` (tf_weapon_jar_gas.cpp:617) draws y first, since the compiler evaluates the last argument first. And the server's cloud is not the client's: it seeds a point before the point's tick is stored (tf_point_manager.cpp:149-152), so who the gas soaks is decided by points nobody sees. That made an exact check: our code given the server's seeds (`gas` probe) moves the middle of the points as the server sent it in `b1396bn2`, within a tenth of a unit for all twelve places it sent; with x drawn first the two came out exchanged. That the client is compiled as the server is, is an *interpolation*; the other calls of this kind in TF2's client draw from its free-running numbers, where no order can be told.
 
-*Left*: the points part 10 units a **frame**, in TF2 too, so the cloud opens faster at a higher frame rate, and two films of it are alike only at one rate.
+*Looked at* (`b1396bn2`, filmed in TF2 and here): the same burst, colors, spread and end. The sprites cut off flat where they meet the ground do so in TF2 too.
+
+*Left*: the points part 10 units a **frame**, in TF2 too, so the cloud opens faster at a higher frame rate, and two films of it are alike only at one rate. A skip into one plays it a frame a tick, so it lands on the cloud of a 66 frames a second's play.
 
 ## B1395 — at Halloween no soul flies from the dead to who killed him (2027-01-01) — FIXED (branch `fix/b1305-halloween-dead`)
 

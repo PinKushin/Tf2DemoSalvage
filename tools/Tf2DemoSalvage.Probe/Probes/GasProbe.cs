@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
 /// A Gas Passer's cloud flown as the server flew it, beside the place the server sent (B1396). The server puts the manager at the middle of its
-/// points' bounds a tick at a time (`tf_weapon_jar_gas.cpp:500-519`), but seeds each point before its spawn tick is stored
+/// points' bounds a tick at a time (`tf_weapon_jar_gas.cpp:526-546`), but seeds each point before its spawn tick is stored
 /// (`CTFPointManager::AddPoint`), so its cloud is not the client's: the one checked here is ours, given the server's seeds.
 /// </summary>
 /// <remarks>The client's place for its points is the middle the server had already moved to, so only how far each has gone since is compared.</remarks>

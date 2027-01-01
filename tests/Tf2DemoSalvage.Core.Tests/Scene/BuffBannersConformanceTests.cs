@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -25,6 +26,22 @@ public sealed class BuffBannersConformanceTests
 
         Drawn(list).Select(static prop => (prop.ModelPath, prop.AttachedTo, prop.BoneMerged, prop.Follows)).ShouldBe(
             model is null ? [] : [(model, (int?)Player, true, true)]);
+    }
+
+    /// <summary>The event puts it out, by its `buff_owner`'s user id; another's does not.</summary>
+    [TestCase(7, 1)]
+    [TestCase(8, 0)]
+    public void BodiesHear_TheHornsEvent_PutsOutHisBanner(int owner, int banners)
+    {
+        ClientEntityList list = Soldier(1);
+
+        list.BodiesHear(
+            new SceneGameEvent(
+                1, "deploy_buff_banner", new Dictionary<string, object?> { ["buff_type"] = 1, ["buff_owner"] = owner },
+                new Dictionary<int, PlayerInfo> { [Player] = new PlayerInfo { UserId = 7 } }) { Read = 1 },
+            curtime: 10f);
+
+        list.Banners.Count.ShouldBe(banners);
     }
 
     /// <summary>Ten seconds from the first horn: a second while it is out does not put its end off. The attribute's own length counts.</summary>
@@ -61,6 +78,9 @@ public sealed class BuffBannersConformanceTests
         if (gib)
         {
             player.LifeState = 0;
+            list.Banners.Think(list, dead, 11.05f, 101);
+            list.Banners.Count.ShouldBe(1, "alive, and no respawn yet");
+            player.SpawnCounter++;
         }
         else
         {
@@ -85,6 +105,26 @@ public sealed class BuffBannersConformanceTests
         list.Banners.Count.ShouldBe(1);
         list.Get(Pack)!.IsDormant = true;
         list.Banners.Think(list, [], 10.1f, 1);
+        list.Banners.Count.ShouldBe(0);
+    }
+
+    /// <summary>A horn blown out of sight puts one out all the same, which is on him as he comes into sight; the next time he leaves takes it.</summary>
+    [Test]
+    public void Deployed_OutOfSight_IsThereAsHeComesIntoSight()
+    {
+        ClientEntityList list = Soldier(1);
+        ClientEntity pack = list.Get(Pack)!;
+        pack.IsDormant = true;
+        list.Banners.Deployed(list, list.Get(Player)!, 10f);
+        list.Banners.Think(list, [], 10.1f, 1);
+        list.Banners.Count.ShouldBe(1);
+
+        pack.IsDormant = false;
+        list.Banners.Think(list, [], 10.2f, 2);
+        list.Banners.Count.ShouldBe(1);
+
+        pack.IsDormant = true;
+        list.Banners.Think(list, [], 10.3f, 3);
         list.Banners.Count.ShouldBe(0);
     }
 

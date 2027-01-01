@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <code>
 /// PostDataUpdate, created   each of the server's points, all made in one tick, at the manager's place and up to 25 units aside, from the stream
 ///                           seeded by its tick + the seed + its index; no later packet makes any      (tf_point_manager.cpp:181-219, tf_weapon_jar_gas.cpp:636-646)
-/// ClientThink → Update      a point past its 5 seconds or in water goes, and its effect stops
+/// ClientThink → Update      a point past its 5 seconds or in water goes, and its effect stops, unless it was the last
 ///                           while any moves: each falls, 5 times 25 units a second, where 25 under it nothing solid is within a fifth of that; then each
 ///                           in turn goes 10 units from the middle of those nearer than 47.5              (:397-533)
 ///                           gas_can_blue or gas_can_red at each, made once and moved with it              (:548-600)
@@ -31,6 +31,10 @@ public sealed class ClientGas
     private const int CustomOrigin = 2;
 
     private readonly List<Point> _points = [];
+
+    /// <summary>Those no longer in the list whose effects are in `m_hGasParticleEffects` still.</summary>
+    private readonly List<Point> _gone = [];
+
     private readonly bool _blue;
     private float? _moved;
     private bool _moving = true;
@@ -108,29 +112,40 @@ public sealed class ClientGas
 
             if (curtime > point.Ends || water(point.At))
             {
-                Stop(list, manager, point);
+                _gone.Add(point);
                 _points.RemoveAt(index);
             }
         }
 
+        // With none left it returns before "clean up gas that has gone away", so their effects run on until the server takes the manager.
+        if (_points.Count == 0)
+        {
+            return;
+        }
+
+        foreach (Point point in _gone)
+        {
+            Stop(list, manager, point);
+        }
+
+        _gone.Clear();
+
         // Its first has no time behind it (`m_flLastMoveUpdate`, −1 as it is made).
         float seconds = curtime - (_moved ?? curtime);
         _moved = curtime;
-        _moving = _moving && (Fall(seconds, trace) | Part(trace));
+
+        if (_moving)
+        {
+            bool fell = Fall(seconds, trace), parted = Part(trace);
+            _moving = fell || parted;
+        }
 
         foreach (Point point in _points)
         {
-            if (point.Effect is null)
-            {
-                point.Track.Put(list.FrameTick, point.At);
-                point.Effect = list.Particles.Create(
-                    manager.Index, _blue ? Blue : Red, CustomOrigin, -1, list.FrameTick, at: ((point.At.X, point.At.Y, point.At.Z), default), whoeverWatches: true,
-                    track: point.Track);
-            }
-            else
-            {
-                point.Track.Put(list.FrameTick, point.At);
-            }
+            point.Track.Put(list.FrameTick, point.At);
+            point.Effect ??= list.Particles.Create(
+                manager.Index, _blue ? Blue : Red, CustomOrigin, -1, list.FrameTick, at: ((point.At.X, point.At.Y, point.At.Z), default), whoeverWatches: true,
+                track: point.Track);
         }
     }
 
@@ -144,7 +159,13 @@ public sealed class ClientGas
             Stop(list, manager, point);
         }
 
+        foreach (Point point in _gone)
+        {
+            Stop(list, manager, point);
+        }
+
         _points.Clear();
+        _gone.Clear();
     }
 
     /// <summary>"move them down": the way asked is a fifth of the way taken.</summary>
