@@ -489,6 +489,12 @@ If you have the match's server log (its lines begin `L 08/25/2012 - 20:18:10:`),
 Where the second recording goes on, its beginning is lost, so a few things are not known until they change: for the first moments a player can have the wrong class or weapon, and the match clock can be missing. File > Save mended copy writes
 the mended demo to a new file, which other programs can read up to where the second recording goes on; from there most will stop, since they do not work out what the viewer does. The damaged file is never changed.
 
+If it says *it was recorded 8 ticks at a time*, nothing in the demo is lost: some servers let SourceTV write only every so often, and TF2 then plays it in jerks. The viewer plays it evenly, and so does TF2 with the copy that File > Save mended
+copy writes.
+
+If it says *1 tick of it lost where more was said in a pause than it had room for*, the game was paused and so much was typed that SourceTV had no room left for the moment after it, and every later one goes by that. The viewer plays on
+without that one tick. It works out what appeared in it; whether TF2 plays the mended copy is not known.
+
 If it says *the starting state of … kinds of weapon was not in it and was made anew*, a SourceTV recording lacks what those weapons were as it began, and TF2 quits on such a demo. The viewer works it out from the demo's other weapons, so
 their owners have them again, each as the ordinary weapon of its kind. Whether a mended copy of such a demo plays in TF2 is not known: today's TF2 plays no demo from before July 2023 at all.
 

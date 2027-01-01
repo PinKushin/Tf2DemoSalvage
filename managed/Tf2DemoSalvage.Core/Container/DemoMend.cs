@@ -10,7 +10,7 @@ using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Container;
 
-/// <summary>A repair of a demo two servers wrote into one file (B1294, D309).</summary>
+/// <summary>A repair of a damaged demo (D309): one two servers wrote into (B1294), one with a packet that ran full (<see cref="DemoFullPackets"/>, B1404), or one recorded several ticks at a time (<see cref="DemoStamps"/>, B1405).</summary>
 /// <remarks>
 /// **Two writers, a block of 65,536 bytes at a time.** Each server flushed its own recording to the same name, so up to some
 /// multiple of that size the bytes are one's and from there the other's. *Measured* on the i46 LAN's archive, 12 of 113 files, each
@@ -100,6 +100,16 @@ public sealed class DemoMend
                 said.Add(Joins == 1 ? "two recordings run into one another in it and are played one behind the other" : $"two recordings run into one another in it {Joins} times and are played one behind the other");
             }
 
+            if (Full > 0)
+            {
+                said.Add($"{(Full == 1 ? "1 tick" : $"{Full.ToString(CultureInfo.InvariantCulture)} ticks")} of it lost where more was said in a pause than it had room for");
+            }
+
+            if (AtOnce > 0)
+            {
+                said.Add($"it was recorded {AtOnce.ToString(CultureInfo.InvariantCulture)} ticks at a time, which TF2 plays in jerks, and each is in its own place again");
+            }
+
             if (FromLog > 0)
             {
                 said.Add($"{Players(FromLog)} named by the server log");
@@ -121,6 +131,12 @@ public sealed class DemoMend
         }
     }
 
+    /// <summary>How many packets ran full and lost what was behind (<see cref="DemoFullPackets"/>, B1404).</summary>
+    public int Full { get; private init; }
+
+    /// <summary>How many ticks the recorder wrote at once, which are told apart again (<see cref="DemoStamps"/>, B1405); 0 for one that wrote each in its time.</summary>
+    public int AtOnce { get; private init; }
+
     /// <summary>How many players were there before a recording began and are named by nobody.</summary>
     public int Unknown { get; private init; }
 
@@ -134,7 +150,7 @@ public sealed class DemoMend
     public static DemoMend WithBaselines(DemoMend? mend, int count) =>
         new(mend?._pieces ?? new DemoPieces([], [], []), mend?.Missing ?? 0, mend?.Joins ?? 0, mend?._roster ?? [])
         {
-            Unknown = mend?.Unknown ?? 0, FromLog = mend?.FromLog ?? 0, Baselines = count,
+            Unknown = mend?.Unknown ?? 0, FromLog = mend?.FromLog ?? 0, Full = mend?.Full ?? 0, AtOnce = mend?.AtOnce ?? 0, Baselines = count,
         };
 
     /// <summary>How many of those a server's log names.</summary>
@@ -146,6 +162,12 @@ public sealed class DemoMend
     /// <returns>It.</returns>
     internal DemoMend Named(Stream mended, DemoRosters.ServerLog log)
     {
+        // One recording whose list is its own.
+        if (Missing == 0 && Joins == 0)
+        {
+            return this;
+        }
+
         byte[] head = new byte[DemoHeader.SizeBytes];
         mended.ReadExactly(head);
         IReadOnlyList<DemoRosters.Recording> recordings =
@@ -240,9 +262,21 @@ public sealed class DemoMend
             return new DemoMend(joined.Pieces, start?.Missing ?? 0, joined.Joins, roster);
         }
 
-        return start is null
-            ? null
-            : new DemoMend(new DemoPieces([new DemoPiece(start.Bytes), new DemoPiece(start.Resume, file.Length)], [], []), start.Missing, joins: 0, roster);
+        if (start is null)
+        {
+            (DemoPieces Pieces, int Count)? full = DemoFullPackets.Of(file);
+            DemoPieces pieces = full?.Pieces ?? new DemoPieces([new DemoPiece(0, file.Length)], [], []);
+            using Stream ended = pieces.Within(file);
+
+            if (DemoStamps.Of(ended) is { } stamped)
+            {
+                return new DemoMend(pieces.Stamped(stamped.Stamps), missing: 0, joins: 0, roster: []) { Full = full?.Count ?? 0, AtOnce = stamped.AtOnce };
+            }
+
+            return full is null ? null : new DemoMend(pieces, missing: 0, joins: 0, roster: []) { Full = full.Value.Count };
+        }
+
+        return new DemoMend(new DemoPieces([new DemoPiece(start.Bytes), new DemoPiece(start.Resume, file.Length)], [], []), start.Missing, joins: 0, roster);
     }
 
     /// <summary>The repaired demo, read through the file.</summary>

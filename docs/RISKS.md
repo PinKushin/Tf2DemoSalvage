@@ -48622,13 +48622,25 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
-## B1404 — a pause full of chat breaks a SourceTV recording for good (2027-01-01) — OPEN
+## B1405 — some SourceTV recordings play in jerks: their ticks are stamped eight at a time (2027-01-01) — FIXED (branch `fix/b1404-full-packet`), above Valve
+
+*Measured* on ten recordings a player gave as laggy, of 2012 to 2024. In each of the seven looked at, packets come in groups with one stamp and then none for 4, 8 or 16 ticks, while the `net_Tick` in them goes on evenly by 1, 2 or 4. TF2 plays by the stamps, so eight ticks are read in one frame, and the next 0.12 seconds have nothing new; its tenth of a second of interpolation does not reach across that. In two recordings that play well, every stamp is its packet's `net_Tick` less one number. *Not known*: what makes a server write so.
+
+**Fixed** by `DemoStamps`, as the demo is opened and in the copy that is written (D309): each packet is stamped by its own `net_Tick`, and nothing else is touched. Over a pause, where the recording's clock runs and the game's stands, the stamps go on as recorded. A player's own recording is left alone, whose stamps are when the packets came in (D238, B1401).
+
+*Looked at* in TF2, `match-20241010-2004-koth_bagel_rc10` and the copy of it, filmed at 60 frames a second through one player's eyes: of the recording's frames 38 percent hardly differ from the one before while the next leap, of the copy's 10 percent, where that player stands. Held by `DemoStampsTests`.
+
+`match-20241010-1926-cp_granary_pro_rc16f`, said to crash TF2 halfway, is stamped so too. It did not crash a plain TF2 here, neither on a skip to its end nor drawn at twelve times the speed from tick 35,000 on.
+
+## B1404 — a pause full of chat breaks a SourceTV recording for good (2027-01-01) — FIXED (branch `fix/b1404-full-packet`), above Valve
 
 *Measured* on `UPP_ALT-vs-PinPals_Sunshine` (ozfortress season 34), one of 86 recordings a player gave as broken or as crashing TF2. The game is paused for two minutes and everybody fills the chat. Nothing is written while it is paused, so all of it is in the first packet after it, and that packet's payload is 288,000 bytes to the byte: the recorder's buffer was full. The last chat message breaks off, and what followed it is lost: the message that ends the pause, `net_tick` 53038 and that tick's entity update. Everything else in the file is whole. What came into being in that one tick is unknown from then on, and 5,921 of the 114,639 later snapshots do not read.
 
-Of the other 85, 84 are whole, every snapshot of each encoding back to its own bits, and one is cut off at its end. So TF2 failed on them for reasons of its own, and not for what is in the file.
+Four of the 86 are copies of others. Of the remaining 81, 80 are whole, every snapshot of each encoding back to its own bits, and one is cut off at its end. So TF2 failed on them for reasons of its own, and not for what is in the file.
 
-*To do*: mend it (D309). Cut the broken message off, and put back the end of the pause, the tick, and an update that brings in what the later snapshots take for granted. Which class each of those is can be told without guessing, since with a wrong one the later snapshots do not read.
+**Fixed** by `DemoFullPackets`, as the demo is opened and in the copy that is written (D309): the message that broke off goes, and behind what is whole stand the end of the pause, the tick, and a snapshot of no change. What the lost one brought in is found out by the same search as behind a join (B1294): only the right class lets the later snapshots read. *Measured* on that demo: 5,922 places that did not read before, none after. Held by `DemoFullPacketsTests`.
+
+*Not known*: whether TF2 plays the copy. It looks for no class, so what was made in the lost tick may still end it there; and the demo is of July 2023, which today's TF2 may not play at all.
 
 ## B1401 — in first person the picture stalls and skips where the recorder's connection was uneven (2027-01-01) — FIXED (branch `fix/b1401-view-by-command`), above Valve
 
