@@ -530,6 +530,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Minigun?.Removed(this);
             entity.Dispenser?.Removed(this);
             entity.Boss?.Removed(this, entity);
+            entity.Vortex?.Removed(this, entity);
+            entity.Duck?.Removed(this, entity);
             entity.Soul?.Removed(this, entity);
             entity.Sentry?.Removed(this, entity, curtime);
             entity.Flamethrower?.Removed(this, entity);
@@ -770,6 +772,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Building?.DataChanged(this, entity);
             entity.Dispenser?.DataChanged(this, entity);
             entity.Boss?.DataChanged(this, entity, created);
+            entity.Vortex?.DataChanged(this, entity);
+            entity.Duck?.DataChanged(this, entity, created);
+            entity.Gift?.DataChanged(this, created);
             entity.Soul?.DataChanged(this, entity, created, curtime);
             entity.Robot?.DataChanged(this, entity);
             entity.Dropped?.DataChanged(this, entity);
@@ -1417,6 +1422,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             entity.Screen?.Think(this, entity, curtime);
             entity.Boss?.Think(this, entity, curtime, frameTime);
+            entity.Vortex?.Think(this, entity, curtime);
             entity.Soul?.Think(this, entity, curtime, resolve ?? (static _ => null));
             entity.RobotLogic?.Think(this, entity, curtime);
             entity.PasstimeLogic?.Think(this, resolve ?? (static _ => null));
