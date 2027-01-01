@@ -119,7 +119,7 @@ public sealed class EconAttributeWireTests
 
         attribute.Value.ShouldBe(2.5f);
 
-        attribute.AsInteger.ShouldBe(
+        attribute.RawBits.ShouldBe(
             BitConverter.SingleToInt32Bits(2.5f),
             "the same bits read as an integer, which is 1075838976 rather than 2");
     }

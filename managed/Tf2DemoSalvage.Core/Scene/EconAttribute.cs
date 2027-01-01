@@ -11,17 +11,14 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="RawBits">
 /// The value exactly as the union holds it. Valve's comment at <c>econ_item_view.cpp:62</c>: *"we
 /// are networking the value as an int, even though it's a 'float', because really it isn't a
-/// float. It's 32 raw bits."* Most attributes keep a float's bits here; a <c>stored_as_integer</c>
-/// attribute keeps an integer, and reading it as a float produces a denormal rather than the
-/// number — which is why the bits are the stored form and <see cref="Value"/> is derived.
+/// float. It's 32 raw bits."* Most keep a float's bits here. **<c>stored_as_integer</c> does not say which** (B1388): the
+/// Pip-Boy's 1 is such an attribute and a demo sends it as a float, where a paint kit's number is an integer. So each reader
+/// takes what the engine's own read at that place takes, and a hook always the float (<see cref="Value"/>).
 /// </param>
 public readonly record struct EconAttributeValue(int DefinitionIndex, int RawBits)
 {
     /// <summary>The bits read as the float most attributes are.</summary>
     public float Value => BitConverter.Int32BitsToSingle(RawBits);
-
-    /// <summary>The bits read as the integer a <c>stored_as_integer</c> attribute is.</summary>
-    public int AsInteger => RawBits;
 }
 
 /// <summary>Everything the WIRE contributes to an entity's attribute resolution.</summary>

@@ -19,10 +19,10 @@ namespace Tf2DemoSalvage.Content.Tests.Assets;
 /// <c>attributes</c> section is the bridge, mapping <c>"2053" { "name" "is_festivized" }</c>. A
 /// name the section does not know resolves to nothing rather than to a guessed index.
 ///
-/// **The value string's meaning depends on the definition's <c>stored_as_integer</c>.** The union
-/// holds 32 raw bits; a float attribute's <c>"1.2"</c> becomes the float's bits, an integer
-/// attribute's <c>"64"</c> becomes the integer itself — and reading one as the other produces a
-/// denormal, not a number, which is why <see cref="EconAttributeValue"/> stores bits.
+/// **The value string's meaning depends on its block** (B1388). The union holds 32 raw bits. In `static_attrs` an attribute that
+/// is <c>stored_as_integer</c> has its <c>"64"</c> as the integer itself (econ_item_schema.cpp:3337, :2000); in `attributes`
+/// every one is `atof` (:3434, :1990). Reading one as the other gives a denormal or a number in the billions, which is why
+/// <see cref="EconAttributeValue"/> stores bits.
 /// </remarks>
 public sealed class EconDefinitionAttributeTests
 {
@@ -43,6 +43,11 @@ public sealed class EconDefinitionAttributeTests
                 "2053"
                 {
                     "name" "is_festivized"
+                }
+                "834"
+                {
+                    "name" "paintkit"
+                    "stored_as_integer" "1"
                 }
             }
             "prefabs"
@@ -75,6 +80,7 @@ public sealed class EconDefinitionAttributeTests
                     "static_attrs"
                     {
                         "is_festivized" "1"
+                        "paintkit" "14"
                     }
                 }
                 "501"
@@ -112,14 +118,15 @@ public sealed class EconDefinitionAttributeTests
     [Test]
     public void DefinitionAttributes_BothForms_LandInOneList()
     {
-        // Item 500: a named block (integer-stored), a static_attrs pair, and an inherited float.
+        // Item 500: a named block and a static_attrs pair, both integer-stored, a static_attrs float, and an inherited float.
         System.Collections.Generic.IReadOnlyList<EconAttributeValue> found =
             Read().DefinitionAttributesFor(500);
 
-        found.Count.ShouldBe(3);
+        found.Count.ShouldBe(4);
 
-        // stored_as_integer: the bits ARE the integer.
-        found.Single(attribute => attribute.DefinitionIndex == 100).RawBits.ShouldBe(64);
+        // stored_as_integer: the bits are the integer in `static_attrs`, and a float's in `attributes` all the same (B1388).
+        found.Single(attribute => attribute.DefinitionIndex == 834).RawBits.ShouldBe(14);
+        found.Single(attribute => attribute.DefinitionIndex == 100).Value.ShouldBe(64f);
 
         // A float attribute: the bits are the float's.
         found.Single(attribute => attribute.DefinitionIndex == 2053).Value.ShouldBe(1f);
@@ -163,7 +170,7 @@ public sealed class EconDefinitionAttributeTests
 
         bytes.ShouldBe(0L);
         again.ShouldBe(first);
-        first.Length.ShouldBe(3);
+        first.Length.ShouldBe(4);
     }
 
     /// <remarks>
