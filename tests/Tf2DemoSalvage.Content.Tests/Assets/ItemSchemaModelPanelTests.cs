@@ -55,7 +55,7 @@ public sealed class ItemSchemaModelPanelTests
                         "styles"
                         {
                             "0" { "skin_red" "2" "skin_blu" "3" "model_player_per_class" { "basename" "models/%s_hat.mdl" } "model_player_per_class_blue" { "scout" "models/scout_blue_hat.mdl" } }
-                            "1" { "skin" "5" "model_player" "models/common_hat.mdl" "additional_hidden_bodygroups" { "hat" "1" "dogtags" "1" } }
+                            "1" { "skin" "5" "model_player" "models/common_hat.mdl" "additional_hidden_bodygroups" { "hat" "1" "dogtags" "1" } "additional_forced_bodygroups" { "darts" "0" "grenades" "2" } }
                             "2" { "skin_red" "8" "skin_blu" "9" "v_skin_red" "10" }
                             "3" { "skin" "5" "v_skin" "11" }
                         }
@@ -288,6 +288,8 @@ public sealed class ItemSchemaModelPanelTests
         schema.BasePlayerBodygroupsFor(3).ShouldBe(new Dictionary<string, int> { ["headphones"] = 1, ["hat"] = 1 }, ignoreOrder: true);
         schema.StyleHiddenBodygroups(3, 1).ShouldBe(["hat", "dogtags"]);
         schema.StyleHiddenBodygroups(3, 0).ShouldBeEmpty();
+        schema.StyleForcedBodygroups(3, 1).ShouldBe([("darts", 0), ("grenades", 2)]);
+        schema.StyleForcedBodygroups(3, 0).ShouldBeEmpty();
         schema.DefaultBodygroupStates.ShouldBe(
             new Dictionary<string, int> { ["headphones"] = 0, ["hat"] = 0, ["backpack"] = 0 }, ignoreOrder: true);
     }

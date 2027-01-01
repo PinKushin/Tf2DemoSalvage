@@ -607,39 +607,12 @@ public sealed partial class TfHudChat : VguiEditablePanel, IHudElement
         return Find(raw) ?? raw;
     }
 
-    /// <summary>`ReadChatTextString` (:162): end newline stripped, every colour code — a hex code with its digits — made normal.</summary>
-    private static string ReadChatTextString(ref BodyReader body)
-    {
-        StringBuilder text = new(StripEndNewline(body.ReadString()));
-        int i = 0;
-
-        while (i < text.Length)
-        {
-            if (text[i] == 0 || text[i] >= ColorMax)
-            {
-                i++;
-                continue;
-            }
-
-            // A hex code marks itself and its six or eight digits; anything else is one character.
-            int marked = text[i] switch
-            {
-                ColorHexCode => 7,
-                ColorHexCodeAlpha => 9,
-                _ => 1,
-            };
-            int end = Math.Min(i + marked, text.Length);
-
-            for (int k = i; k < end; k++)
-            {
-                text[k] = ColorNormal;
-            }
-
-            i = end;
-        }
-
-        return text.ToString();
-    }
+    /// <summary>
+    /// `ReadChatTextString` (:187, 2026-12 SDK, B1372): every color code taken out (`FilterColoredChat`, :161) — a hex code's digits stay, as what was
+    /// typed — then the end newline.
+    /// </summary>
+    private static string ReadChatTextString(ref BodyReader body) =>
+        StripEndNewline(string.Concat(body.ReadString().Where(static letter => letter >= ColorMax)));
 
     private static string StripEndNewline(string text) => text.Length > 0 && text[^1] is '\n' or '\r' ? text[..^1] : text;
 

@@ -175,7 +175,13 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
 
     private const string RobotClass = "CTFRobotDestruction_Robot";
 
-    /// <summary>`szModelsStr` (`tf_fx_taunteffects.cpp:75-78`).</summary>
+    /// <summary>`TF_CLASS_SOLDIER`.</summary>
+    private const int Soldier = 3;
+
+    /// <summary>`szDemoModelsStr`: the head a Soldier throws is a Demoman's (`tf_fx_taunteffects.cpp:87-90`, `:145-149`, 2026-12 SDK, B1372).</summary>
+    private static readonly string[] DemomansHead = ["models/player/gibs/demogib006.mdl"];
+
+    /// <summary>`szSoldierModelsStr` (`tf_fx_taunteffects.cpp:81-85`).</summary>
     private static readonly string[] Heads = ["models/player/gibs/soldiergib007.mdl", "models/player/gibs/soldiergib008.mdl"];
 
     private readonly List<ThrownShell> _shells = [];
@@ -407,7 +413,7 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
         // `tf_head_throw_*`, each `FCVAR_DEVELOPMENTONLY`; both halves go one way, each with a spin of its own.
         Vector3 thrown = (1800f * forward) + (_random.RandomFloat(-18f, 18f) * right) + (_random.RandomFloat(0f, 20f) * up) +
             new Vector3(0f, 0f, 800f);
-        foreach (string head in Heads)
+        foreach (string head in thrower.PlayerClass == Soldier ? DemomansHead : Heads)
         {
             Vector3 spin = new(_random.RandomFloat(-512f, 512f), _random.RandomFloat(-256f, 256f), _random.RandomFloat(-256f, 256f));
             Add(host, head, fadeTime: 20f, hand.At - new Vector3(0f, 0f, 72f), yaw: 0f, thrown, spin, skin: red ? 1 : 0);

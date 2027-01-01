@@ -1162,7 +1162,7 @@ internal sealed class TfWeaponModels
             ?? [new AttributeSource(null, null, player.EconAttributes(EconAttributeList.Local))];
 
     /// <summary>
-    /// `TranslateEffectForVisionFilter`'s `"weapons"` block (`tf_gamerules.cpp:17405-17424`): a name, its `"0"` translation and
+    /// `TranslateEffectForVisionFilter`'s `"weapons"` block (`tf_gamerules.cpp:17520-17542`, 2026-12 SDK): a name, its `"0"` translation and
     /// its `"1"` (`TF_VISION_FILTER_PYRO`) one.
     /// </summary>
     private static readonly Dictionary<string, (string? Plain, string? Pyro)> WeaponTranslations = new(StringComparer.OrdinalIgnoreCase)
@@ -1170,7 +1170,11 @@ internal sealed class TfWeaponModels
         ["models/weapons/c_models/c_rainblower/c_rainblower.mdl"] =
             ("models/weapons/c_models/c_flamethrower/c_flamethrower.mdl", "models/weapons/c_models/c_rainblower/c_rainblower.mdl"),
         ["models/weapons/c_models/c_lollichop/c_lollichop.mdl"] =
-            ("models/weapons/w_models/w_fireaxe.mdl", "models/weapons/c_models/c_lollichop/c_lollichop.mdl"),
+            ("models/weapons/c_models/c_fireaxe_pyro/c_fireaxe_pyro.mdl", "models/weapons/c_models/c_lollichop/c_lollichop.mdl"),
+        ["models/weapons/c_models/c_rainblower/c_rainblower_festivizer.mdl"] =
+            ("models/weapons/c_models/c_flamethrower/c_flamethrower_festivizer.mdl", "models/weapons/c_models/c_rainblower/c_rainblower_festivizer.mdl"),
+        ["models/weapons/c_models/c_lollichop/c_lollichop_festivizer.mdl"] =
+            ("models/weapons/c_models/c_fireaxe_pyro/c_fireaxe_pyro_festivizer.mdl", "models/weapons/c_models/c_lollichop/c_lollichop_festivizer.mdl"),
         ["models/player/items/demo/demo_bombs.mdl"] = (null, "models/player/items/all_class/mtp_bottle_demo.mdl"),
         ["models/player/items/pyro/xms_pyro_bells.mdl"] = (null, "models/player/items/all_class/mtp_bottle_pyro.mdl"),
         ["models/player/items/soldier/ds_can_grenades.mdl"] = (null, "models/player/items/all_class/mtp_bottle_soldier.mdl"),

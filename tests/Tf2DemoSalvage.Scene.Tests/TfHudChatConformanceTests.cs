@@ -148,14 +148,14 @@ public sealed class TfHudChatConformanceTests
     }
 
     [Test]
-    public void SayText2_AColourCodeInTheChatText_IsMadeNormal()
+    public void SayText2_AColorCodeInTheChatText_IsTakenOutAndItsDigitsStay()
     {
-        // `ReadChatTextString` turns a player's own colour codes into `COLOR_NORMAL`, which then starts a range of its own.
+        // `FilterColoredChat` (hud_basechat.cpp:161, 2026-12 SDK, B1372) drops the codes and nothing else; 7 is `COLOR_HEXCODE`.
         TfHudChat chat = Built();
 
-        chat.HandleUserMessage(SayText2(2, true, "TF_Chat_All", "Blue", "a\u0003b"), State());
+        chat.HandleUserMessage(SayText2(2, true, "TF_Chat_All", "Blue", "a\u0003b\u0007FF0000c"), State());
 
-        chat.History.Text.ShouldBe("\nBlue :  ab");
+        chat.History.Text.ShouldBe("\nBlue :  abFF0000c");
     }
 
     [Test]

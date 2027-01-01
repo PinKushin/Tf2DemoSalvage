@@ -55,7 +55,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
 
     private const string Lollichop = "models/weapons/c_models/c_lollichop/c_lollichop.mdl";
 
-    private const string FireAxe = "models/weapons/w_models/w_fireaxe.mdl";
+    private const string FireAxe = "models/weapons/c_models/c_fireaxe_pyro/c_fireaxe_pyro.mdl";
 
     private const string DemoBombs = "models/player/items/demo/demo_bombs.mdl";
 

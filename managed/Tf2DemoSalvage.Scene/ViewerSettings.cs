@@ -1232,10 +1232,10 @@ public sealed record ViewerSettings
     public const string DrawHudCommand = "cl_drawhud";
 
     /// <summary>
-    /// Whether the local medic's beam is the `_targeted` one — <c>hud_medichealtargetmarker</c>, default <c>"0"</c>
-    /// (`tf_weapon_medigun.cpp:205`), read by `CWeaponMedigun::UpdateEffects` for the local player's own beam only.
+    /// Whether the local medic's beam is the `_targeted` one — <c>hud_medichealtargetmarker</c>, default <c>"1"</c>
+    /// since 2026-12-15 (`tf_weapon_medigun.cpp:205`, B1372), read by `CWeaponMedigun::UpdateEffects` for the local player's own beam only.
     /// </summary>
-    public bool HealTargetMarker { get; init; }
+    public bool HealTargetMarker { get; init; } = true;
 
     /// <summary>The crosshair's cvars, at TF2's defaults until a config says otherwise.</summary>
     public CrosshairSettings Crosshair { get; init; } = new();

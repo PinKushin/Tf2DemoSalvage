@@ -286,6 +286,9 @@ public sealed class ItemSchema
         /// <summary>`m_bUseSmokeParticleEffect`, true unless the style says otherwise (econ_item_schema.cpp:2867, B69).</summary>
         public bool UseSmokeParticleEffect { get; set; } = true;
 
+        /// <summary>`m_bUseCoinParticleEffect` (:2880, 2026-12 SDK, B1372).</summary>
+        public bool UseCoinParticleEffect { get; set; } = true;
+
         /// <summary>`m_pszPlayerDisplayModel[0]`: the last of `model_player_per_class`/`_red` (:1170-1171).</summary>
         public PerClassBlock? Red { get; set; }
 
@@ -294,6 +297,9 @@ public sealed class ItemSchema
 
         /// <summary>`additional_hidden_bodygroups` names (econ_item_schema.cpp:2853).</summary>
         public List<string> HideBodygroups { get; } = [];
+
+        /// <summary>`additional_forced_bodygroups`: each name and its submodel (econ_item_schema.cpp:2862-2872, 2026-12 SDK, B1372).</summary>
+        public List<(string Name, int Value)> ForcedBodygroups { get; } = [];
 
         /// <summary>`bodygroup/name` (:2872), or null.</summary>
         public string? BodygroupName { get; set; }
@@ -1658,6 +1664,10 @@ public sealed class ItemSchema
                     if (styleBlock.Equals("additional_hidden_bodygroups", StringComparison.OrdinalIgnoreCase))
                     {
                         style.HideBodygroups.Add(key);
+                    }
+                    else if (styleBlock.Equals("additional_forced_bodygroups", StringComparison.OrdinalIgnoreCase))
+                    {
+                        style.ForcedBodygroups.Add((key, GetInt(value, 0)));
                     }
                     else if (styleBlock.Equals("bodygroup", StringComparison.OrdinalIgnoreCase))
                     {
@@ -3059,6 +3069,13 @@ public sealed class ItemSchema
     public IReadOnlyList<string> StyleHiddenBodygroups(int definitionIndex, int? style) =>
         StyleAt(definitionIndex, style)?.HideBodygroups ?? [];
 
+    /// <summary>`GetAdditionalForcedBodygroups()` of one style (B1372).</summary>
+    /// <param name="definitionIndex">The item.</param>
+    /// <param name="style">The style, or null.</param>
+    /// <returns>Each name and the submodel it is set to, empty without that style.</returns>
+    public IReadOnlyList<(string Name, int Value)> StyleForcedBodygroups(int definitionIndex, int? style) =>
+        StyleAt(definitionIndex, style)?.ForcedBodygroups ?? [];
+
     /// <summary>`GetPlayerPoseParameters( iTeam, i )` (econ_item_schema.h:1878): the best block's `player_poseparam`.</summary>
     /// <param name="definitionIndex">The item.</param>
     /// <param name="team">The team.</param>
@@ -3409,6 +3426,13 @@ public sealed class ItemSchema
     /// <c>GetStyleInfo</c> answers null and the engine's rule does not run (<c>econ_entity.cpp:1563-1572</c>).</returns>
     public bool? StyleUsesSmokeParticleEffect(int definitionIndex, int? style) =>
         StyleAt(definitionIndex, style)?.UseSmokeParticleEffect;
+
+    /// <summary><c>UseCoinParticleEffect()</c>, as <see cref="StyleUsesSmokeParticleEffect"/>: <c>use_coin_particle_effect</c> (:2880, 2026-12 SDK, B1372).</summary>
+    /// <param name="definitionIndex">The item.</param>
+    /// <param name="style"><c>GetItemStyle()</c>, or null.</param>
+    /// <returns>The flag, true when unsaid; null without the style.</returns>
+    public bool? StyleUsesCoinParticleEffect(int definitionIndex, int? style) =>
+        StyleAt(definitionIndex, style)?.UseCoinParticleEffect;
 
     /// <summary>An item's weapon class — `item_class`, such as <c>tf_weapon_scattergun</c> — or null.</summary>
     /// <param name="definitionIndex">The item.</param>
@@ -3761,6 +3785,9 @@ public sealed class ItemSchema
             case "USE_SMOKE_PARTICLE_EFFECT":
                 // `GetBool( "use_smoke_particle_effect", true )` (econ_item_schema.cpp:2867): `GetInt() != 0`.
                 style.UseSmokeParticleEffect = number != 0;
+                break;
+            case "USE_COIN_PARTICLE_EFFECT":
+                style.UseCoinParticleEffect = number != 0;
                 break;
             default:
                 break;

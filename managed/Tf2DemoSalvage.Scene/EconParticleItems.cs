@@ -244,6 +244,7 @@ public static class EconParticleItems
                 HandsModel: hasHands ? known.HandsModel : null)
             {
                 HeadOrigin = known.HeadOrigin,
+                CoinStyleOff = schema.StyleUsesCoinParticleEffect(definition, known.Style) == false,
                 VerticalOffset = known.VerticalOffset,
                 Model = prop.ModelPath,
                 ExtraWearableHeadOrigin = extraHead,

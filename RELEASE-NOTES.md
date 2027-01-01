@@ -6,6 +6,7 @@
 - **An Engineer's blueprint is where he points it (B1370, B1371),** with the ring that shows how far a sentry will reach. Every version left both out. Compared with TF2 for a sentry.
 - **The figure of your class in the HUD moves, and holds each weapon as it is held (B1367).** It kept the pose of the first weapon it was drawn with, so an Engineer had his toolbox through his chest. Every version had it. Compared with TF2.
 - **An Engineer's first metal is counted in green at the start of his demo (B1366),** as TF2 does.
+- **TF2's update of December 2026 (B1372).** Hit sounds and the marker of a Medic's target are on unless your config turns them off; a player's own color codes are gone from the chat; an unusual hat's height setting no longer moves its other effects, such as a pipe's smoke; a festive weapon's lights hang on the weapon in the HUD's class figure; the Lollichop is the Pyro's new axe without Pyroland glasses; and the kill icon of `koth_trainsawlaser`. The defaults were read in the running game; the rest follows TF2's source and was not compared.
 - **A map's goal is in words (B1365).** At the start of a round on `cp_granary` and others the notice said "Granary_red_setup_goal" instead of "Capture all five Control Points to win the game!".
 - **An Engineer's and a Spy's building panels stand under the bar while he is dead (B1368),** where the top of them was hidden behind it.
 - **Foam on a shore is whole (B1364).** Foam and other marks a mapper laid flush on water or on a wall were cut through by it. Compared with TF2 on `zi_atoll`.

@@ -24,6 +24,16 @@ public sealed class TfPlayerModelPanelConformanceTests
             "items"
             {
                 "13" { "item_slot" "primary" "baseitem" "1" "used_by_classes" { "scout" "1" } "model_player" "models/weapons/w_scattergun.mdl" "static_attrs" { "weapon_uses_stattrak_module" "models/weapons/c_models/stattrack.mdl" } }
+                "14"
+                {
+                    "item_slot" "primary" "used_by_classes" { "scout" "1" } "model_player" "models/weapons/w_scattergun.mdl"
+                    "visuals"
+                    {
+                        "attached_models_festive" { "0" { "model" "models/weapons/c_models/lights.mdl" } }
+                        "styles" { "0" { "additional_forced_bodygroups" { "headphones" "3" "no_such" "1" } } "1" { "name" "x" } }
+                    }
+                }
+                "357" { "item_slot" "melee" "item_class" "tf_weapon_katana" "used_by_classes" { "scout" "1" "demoman" "1" } "model_player" "models/weapons/w_pistol.mdl" }
                 "23" { "item_slot" "secondary" "baseitem" "1" "used_by_classes" { "scout" "1" } "model_player" "models/weapons/w_pistol.mdl" }
                 "50"
                 {
@@ -45,6 +55,8 @@ public sealed class TfPlayerModelPanelConformanceTests
                 "214" { "name" "kill eater" "stored_as_integer" "1" }
                 "724" { "name" "weapon_stattrak_module_scale" }
                 "2001" { "name" "weapon_uses_stattrak_module" }
+                "2053" { "name" "is_festivized" }
+                "542" { "name" "item style override" }
             }
             "attribute_controlled_attached_particles" { "cosmetic_unusual_effects" { "13" { "system" "superrare_burning1" } } }
         }
@@ -110,6 +122,32 @@ public sealed class TfPlayerModelPanelConformanceTests
         panel.HeldItem.ShouldNotBeNull().DefinitionIndex.ShouldBe(13, "GetBaseItemForClass( scout, PRIMARY ) (:291)");
         panel.MergeMdls.ShouldHaveSingleItem().Path.ShouldBe(Scattergun);
         panel.Skin.ShouldBe(0, "SetToPlayerClass ends on SetTeam( TF_TEAM_RED ) (:250)");
+    }
+
+    /// <summary>
+    /// **A festive weapon's lights are on the weapon** (`RenderAttachedModels`, tf_playermodelpanel.cpp:1653, 2026-12 SDK, B1372): drawn after it, as no
+    /// model merged onto the player, while it is the one held; and a style's forced bodygroups are set to their value, one the class lacks left out.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void EquipItem_AFestiveWeapon_DrawsItsLightsOnItAndForcesItsStylesBodygroups(bool festive)
+    {
+        const string Lights = "models/weapons/c_models/lights.mdl";
+        (TfPlayerModelPanel panel, _) = Panel(ScoutModel, Scattergun, Lights);
+        GiveParticles(panel);
+
+        panel.SetToPlayerClass(1);
+        EconAttributeValue style = new(542, 0), lit = new(2053, BitConverter.SingleToInt32Bits(1f));
+        panel.AddCarriedItem(festive ? Item(14, style, lit) : Item(14, style));
+        panel.HoldItemInSlot(ItemSchema.LoadoutSlotPrimary);
+
+        VguiModelPanelConformanceTests.RecordingModelSurface surface = new();
+        panel.Paint(surface, VguiModelPanelConformanceTests.Context());
+
+        System.Linq.Enumerable.Select(surface.Draws.ShouldHaveSingleItem().Models, static model => model.ModelPath)
+            .ShouldBe(festive ? [ScoutModel, Scattergun, Lights] : [ScoutModel, Scattergun]);
+        panel.MergeMdls.ShouldHaveSingleItem().Path.ShouldBe(Scattergun);
+        panel.Body.ShouldBe(3, "headphones is group 0");
     }
 
     [Test]

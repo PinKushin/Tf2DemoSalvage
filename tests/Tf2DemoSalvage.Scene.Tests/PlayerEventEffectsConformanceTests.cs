@@ -48,10 +48,10 @@ public sealed class PlayerEventEffectsConformanceTests
             Attachments = [new StudioAttachment(Hand, 0u, 0, [1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 50f])],
         };
 
-    private static byte[] Running(int team, float unitsPerTick, int condition = 0) => SyntheticPlayer.DemoOfGestures(
+    private static byte[] Running(int team, float unitsPerTick, int condition = 0, int playerClass = SyntheticPlayer.ScoutClass) => SyntheticPlayer.DemoOfGestures(
         Interval,
         team,
-        SyntheticPlayer.ScoutClass,
+        playerClass,
         rules: null,
         alwaysLoser: false,
         [
@@ -169,6 +169,16 @@ public sealed class PlayerEventEffectsConformanceTests
         props.Clear();
         shells.Fill(props, first.Born + 21.1f);
         props.ShouldBeEmpty();
+    }
+
+    /// <summary>The head a Soldier throws is a Demoman's (`tf_fx_taunteffects.cpp:145-149`, 2026-12 SDK, B1372).</summary>
+    [Test]
+    public void Frame_AHeadASoldierThrows_IsADemomans()
+    {
+        ClientShells shells = Thrower();
+        using DemoHost host = Played(Running(SceneTeams.Red, 1.5f, playerClass: 3), AnimationEventList.ThrowHead, Hand, _ => shells.Props.Count > 0, shells);
+
+        shells.Props.Select(static prop => prop.Model).ShouldBe(["models/player/gibs/demogib006.mdl"]);
     }
 
     /// <remarks>
