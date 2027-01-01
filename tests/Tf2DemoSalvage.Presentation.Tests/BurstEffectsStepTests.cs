@@ -56,7 +56,7 @@ public sealed class BurstEffectsStepTests
         "water_bulletsplash01", SentryMuzzleFlash.Level1, SentryMuzzleFlash.Level2, "rocketjump_smoke", "muzzle_scattergun",
         WeaponMuzzleFlashes.BackblastSystem, "test_finished", "blood_decap",
         "burningplayer_corpse", "electrocuted_blue", "drg_fiery_death", "drg_bison_muzzleflash",
-        "drg_cow_muzzleflash_normal", "drg_cow_muzzleflash_charged",
+        "drg_cow_muzzleflash_normal", "drg_cow_muzzleflash_charged", "bombinomicon_burningdebris", "bombinomicon_burningdebris_halloween",
     }.ToDictionary(
         static name => name,
         static name => new ParticleSystem(
@@ -677,6 +677,36 @@ public sealed class BurstEffectsStepTests
         Vector3 root = ClientPhysics.Of(moments.Host)!.Corpses.Root(Body)!.Value;
         bursts.Bursts.Select(static burst => (burst.Definition.Name, burst.StopTick, burst.At.At)).ShouldBe(
             [ash ? (Ash, (int?)null, root) : (Flames, Dies + hidden, root)]);
+    }
+
+    /// <summary>
+    /// A wearer of the Bombinomicon burns where he lies, then his blast is where he lay and his flames are offered no more (`c_tf_player.cpp:1088-1100`,
+    /// `:1634-1650`), B1305. Which of its two looks it has is the calendar's.
+    /// </summary>
+    [Test]
+    public void StepOver_AWearerOfTheBombinomicon_BlastsWhereHeLay()
+    {
+        byte[] demo = LoosePropFixture.DemoOfADeath(60f, 0f, gib: false, [("m_bBurning", 1)]);
+        ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent()) with { Corpses = LoosePropFixture.JointedBodies() };
+        SyntheticInstall install = new() { Hooked = "bombinomicon_effect_on_death" };
+        DemoMoments moments = Hosted.On(demo, new DemoPlayback(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level), Install = () => install }, 0.25));
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        const int Dies = LoosePropFixture.Death;
+
+        Through(moments, [.. Enumerable.Range(Dies - 5, 80).Select(static tick => (double)tick)]).Count.ShouldBe(1, "the control: he lies there");
+        models.Roots[RagdollProps.FirstCorpseEntityIndex] = ParticleControlPoint.Facing(new Vector3(1f, 2f, 3f), 0f);
+        bursts.StepOver(Bleeding(moments, Dies + 74) with { Seeked = true }, World());
+        bursts.Bursts.ShouldHaveSingleItem().Definition.Name.ShouldBe("burningplayer_corpse");
+
+        Through(moments, [.. Enumerable.Range(Dies + 75, 10).Select(static tick => (double)tick)]).Count.ShouldBe(2);
+        models.Roots.Clear();
+        bursts.StepOver(Bleeding(moments, Dies + 84) with { Seeked = true }, World());
+
+        ParticleBurst blast = bursts.Bursts.ShouldHaveSingleItem();
+        blast.Definition.Name.ShouldStartWith("bombinomicon_burningdebris");
+        blast.At.At.ShouldBe(ClientPhysics.Of(moments.Host)!.Corpses.Blasts.ShouldHaveSingleItem().Value);
     }
 
     /// <remarks>**An ordinary corpse spurts nothing** (`c_tf_player.cpp:1239`), its body answering a head as the bleeding one's does.</remarks>

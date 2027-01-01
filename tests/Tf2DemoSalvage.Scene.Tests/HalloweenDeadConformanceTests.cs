@@ -5,6 +5,7 @@ using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -58,6 +59,25 @@ public sealed class HalloweenDeadConformanceTests
             again.RunFrame(again.IntervalPerTick);
             Look(again).ShouldBe(seen[again.PlaybackTick]);
         }
+    }
+
+    /// <summary>
+    /// One whose entity is deleted in the very tick his time is up does not, for the packet is read before the think; one only out of sight does, as the
+    /// think list asks nothing of sight (`client_thinklist.cpp:266`), and his pieces are made.
+    /// </summary>
+    [TestCase(EntityUpdateType.Delete, 0, 1, 0)]
+    [TestCase(EntityUpdateType.Delete, 1, 2, Pieces)]
+    [TestCase(EntityUpdateType.Leave, -20, 2, Pieces)]
+    public void Frame_AWearerWhoseEntityGoes_BlowsUpUnlessItIsDeletedFirst(EntityUpdateType how, int after, int corpses, int gibs)
+    {
+        int blown = 0;
+        using DemoHost whole = Played(0, ash: false, wears: true, host => blown = blown == 0 && host.Corpses.All.Count == 2 ? host.PlaybackTick : blown);
+        int made = 0;
+        using DemoHost played = Played(
+            0, ash: false, wears: true, host => made = host.PlaybackTick == blown + 2 ? ClientPhysics.Of(host)!.Corpses.Pieces : made, (blown + after, how));
+
+        blown.ShouldBeGreaterThan(LoosePropFixture.Death, "the control");
+        (played.Corpses.All.Count, made).ShouldBe((corpses, gibs));
     }
 
     /// <summary>The control: with nothing in the install the same man lies there.</summary>
@@ -137,7 +157,7 @@ public sealed class HalloweenDeadConformanceTests
         return new Seen(host.Corpses.All.Count, corpses.Bodies.ContainsKey(Body), corpses.Pieces, corpses.Root(Body));
     }
 
-    private static DemoHost Played(int damage, bool ash, bool wears, Action<DemoHost> eachFrame)
+    private static DemoHost Played(int damage, bool ash, bool wears, Action<DemoHost> eachFrame, (int Tick, EntityUpdateType How)? goes = null)
     {
         CorpseBodies whole = LoosePropFixture.Bodies();
         PhysicsBreakPiece[] broken = [.. Enumerable.Repeat(new PhysicsBreakPiece("shard", 0f, 10f), Pieces)];
@@ -146,7 +166,7 @@ public sealed class HalloweenDeadConformanceTests
         SyntheticInstall install = new() { Hooked = wears ? "bombinomicon_effect_on_death" : null };
 
         return SyntheticEffects.Played(
-            LoosePropFixture.DemoOfADeath(60f, 0f, gib: false, [("m_iDamageCustom", damage), ("m_bBecomeAsh", ash ? 1 : 0)]),
+            LoosePropFixture.DemoOfADeath(60f, 0f, gib: false, [("m_iDamageCustom", damage), ("m_bBecomeAsh", ash ? 1 : 0)], goes ?? (LoosePropFixture.Gone, EntityUpdateType.Delete)),
             eachFrame,
             () => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level), Install = () => install });
     }

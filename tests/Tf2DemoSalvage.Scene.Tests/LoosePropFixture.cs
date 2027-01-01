@@ -86,7 +86,18 @@ internal static class LoosePropFixture
     /// <param name="gib">`m_bGib`.</param>
     /// <param name="more">Its other numbers, by name.</param>
     /// <param name="effects">What the server sends in it.</param>
-    public static byte[] DemoOfADeath(float height, float speed, bool gib, (string Name, int Value)[] more, params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+    public static byte[] DemoOfADeath(float height, float speed, bool gib, (string Name, int Value)[] more, params SyntheticEffects.Effect[] effects) =>
+        DemoOfADeath(height, speed, gib, more, (Gone, EntityUpdateType.Delete), effects);
+
+    /// <summary>The same, whose corpse goes when it is said to, for good or out of sight.</summary>
+    /// <param name="height">How high.</param>
+    /// <param name="speed">How fast it goes along x.</param>
+    /// <param name="gib">`m_bGib`.</param>
+    /// <param name="more">Its other numbers, by name.</param>
+    /// <param name="goes">When it goes, and how.</param>
+    /// <param name="effects">What the server sends in it.</param>
+    public static byte[] DemoOfADeath(
+        float height, float speed, bool gib, (string Name, int Value)[] more, (int Tick, EntityUpdateType How) goes, params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [
             new SyntheticEffects.Placed(Swinger, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9000f, 0f, Red)),
             new SyntheticEffects.Placed(Runner, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9500f, 0f, Red)),
@@ -112,7 +123,7 @@ internal static class LoosePropFixture
             // The dead man ran so fast for his last moments, which is what his corpse goes on with (B1093).
             .. Enumerable.Range(Death - RunsFor, RunsFor + 1).Select(tick => new SyntheticEffects.Change(
                 tick, Runner, SyntheticEffects.Passing(Runner, tick, speed * SyntheticEffects.Interval * (tick - Death), gib ? 9500f : 0f, gib ? 0f : height, Red))),
-            new SyntheticEffects.Change(Gone, Corpse, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Delete),
+            new SyntheticEffects.Change(goes.Tick, Corpse, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), goes.How),
             new SyntheticEffects.Change(600, Swinger, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iHealth"] = PropertyValue.FromInt(1) }),
         ],
         effects));

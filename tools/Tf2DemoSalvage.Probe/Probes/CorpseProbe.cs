@@ -114,7 +114,11 @@ public sealed class CorpseProbe : IProbe
                     $"at ({corpse.X:0}, {corpse.Y:0}, {corpse.Z:0}) " +
                     $"ticks {corpse.FirstTick}-{corpse.LastTick} yaw {corpse.Yaw:0.0}" +
                     $"{(corpse.Gib ? " GIB" : string.Empty)}" +
-                    $"{(corpse.Burning ? " BURNING" : string.Empty)}"));
+                    $"{(corpse.Burning ? " BURNING" : string.Empty)}" +
+                    $"{(corpse.Zombie ? " ZOMBIE" : string.Empty)}" +
+                    $"{(corpse.Bombinomicon ? " BOMBINOMICON" : string.Empty)}" +
+                    $"{(corpse.BlownFrom is { } whole ? $" BLOWN FROM {whole}" : string.Empty)}" +
+                    $" damage {corpse.DamageCustom}"));
             }
         }
 

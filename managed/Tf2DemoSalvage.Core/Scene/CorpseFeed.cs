@@ -283,7 +283,8 @@ public sealed class CorpseFeed
 
     /// <summary>
     /// Every corpse created so far, built or released before its event ran (a placeholder ending before it begins), in
-    /// creation order: `FirstTick`, then entity index, then the order the packets made them.
+    /// creation order: `FirstTick`, then entity index, then the order the packets made them; and the pieces of each that blew up later
+    /// (<see cref="SceneRagdoll.BlownFrom"/>), as it did.
     /// </summary>
     public IReadOnlyList<SceneRagdoll> All => _all;
 
@@ -489,39 +490,44 @@ public sealed class CorpseFeed
     /// <param name="drawnAt">`pPlayer->GetRenderOrigin()`; null for one who is not there.</param>
     internal void Think(float frameTime, int tick, Func<int?, (float X, float Y, float Z)?> drawnAt)
     {
-        for (int index = 0; index < _fuses.Count; index++)
+        int index = 0;
+
+        while (index < _fuses.Count)
         {
             (int at, float left, bool lit) = _fuses[index];
-            SceneRagdoll whole = _all[at];
             left -= lit ? frameTime : 0f;
-            _fuses[index] = (at, left, Lit: true);
 
-            if (left > 0f && whole.LastTick >= tick)
+            // One whose entity went first thinks no more, in this very tick too; one out of sight thinks on (`CClientThinkList::PerformThinkFunctions`).
+            bool there = _held.TryGetValue(_all[at].EntityIndex, out int held) && held == at;
+
+            if (there && left > 0f)
             {
+                _fuses[index++] = (at, left, Lit: true);
                 continue;
             }
 
-            _fuses.RemoveAt(index--);
+            _fuses.RemoveAt(index);
 
-            // Its entity went first, or it is out of sight, and is asked nothing more.
-            if (whole.LastTick < tick)
+            if (there)
             {
-                continue;
+                BlowUp(at, tick, drawnAt);
             }
-
-            (float x, float y, float z) = drawnAt(whole.PlayerIndex) ?? whole.Start;
-
-            if (_held.TryGetValue(whole.EntityIndex, out int held) && held == at)
-            {
-                _held[whole.EntityIndex] = _all.Count;
-            }
-
-            _all.Add(whole with
-            {
-                X = x, Y = y, Z = z, Stood = null, Gib = true, FirstTick = tick, BuiltTick = tick, BlownFrom = at, Worn = null, Gear = null,
-            });
-            _all[at] = whole with { LastTick = tick - 1 };
         }
+    }
+
+    private void BlowUp(int at, int tick, Func<int?, (float X, float Y, float Z)?> drawnAt)
+    {
+        SceneRagdoll whole = _all[at];
+        (float x, float y, float z) = drawnAt(whole.PlayerIndex) ?? whole.Start;
+
+        // What the demo says of the entity from now on is said of the pieces.
+        _held[whole.EntityIndex] = _all.Count;
+        _all.Add(whole with
+        {
+            X = x, Y = y, Z = z, Stood = null, Gib = true, FirstTick = tick, LastTick = Math.Max(whole.LastTick, tick), BuiltTick = tick, BlownFrom = at,
+            Worn = null, Gear = null,
+        });
+        _all[at] = whole with { LastTick = Math.Min(whole.LastTick, tick - 1) };
     }
 
     /// <summary>What each dead player's gear was last validated with, by this host's frames.</summary>

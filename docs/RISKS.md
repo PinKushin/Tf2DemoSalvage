@@ -49098,11 +49098,13 @@ the oldest demos keep none there. A map that had one would show nothing in ours.
   seconds and not at 0.5, one blown to pieces at once; the pieces of a charged shot's victim do not dissolve, and there is a second blast at 0.3, at the
   map's origin, for the entity of one in pieces is never put anywhere. So is the sound of his first. The pieces
   are thrown with twice the force and six times the lift, from where the player is and not where his corpse is. `CorpseFeed.Think` times it and gives the
-  pieces a place of their own among the dead (`SceneRagdoll.BlownFrom`), so that the death camera, the body limits, sounds and effects need no rule for it.
+  pieces a place of their own among the dead (`SceneRagdoll.BlownFrom`), which the limit on bodies, the drawing and the decals take for one blown to
+  pieces at once; the death camera, the throw, the blast and its sound ask whom they were. One whose watcher set `cl_ragdoll_fade_time` under 3.6 may be
+  gone before his time in TF2, and blows up here all the same.
 
 **A wrong turn**: the first film showed no blast, for only the recorder kept his own attribute list among the client's players (B862), and every hook on another answered as if he had none. They all keep it now, as `CAttributeContainerPlayer::ApplyAttributeFloat` reads it (attribute_manager.cpp:751-768), which also gives others' gestures and weapon effects what a server set on the player himself. *And another*: an attribute set by a script is taken from him as he dies, so TF2 had no blast either; only the worn item has one. `tf_forced_holiday` is not in a demo recorded on one's own server: a zombie needs a Halloween map. *Looked at* in `b1305hlw.dem`: the zombie is left whole as TF2's; and in `b1305bom.dem`, with the item on: a man shot, one blown up, one killed by plasma and one by a charged shot, each blast in the same picture, as large and as violet as TF2's. TF2's film showed the second blast of the last to be elsewhere, which the source bears out; *interpolated* for the sound, which was not heard.
 
-*Interpolated*: TF2 asks for the attribute at every think, ours once. Tests: `HalloweenDeadConformanceTests`, `Apply_AnEconEntity_KeepsItsItemWhoeverOwnsIt`.
+*Interpolated*: TF2 asks for the attribute at every think, ours once, so one whose player leaves the server in that second still blows up here. *Left*: the second blast of a feigned death by a charged shot, which alone throws pieces again, throws them with the force doubled once and not twice. Tests: `HalloweenDeadConformanceTests`, `Apply_AnEconEntity_KeepsItsItemWhoeverOwnsIt`, `StepOver_AWearerOfTheBombinomicon_BlastsWhereHeLay`, and the two recordings themselves, `CorpusHalloweenDeadTests`, which the gate skips as it does every local demo; the same was read from both with the probe `corpses <demo> 20`.
 
 ## B1307 — one who calls for a medic has no bubble over him and no line in the chat (2026-12-30) — FIXED (branch `fix/b1307-medic-calls`)
 

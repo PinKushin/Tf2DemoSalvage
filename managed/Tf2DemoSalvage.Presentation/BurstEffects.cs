@@ -1406,7 +1406,8 @@ public sealed class BurstEffects
             }
 
             int? stops = hidden is { Ash: false } gone ? gone.Tick : null;
-            bool atOnce = corpse.Ash && system != AshEffect;
+            // One who blows up first stops them all as it goes, and they go out (`EndFadeOut`, `c_tf_player.cpp:1634-1650`).
+            bool atOnce = corpse is { Ash: true, Bombinomicon: false } && system != AshEffect;
 
             if (system == DecapitationBlood)
             {

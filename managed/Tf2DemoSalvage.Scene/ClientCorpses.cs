@@ -282,9 +282,12 @@ public sealed class ClientCorpses
             {
                 // `bCurrentPosition ? GetAbsOrigin() : m_vecRagdollOrigin` (`c_tf_player.cpp:1097-1098`): where the whole one lies yet, before `Leave`.
                 // One that was in pieces has stood nowhere, for only `CreateTFRagdoll` puts it anywhere (`:772`, `:798`), so its second is at the map's origin.
-                _blasts[_corpses] = blown.BlownFrom is { } whole
-                    ? dead[whole].Gib ? Vector3.Zero : Place(RagdollProps.FirstCorpseEntityIndex + whole) ?? At(dead[whole].Start)
-                    : At((blown.X, blown.Y, blown.Z));
+                _blasts[_corpses] = blown.BlownFrom switch
+                {
+                    null => At((blown.X, blown.Y, blown.Z)),
+                    { } first when dead[first].Gib => Vector3.Zero,
+                    { } whole => Place(RagdollProps.FirstCorpseEntityIndex + whole) ?? At(dead[whole].Start),
+                };
             }
 
             ClientPhysics.PieceCount pieces = physics.Breaks(host);

@@ -86,8 +86,8 @@ public sealed class ClientSoul
             return;
         }
 
-        // `Bias` (`mathlib_base.cpp`): pow( x, log( 0.2 ) * -1.4427 ).
-        float along = Math.Clamp(MathF.Pow((curtime - _created) / _duration, MathF.Log(0.2f) * -1.4427f), 0f, 1f);
+        // `Bias` (`mathlib_base.cpp`): pow( x, log( 0.2 ) * -1.4427 ). Not of a clock gone back before it was made, which has no such power.
+        float along = Math.Clamp(MathF.Pow(MathF.Max(curtime - _created, 0f) / _duration, MathF.Log(0.2f) * -1.4427f), 0f, 1f);
         (float pitch, float yaw) = list.EyeAnglesOf(target);
         (float sp, float cp) = MathF.SinCos(pitch * (MathF.PI / 180f));
         (float sy, float cy) = MathF.SinCos(yaw * (MathF.PI / 180f));
