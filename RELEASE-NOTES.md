@@ -3,6 +3,8 @@
 ## Changes in 0.1.0-beta.81
 
 - **In a demo you recorded on your own server, rockets and other shots are where TF2 has them (B861).** TF2 smooths such a demo's shots over one tick instead of a tenth of a second, so ours flew behind. Practice and jump maps recorded alone are such demos; one recorded on someone else's server is not. Compared with TF2.
+- **The line under a player's name is there every time (B1385),** a Medic's "ÜberCharge: 47%" and what a building is at among them. Once it had been empty, for someone who has none, it stayed empty. Every version had it. Compared with TF2.
+- **The name of a picked-up weapon, by the class picture, has its dark shadow (B1387).** The shadow was as light as the letters, which made them look bold. Every version had it. Compared with TF2.
 - **The freeze-frame names who killed you, in sight or not (B1383).** For a killer you could not see, or a sentry whose engineer you could not see, it named nobody. So did a few other texts, such as the chat line for a found item and the team leaders' names in arena. Every version had it. Follows TF2's source; the fault was seen beside TF2 with a sentry.
 - **The glow of some hits fades as its middle goes out of sight (B1382),** the Cow Mangler's, the Pomson's and the Manmelter's among them. Every version drew it whole. Follows TF2's own code; how the hits look was compared.
 - **A weapon no longer takes on what its owner wears (B1380).** The attributes of a shield or a hat counted for the weapon in hand too, in how fast others reload and fire, and in the glow of a kill streak. Follows TF2's source; not compared.

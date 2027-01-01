@@ -100,9 +100,10 @@ public class VguiLabel : VguiPanel
     /// <summary>`SetText`.</summary>
     /// <param name="text">The text, or a `#` token.</param>
     /// <param name="localize">The localisation lookup, or null.</param>
-    public void SetText(string? text, Func<string, string?>? localize)
+    /// <param name="clearUnlocalizedSymbol">`bClearUnlocalizedSymbol`, as of <see cref="VguiTextImage.SetText"/>.</param>
+    public void SetText(string? text, Func<string, string?>? localize, bool clearUnlocalizedSymbol = false)
     {
-        _textImage.SetText(text ?? string.Empty, localize);
+        _textImage.SetText(text ?? string.Empty, localize, clearUnlocalizedSymbol);
         _autoWideDirty = _autoWideToContents;
         _autoTallDirty = _autoTallToContents;
         InvalidateLayout();
@@ -114,10 +115,17 @@ public class VguiLabel : VguiPanel
     {
         if (_textImage.UnlocalizedFormat is { } format)
         {
-            // `Label::SetText( const wchar_t * )`.
-            _textImage.SetConstructedText(VguiLocalize.ConstructString(format, variables));
+            // `Label::SetText( const wchar_t * )` (Label.cpp:318): the same text again changes nothing but the sizes' flags.
+            string text = VguiLocalize.ConstructString(format, variables);
             _autoWideDirty = _autoWideToContents;
             _autoTallDirty = _autoTallToContents;
+
+            if (string.Equals(text, _textImage.Text, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _textImage.SetConstructedText(text);
             InvalidateLayout();
         }
     }

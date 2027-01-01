@@ -527,7 +527,7 @@ public class TfHudItemEffectMeter : VguiEditablePanel, IHudElement
 
         if (context?.Localize?.Invoke(label.StartsWith('#') ? label[1..] : label) is { } localized)
         {
-            _label.SetText(TfKeyBindings.Replace(localized, State.KeyLookupBinding, context.Localize), null);
+            _label.SetText(TfKeyBindings.Replace(localized, State.KeyLookupBinding, context.Localize), null, clearUnlocalizedSymbol: true);
         }
         else
         {

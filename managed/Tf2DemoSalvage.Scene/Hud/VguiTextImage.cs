@@ -88,21 +88,28 @@ public sealed class VguiTextImage : VguiImage
     /// <summary>`SetText( const char * )`: a `#token` is looked up, and drawn literally when there is no such string.</summary>
     /// <param name="text">The text or token.</param>
     /// <param name="localize">The localisation table's lookup, or null.</param>
-    public void SetText(string? text, Func<string, string?>? localize)
+    /// <param name="clearUnlocalizedSymbol">`bClearUnlocalizedSymbol`: a plain text is then not built again as a dialog variable changes.</param>
+    /// <remarks>
+    /// **A plain text leaves the symbol as it was** (TextImage.cpp:93-172, B1385): a label blanked with "" shows its `%variable%` again once that is set.
+    /// </remarks>
+    public void SetText(string? text, Func<string, string?>? localize, bool clearUnlocalizedSymbol = false)
     {
         text ??= string.Empty;
-        UnlocalizedFormat = null;
 
-        if (text.StartsWith('#') && localize?.Invoke(text[1..]) is { } localised)
+        if (text.StartsWith('#'))
         {
-            text = localised;
-            UnlocalizedFormat = localised;
+            UnlocalizedFormat = localize?.Invoke(text[1..]);
+            text = UnlocalizedFormat ?? text;
+        }
+        else if (clearUnlocalizedSymbol)
+        {
+            UnlocalizedFormat = null;
         }
 
         SetConstructedText(text);
     }
 
-    /// <summary>`m_unlocalizedTextSymbol`'s string: what a `#token` text was found as, else null.</summary>
+    /// <summary>`_unlocalizedTextSymbol`'s string: what the last `#token` text was found as, else null.</summary>
     public string? UnlocalizedFormat { get; private set; }
 
     /// <summary>`SetText( const wchar_t *, bClearUnlocalizedSymbol = false )`: the text, the symbol kept.</summary>

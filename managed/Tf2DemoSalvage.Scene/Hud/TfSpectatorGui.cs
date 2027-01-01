@@ -740,15 +740,16 @@ public sealed class TfSpectatorGui : VguiEditablePanel
             _mapText = VguiLocalize.ConstructString(mapFormat, LabelChars, display);
         }
 
-        SetIfChanged(MapLabel, _mapText);
+        SetIfChanged(MapLabel, _mapText, clearUnlocalizedSymbol: false);
     }
 
     /// <summary>`SetText`, only when the text differs — a set invalidates the layout.</summary>
-    private static void SetIfChanged(VguiLabel label, string text)
+    /// <remarks>Every one of them passes `bClearUnlocalizedSymbol` (:433-672) but the map's (:709).</remarks>
+    private static void SetIfChanged(VguiLabel label, string text, bool clearUnlocalizedSymbol = true)
     {
         if (!string.Equals(label.Text, text, StringComparison.Ordinal))
         {
-            label.SetText(text, null);
+            label.SetText(text, null, clearUnlocalizedSymbol);
         }
     }
 

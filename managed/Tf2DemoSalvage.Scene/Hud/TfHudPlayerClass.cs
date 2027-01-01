@@ -89,10 +89,6 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
     private readonly TfImagePanel _spyImage;
     private readonly TfImagePanel _spyOutlineImage;
     private readonly TfImagePanel _playerModelPanelBg;
-    private readonly VguiEditablePanel _carryingWeaponPanel;
-    private readonly TfExLabel _carryingLabel;
-    private readonly VguiLabel _carryingOwnerLabel;
-    private readonly TfImagePanel _carryingBg;
 
     private float _nextThink;
     private float _lastCurTime;
@@ -119,11 +115,6 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
         _spyOutlineImage = new TfImagePanel(this, "PlayerStatusSpyOutlineImage");
         _classImageBg = new TfImagePanel(this, "PlayerStatusClassImageBG");
         _playerModelPanelBg = new TfImagePanel(this, "classmodelpanelBG");
-        _carryingWeaponPanel = new VguiEditablePanel(this, "CarryingWeapon");
-        _carryingBg = new TfImagePanel(_carryingWeaponPanel, "CarryingBackground");
-        _carryingLabel = new TfExLabel(_carryingWeaponPanel, "CarryingLabel");
-        _ = new TfExLabel(_carryingWeaponPanel, "CarryingLabelDropShadow");
-        _carryingOwnerLabel = new VguiLabel(_carryingWeaponPanel, "OwnerLabel");
 
         // `m_bUsePlayerModel = cl_hud_playerclass_use_playermodel.GetBool()` (:110).
         _usePlayerModel = UsePlayerModelConVar;
@@ -150,17 +141,21 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
     /// <summary>`m_pPlayerModelPanelBG`.</summary>
     public TfImagePanel PlayerModelPanelBackground => _playerModelPanelBg;
 
-    /// <summary>`m_pCarryingWeaponPanel`.</summary>
-    public VguiEditablePanel CarryingWeaponPanel => _carryingWeaponPanel;
+    /// <summary>`m_pCarryingWeaponPanel`; null for a layout without one.</summary>
+    /// <remarks>
+    /// **Made anew from the file at each load and found after it** (:170-176, B1387), not here: a label's `fgcolor_override` holds only when the scheme is
+    /// applied after its settings, as it is to a new one (Panel.cpp:4177-4196); `CExLabel::ApplySettings` sets its color over it.
+    /// </remarks>
+    public VguiEditablePanel? CarryingWeaponPanel { get; private set; }
 
     /// <summary>`m_pCarryingLabel`.</summary>
-    public TfExLabel CarryingLabel => _carryingLabel;
+    public TfExLabel? CarryingLabel { get; private set; }
 
     /// <summary>`m_pCarryingOwnerLabel`.</summary>
-    public VguiLabel CarryingOwnerLabel => _carryingOwnerLabel;
+    public VguiLabel? CarryingOwnerLabel { get; private set; }
 
     /// <summary>`m_pCarryingBG`.</summary>
-    public TfImagePanel CarryingBackground => _carryingBg;
+    public TfImagePanel? CarryingBackground { get; private set; }
 
     /// <summary>The events the constructor listens for (:112-114).</summary>
     public static IReadOnlySet<string> ListensFor { get; } =
@@ -188,6 +183,11 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
         _nextThink = 0f;
         _cloakLevel = 0;
         _loadoutPosition = LoadoutPositionPrimary;
+
+        CarryingWeaponPanel = FindChildByName("CarryingWeapon") as VguiEditablePanel;
+        CarryingLabel = CarryingWeaponPanel?.FindChildByName("CarryingLabel") as TfExLabel;
+        CarryingOwnerLabel = CarryingWeaponPanel?.FindChildByName("OwnerLabel") as VguiLabel;
+        CarryingBackground = CarryingWeaponPanel?.FindChildByName("CarryingBackground") as TfImagePanel;
 
         base.ApplySchemeSettings(context);
     }
@@ -554,6 +554,11 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
     /// <summary>The carried-weapon panel (:305-389): shown with a weapon someone else owns, sized to its two labels.</summary>
     private void UpdateCarryingWeapon(HudState state, ScenePlayer player, HudViewport? viewport)
     {
+        if (CarryingWeaponPanel is not { } panel)
+        {
+            return;
+        }
+
         // "Don't show if we're disguised (the panels overlap)".
         bool show = _disguiseClass == ClassUndefined;
 
@@ -561,21 +566,22 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
         {
             uint itemAccount = player.WeaponAccountId ?? 0u;
 
-            // "We're holding a weapon we dont own!"
-            if (state.AccountId(player.EntityIndex) != itemAccount)
+            // "We're holding a weapon we dont own!" Without the name's label TF2 hides the panel (:318, :371); it takes the other two to be there.
+            if (state.AccountId(player.EntityIndex) != itemAccount && CarryingLabel is { } label && CarryingOwnerLabel is { } ownerLabel &&
+                CarryingBackground is { } background)
             {
                 VguiContext? context = viewport?.Context;
                 int? definition = player.WeaponItem;
 
                 // An unsent definition is the engine's invalid one, which names nothing (econ_item_description.cpp:628-632).
-                _carryingWeaponPanel.SetDialogVariable(
+                panel.SetDialogVariable(
                     "carrying",
                     VguiLocalize.ConstructString(
                         "%s1", 128, definition is { } named ? viewport?.DefinitionName(named, player.WeaponQuality ?? 0) ?? string.Empty : string.Empty));
 
                 if (context is not null)
                 {
-                    _carryingLabel.SetColorStr((definition is { } rarityOf ? viewport?.Items?.RarityColor(rarityOf) : null) ?? "TanLight", context);
+                    label.SetColorStr((definition is { } rarityOf ? viewport?.Items?.RarityColor(rarityOf) : null) ?? "TanLight", context);
                 }
 
                 bool hasOwner = false;
@@ -585,29 +591,29 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
                 {
                     string ownerName = state.Names?.GetValueOrDefault(owner.EntityIndex) ?? string.Empty;
 
-                    _carryingOwnerLabel.SetText(VguiLocalize.ConstructString(context?.Localize?.Invoke("TF_WhoDropped"), 128, ownerName), null);
+                    ownerLabel.SetText(VguiLocalize.ConstructString(context?.Localize?.Invoke("TF_WhoDropped"), 128, ownerName), null);
                     hasOwner = true;
                 }
                 else
                 {
-                    _carryingOwnerLabel.SetText(string.Empty, null);
+                    ownerLabel.SetText(string.Empty, null);
                 }
 
                 // "Resize the panel to just be the width of whichever label is longer" (:352). Valve also keeps the
                 // taller of the two, `nMaxTall`, and never reads it.
-                _carryingLabel.SizeToContents();
-                int maxWide = Math.Max(0, _carryingLabel.GetContentSize().Wide);
+                label.SizeToContents();
+                int maxWide = Math.Max(0, label.GetContentSize().Wide);
 
-                _carryingOwnerLabel.SizeToContents();
-                maxWide = Math.Max(maxWide, _carryingOwnerLabel.GetContentSize().Wide);
+                ownerLabel.SizeToContents();
+                maxWide = Math.Max(maxWide, ownerLabel.GetContentSize().Wide);
 
                 // `YRES( 2 )` is `2 * ( (float)ScreenHeight() / 480.0 )`, a double the sum is truncated from (cdll_util.h:54).
                 double yres2 = 2 * ((float)(context?.ScreenTall ?? 480) / 480.0);
 
-                _carryingBg.Wide = maxWide + (_carryingLabel.X * 2);
-                _carryingBg.Tall = hasOwner
-                    ? (int)(_carryingOwnerLabel.Y + _carryingOwnerLabel.Tall + yres2)
-                    : (int)(_carryingLabel.Y + _carryingLabel.Tall + yres2);
+                background.Wide = maxWide + (label.X * 2);
+                background.Tall = hasOwner
+                    ? (int)(ownerLabel.Y + ownerLabel.Tall + yres2)
+                    : (int)(label.Y + label.Tall + yres2);
             }
             else
             {
@@ -624,7 +630,7 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
             show = false;
         }
 
-        _carryingWeaponPanel.Visible = show;
+        panel.Visible = show;
     }
 
     /// <summary>

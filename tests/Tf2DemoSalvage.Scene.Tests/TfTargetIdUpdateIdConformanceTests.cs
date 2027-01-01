@@ -109,6 +109,19 @@ public sealed class TfTargetIdUpdateIdConformanceTests
     public void ShouldDraw_ALevelThreeSentry_ShowsNoDataLine() =>
         Thought(Playing(null, Sentry(team: 2) with { UpgradeLevel = 3 }) with { IdTarget = 55 }).TargetData.ShouldBe(string.Empty);
 
+    /// <summary>The second line, blanked for one who has none, is there again for the next who has: read from the label, not from what it was handed (B1385).</summary>
+    [Test]
+    public void ShouldDraw_OneWithADataLineAfterOneWithout_ShowsItInItsLabel()
+    {
+        TfMainTargetId id = Thought(Playing(null, Sentry(team: 2) with { UpgradeLevel = 3 }) with { IdTarget = 55 });
+        VguiLabel data = id.FindChildByName("TargetDataLabel").ShouldBeOfType<VguiLabel>();
+        data.Text.ShouldBeEmpty();
+
+        ((HudViewport)id.Parent!).Think(Playing(null, Sentry(team: 2)) with { IdTarget = 55 });
+
+        (data.Visible, data.Text).ShouldBe((true, "Upgrade: 25 / 200"));
+    }
+
     [Test]
     public void ShouldDraw_ARechargingTeleporterExit_ShowsTheModeAndTheRechargeBeforeTheLevel()
     {
