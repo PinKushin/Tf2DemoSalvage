@@ -21,4 +21,8 @@ A remote player's absolute angles are zero in the client; do not read them as hi
 
 **TF2 keeps HUD state between games in one process** (B1357, B1358): the chat history, which items the "is carrying" card has shown, the bright clock. A difference in the HUD is evidence only from a freshly started TF2. The card was filed as our fault because TF2 had already shown those items while the demo was recorded; the fresh film showed a different, real fault.
 
+**Our viewer runs the owner's own TF2 config, the test install does not** (B1374): give ours `+cl_interp 0.1 +hud_combattext 1 +hud_combattext_batching 0 +tf_dingalingaling_lasthit 1`, else damage numbers are missing and blood and blasts come three frames early at 30 a second. Use 30 frames a second for events; at 10 TF2 itself makes artefacts.
+
+**A staged kill beside other players finds more than the part it was staged for**: one minute with bots firing found five faults in an evening (B1374 to B1378). Look at the bystanders too.
+
 See [[compare-with-tf2-at-its-best]], [[driving-tf2-demo-playback]], [[a-film-must-cover-the-moment]].

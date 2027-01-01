@@ -3,6 +3,7 @@
 - [[the-sdk-copy-can-be-a-year-old]] (B1372) READ FIRST — newer Valve source in `F:/src/source-sdk-2013-2026-12`; cite the old tree, check the new.
 - [[stage-every-game-mode-and-film-it]] (B1347-B1354) — staged modes on a listen server found eight faults in a day; how, and which modes are left.
 - [[rare-is-not-never]] — no demo at hand, or no stock server sending it, is no ground to leave a part of TF2 out; it decides the order only.
+- [[a-fixture-sends-what-no-server-sends]] (B1377) — zeros are never on the wire; absent is the baseline's value; count what was refused.
 - [[a-server-line-has-two-homes]] (B1309) — TF2 reads `tf/`'s own `SourceScheme.res`, not the platform's; `hidepanel specgui`.
 - [[compare-the-whole-frame-not-the-new-part]] (B1323-B1325) — walk a TF2 frame corner to corner; read up to the enclosing `#if`; measure a guessed cause.
 - [[an-early-gate-finds-what-filtered-tests-miss]]; [[a-missing-color-is-seeded-by-the-scheme]] (B1318); [[how-to-film-tf2-for-a-comparison]]; [[tf2-with-its-own-hud]] (standard HUD, owner's settings untouched: use it); [[a-lost-class-baseline-ends-tf2]] (B1320) — the four kinds of broken demo.
