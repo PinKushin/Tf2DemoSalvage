@@ -48620,7 +48620,7 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
-## B1379 — small parts of a gesture, a dropped weapon and a blueprint that are not built (2026-12-31) — OPEN, low, gated parts merge (D278)
+## B1379 — small parts of a gesture, a dropped weapon and a blueprint that are not built (2026-12-31) — OPEN, gated parts merge (D278), low
 
 *Read* by the review of B1370 to B1378; none has been seen missing:
 
@@ -48711,7 +48711,7 @@ does not carry.
 
 *Seen* beside TF2's film of `b1359w.dem` on `zi_atoll`: TF2's shore has a whole band of foam, ours scraps of it with straight edges. The foam is terrain in the water's own plane, -120, and its material says `$decal`. *Read in disassembly* before (B803): shaderlib's `SetInitialShadowState` turns `SHADER_POLYOFFSET_DECAL` on for that flag, for every shader; ours gave it to DecalModulate alone, by a reading of the published shaders (B70, B635), so the foam and the water took turns by rounding. **Fixed**: `_decalPolyOffsetMaterials` has every material with the flag, so an overlay, a model and an opaque face that say so take it too. *Looked at* beside TF2: the foam alone, line for line. Test: `DrawWorld_ATranslucentFaceJustBehindAnother_IsSeenForTheDecalFlagAlone`.
 
-## B1363 — a window test's picture once changed while the viewer was minimized and paused (2026-12-31) — OPEN, low, gated parts merge (D278)
+## B1363 — a window test's picture once changed while the viewer was minimized and paused (2026-12-31) — OPEN, gated parts merge (D278), low
 
 `Minimize_WhilePausedOnAHud_KeepsTheViewersSizeAndPicture` failed once, 359,322 pixels different, in a whole run of the window tests on `e0802b6af`; it passed alone and in the next whole run. Two tests before it had failed the same minute as menus closed under them, so someone may have been at the keyboard. The two pictures were not kept, so what differed is not known: a fault in the viewer is not ruled out. The test now keeps both pictures when they differ.
 
@@ -48727,7 +48727,7 @@ does not carry.
 
 *Seen* on the same film. `IsInFreezeCam` hides the icons (hud_controlpointicons.cpp:475, :766); of its fifteen readers this was the one ours had left out, but for a mission's lost panel and training, not checked. Test: `Think_InAnObserverMode_HidesTheIconsInTheFreezeCamAlone`.
 
-## B1359 — corpses already there as a recording begins splash into water where TF2's do not (2026-12-31) — OPEN, low, gated parts merge (D278)
+## B1359 — corpses already there as a recording begins splash into water where TF2's do not (2026-12-31) — OPEN, gated parts merge (D278), low
 
 *Seen* beside TF2's film of `b1355zi2.dem`, both from the first frame (`startmovie`, then `playdemo`, so frame n is frame n). The first packet has three `CTFRagdoll`s. Two of their players are dead and watch from (-976, -2608, -80), over the sea, and both here and in TF2 the corpses are made there, before the camera, and fall. Ours throw up columns of foam at once (frame 2) and again as they come up (frames 40 to 72); TF2's go under with nothing, then or later. *Ruled out*: no water there (the map's physics lump has a `fluid` with its surface at -120, and ours float in it); light too dim to see it by (`FX_GetSplashLighting` never answers less than 0.25); `cl_show_splashes` (1 in both). On 2fort's moat a corpse splashes in both (B1074). *Filmed again* with its sound, at 60 frames a second: no `Physics.WaterSplash` either, so TF2's `PhysicsSplash` is never reached or returns at once. **Only for corpses of the first packet**: three medics killed over the same place in a recording made for it (`b1359w.dem`) splash in both alike, the same columns and rings at the same size, and the bodies come up again in the same place. *A guess, not read*: `DeltaTimeSinceLastFluid` gives a negative time, always under 0.5, if the first touch was noted while the clock still stood later than the recording's own, and `UpdateFluidEvents` would then never forget it; that would silence the later touches as well, which is what is seen. *Next*: what `curtime` is in the frame that makes those corpses, in a debugger.
 
@@ -48799,7 +48799,7 @@ The `hud` probe drew two frames, too few for a panel that loads its layout on it
 
 *Seen* beside TF2's film as Monoculus goes (`eyeboss_tp_escape`): his ball of light had jagged pieces missing, other ones each frame, where TF2's is whole. Its warp (`effects/conc_warp`) is a card at the very same place, drawn before it, and writes its depth, in TF2 as well (refract_dx9_helper.cpp:97, :119). The two then have the same depth, so the later passes everywhere, if it is the same to the bit. TF2's is: `spritecard_vsxx.fxc:231-244` moves the corners of a card that faces the view in view space, where their z is their middle's. Ours made the corners in the world and transformed each, and rounding chose. Any effect with a warp in it can show it, the blasts among them. `DetailSpriteVertex.Middle` gives such a card one depth. *Looked at*: whole, as TF2's. Tests: `Render_ALightWhereAWarpWroteItsDepth_IsWhole`, red without it (1,141 and 783 pixels missing), `Build_ACard_HasItsMiddleOnlyInTheViewsPlane`.
 
-## B1345 — a notice in a recording's very first packet shows, where TF2 shows none (2026-12-31) — OPEN, low, gated parts merge (D278)
+## B1345 — a notice in a recording's very first packet shows, where TF2 shows none (2026-12-31) — OPEN, gated parts merge (D278), low
 
 *Seen* beside TF2's film of `b1343bosses.dem`: its tick 0 has a `HudNotify` ("The truce has ended!"), which ours shows for its ten seconds and TF2 does not; the same notice at tick 2178 stands in both. `MsgFunc_HudNotify` (tf_hud_notification_panel.cpp:96) sets its end from `gpGlobals->curtime`. Why the first is lost was not read: the clock of the first packet is a guess.
 

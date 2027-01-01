@@ -14,7 +14,7 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**581 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**585 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
@@ -175,7 +175,6 @@ Not declared in this SDK.
 | `DT_VoteController` | 6 | 6 |
 | `DT_BaseBeam` | 5 | 15 |
 | `DT_BaseFlex` | 5 | 6 |
-| `DT_BaseObject` | 5 | 26 |
 | `DT_LadderMove` | 5 | 6 |
 | `DT_Ragdoll` | 5 | 5 |
 | `DT_TEHL2MPFireBullets` | 5 | 10 |
@@ -186,3 +185,4 @@ Not declared in this SDK.
 | `DT_HL2MP_Player` | 4 | 4 |
 | `DT_NPC_Manhack` | 4 | 4 |
 | `DT_ParticleSmokeGrenade` | 4 | 4 |
+| `DT_PhysicsPropMultiplayer` | 4 | 4 |
