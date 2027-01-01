@@ -22,11 +22,17 @@ public static class PlayerFov
     /// <summary>`demo_fov_override`'s clamp (c_baseplayer.cpp:2444).</summary>
     public const float OverrideMinimum = 10f;
 
+    /// <summary>
+    /// **Above Valve, the viewer's own default** for `demo_fov_override`: 90 while he is not zoomed, and his zoom as he scopes. TF2 takes what is below zero for
+    /// none, as it does 0, which shows his own view, 75 to 90, throughout.
+    /// </summary>
+    public const float WideUnlessZoomed = -1f;
+
     /// <summary>The field of view the player sees through.</summary>
     /// <param name="player">The player.</param>
     /// <param name="byIndex">Players by entity index, for the observer target.</param>
     /// <param name="isLocal">Whether it is the local player — the recorder — whose zoom alone is lerped.</param>
-    /// <param name="demoOverride">`demo_fov_override`; zero or less for none.</param>
+    /// <param name="demoOverride">`demo_fov_override`; zero for none, below zero for <see cref="WideUnlessZoomed"/>.</param>
     /// <param name="curTime">`gpGlobals->curtime`.</param>
     public static float Get(ScenePlayer player, Func<int, ScenePlayer?> byIndex, bool isLocal, float demoOverride, float curTime)
     {
@@ -43,11 +49,15 @@ public static class PlayerFov
             return Get(target, byIndex, isLocal: false, demoOverride, curTime);
         }
 
-        float fov = player.Fov is { } zoom and not 0 ? zoom : Default(player, byIndex);
+        int own = Default(player, byIndex);
+        int unzoomed = demoOverride < 0f ? RulesDefault : own;
+        float fov = player.Fov is { } zoom and not 0 ? zoom : unzoomed;
 
         // The engine also asks `fFOV != m_iFOVStart`; when they are equal the lerp answers the same value, so it is left out.
-        if (isLocal && player.FovStart is { } start && player.FovRate is > 0f and { } rate)
+        if (isLocal && player.FovStart is { } began && player.FovRate is > 0f and { } rate)
         {
+            // He scopes in from where he was shown.
+            int start = began == own ? unzoomed : began;
             float delta = (curTime - (player.FovTime ?? 0f)) / rate;
 
             // Past the zoom time the engine latches `m_iFOVStart = fFOV` and stops lerping, which answers the same.

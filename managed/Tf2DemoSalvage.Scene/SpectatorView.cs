@@ -1170,7 +1170,7 @@ public sealed class SpectatorView
     /// <summary>The view's field of view — `CViewSetup::fov` as `CViewRender::SetUpViews` (view.cpp:628) leaves it.</summary>
     /// <param name="tick">The tick being drawn.</param>
     /// <param name="mode">The camera the view is through.</param>
-    /// <param name="demoOverride">`demo_fov_override`; zero or less for none.</param>
+    /// <param name="demoOverride">`demo_fov_override`; zero for none, below zero for <see cref="PlayerFov.WideUnlessZoomed"/>.</param>
     /// <param name="curTime">`gpGlobals->curtime`, for the recorder's zoom lerp.</param>
     /// <returns>The field of view, and `default_fov` beside it.</returns>
     /// <remarks>
@@ -1196,6 +1196,9 @@ public sealed class SpectatorView
 
         if (eyes.HasRecordedView)
         {
+            // The viewer's own default zooms from his eyes alone: a free camera or one behind him, which TF2 has not got here, stays wide.
+            demoOverride = demoOverride < 0f && mode != CameraMode.FirstPerson ? PlayerFov.RulesDefault : demoOverride;
+
             return new ViewFov(
                 local is { } recorder ? PlayerFov.Get(recorder, ByIndex, isLocal: true, demoOverride, curTime) : defaultFov,
                 defaultFov);
@@ -1207,7 +1210,7 @@ public sealed class SpectatorView
                 _roamingFov = PlayerFov.Get(target, ByIndex, isLocal: false, demoOverride, curTime);
                 return new ViewFov(_roamingFov, defaultFov);
             case CameraMode.Free or CameraMode.Fixed:
-                return new ViewFov(_roamingFov, defaultFov);
+                return new ViewFov(demoOverride < 0f ? PlayerFov.RulesDefault : _roamingFov, defaultFov);
             default:
                 return new ViewFov(defaultFov, defaultFov);
         }

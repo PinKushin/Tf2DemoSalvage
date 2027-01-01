@@ -7,6 +7,7 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -1244,7 +1245,7 @@ public sealed record ViewerSettings
     /// <remarks>Read through the HUD's ConVar lookup, which falls back to Valve's default (<c>EngineConVars</c>).</remarks>
     public ConVarValues ConVars { get; init; } = ConVarValues.None;
 
-    /// <summary>`demo_fov_override`, in degrees; zero or less for none.</summary>
+    /// <summary>`demo_fov_override`, in degrees; zero for none, and by default <see cref="PlayerFov.WideUnlessZoomed"/> (D310).</summary>
     /// <remarks>
     /// **Settable because the game lets a player set it, which is the whole rule** (D69,
     /// <c>docs/findings/13-settings-parity.md</c>). The owner's point when this came up: *"that is
@@ -1256,7 +1257,7 @@ public sealed record ViewerSettings
     /// `m_iDefaultFOV` (D194). `fov_desired` is not read — it is userinfo the server turns into `m_iDefaultFOV`, and
     /// playback has no server.
     /// </remarks>
-    public float DemoFovOverride { get; init; } = DefaultFieldOfView;
+    public float DemoFovOverride { get; init; } = PlayerFov.WideUnlessZoomed;
 
     /// <summary>Whether to present in step with the display's refresh.</summary>
     /// <remarks>
@@ -2403,9 +2404,9 @@ public sealed record ViewerSettings
             Math.Abs(ViewmodelFieldOfView - Defaults.ViewmodelFieldOfView) < 0.005f);
         text.AppendLine();
         text.AppendLine("// Field of view for the world while a demo plays, in degrees, clamped to");
-        text.AppendLine("// 10..90 as in game. This viewer defaults to 90. Set 0 to watch through the");
-        text.AppendLine("// recorded player's own field of view instead, scope zoom included; the");
-        text.AppendLine("// game's default is 0. `fov_desired` does nothing in demo playback.");
+        text.AppendLine("// 10..90 as in game. This viewer defaults to -1: 90, and a player's zoom as he");
+        text.AppendLine("// scopes. Above 0 it holds through a scope too. 0, the game's default, is the");
+        text.AppendLine("// recorded player's own throughout. `fov_desired` does nothing in demo playback.");
         Setting(
             text,
             DemoFieldOfViewCommand,

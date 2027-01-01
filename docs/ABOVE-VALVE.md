@@ -27,6 +27,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | A map download carries on when another demo is opened, so the first demo's map is ready next time | D299 | `LoadDemoAsync_OvertakenWhileItsMapIsFetched_KeepsTheDownloadAndShowsNothing` |
 | Export a demo to text and compile it back | none found | `ExportThenCompile_OpenDemo_RebuildsItsBytes` |
 | A demo decompiled to a text trace | ROADMAP Phase 1 | `Main_WithTraceAndAnOutputPath_WritesTheTraceFormatToTheGivenFile` |
+| A demo is watched at 90 degrees where nothing is set, and a player's scope zooms from his eyes (TF2's `demo_fov_override` is 0, his own 75 to 90 throughout; any number above 0 holds through the scope in both) | D91, D310 | `Get_WideUnlessZoomed_Is90OrTheZoom`, `Fov_ByTheViewersDefault_ZoomsFromHisEyesAlone` |
 | A chosen HUD is kept | D91 | `SaveThenLoad_ACustomHudPath_KeepsTheChosenHud` |
 | Another HUD is drawn as soon as it is picked, with the chat and the kill feed as far back as the HUD's reach; TF2 needs a restart | D193, B1062 | `Overlay_AfterAnotherHudIsChosen_IsWhollyThatHudWithTheSameChatAndFeed` |
 | A paused HUD stays what it was when the window changes size or `cl_hud_minmode` turns; TF2 resets it | D279, B1060 | `Overlay_ANewSizeWhilePaused_KeepsWhatTheHudShowed` |

@@ -12713,6 +12713,10 @@ the rewrite bugs and release"*, *"a video export to raw ... so video editors can
 **Addendum, 2026-12-27, owner-voiced**: with beta.75 one test run from going out, the owner asked whether more bugs could be fixed first, and then: *"releases dont need to be rushed if we can quickly
 put more in them"*. A fix that is nearly done goes into the release being made, at the cost of one more full run; one that needs long work waits. The week still holds.
 
+**Correction, 2026-12-31**: the lead had beta.80 merged and gated, published beta.79 and told the owner beta.80 could go "any time from tomorrow". The owner: *"dont hold a release like that, just
+release fucking 80 if its ready"*, and: *"the one a day rule doesnt mean hold a release, it means put everything in a days work in one release, like everything we have up to date at the time, for that days
+release if there will be one"*. So one a day is how work is gathered, not a wait: a day's release carries all that is ready when it is made, and what is ready is not kept back for a date.
+
 ## D298 — frame speed is measured against TF2, and a small drop does not hold a release (2026-12-24)
 
 **The owner, 2026-12-24**, asked whether a small frame-rate gap to beta.71 still blocks beta.72: *"i wont block on a small fps drop,
@@ -12779,6 +12783,14 @@ copier stopped boxing it was 11.5. Since a snapshot keeps only what changed sinc
 in the mean. All but the whole ones are smaller than before it.
 The spacing of snapshots takes it into account by itself (D283 Q6). **What it gives back:** the background pass, 53 seconds of a core
 after an f12 load (D181), and the fallback for a seek past what it had reached.
+
+## D310 — a scope zooms, and the view is 90 otherwise (2026-12-31)
+
+**The owner, 2026-12-31**, asked whether a Sniper's view should zoom as he scopes, which D91's default of 90 kept from showing, and told that the lead would let it show: *"yes let it zoom"*, and before the next
+release: *"let it zoom first"*. This changes what D194 left standing; its rule for every number above zero, and for 0, is as it was.
+
+**In force:** where nothing is set, `demo_fov_override` is -1 here: 90 degrees, and the player's zoom while he has one, seen from his eyes. TF2 reads below zero as none. A free camera and one behind him stay at 90, so a
+scope does not pull the camera of who films it; that part is the lead's. A number above zero holds through the scope, as in TF2; 0 is TF2's default.
 
 ## D309 — a damaged demo is mended as it is opened, and the mended file can be written (2026-12-29)
 

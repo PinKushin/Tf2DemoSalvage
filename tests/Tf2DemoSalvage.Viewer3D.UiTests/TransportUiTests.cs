@@ -101,16 +101,22 @@ public sealed class TransportUiTests
         string tick = shown.Split(' ', StringSplitOptions.RemoveEmptyEntries)[1];
         string end = shown.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1];
 
-        // The control: going forward again lands, and its line reaching the log means anything before it has too.
+        // The readout names the target before the seek lands, and a second seek before that drops the first: so its own
+        // landing is waited for here, not read after going forward again.
+        Retry.WhileFalse(
+            () => ViewerSession.App.LastLine($" ticks before {tick} in ") is not null,
+            TimeSpan.FromSeconds(120),
+            throwOnTimeout: true,
+            timeoutMessage: "The jump back never posed its window and landed.");
+
+        ViewerSession.App.LastLine($"{FramePresenter.RewindRebuiltLine} ").ShouldNotBeNull();
+
         _viewer.Find(TransportBar.EndButtonId).AsButton().Invoke();
         Retry.WhileFalse(
             () => ViewerSession.App.LastLine($" ticks before {end} in ") is not null,
             TimeSpan.FromSeconds(120),
             throwOnTimeout: true,
-            timeoutMessage: "The seek forward never landed, so the log says nothing about the jump back.");
-
-        ViewerSession.App.LastLine($"{FramePresenter.RewindRebuiltLine} ").ShouldNotBeNull();
-        ViewerSession.App.LastLine($" ticks before {tick} in ").ShouldNotBeNull("the jump back posed its window and landed");
+            timeoutMessage: "The seek forward never landed.");
     }
 
     [Test]
