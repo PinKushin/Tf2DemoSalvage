@@ -23,6 +23,10 @@ A remote player's absolute angles are zero in the client; do not read them as hi
 
 **Our viewer runs the owner's own TF2 config, the test install does not** (B1374): give ours `+cl_interp 0.1 +hud_combattext 1 +hud_combattext_batching 0 +tf_dingalingaling_lasthit 1`, else damage numbers are missing and blood and blasts come three frames early at 30 a second. Use 30 frames a second for events; at 10 TF2 itself makes artefacts.
 
+**TF2 is silent unless the sound is what is tested** (owner, 2027-01-01: *"sound is supposed to be mute if not foregrounded"*, *"the sound was coming through and I didn't want it too"*). The test install had `snd_mute_losefocus 0` left from a sound comparison, and TF2 starts in the foreground anyway: start it with `+volume 0`. For a sound comparison set `volume 1; snd_mute_losefocus 0`, and put both back after.
+
+**`startmovie` shows the HUD twice in a freeze-frame** (B1386): TF2's fault, in no plain picture of its window.
+
 **A staged kill beside other players finds more than the part it was staged for**: one minute with bots firing found five faults in an evening (B1374 to B1378). Look at the bystanders too.
 
 See [[compare-with-tf2-at-its-best]], [[driving-tf2-demo-playback]], [[a-film-must-cover-the-moment]].

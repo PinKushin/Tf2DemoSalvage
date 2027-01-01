@@ -77,7 +77,7 @@ public sealed class TfItemDescriptionConformanceTests
                     "name" "Painted Launcher"
                     "item_name" "#Launcher"
                     "propername" "1"
-                    "attributes" { "paintkit_proto_def_index" { "value" "350" } "kill eater" { "value" "12" } }
+                    "static_attrs" { "paintkit_proto_def_index" "350" "kill eater" "12" }
                 }
                 "30"
                 {
@@ -85,7 +85,7 @@ public sealed class TfItemDescriptionConformanceTests
                     "item_name" "#PaintKitTool"
                     "item_class" "tool"
                     "tool" { "type" "paintkit" }
-                    "attributes" { "paintkit_proto_def_index" { "value" "13" } }
+                    "static_attrs" { "paintkit_proto_def_index" "13" }
                 }
                 "31"
                 {
@@ -93,7 +93,7 @@ public sealed class TfItemDescriptionConformanceTests
                     "item_name" "#SMG"
                     "item_type_name" "#Type_Launcher"
                     "propername" "1"
-                    "attributes" { "paintkit_proto_def_index" { "value" "14" } }
+                    "static_attrs" { "paintkit_proto_def_index" "14" }
                 }
                 "32"
                 {

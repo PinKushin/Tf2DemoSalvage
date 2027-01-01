@@ -1,6 +1,7 @@
 using System.Text;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Content.Tests.Assets;
 
@@ -64,6 +65,15 @@ public sealed class ItemSchemaHookConformanceTests
 
     [Test]
     public void HookValue_AnOrAttribute_SetsItsBits() => Read().HookValue(411, "or_flags", 1f).ShouldBe(5f);
+
+    /// <summary>
+    /// A hook reads the 32 bits as a float whatever the attribute is stored as (attribute_manager.cpp:708): a demo sends the Pip-Boy's 1 as
+    /// 0x3F800000, and an integer 1 rounds to nothing (B1388).
+    /// </summary>
+    [TestCase(0x40800000, 5f)]
+    [TestCase(4, 1f)]
+    public void Apply_AnAttributeStoredAsInteger_ReadsItsBitsAsAFloat(int bits, float hooked) =>
+        Read().Apply([new EconAttributeValue(4, bits)], "or_flags", 1f).ShouldBe(hooked);
 
     [Test]
     public void HookValue_NoMatchingClass_IsTheInitialValue() => Read().HookValue(411, "set_charge_type", 7f).ShouldBe(7f);

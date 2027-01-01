@@ -195,8 +195,9 @@ public sealed class ItemSchema
         /// flat pair (<c>"static_attrs" { "is_festivized" "1" }</c>) both feed the engine's
         /// definition iterator, so both land here. Name-keyed because that is how the file spells
         /// them; the index arrives from the top-level <c>attributes</c> section at resolve time.
+        /// `Flat` is which form, since only the flat one heeds <c>stored_as_integer</c> (B1388).
         /// </remarks>
-        public List<(string Name, string Value)> DefinitionAttributes { get; } = [];
+        public List<(string Name, string Value, bool Flat)> DefinitionAttributes { get; } = [];
 
         /// <summary>Whether it is the stock item for its class, from <c>baseitem</c>.</summary>
         public bool IsBaseItem { get; set; }
@@ -1550,7 +1551,7 @@ public sealed class ItemSchema
 
                 // `static_attrs` is flat: the pair IS the attribute.
                 case 4 when entry is not null && inStaticAttrs && value is not null:
-                    entry.DefinitionAttributes.Add((key, value));
+                    entry.DefinitionAttributes.Add((key, value, Flat: true));
                     break;
 
                 // The named form opens a block per attribute; its `value` arrives a level deeper.
@@ -1561,7 +1562,7 @@ public sealed class ItemSchema
                 case 5 when entry is not null && inItemAttributes && value is not null
                     && pendingAttributeName.Length > 0
                     && string.Equals(key, "value", StringComparison.OrdinalIgnoreCase):
-                    entry.DefinitionAttributes.Add((pendingAttributeName, value));
+                    entry.DefinitionAttributes.Add((pendingAttributeName, value, Flat: false));
                     break;
 
                 case 4 when entry is not null && inVisuals && value is null:
@@ -2571,10 +2572,9 @@ public sealed class ItemSchema
     /// entry rather than two. A name the top-level section does not know is skipped: nothing is
     /// the honest answer, where a guessed index would collide with a real attribute.
     ///
-    /// **The value string's reading depends on <c>stored_as_integer</c>.** The union holds 32 raw
-    /// bits; an integer attribute's <c>"64"</c> is the integer itself, a float attribute's
-    /// <c>"1.1"</c> is the float's bit pattern — and confusing the two produces a denormal, not a
-    /// number.
+    /// **The value string's reading depends on the block it is in** (B1388). The union holds 32 raw bits. In `static_attrs` an
+    /// attribute that is <c>stored_as_integer</c> has its <c>"64"</c> as the integer itself (econ_item_schema.cpp:3337, :2000);
+    /// in `attributes` every one is `atof`, whatever it is stored as (:3437, :1990).
     ///
     /// **Built once per definition and kept, as the engine keeps it.** `CEconItemDefinition::BInitFromKV` fills
     /// `m_vecStaticAttributes` at schema init (econ_item_schema.cpp:3330-3359) and `IterateAttributes` only walks it
@@ -2669,6 +2669,10 @@ public sealed class ItemSchema
     }
 
     /// <summary>One attribute of a hook's class applied by its <c>description_format</c>; any other attribute leaves the value.</summary>
+    /// <remarks>
+    /// **The 32 bits are always a float here** (`*reinterpret_cast&lt;float *&gt;( &amp;value )`, attribute_manager.cpp:708), <c>stored_as_integer</c> or not:
+    /// a demo sends the Pip-Boy's 1 as the float (B1388).
+    /// </remarks>
     private float ApplyOne(EconAttributeValue attribute, string attributeClass, float value)
     {
         if (!_attributeClass.TryGetValue(attribute.DefinitionIndex, out string? named) ||
@@ -2677,7 +2681,7 @@ public sealed class ItemSchema
             return value;
         }
 
-        float modifier = _attributeStoredAsInteger.Contains(attribute.DefinitionIndex) ? attribute.AsInteger : attribute.Value;
+        float modifier = attribute.Value;
 
         return _attributeFormat.GetValueOrDefault(attribute.DefinitionIndex) switch
         {
@@ -2692,7 +2696,7 @@ public sealed class ItemSchema
     private void CollectDefinitionAttributes(
         Entry entry, List<EconAttributeValue> into, HashSet<string> seen, int remaining)
     {
-        foreach ((string name, string value) in entry.DefinitionAttributes)
+        foreach ((string name, string value, bool flat) in entry.DefinitionAttributes)
         {
             // Stryker disable once : removing TryGetValue leaves 'index' undeclared at line below, CS0165
             if (!seen.Add(name) || !_attributeIndexByName.TryGetValue(name, out int index))
@@ -2700,7 +2704,7 @@ public sealed class ItemSchema
                 continue;
             }
 
-            if (_attributeStoredAsInteger.Contains(index))
+            if (flat && _attributeStoredAsInteger.Contains(index))
             {
                 // Stryker disable once : removing TryParse leaves 'integer' undeclared in body, CS0165
                 if (int.TryParse(

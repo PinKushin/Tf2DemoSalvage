@@ -660,7 +660,7 @@ public sealed class TfItemModelPanelConformanceTests
                         "205"
                         {
                             "name" "Paint Tool" "item_name" "#Paint" "item_class" "tool" "tool" { "type" "paintkit" }
-                            "attributes" { "paintkit_proto_def_index" { "value" "350" } }
+                            "static_attrs" { "paintkit_proto_def_index" "350" }
                         }
                     }
                     "rarities" { "uncommon" { "value" "2" "loc_key" "Rarity_Uncommon" "color" "desc_uncommon" } }
