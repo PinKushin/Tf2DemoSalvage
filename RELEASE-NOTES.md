@@ -6,6 +6,8 @@
 - **An Engineer's blueprint is where he points it (B1370, B1371),** with the ring that shows how far a sentry will reach. Every version left both out. Compared with TF2 for a sentry.
 - **The figure of your class in the HUD moves, and holds each weapon as it is held (B1367).** It kept the pose of the first weapon it was drawn with, so an Engineer had his toolbox through his chest. Every version had it. Compared with TF2.
 - **An Engineer's first metal is counted in green at the start of his demo (B1366),** as TF2 does.
+- **Water, fire and blinking lights move at a distance too (B1376).** An animated texture showed its first picture wherever it was drawn small or at a slant. Every version since August had it.
+- **"CRITICAL HIT!!!" stands over a player a critical hit killed (B1374),** not only over one who lived. Compared with TF2.
 - **A Medic is told who is hurt (B1372).** In a demo a Medic recorded, a teammate near him at three quarters of his health or less calls by himself: a sound, a red cross over him, and a sign with an arrow when he is out of sight. TF2 does so for everyone since December 2026; `hud_medicautocallers 0` turns it off. Compared with TF2.
 - **A fully charged sniper rifle rings (B1372),** in a demo a Sniper recorded, as in TF2 since December 2026; `tf_sniper_fullcharge_bell 0` turns it off. It follows TF2's source and was not compared.
 - **Shells fall from the gun with `demo_fov_override 0` (B1373).** With that setting, which follows the recorder's own view, they flew from the middle of the screen. Compared with TF2.

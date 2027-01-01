@@ -37,6 +37,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Overheals">The overheal pluses the drawn host's players carry (D283 group G); null draws none.</param>
 /// <param name="Crits">Their crit boosts (D283 group G); null draws and plays none.</param>
 /// <param name="Entities">The drawn host's entities, for where one with no model stands (B986); null for none.</param>
+/// <param name="UndrawnPoint">An attachment, by number, of a player the scene does not pose (<see cref="HostBodies.UndrawnPlayerPoint"/>); null for none.</param>
 public readonly record struct BurstFrame(
     LoadedMap? Loaded,
     GameContent? Game,
@@ -59,7 +60,8 @@ public readonly record struct BurstFrame(
     EntityDormancy? Dormancy = null,
     IReadOnlyList<OverhealRun>? Overheals = null,
     CritBoosts? Crits = null,
-    ClientEntityList? Entities = null);
+    ClientEntityList? Entities = null,
+    Func<int, int, ParticleControlPoint?>? UndrawnPoint = null);
 
 /// <summary>What the drawn host's crit-boosted players carry (<see cref="CritBoostGlow"/>).</summary>
 /// <param name="Glows">Every glow that still has particles.</param>
@@ -3467,6 +3469,9 @@ public sealed class BurstEffects
                 ParticleControlPoint? attached = dispatch.AttachmentName is { } named
                     ? _models.AttachmentPoint(dispatch.Entity, named)
                     : _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment);
+
+                // One just killed is drawn no more and has his bones yet: a killing blow's `crit_text` is made on him then (B1374).
+                attached ??= dispatch.WhoeverWatches ? _frame.UndrawnPoint?.Invoke(dispatch.Entity, dispatch.Attachment) : null;
                 return attached is { } hand ? hand with { At = hand.At + (hand.Forward * dispatch.Ahead) } : null;
 
             // An event's `follow_rootbone` is this too: `GetAttachTypeFromString`'s list skips `PATTACH_WORLDORIGIN`, so the

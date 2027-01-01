@@ -240,6 +240,25 @@ public sealed partial class FramePresenter
         _bursts.Whizzes = sound.Whizzes;
     }
 
+    /// <summary><see cref="UndrawnPoint"/>, made once.</summary>
+    private Func<int, int, ParticleControlPoint?>? _undrawnPoint;
+
+    /// <summary>An attachment of a player this moment has and does not draw, for what was made on him (B1374).</summary>
+    private ParticleControlPoint? UndrawnPoint(int entity, int attachment)
+    {
+        foreach (ScenePlayer player in _moments.Players)
+        {
+            if (player.EntityIndex == entity)
+            {
+                return player is { Drawn: false, IsPlaying: true } && Host is { } host
+                    ? _frame.Loaded?.Shots?.Bodies?.UndrawnPlayerPoint(player, _moments.Appearance, host.CurTime, attachment)
+                    : null;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The drawn host's overheal pluses, filled each frame the effects run.</summary>
     private readonly List<OverhealRun> _overheals = [];
 
@@ -728,6 +747,7 @@ public sealed partial class FramePresenter
                          Host?.Dormancy,
                          Overheals: _overheals,
                          Entities: Host?.Entities,
+                         UndrawnPoint: _undrawnPoint ??= UndrawnPoint,
                          Crits: Host is { } crits ? new CritBoosts(_critGlows, _critLoops, crits.CritBoosts.ChargeCrits) : null)))
             {
                 _sound.Emit(whiz);

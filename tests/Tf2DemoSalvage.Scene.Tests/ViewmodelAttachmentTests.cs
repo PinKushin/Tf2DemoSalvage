@@ -57,6 +57,20 @@ public sealed class ViewmodelAttachmentTests
             ]);
     }
 
+    /// <summary>A dropped weapon has what hangs on it for an item with an id alone (tf_dropped_weapon.cpp:153, B1375); a held one has it anyhow.</summary>
+    [TestCase("CTFDroppedWeapon", false, 0)]
+    [TestCase("CTFDroppedWeapon", true, 2)]
+    [TestCase("CTFRocketLauncher", false, 2)]
+    public void AttachmentsOf_ADroppedWeapon_AreThoseOfAnItemWithAnId(string className, bool id, int count)
+    {
+        SceneProp prop = new(50, "models/weapons/c_models/c_both_views.mdl", SceneModelKind.Studio, new ScenePose(), ItemDefinitionIndex: Item, ClassName: className)
+        {
+            Econ = new EconAttributeWire([], [], HasValidItemId: id),
+        };
+
+        Weapons().AttachmentsOf(prop, team: null, seen: null).Count.ShouldBe(count);
+    }
+
     /// <summary>
     /// A festive Rainblower's lights are the flamethrower's to who has no Pyroland glasses, where the demo's tables hold them (`econ_entity.cpp:1119-1122`,
     /// `tf_gamerules.cpp:17527`, 2026-12 SDK, B1372); what is no festive entry is not translated; and the packing set has each.

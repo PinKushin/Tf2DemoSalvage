@@ -1,3 +1,5 @@
+using System.Linq;
+
 using Tf2DemoSalvage.Content.Assets;
 
 namespace Tf2DemoSalvage.Content.Tests.Assets;
@@ -108,6 +110,28 @@ public sealed class VtfBlockUploadConformanceTests
         texture.Levels.Count.ShouldBe(4);
         texture.Levels[0].Length.ShouldBe(32, "level zero is the full 8x8");
         texture.Levels[^1].Length.ShouldBe(8, "and the last is the 1x1");
+    }
+
+    /// <summary>
+    /// Every level of a frame is that frame's own (B1376): a mip holds all frames before the next mip begins, the small ones too. Each byte here is its
+    /// frame times ten and its level.
+    /// </summary>
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    public void Levels_OfOneFrameOfThree_AreAllItsOwn(int frame)
+    {
+        byte[] images =
+        [
+            .. Enumerable.Range(0, 4).SelectMany(static place => Enumerable.Range(0, 3).SelectMany(one =>
+                Enumerable.Repeat((byte)((one * 10) + 3 - place), place == 3 ? 32 : 8))),
+        ];
+        byte[] file = VtfFixture.Build(VtfFormat.Dxt1, width: 8, height: 8, mips: 4, images: images, frames: 3);
+
+        VtfTexture.Read(file, frame: frame).Levels.Select(static level => (int)level.Span[0])
+            .ShouldBe([frame * 10, (frame * 10) + 1, (frame * 10) + 2, (frame * 10) + 3]);
+        VtfTexture.Frames(FileHead.Whole(file), 0, _ => file)[frame].Image.Levels.Select(static level => (int)level.Span[0])
+            .ShouldBe([frame * 10, (frame * 10) + 1, (frame * 10) + 2, (frame * 10) + 3]);
     }
 
     [Test]

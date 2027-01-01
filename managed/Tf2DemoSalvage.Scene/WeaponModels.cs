@@ -630,6 +630,34 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         return false;
     }
 
+    /// <summary>What hangs on an entity's item as it is drawn: `CEconEntity::DrawModel`, a view model's, or `CTFDroppedWeapon`'s own.</summary>
+    /// <param name="prop">The entity.</param>
+    /// <param name="team">Its owner's team, or null when it is not known.</param>
+    /// <param name="seen">The vision filter over its festive lights (<see cref="AttachmentsFor"/>), which a view model and a dropped weapon have not.</param>
+    /// <returns>Model paths.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="prop"/> is null.</exception>
+    /// <remarks>
+    /// **A dropped weapon has any for an item with an id alone** (tf_dropped_weapon.cpp:153-256, B1375): stock weapons have none to show, so it tells for
+    /// what a server's script made. Its team is the item's own (:215).
+    /// </remarks>
+    public IReadOnlyList<string> AttachmentsOf(SceneProp prop, int? team, Func<string, string?>? seen)
+    {
+        ArgumentNullException.ThrowIfNull(prop);
+
+        bool dropped = prop.ClassName == "CTFDroppedWeapon";
+
+        return dropped && prop.Econ is not { HasValidItemId: true }
+            ? []
+            : AttachmentsFor(
+                prop.ItemDefinitionIndex,
+                dropped ? prop.ItemTeam : team,
+                IsFestivized(prop),
+
+                // `kAttachedModelDisplayFlag_ViewModel` (`tf_viewmodel.cpp:304`) or `WorldModel` (B252).
+                prop.FirstPerson ? AttachedModel.ViewModel : AttachedModel.WorldModel,
+                prop.FirstPerson || dropped ? null : seen);
+    }
+
     /// <summary>The extra models an item hangs on itself, for the team holding it.</summary>
     /// <param name="item">Its <c>m_iItemDefinitionIndex</c>, or null when the demo names none.</param>
     /// <param name="team">The owner's team, or null when it is not known.</param>

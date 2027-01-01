@@ -920,10 +920,9 @@ public sealed class VtfTexture
         {
             int smallerBytes = SizeOf(format, MipSize(width, smaller), MipSize(height, smaller));
 
-            // Within a mip: frame, then face. Frame zero is the only one read, so the frame term is
-            // zero and the face is the whole of the offset — the same arithmetic the chosen level
-            // uses below.
-            int faceAt = at + (face * smallerBytes);
+            // Within a mip: frame, then face — the same arithmetic the chosen level uses below. **Without the frame** every
+            // frame had frame zero's small mips, so an animated texture stood still wherever it was drawn small (B1376).
+            int faceAt = Fits(at + ((((long)frame * faces) + face) * smallerBytes));
 
             if (faceAt >= 0 && (long)faceAt + smallerBytes <= head.Length)
             {

@@ -662,23 +662,7 @@ public sealed class MomentScene : IGameSystemPerFrame
                 (tables is null || (tables.TryGetValue(seen, out int arrived) && arrived <= at)) ? seen : null
             : null;
 
-        _models.Attachments = prop => Weapons.AttachmentsFor(
-            prop.ItemDefinitionIndex,
-            TeamOf(prop.OwnedBy ?? prop.AttachedTo, players),
-
-            // The festive gate, answered from the decoded attributes exactly as
-            // `CALL_ATTRIB_HOOK_INT( iFestivized, is_festivized )` answers it (B234).
-            Weapons.IsFestivized(prop),
-
-            // **The mask the engine draws this prop's view with** (B252):
-            // `kAttachedModelDisplayFlag_ViewModel` from the viewmodel path
-            // (`tf_viewmodel.cpp:304`), `WorldModel` from `CEconEntity::DrawModel`. A
-            // `model_display_flags 2` entry must not leak onto the world weapon, nor a `1` into
-            // the first-person hands.
-            prop.FirstPerson ? AttachedModel.ViewModel : AttachedModel.WorldModel,
-
-            // `pOwner->ShouldDrawThisPlayer()`: the view model's own lights are as the item has them.
-            prop.FirstPerson ? null : seenLights);
+        _models.Attachments = prop => Weapons.AttachmentsOf(prop, TeamOf(prop.OwnedBy ?? prop.AttachedTo, players), seenLights);
 
         // **The paint, asked per prop for the same reason and needing the same team** (B330).
         // `CProxyItemTintColor` picks between a two-tone paint's two colours on
