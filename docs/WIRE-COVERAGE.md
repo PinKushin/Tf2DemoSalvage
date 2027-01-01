@@ -14,18 +14,18 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**585 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**587 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
 ### DT_BaseEntity
 
-**18 of 24** mentioned.
+**20 of 24** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_bAlternateSorting, m_bAnimatedEveryTick, m_bSimulatedEveryTick, m_flElasticity, m_flShadowCastDistance, m_iTextureFrameIndex
+m_bAlternateSorting, m_flElasticity, m_flShadowCastDistance, m_iTextureFrameIndex
 ```
 
 ### DT_AnimTimeMustBeFirst
