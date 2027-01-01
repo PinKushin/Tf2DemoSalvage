@@ -15,7 +15,10 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="RefractTintTexture"><c>$refracttinttexture</c>, read through the sRGB curve; null when it is no texture.</param>
 /// <param name="BlurAmount">The <c>BLUR</c> combo, 0 or 1.</param>
 /// <param name="VertexColorModulate">The <c>COLORMODULATE</c> combo, <c>$vertexcolormodulate</c>.</param>
-/// <param name="WritesDepth"><c>bWriteZ</c>: <c>$nowritez</c> is 0.</param>
+/// <param name="WritesDepth">
+/// <c>bWriteZ</c>, <c>$nowritez</c> is 0, in a material that does not blend: <c>SetDefaultBlendingShadowState( $normalmap, false )</c> comes after it
+/// (`:128`), and its blending branches end in <c>EnableDepthWrites( false )</c> (the SDK's own `shaderlib.lib`, disassembled; B1401).
+/// </param>
 /// <param name="Fogged">
 /// The <c>PIXELFOGTYPE</c> combo is on: <c>GetPixelFogCombo()</c> (`:260`, `:267`) unless <c>$nofog</c>.
 /// </param>
@@ -37,7 +40,7 @@ public sealed record RefractMaterial(
     /// <summary><c>$ignorez</c>: seen through what is before it, as `effects/conc_warp` is (B1344).</summary>
     public bool IgnoresZ { get; init; }
 
-    /// <summary>What it draws with: written unless <c>$nowritez</c> (`refract_dx9_helper.cpp:119`), and neither tested nor so written under <c>$ignorez</c>.</summary>
+    /// <summary>What it draws with: written as <see cref="WritesDepth"/> says, and neither tested nor so written under <c>$ignorez</c>.</summary>
     public SpriteDepth Depth => (IgnoresZ, WritesDepth) switch
     {
         (true, _) => SpriteDepth.Off,
@@ -99,7 +102,8 @@ public sealed record RefractMaterial(
             tintTexture,
             Math.Clamp(Integer(material, "$bluramount"), 0, MaximumBlur),
             Integer(material, "$vertexcolormodulate") != 0,
-            Integer(material, "$nowritez") == 0,
+            Integer(material, "$nowritez") == 0 && !material.IsAdditive &&
+                !material.IsTranslucentOver((normalMap.Flags & VtfTexture.AlphaFlags) != 0, isBaseTexture: false),
             Integer(material, "$nofog") == 0)
         {
             IgnoresZ = material.IgnoresZ,

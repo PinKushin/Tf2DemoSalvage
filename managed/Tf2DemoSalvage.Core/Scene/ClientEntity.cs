@@ -304,7 +304,8 @@ public sealed class ClientEntity
             return new PlacedAt(
                 Origin[0], Origin[1], Origin[2], Angles[0], Angles[1], Angles[2],
                 IsAnimating ? (Sequence, Cycle[0], PlaybackRate, barrel) : null,
-                BodyEdits);
+                BodyEdits,
+                Vortex?.Root);
         }
     }
 
@@ -545,6 +546,7 @@ public sealed class ClientEntity
                 BoneControllers = EncodedControllers[..Math.Min(pose.BoneControllers.Count, MaxBoneControllers)],
                 PlaybackRate = PlaybackRate,
                 BarrelAngle = barrel,
+                Root = Vortex?.Root,
                 Body = BodyOver(pose.Body),
             }
             : placed;
@@ -1426,6 +1428,12 @@ public sealed class ClientEntity
     /// <summary>What a Halloween boss's class adds; null for anything else (B1343).</summary>
     public ClientBoss? Boss { get; internal set; }
 
+    /// <summary>A Halloween boss's portal; null for anything else (B1399).</summary>
+    public ClientVortex? Vortex { get; internal set; }
+
+    /// <summary>A duck that fell from someone; null for anything else (B1400).</summary>
+    public ClientDuck? Duck { get; internal set; }
+
     /// <summary>A Halloween soul on its way; null for anything else (B1395).</summary>
     public ClientSoul? Soul { get; internal set; }
 
@@ -1534,7 +1542,10 @@ public sealed class ClientEntity
     /// `ShouldDraw()` (`:1437-1451`): not `kRenderNone`, a model, no `EF_NODRAW`, not the world. The model is the one
     /// `SetModelPointer` took, not the wire's index. A rope's own asks for `ROPE_SIMULATE` and nothing else (`c_rope.cpp:1475-1484`; B1104).
     /// </summary>
-    public bool ShouldDraw => RopeFlags is { } rope ? (rope & SimulatesRope) != 0 : !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel;
+    public bool ShouldDraw => RopeFlags is { } rope ? (rope & SimulatesRope) != 0 : !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel && !ForAnother;
+
+    /// <summary>A gift of Halloween's that is not the local player's, whom alone it is drawn to (`CHalloweenGiftPickup::ShouldDraw`, `entity_halloween_pickup.cpp:743-750`, B1400).</summary>
+    internal bool ForAnother { get; set; }
 
     /// <summary>A rope's `m_RopeFlags`; null for anything else.</summary>
     internal int? RopeFlags { get; set; }

@@ -250,6 +250,9 @@ public sealed partial class EntityModelSet
             // both have been read and dropped until now.
             posed.Controllers = skinned.Controllers;
             posed.BoneControllers = where.BoneControllers;
+            posed.Root = where.Root is { } root
+                ? ((root.At.X, root.At.Y, root.At.Z), root.Turn is { } turn ? (turn.X, turn.Y, turn.Z, turn.W) : null)
+                : null;
 
             // **The grenade launcher's chamber, the other weapon in this override family** (B348).
             // A different mechanism from the minigun's — a fixed-length keyframed animation rather

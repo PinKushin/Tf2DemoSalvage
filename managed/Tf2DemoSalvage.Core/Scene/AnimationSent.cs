@@ -42,6 +42,12 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     public bool ResetEventsParity { get; init; }
 
     /// <summary>
+    /// Whether <c>m_flPlaybackRate</c> was carried: a portal's client plays its book at 1 where the server's rate is 0 (<c>teleport_vortex.cpp:483-493</c>),
+    /// which survives an update without it (B1399).
+    /// </summary>
+    public bool PlaybackRate { get; init; }
+
+    /// <summary>
     /// Whether <c>m_iNextMeleeCrit</c> was carried: networked and not predicted (<c>tf_player_shared.cpp:380</c>), so the
     /// <c>MELEE_NOCRIT</c> a predicted smack writes (<c>tf_weaponbase_melee.cpp:384</c>) survives an update without it (B862).
     /// </summary>
@@ -104,7 +110,7 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
             PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true, NewSequenceParity = true, NextMeleeCrit = true,
             Sequence = true, ResetEventsParity = true, AllowMoveDuringTaunt = true, Body = true,
             ConsecutiveShots = true, WeaponState = true, WeaponCrit = true, HitTarget = true, HalloweenSpell = true,
-            HealingTargets = true, HeldEffect = true, ChargeBegan = true,
+            HealingTargets = true, HeldEffect = true, ChargeBegan = true, PlaybackRate = true,
         };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>

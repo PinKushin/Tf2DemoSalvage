@@ -445,6 +445,11 @@ public sealed class SkeletonPose : IBonePose
         // included, and before the pose is concatenated.
         animated = SpinBarrel(animated);
 
+        if (Root is { } root && _bones.Length != 0)
+        {
+            animated = Overwritten(animated, 0, root.At, root.Turn);
+        }
+
         // **Indexed once, not searched per bone — and the first version of this did the latter.**
         // It set a `bool` here and then scanned `animated` again INSIDE the per-bone loop, which is
         // O(bones × animated): about 6,400 iterations for an eighty-bone player, times every
@@ -1660,6 +1665,9 @@ public sealed class SkeletonPose : IBonePose
     /// </remarks>
     public int SpunBarrels { get; private set; }
 
+    /// <summary>`pos[0]`, and `q[0]` if it turns it, as a class's own `BuildTransformations` writes them before its base's (`teleport_vortex.cpp:447-479`, B1399).</summary>
+    public ((float X, float Y, float Z) At, (float X, float Y, float Z, float W)? Turn)? Root { get; set; }
+
     /// <summary>Bends bones by the entity's controller values — <c>CalcBoneAdj</c>.</summary>
     /// <param name="pose">The pose so far.</param>
     /// <returns>The pose with the controllers applied.</returns>
@@ -1716,35 +1724,37 @@ public sealed class SkeletonPose : IBonePose
             return pose;
         }
 
-        (float X, float Y, float Z, float W) spun = BarrelRotation;
+        SpunBarrels++;
 
-        List<StudioBonePose> spinning = new(pose.Count + 1);
+        return Overwritten(pose, BarrelBone, null, BarrelRotation);
+    }
+
+    /// <summary>A pose with one bone's place, rotation or both written over, whether or not the pose listed it.</summary>
+    private List<StudioBonePose> Overwritten(
+        IReadOnlyList<StudioBonePose> pose, int bone, (float X, float Y, float Z)? at, (float X, float Y, float Z, float W)? turn)
+    {
+        List<StudioBonePose> written = new(pose.Count + 1);
         bool wrote = false;
 
         for (int entry = 0; entry < pose.Count; entry++)
         {
             StudioBonePose moved = pose[entry];
 
-            if (moved.Bone == BarrelBone)
+            if (moved.Bone == bone)
             {
-                spinning.Add(new StudioBonePose(moved.Bone, moved.Position, spun));
+                moved = new StudioBonePose(bone, at ?? moved.Position, turn ?? moved.Rotation);
                 wrote = true;
             }
-            else
-            {
-                spinning.Add(moved);
-            }
+
+            written.Add(moved);
         }
 
         if (!wrote)
         {
-            spinning.Add(
-                new StudioBonePose(BarrelBone, _bones[BarrelBone].Position, spun));
+            written.Add(new StudioBonePose(bone, at ?? _bones[bone].Position, turn ?? _bones[bone].Rotation));
         }
 
-        SpunBarrels++;
-
-        return spinning;
+        return written;
     }
 
     private IReadOnlyList<StudioBonePose> Adjust(IReadOnlyList<StudioBonePose> pose)

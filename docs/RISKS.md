@@ -48622,15 +48622,39 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1402 — an effect's heat haze blocks what is drawn behind it, and warps the effect's own glow (2027-01-01) — FIXED (branch `fix/b1399-teleport-vortex`)
+
+*Seen* in B1399's film: a round bite out of the book, in a third of the frames; in none of TF2's. The haze in its glow is `effects/conc_warp`, a `Refract` material, which ours let write depth, as `EnableDepthWrites( bWriteZ )` says (refract_dx9_helper.cpp:119). **A later line takes it back**: `SetDefaultBlendingShadowState( $normalmap, false )` (:128), and the SDK's own `shaderlib.lib`, disassembled, ends each of its blending branches in `EnableDepthWrites( false )` (slot 2 of `IShaderShadow`). So one that blends writes none: `$vertexalpha`, `$additive`, `$alpha`, or a normal map with alpha.
+
+*And* the frame is copied once before the renderable (viewrender.cpp:4609-4635), so the haze shows nothing of its own effect; ours copied before each of its parts, glow and all.
+
+*Fixed*: `RefractMaterial.Read`; `Device3D.DrawParticleBatches( …, oneEffect )`. Tests: `Read_NoWriteZ_DecidesWhetherDepthIsWritten`, `Read_ANormalMapWithAlpha_WritesDepthOnlyAlphaTested`. The copy has none of its own: the film is its evidence. Every version since B476 had both, in every effect with such a haze.
+
+## B1400 — a dropped duck has no trail, glow or quack, and another's Halloween gift is shown (2027-01-01) — FIXED (branch `fix/b1399-teleport-vortex`)
+
+*Read*, from B1398's list: `C_BonusDuckPickup` makes a trail by its team as it comes into sight, a special one a glow too, and quacks (entity_halloween_pickup.cpp:564-597). `C_HalloweenGiftPickup` is drawn to the player it is for and to nobody else (:743-750); so in a SourceTV demo to nobody.
+
+*Fixed*: `ClientDuck`, `ClientEntity.ForAnother`; held by `ClientPickupsConformanceTests`. *Looked at* (`b1399vtx`, two ducks, a gift for the recorder and one for nobody, filmed in TF2 and here): the same, the last in neither. *Left*: the gift's two notices, which TF2 shows in no demo (`CNotificationQueuePanel`), and their sounds with them.
+
+## B1399 — no portal opens where MONOCULUS went, and its book stands still (2027-01-01) — FIXED (branch `fix/b1399-teleport-vortex`)
+
+*Read*, from B1398's list: `C_TeleportVortex`, and Helltower's, makes `eyeboss_tp_vortex` or `eyeboss_aura_angry` by its state, each with its sound, and has the book rise, bob, turn its pages and face the local player while he lives (teleport_vortex.cpp:110-149, :423-531). Ours drew the book's model alone, standing.
+
+*Fixed*: `ClientVortex`; what its `BuildTransformations` writes over bone 0 goes to the skeleton as `ScenePose.Root`. Two faults of ours came to light in the film:
+- a rate the client set was written over by the server's 0 with the next packet that named the entity, though that packet had none. It is taken now only when it is sent (`AnimationSent.PlaybackRate`);
+- a prop whose place and cycle stand still was held, root and all (`PlacedAt`).
+
+Held by `ClientVortexConformanceTests`, `SkeletonPoseRootTests`. *Looked at* (`b1399vtx`, both portals opened by a script on `koth_lakeside_event`): every third frame of the book's life is TF2's to the page.
+
 ## B1398 — what TF2's client makes of some entities by itself is not here (2027-01-01) — OPEN, a list
 
 *Counted* by reading every networked class of TF2's client that has code of its own against the names in `managed/`: of 377, some 120 are named nowhere. A class not named can still be drawn, by its model; what is missing is what its client adds. Most are Half-Life 2's or unused grenades. **Those a TF2 map or match has**, each read only as far as to see that it does something, none looked for in a demo:
-- **Halloween**: `CTeleportVortex` and `CHightower_TeleportVortex` (an effect by state, a scale, teleport_vortex.cpp:523), `CBonusDuckPickup` (three effects, entity_halloween_pickup.cpp:581-589), `CHalloweenGiftPickup`, `CTFHellZap`, the karts' `CTFProjectile_SpellKartMirv` and `SpellKartPumpkin`.
+- **Halloween**: `CTFHellZap`, the karts' `CTFProjectile_SpellKartMirv` and `SpellKartPumpkin`.
 - **Mann vs. Machine**: `CTFBotHintEngineerNest` (`teleporter_mvm_bot_persist`, c_tf_bot_hint_engineer_nest.cpp:65), `CCurrencyPack` (a glow nothing calls for, c_entity_currencypack.cpp:42-59, so perhaps nothing).
 - **Everyone**: `CTFProjectile_GrapplingHook` (its rope is drawn as every rope is; its class is not named), `CTFTauntProp`.
 - **Maps**: `CEntityFlame` and `CFireSmoke` (c_fire_smoke.cpp:191, :336), `CBreakableSurface`, `CEntityParticleTrail`, `CEmbers`, `CEnvQuadraticBeam`, `CDynamicLight`, `CEnvProjectedTexture`, `CEnvScreenOverlay`, `CTesla`, `CFish`, `CFuncAreaPortalWindow`, `SmokeTrail`, `CFireTrail`, `CMaterialModifyControl`, `CSlideshowDisplay`; and the temp entities of beams, sprites, smoke and bubbles a map's logic can fire.
 
-Found so: B1395, B1396, B1397.
+Found so: B1395, B1396, B1397, B1399, B1400.
 
 ## B1397 — no banner stands on a Soldier's back as he blows his horn (2027-01-01) — FIXED (branch `fix/b1396-gas-and-banner`)
 

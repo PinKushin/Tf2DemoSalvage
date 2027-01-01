@@ -3147,13 +3147,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     if (effect >= 0 && view.WorldCamera is { } effectCamera)
                     {
                         // `DrawModel( STUDIO_RENDER | STUDIO_TRANSPARENCY )` renders the effect whole, each renderer in turn
-                        // (`particles_new.cpp:509-601`); a refracting one copies the frame as drawn so far
+                        // (`particles_new.cpp:509-601`); one that refracts copies the frame first
                         // (`UpdateRefractTexture`, `viewrender.cpp:4614-4635`). The sprites set their own state, so the
                         // models' depth state goes back after.
                         DrawParticleBatches(
                             _mainPlaced.Items[effect].Batches,
                             effectCamera.Matrix,
-                            new WaterFrameTarget(_backBufferView, _depthView, _width, _height));
+                            new WaterFrameTarget(_backBufferView, _depthView, _width, _height),
+                            oneEffect: true);
                         _context.OMSetDepthStencilState(_depthReadOnly, 0);
                         continue;
                     }
@@ -4533,7 +4534,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         foreach (int at in _ignoringDepthOrder)
         {
-            DrawParticleBatches(effects.IgnoringDepth[at].Batches, matrix, frame, refract);
+            DrawParticleBatches(effects.IgnoringDepth[at].Batches, matrix, frame, refract, oneEffect: true);
         }
 
         WorldRenderer.ResetBlend(_context);
@@ -5054,11 +5055,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// The fog and eye the batches are drawn under, where the view is not the main one — the sky's, a monitor's,
     /// whose <c>DrawOneMonitor</c> sets the camera's own fog and origin (`viewrender.cpp:3185-3214`); null for the main view's.
     /// </param>
+    /// <param name="oneEffect">Whether the batches are one effect's, which copies the frame once, before any of it.</param>
     private void DrawParticleBatches(
         List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> batches,
         float[] viewProjection,
         WaterFrameTarget? frame = null,
-        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView = null)
+        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView = null,
+        bool oneEffect = false)
     {
         if (batches.Count == 0)
         {
@@ -5070,6 +5073,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _particleSprites ??= DetailSpriteRenderer.Create(_device);
         _particleSprites.SetSceneDepth(_sceneBehind);
         _particleSprites.SetFog(fog, eye, _world?.LinearLightScale ?? 1f);
+
+        // UpdateRefractTexture() once before a renderable that refracts (`viewrender.cpp:4609-4635`): what an effect's haze shows has nothing of
+        // the effect itself (B1401). A list of several copies before each batch of theirs.
+        ComPtr<ID3D11ShaderResourceView>? copied =
+            oneEffect && frame is { } whole && _world is not null && batches.Exists(static one => one.Refract is not null)
+                ? _world.UpdateRefractTexture(_context, whole)
+                : null;
 
         foreach ((ComPtr<ID3D11ShaderResourceView> sheet,
                   SpriteBlend blend,
@@ -5099,13 +5109,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     continue;
                 }
 
-                // UpdateRefractTexture() before EACH refracting renderable (viewrender.cpp:4609-4635), B476.
                 ComPtr<ID3D11ShaderResourceView> normal = Sheet(_refractNormals, refract.NormalMap, srgb: false);
                 ComPtr<ID3D11ShaderResourceView> tint =
                     refract.RefractTintTexture is { } tinted ? Sheet(_particleSheets, tinted, srgb: true) : default;
 
                 _particleSprites.SetRefract(
-                    refract, normal, _world.UpdateRefractTexture(_context, target), tint, fog,
+                    refract, normal, copied ?? _world.UpdateRefractTexture(_context, target), tint, fog,
                     eye,
                     _world.LinearLightScale);
             }
@@ -7722,7 +7731,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             return;
         }
 
-        DrawParticleBatches(effects.Items[effect].Batches, matrix, frame, refract);
+        DrawParticleBatches(effects.Items[effect].Batches, matrix, frame, refract, oneEffect: true);
         _context.OMSetDepthStencilState(_depthReadOnly, 0);
     }
 
