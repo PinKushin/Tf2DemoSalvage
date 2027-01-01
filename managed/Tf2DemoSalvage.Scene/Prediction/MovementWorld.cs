@@ -163,9 +163,14 @@ public sealed class MovementWorld
         ArgumentNullException.ThrowIfNull(builder);
 
         MovementWorld world = At(host, level, RecorderInputs.From(builder, host, items: null));
-        return (from, to, mins, maxs, others) => world.Trace(from, to, mins, maxs, others ? BspLeafTree.MaskSolid : BrushOnly) is { } met
-            ? new BlueprintHit(met.Fraction, met.StartSolid, met.Normal.Z, IsTrain(host, met.BrushEntity))
-            : new BlueprintHit(1f);
+        return (from, to, mins, maxs, others) =>
+        {
+            int mask = others ? BspLeafTree.MaskSolid : BrushOnly;
+
+            return world.Trace(from, to, mins, maxs, mask) is { } met
+                ? new BlueprintHit(met.Fraction, met.StartSolid, met.Normal.Z, IsTrain(host, met.BrushEntity))
+                : new BlueprintHit(1f);
+        };
     }
 
     /// <summary>`MASK_PLAYERSOLID_BRUSHONLY` (`bspflags.h:134`): `MASK_SOLID` as the tree has it, and player clip.</summary>

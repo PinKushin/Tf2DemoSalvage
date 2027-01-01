@@ -48632,21 +48632,21 @@ does not carry.
 
 *Seen* on the same film: the white sentry stands before him in TF2 and is missing or elsewhere here. *Read*: the demo sends it at (0, 0, 0), and the client places it itself each frame, `C_BaseObject::Simulate` (c_baseobject.cpp:390-432) by `CalculatePlacementPos` (baseobject_shared.cpp:509-638), with `ACT_OBJ_PLACING` or `ACT_OBJ_IDLE` by whether it may stand there, and keeps no interpolation history of it. Ours had none of this, and drew it at the world's middle. **Fixed**: `Blueprint` and `ClientBuilding.Simulate`, over the world the recorder's own movement is traced in. *Looked at* beside TF2's film: the same place, the ring with it. *Interpolated*: his own box is not among what stops it. *Not the same yet*: in its first frames TF2's is a whiter, fuller sentry. *Not seen*: a dispenser, a teleporter, a turned one, one that may not stand there. Tests: `BlueprintConformanceTests`.
 
-## B1369 — time added to the clock is not shown at the clock (2026-12-31) — OPEN
+## B1369 — time added to the clock is not shown at the clock (2026-12-31) — NOT A FAULT
 
-*Seen* on the same film: as the middle point is captured TF2 has a green "+0:45" over the clock for a while; ours has nothing in the frame beside it. Not read yet.
+*Seen* on the same film: as the middle point is captured TF2 has a green "+0:48" over the clock for a while, and ours had nothing in the frame beside it. **Ours has it too**: the two films are two frames apart there, and the one frame compared was ours just after it had faded. Frames 262 to 270 side by side are alike.
 
 ## B1368 — the Engineer's and the Spy's building panels stay where they are while he watches (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 
 *Read*: `CTFSpectatorGUI::ShowPanel` puts both right under its top bar and back after (tf_spectatorgui.cpp:815-829, :874-882). Ours was left out as the panels were not drawn then (B733); B1309 draws them, so their top was hidden behind the bar. Test: `ShowPanel_ShownThenHidden_PutsTheBuildingsUnderTheTopBarAndBack`.
 
-## B1367 — the HUD's Engineer does not carry his toolbox (2026-12-31) — OPEN
+## B1367 — the HUD's Engineer does not carry his toolbox (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 
-*Seen* on the same film: with a blueprint out, the player model in the HUD holds the red toolbox in TF2, and ours the small PDA. Not read yet.
+*Seen* on the same film: with a blueprint out, the player model in the HUD holds the red toolbox before him in TF2, and ours had it through his chest, in the pose of his shotgun. **Every class and every weapon had it**: the panel's sequence was right (184, `stand_BUILDING`), but the figure's bones are kept until the next frame of the world (c_baseanimating.cpp:2874) and nothing told a panel's figures of one, so each stood for good in the pose it was first painted in, and did not breathe either. `CMDL::SetUpBones` keeps nothing. **Fixed** in `VguiMdlPanel.SetUpBones`; *looked at* beside TF2's film, alike. Test: `Paint_Again_PosesAnew`, red without it. **The first fixture could not fail**: it made a new model each paint, which is posed anew for being new.
 
-## B1366 — metal picked up is not counted in green beside the metal (2026-12-31) — OPEN
+## B1366 — metal picked up is not counted in green beside the metal (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 
-*Seen* on the same film, its first half second: "+200" over the Engineer's metal. Not read yet, and it may be TF2's own start.
+*Seen* on the same film, its first second: "+200" over the Engineer's metal. *Read*: he is made with a metal of before of 0 (`m_iPreviousMetal`, c_tf_player.cpp:3927), so the first of it the demo sends is told of as gained (:4800-4814). Metal gained and spent later was told of already (B1309); ours took the demo's first frame for a skip, which tells of nothing. *Looked at* beside TF2's film, alike. Test: `Frame_ALandingOnAnEngineer_TellsOfHisMetalAtTheDemosStartAlone`.
 
 ## B1365 — a map's goal is shown by its name, `Granary_red_setup_goal` (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 

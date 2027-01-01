@@ -15,9 +15,16 @@ public sealed class BlueprintConformanceTests
 
     /// <summary>A level floor at a height under everything, sloped as much as its normal says.</summary>
     private static BlueprintTrace Floor(float height, float normal = 1f) => (from, to, _, _, _) =>
-        from.Z < height ? new BlueprintHit(0f, StartSolid: true)
-        : to.Z > height || from.Z <= to.Z ? new BlueprintHit(1f)
-        : new BlueprintHit((from.Z - height) / (from.Z - to.Z), NormalZ: normal);
+    {
+        if (from.Z < height)
+        {
+            return new BlueprintHit(0f, StartSolid: true);
+        }
+
+        return to.Z > height || from.Z <= to.Z
+            ? new BlueprintHit(1f)
+            : new BlueprintHit((from.Z - height) / (from.Z - to.Z), NormalZ: normal);
+    };
 
     [TestCase(0f, 1f, 0f)]
     [TestCase(90f, 0f, 1f)]
