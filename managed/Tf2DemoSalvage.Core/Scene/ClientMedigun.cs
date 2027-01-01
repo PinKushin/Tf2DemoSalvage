@@ -1,3 +1,9 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+using Tf2DemoSalvage.Core.Net;
+
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>A medigun's networked fields as its `OnDataChanged` reads them.</summary>
@@ -107,6 +113,63 @@ public sealed class ClientMedigun
             ThinksAlways = true;
         }
     }
+
+    /// <summary>`m_flAutoCallerCheckTime`.</summary>
+    private float _autoCheckAt;
+
+    /// <summary>`m_iAutoCallers`: who has been called for, until he is well again.</summary>
+    private readonly HashSet<int> _autoCallers = [];
+
+    /// <summary>
+    /// The end of `OnDataChanged`, and `UpdateMedicAutoCallers` (`tf_weapon_medigun.cpp:2254-2268`, `:2487-2563`, B1372): four times a second a living
+    /// teammate, or who is dressed as one, at 75 percent of his health or under and within 1000 units of the local Medic calls for him by himself, once
+    /// until he is over it. Not whom the medigun heals. On by default since 2026-12-15.
+    /// </summary>
+    /// <param name="list">The client's entities.</param>
+    /// <param name="medigun">This medigun.</param>
+    /// <param name="received">A player as the packets have him, whose most health is the player resource's.</param>
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    internal void UpdateAutoCallers(ClientEntityList list, ClientEntity medigun, Func<ClientEntity, ScenePlayer?>? received, float curtime)
+    {
+        if (medigun.WeaponOwner != list.LocalPlayer || list.PlayerAt(list.LocalPlayer) is not { PlayerClass: PlayerEffects.Medic } medic ||
+            Setting(list, "hud_medicautocallers") == 0 || curtime <= _autoCheckAt)
+        {
+            return;
+        }
+
+        int threshold = Setting(list, "hud_medicautocallersthreshold");
+
+        for (int index = 1; index <= MaxPlayers; index++)
+        {
+            if (index == medic.Index || index == medigun.Weapon.HealingTarget || list.PlayerAt(index) is not { LifeState: 0 } player ||
+                (player.Team != medic.Team && !(player.PlayerClass == LoserState.Spy && player.Conditions.Has(PlayerConditions.Disguised) &&
+                    player.DisguiseTeam == medic.Team)) ||
+                received?.Invoke(player)?.MaxHealth is not { } most)
+            {
+                continue;
+            }
+
+            if (ConVarNumber.Truncate((float)player.Health / most * 100f) > threshold)
+            {
+                _autoCallers.Remove(index);
+            }
+            else if (!_autoCallers.Contains(index) && Vector3.DistanceSquared(At(player), At(medic)) < 1000000f)
+            {
+                (player.OwnEffects ??= new PlayerEffects()).Call(list, player, most, curtime, auto: true);
+                _autoCallers.Add(index);
+            }
+        }
+
+        _autoCheckAt = curtime + 0.25f;
+
+        static Vector3 At(ClientEntity player) => new(player.AbsOrigin.X, player.AbsOrigin.Y, player.AbsOrigin.Z);
+    }
+
+    /// <summary>`MAX_PLAYERS`.</summary>
+    private const int MaxPlayers = 101;
+
+    private static int Setting(ClientEntityList list, string name) =>
+        list.ClientConVars?.Invoke(name) is { } set ? ConVarNumber.GetInt(set) : (int)EngineConVars.ByName(name).Number;
 
     /// <summary>`ClientThink`, from the think list.</summary>
     /// <param name="list">The client's entities.</param>

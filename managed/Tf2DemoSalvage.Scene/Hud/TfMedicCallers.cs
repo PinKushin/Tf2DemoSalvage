@@ -17,8 +17,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// PaintBackground  off the screen → on a circle of YRES( 100 ) about its middle, with an arrow to his side            :352-378
 ///                  on it and behind something → over him, at alpha 92; in sight → nothing, his bubble does it             :379-395
 /// </code>
-/// *Interpolated*: after a jump the head's place and the distance are those of the landing, not of the call. *Not here*: the automatic callers
-/// (`hud_medicautocallers`, off unless set) and Mann vs. Machine's fallen (`CTFReviveMarker`, tf_revive.cpp:167).
+/// *Interpolated*: after a jump the head's place and the distance are those of the landing, not of the call. *Not here*: Mann vs. Machine's
+/// fallen (`CTFReviveMarker`, tf_revive.cpp:167).
 /// </remarks>
 public sealed class TfMedicCallerPanel : VguiEditablePanel, IVguiTickSignal
 {
@@ -81,13 +81,17 @@ public sealed class TfMedicCallerPanel : VguiEditablePanel, IVguiTickSignal
 
         PlayerConditions conditions = state.Player(Caller)?.Conditions ?? default;
 
-        Lay("CallerBG", true, scale);
-        Lay("CallerBurning", conditions.Has(PlayerConditions.Burning), scale);
-        Lay("CallerBleeding", conditions.Has(PlayerConditions.Bleeding), scale);
-        Lay("CallerHealth", true, scale);
+        // One who is hurt and did not call has a picture of its own, and nothing of how he is (:79-105).
+        bool called = !Sign.Auto;
 
-        // The other callers' (:91-105, :175-222), whatever a HUD's file says.
-        foreach (string other in (string[])["CallerAuto", "CallerReviveEasy", "CallerReviveMedium", "CallerReviveHard"])
+        Lay("CallerAuto", Sign.Auto, scale);
+        Lay("CallerBG", called, scale);
+        Lay("CallerBurning", called && conditions.Has(PlayerConditions.Burning), scale);
+        Lay("CallerBleeding", called && conditions.Has(PlayerConditions.Bleeding), scale);
+        Lay("CallerHealth", called, scale);
+
+        // The other callers' (:175-222), whatever a HUD's file says.
+        foreach (string other in (string[])["CallerReviveEasy", "CallerReviveMedium", "CallerReviveHard"])
         {
             Lay(other, false, scale);
         }
@@ -122,12 +126,15 @@ public sealed class TfMedicCallerPanel : VguiEditablePanel, IVguiTickSignal
             return;
         }
 
-        FindChildByName("CallerBurning")?.Visible = caller.Conditions.Has(PlayerConditions.Burning);
-        FindChildByName("CallerBleeding")?.Visible = caller.Conditions.Has(PlayerConditions.Bleeding);
+        if (!Sign.Auto)
+        {
+            FindChildByName("CallerBurning")?.Visible = caller.Conditions.Has(PlayerConditions.Burning);
+            FindChildByName("CallerBleeding")?.Visible = caller.Conditions.Has(PlayerConditions.Bleeding);
 
-        // "Tints caller panel based on health remaining" (:320).
-        float health = (float)(caller.EntityHealth ?? 0) / Math.Max(caller.MaxHealth ?? 1, 1);
-        FindChildByName("CallerHealth")?.SetAlpha(Math.Clamp((int)((255 * (1 - health)) + 75), 0, 255));
+            // "Tints caller panel based on health remaining" (:320).
+            float health = (float)(caller.EntityHealth ?? 0) / Math.Max(caller.MaxHealth ?? 1, 1);
+            FindChildByName("CallerHealth")?.SetAlpha(Math.Clamp((int)((255 * (1 - health)) + 75), 0, 255));
+        }
 
         Place(state, caller);
     }

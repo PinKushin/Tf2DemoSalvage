@@ -404,6 +404,8 @@ public static class EngineConVars
         new("r_dopixelvisibility", "1", Replicated: false, Cheat: false),                    // c_pixel_visibility.cpp:24
         new("cl_drawhud", "1", Replicated: false, Cheat: true),                              // clientmode_shared.cpp:81
         new("hud_medichealtargetmarker", "1", Replicated: false, Cheat: false),              // tf/tf_weapon_medigun.cpp:205, 2026-12 SDK (B1372)
+        new("hud_medicautocallers", "1", Replicated: false, Cheat: false),                   // tf/tf_weapon_medigun.cpp:203, 2026-12 SDK (B1372)
+        new("hud_medicautocallersthreshold", "75", Replicated: false, Cheat: false),         // tf/tf_weapon_medigun.cpp:204
         new("tf_sniper_fullcharge_bell", "1", Replicated: false, Cheat: false),              // tf/tf_weapon_sniperrifle.cpp:49, 2026-12 SDK (B1372)
         new("demo_fov_override", "0", Replicated: false, Cheat: false),                      // c_baseplayer.cpp:120
         new("r_decals", "2048", Replicated: false, Cheat: false),                            // EffectsClient.cpp:77

@@ -96,6 +96,19 @@ public sealed class PlayerEventEffectsConformanceTests
         return host;
     }
 
+    /// <summary>A gun's shell leaves by the view its player has: with no `demo_fov_override` his own, zoomed or not, and not 0 (B1373).</summary>
+    [TestCase(0f, 0, 85f)]
+    [TestCase(0f, 20, 20f)]
+    [TestCase(80f, 20, 80f)]
+    public void ViewOf_ByTheWatchersSetting_IsThePlayersOwnFov(float demoOverride, int zoom, float world)
+    {
+        ScenePlayer player = new(Player, 1f, 2f, 3f, SceneTeams.Red, 125, 2) { Fov = zoom, DefaultFov = 85, ViewOffsetZ = 75f };
+
+        ViewmodelProjection view = ClientShells.ViewOf(player, Player, (demoOverride, 54f), curTime: 1f);
+
+        (view.WorldFieldOfView, view.ViewmodelFieldOfView, view.Eye).ShouldBe((world, 54f, (1f, 2f, 78f)));
+    }
+
     private static ClientShells Thrower() => new(static () => new ShellWorld(
         Floor(), new HostBodies(static _ => Model()), new WeaponModels(static _ => null, NullLogger.Instance), new BrassModels(static _ => null, null), (90f, 54f))
     {

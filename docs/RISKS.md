@@ -48620,6 +48620,12 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1373 — with `demo_fov_override 0` a gun's shells come out at the middle of the screen (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* beside TF2's film of `b1372sniper.dem` (`cp_granary`, a RED Sniper, made for B1372): the casing of each shot flew from over the scope to the left, where TF2's falls from the bolt. *Read*: the place on the rifle is brought out of the viewmodel's projection by the view's field of view (`FormatViewModelAttachment`), and ours used the watcher's `demo_fov_override` for it, whose 0 means the player's own. With our default of 90 it was right. **Fixed** in `ClientShells.ViewOf`, by `PlayerFov.Get`, zoom and all. *Looked at* beside TF2's film, alike. Test: `ViewOf_ByTheWatchersSetting_IsThePlayersOwnFov`.
+
+**For the owner**: our default of 90 (D91) also keeps a Sniper's view from zooming, as it would in TF2 with that setting: the scope is drawn round a view that is not nearer.
+
 ## B1372 — Valve's published source is a year newer than the copy this project reads (2026-12-31) — OPEN, gated parts merge (D278)
 
 `F:/src/source-sdk-2013` stands at 22288b9 of 2025-11-11; upstream is at 93cc9fd of 2026-12-28, with *"Latest code as of 2026/12/15"* (f7095e3), and the game installed here was updated on 2026-12-12. 176 files of the client, the shared code, the material system and `public/` differ. So "TF2 does X" in this repository is a year old wherever one of those changed. The new tree is at `F:/src/source-sdk-2013-2026-12`, **beside** the old one, whose line numbers our citations have. 
@@ -48628,9 +48634,9 @@ does not carry.
 
 *Done*: both hit sounds and the medic's target marker on by default (`help` in the game says 1 for each); a player's own color codes taken out of the chat; `d_trainsawlaser`; the Soldier throws a Demoman's head; the lollichop is the Pyro's c_ axe without Pyroland, and both Pyroland weapons' lights are translated; in the HUD's class figure a festive weapon's lights hang on the weapon, a style's forced bodygroups, a Demoman's Half-Zatoichi held as a sword, unusual effects on a PDA; only the unusual effect of a hat follows its head origin, and a style can be without its coin.
 
-*Done after those*: festive attachments in the world through the vision filter (econ_entity.cpp:1119-1123), a cloaked corpse's shadow and cosmetics (c_tf_player.cpp:1371, :1736-1743, :10253-10258; tf_viewmodel.cpp:566-587), the bell of a fully charged sniper rifle, on by default (tf_weapon_sniperrifle.cpp:388, :1933), and the item charge meters by item class (tf_hud_itemeffectmeter.cpp:126-183, :1643-1725).
+*Done after those*: festive attachments in the world through the vision filter (econ_entity.cpp:1119-1123), a cloaked corpse's shadow and cosmetics (c_tf_player.cpp:1371, :1736-1743, :10253-10258; tf_viewmodel.cpp:566-587), the bell of a fully charged sniper rifle, on by default (tf_weapon_sniperrifle.cpp:388, :1933), the item charge meters by item class (tf_hud_itemeffectmeter.cpp:126-183, :1643-1725), and the Medic's automatic callers, on by default (tf_weapon_medigun.cpp:2264, :2487-2563): the sign, the mark and the sound, compared with TF2 on `b1372medic.dem`, alike.
 
-*Open*: (4) `hud_medicautocallers`, on by default (B1338's rest). (6) A disguise weapon's model is for the disguise's class and team (tf_weaponbase.cpp:697-702), and a Spy dressed as a Demoman holds the Half-Zatoichi as one (tf_weapon_sword.cpp:580). (7) The `Health` material proxy works, in lower case, and is the wearer's (ProxyHealth.cpp:47-119). (8) `sv_wallbug` 0: `TryPlayerMove` and `ClipVelocity` are new (gamemovement.cpp:2586-2760, :3206-3256); only right for a demo whose server had it. (9) `fov_desired` is 90 by default. (10) A jiggle bone's boing at rest (jigglebones.cpp:591-600).
+*Open*: (6) A disguise weapon's model is for the disguise's class and team (tf_weaponbase.cpp:697-702), and a Spy dressed as a Demoman holds the Half-Zatoichi as one (tf_weapon_sword.cpp:580). (7) The `Health` material proxy works, in lower case, and is the wearer's (ProxyHealth.cpp:47-119). (8) `sv_wallbug` 0: `TryPlayerMove` and `ClipVelocity` are new (gamemovement.cpp:2586-2760, :3206-3256); only right for a demo whose server had it. (9) `fov_desired` is 90 by default. (10) A jiggle bone's boing at rest (jigglebones.cpp:591-600).
 
 ## B1371 — an Engineer with a sentry's blueprint out does not see how far it will reach (2026-12-31) — FIXED with B1370 (branch `fix/b1359-silent-corpses`)
 
@@ -48779,7 +48785,7 @@ A map's or an entity's sprite asks it too (`PassesFor_ASpriteThatIgnoresZ_TestsN
 
 *Compared* on a recording made in TF2 for it (`b1342medic.dem`: a caller to the right behind, a hurt one to the left behind, one behind a wall). The colors are the same to the digit. The first build put the sign over his feet at eye height; TF2 has it over the model's `head`, which stood 22 units before them and turned the sign a few degrees round the circle, so the head is asked now. *Not explained*: in one of the three TF2 pictures the hurt sign's cross is a plain red, 214 24 0, where ours and TF2's own third picture have a dark one.
 
-*Interpolated*: after a jump the head's place and the sign's size are those of the landing, not of the call. *Left*, and filed with B1338: the automatic callers, off unless `hud_medicautocallers` is set; and Mann vs. Machine's fallen, which wait for revival (`CTFReviveMarker`, tf_revive.cpp:167).
+*Interpolated*: after a jump the head's place and the sign's size are those of the landing, not of the call. The automatic callers came with B1372. *Left*, and filed with B1338: Mann vs. Machine's fallen, which wait for revival (`CTFReviveMarker`, tf_revive.cpp:167).
 
 ## B1341 — what the HUD plays comes from the middle of the map (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
 
@@ -48801,7 +48807,7 @@ A map's or an entity's sprite asks it too (`PassesFor_ASpriteThatIgnoresZ_TestsN
 
 *Counted* by listing every sound script named in the SDK's client code and asking which ours names. A demo carries none of them. **Done**: a body turned to gold or to ice, and a shocked one, `Saxxy.TurnGold`, `Icicle.TurnToIce` and `TFPlayer.MedicChargedDeath` (c_tf_player.cpp:732, :738, :938), in `DecapitationSounds`; and a bullet on a robot, a giant or a tank, `MVM_Robot.BulletImpact`, `MVM_Giant.BulletImpact` and `MVM_Tank.BulletImpact` (tf_fx_impacts.cpp:97-131), in `ClientFrameSounds.OnMetal`. The others a demo can call for, most wanted first:
 
-- a call for a Medic as his own autocaller shows it: `Medic.AutoCallerAnnounce` (c_tf_player.cpp:8172), with the mark itself (tf_weapon_medigun.cpp:2490-2560), for a recorder who set `hud_medicautocallers`; and the sign of one who waits to be revived (tf_revive.cpp:167, B1342);
+- ~~a call for a Medic as his own autocaller shows it~~ (B1372); the sign of one who waits to be revived (tf_revive.cpp:167, B1342);
 - `Bombinomicon.Explode` and `Game.HappyBirthday` as a body bursts (c_tf_player.cpp:1099, :1117), with their pieces and confetti.
 
 **Done too**: Halloween's bosses as they come, die and go, with the lines about Monoculus and Merasmus in the chat (clientmode_tf.cpp:933-1303), in `TfHudChat`; their notices TF2 shows in no demo (econ_notifications.cpp:738). *Not to be done*: a vote's three sounds and its panel, and training's text. TF2 returns from each of their messages while a demo plays (hud_vote.cpp:1185, :1343, :1415, :1666; tf_hud_trainingmessage.cpp:83, :101), so what I had listed here was wrong.

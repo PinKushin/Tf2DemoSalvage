@@ -18,7 +18,8 @@ public readonly record struct ClientFrameClock(float CurTime, float Interpolatio
 /// <summary>One `CTFMedicCallerPanel` (B1342).</summary>
 /// <param name="Caller">`m_hEntity`.</param>
 /// <param name="RemoveAt">`m_flRemoveAt`.</param>
-public readonly record struct MedicCaller(int Caller, float RemoveAt);
+/// <param name="Auto">`CALLER_TYPE_AUTO`: he is hurt, and did not call himself (<see cref="ClientMedigun.UpdateAutoCallers"/>).</param>
+public readonly record struct MedicCaller(int Caller, float RemoveAt, bool Auto = false);
 
 /// <summary>
 /// The client's entity list and the two lists `C_BaseEntity` keeps for interpolation, `g_InterpolationList` and
@@ -765,6 +766,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             entity.Flamethrower?.DataChanged(this, entity);
             entity.Held?.DataChanged(this, entity, curtime);
+            entity.Medigun?.UpdateAutoCallers(this, entity, received, curtime);
             entity.BuilderTool?.DataChanged(this, entity);
             entity.FlameManager?.DataChanged(this, entity);
 

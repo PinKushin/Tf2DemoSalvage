@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Bodies">Where a viewmodel's bones are asked for.</param>
 /// <param name="Weapons">The classes' hands and the weapons' models.</param>
 /// <param name="Brass">Each weapon's shell.</param>
-/// <param name="Fov">The view's and the viewmodel's fields of view, degrees: `FormatViewModelAttachment`'s.</param>
+/// <param name="Fov">`demo_fov_override`, 0 for the player's own, and the viewmodel's field of view, degrees: `FormatViewModelAttachment`'s.</param>
 public sealed record ShellWorld(
     MapLevel Level,
     HostBodies Bodies,
@@ -466,9 +466,8 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
     private static ParticleControlPoint? Port(
         ShellWorld at, ClientEntity viewModel, ClientEntity weapon, ScenePlayer player, int local, string options, double seconds)
     {
-        // A spectated player's eyes are `VEC_VIEW` above him whatever his class; the recorder's are his own (`PlayerEye`).
-        float height = player.EntityIndex == local && player.ViewOffsetZ is { } own ? own : PlayerEye.Spectated(player.IsCrouched);
-        (float X, float Y, float Z) eye = (player.X, player.Y, player.Z + height);
+        ViewmodelProjection view = ViewOf(player, local, at.Fov, (float)seconds);
+        (float X, float Y, float Z) eye = view.Eye;
         (float pitch, float yaw) = (player.EyePitch ?? 0f, player.EyeYaw ?? 0f);
 
         // Not `HandsFor`: the two weapons read as the hands throw no shell.
@@ -487,11 +486,28 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
             hands,
             at.Weapons.For(weapon.Item?.DefinitionIndex, weapon.ClassName, player.PlayerClass, player.Team ?? 0, weapon.Item?.Wire)).Props;
 
-        ViewmodelProjection view = new(
-            eye, AngleVectors.Right(yaw), AngleVectors.Up(pitch, yaw), AngleVectors.Forward(pitch, yaw), at.Fov.World, at.Fov.Viewmodel);
         _ = int.TryParse(options, System.Globalization.CultureInfo.InvariantCulture, out int number);
 
         return at.Bodies.HandsPoint(props, view, "eject_brass", number, seconds);
+    }
+
+    /// <summary>The view his viewmodel's places are brought out of, `view->GetPlayerViewSetup()`: his `GetFOV()`, which the watcher's setting may replace.</summary>
+    /// <param name="player">Whose eyes.</param>
+    /// <param name="local">The local player.</param>
+    /// <param name="fov">`demo_fov_override`, 0 for none, and the viewmodel's field of view.</param>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    /// <returns>The view.</returns>
+    internal static ViewmodelProjection ViewOf(ScenePlayer player, int local, (float World, float Viewmodel) fov, float curTime)
+    {
+        bool own = player.EntityIndex == local;
+
+        // A spectated player's eyes are `VEC_VIEW` above him whatever his class; the recorder's are his own (`PlayerEye`).
+        float height = own && player.ViewOffsetZ is { } offset ? offset : PlayerEye.Spectated(player.IsCrouched);
+        (float pitch, float yaw) = (player.EyePitch ?? 0f, player.EyeYaw ?? 0f);
+
+        return new ViewmodelProjection(
+            (player.X, player.Y, player.Z + height), AngleVectors.Right(yaw), AngleVectors.Up(pitch, yaw), AngleVectors.Forward(pitch, yaw),
+            PlayerFov.Get(player, static _ => null, own, fov.World, curTime), fov.Viewmodel);
     }
 
     /// <summary>`VectorAngles( forward )`, with no roll.</summary>

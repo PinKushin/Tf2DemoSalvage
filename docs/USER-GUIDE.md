@@ -97,7 +97,8 @@ the player you watch; a dead recorder has them over his own team. `tf_spec_xray_
 
 **Damage numbers and hit sounds.** In a demo a player recorded, the damage they do rises over whom they hit. Your TF2 config decides, as in the game:
 `hud_combattext 0` turns the numbers off, `tf_dingalingaling 0` the sound of each hit and `tf_dingalingaling_lasthit 0` that of each kill; both are on
-unless your config says otherwise, as in TF2 since December 2026. A
+unless your config says otherwise, as in TF2 since December 2026, and so are a Medic's automatic callers (`hud_medicautocallers 0`) and the bell of a
+fully charged sniper rifle (`tf_sniper_fullcharge_bell 0`). A
 SourceTV demo has neither, as in TF2.
 
 **Menus and hints.** In a demo a player recorded, an Engineer's build and demolish menus and a Spy's disguises come up as he takes the tool out, and a
