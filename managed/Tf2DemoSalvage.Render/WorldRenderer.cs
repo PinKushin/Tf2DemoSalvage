@@ -2973,8 +2973,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private readonly Dictionary<int, bool> _modulate = [];
 
     /// <summary>
-    /// Materials whose shader requests <c>SHADER_POLYOFFSET_DECAL</c> — `DecalModulate`, in its SHADOW_STATE
-    /// (DecalModulate_dx9.cpp:67), so on every bind, a brush face's as much as a decal's (B635 review).
+    /// Materials drawn with <c>SHADER_POLYOFFSET_DECAL</c> — `DecalModulate`, which asks in its SHADOW_STATE
+    /// (DecalModulate_dx9.cpp:67), and every one that says `$decal`, for which shaderlib's <c>SetInitialShadowState</c> asks (B1364) — on
+    /// every bind, a brush face's as much as a decal's (B635 review).
     /// </summary>
     private readonly HashSet<int> _decalPolyOffsetMaterials = [];
 
@@ -4763,6 +4764,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             if (texture is { IsDecal: true })
             {
                 _decalMaterials.Add(index);
+
+                // `SetInitialShadowState` turns the offset on for the flag, whatever the shader (B1364; see WireframeRaster).
+                _decalPolyOffsetMaterials.Add(index);
             }
 
             if (texture is { TakesVertexAlpha: true })
@@ -9156,7 +9160,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>The rasteriser an opaque world run draws with (B1208).</summary>
     /// <param name="material">The material index.</param>
-    private ComPtr<ID3D11RasterizerState> WorldRaster(int material) => Raster(SideOf(material), material);
+    private ComPtr<ID3D11RasterizerState> WorldRaster(int material) => Raster(WithDecalOffset(SideOf(material), material), material);
 
     /// <summary>
     /// Which sides of a world surface show: the one it faces, as `MATERIAL_CULLMODE_CCW` leaves it (`imaterialsystem.h:180`) and `R_DrawLeaf`'s plane

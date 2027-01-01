@@ -3,6 +3,7 @@
 ## Changes in 0.1.0-beta.80
 
 - **Sea foam, surf and waterfalls are as faint as in TF2 (B1356).** On nine of TF2's maps, `zi_atoll`, `koth_krampus` and `cp_cargo` among them, foam painted on the ground was a hard white. Every version had it.
+- **Foam on a shore is whole (B1364).** Foam and other marks a mapper laid flush on water or on a wall were cut through by it. Compared with TF2 on `zi_atoll`.
 - **A locked control point counts down to the right second (B1355).** The count over it, and the announcer's, could be up to a second late. Every version had it. Compared with TF2.
 - **Killed by a sentry, the freeze-frame shows the sentry (B1361).** The camera stood right on top of it, with its engineer behind you; now it stands off as TF2's does. Every version had it. Compared with TF2.
 - **A second map opened in the same session is drawn by its own materials (B1362).** A few could be taken for decals, or fade, because the first map had one there. Found by reading the code, not seen in a picture.

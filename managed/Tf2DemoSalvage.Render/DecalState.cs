@@ -57,6 +57,10 @@ internal static class DecalState
     /// a material whose shader did not request it. <c>lightmappedgeneric_dx9.cpp</c> does not
     /// request it.
     ///
+    /// **Corrected (B1364): by the material's flag too.** Shaderlib's <c>SetInitialShadowState</c>, closed, asks for it for every
+    /// material that says <c>$decal</c>, LightmappedGeneric or not, with <see cref="PolyOffsetDepthBias"/>'s terms. The rest stands
+    /// for an overlay whose material does not.
+    ///
     /// An <c>info_overlay</c> is ordinarily LightmappedGeneric. So Valve's decal bias governs
     /// bullet holes and sprays, and never the stripes painted down a corridor — which is what this
     /// project kept applying it to.
