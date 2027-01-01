@@ -48622,6 +48622,32 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1404 — a pause full of chat breaks a SourceTV recording for good (2027-01-01) — OPEN
+
+*Measured* on `UPP_ALT-vs-PinPals_Sunshine` (ozfortress season 34), one of 86 recordings a player gave as broken or as crashing TF2. The game is paused for two minutes and everybody fills the chat. Nothing is written while it is paused, so all of it is in the first packet after it, and that packet's payload is 288,000 bytes to the byte: the recorder's buffer was full. The last chat message breaks off, and what followed it is lost: the message that ends the pause, `net_tick` 53038 and that tick's entity update. Everything else in the file is whole. What came into being in that one tick is unknown from then on, and 5,921 of the 114,639 later snapshots do not read.
+
+Of the other 85, 84 are whole, every snapshot of each encoding back to its own bits, and one is cut off at its end. So TF2 failed on them for reasons of its own, and not for what is in the file.
+
+*To do*: mend it (D309). Cut the broken message off, and put back the end of the pause, the tick, and an update that brings in what the later snapshots take for granted. Which class each of those is can be told without guessing, since with a wrong one the later snapshots do not read.
+
+## B1401 — in first person the picture stalls and skips where the recorder's connection was uneven (2027-01-01) — FIXED (branch `fix/b1401-view-by-command`), above Valve
+
+`demo_retimeview` (D238) has placed the recorder's origin by the server's tick since October, and stalls were left that nobody could explain. kindredtf explained them (https://github.com/kindredtf/tf2-pov-demo-fix, MIT): the origin in a packet is where the server had him after the last of his commands it had run, and a tick can have run none of them, or two. The packet says which (`m_nOutSequenceNrAck`).
+
+**Fixed** in `ViewByCommand`: each packet is given the origin, and the aim of `dem_usercmd`, that an even count of his commands has reached. The lag is smoothed over three seconds, as kindredtf does. Nothing is drawn across a teleport. TF2 does none of this, and `demo_retimeview 0` is its camera.
+
+*Measured* by the probe `viewpace` at 120 frames a second. Stalls are frames that stand still in a move, jumps are frames that go far more than their neighbors, each in percent of the frames in motion:
+
+| demo | stalls, before | after | jumps, before | after | jumps of the aim, before | after |
+|---|---|---|---|---|---|---|
+| `spiked-pl_pier-stutter` | 0.74 | 0.00 | 0.84 | 0.00 | 0.00 | 0.00 |
+| `rgl-pug-2026-08-10-pov` | 6.52 | 0.23 | 6.04 | 0.17 | 4.38 | 0.38 |
+| `20130519_0130_cp_granary_red` | 6.15 | 0.46 | 6.51 | 0.39 | 3.83 | 0.68 |
+| `43014_ALOV_BOMBAIRSHOT_RECKONER` | 14.09 | 1.06 | 15.08 | 0.95 | 1.77 | 0.35 |
+| `20171113_2240_cp_badlands_red_blu` | 1.68 | 0.13 | 1.63 | 0.11 | 0.55 | 0.48 |
+
+*Not looked at yet by a person.* Held by `ViewByCommandTests` and `ViewByCommandAimTests`.
+
 ## B1398 — what TF2's client makes of some entities by itself is not here (2027-01-01) — OPEN, a list
 
 *Counted* by reading every networked class of TF2's client that has code of its own against the names in `managed/`: of 377, some 120 are named nowhere. A class not named can still be drawn, by its model; what is missing is what its client adds. Most are Half-Life 2's or unused grenades. **Those a TF2 map or match has**, each read only as far as to see that it does something, none looked for in a demo:

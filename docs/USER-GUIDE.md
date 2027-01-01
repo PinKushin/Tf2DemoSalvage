@@ -355,11 +355,11 @@ TF2; `r_screenfademinsize` and `r_screenfademaxsize` are read from your config, 
 
 `demo_retimeview` smooths the first-person camera of a point-of-view demo recorded over a jittery connection. TF2 spreads
 the camera's position along the time each packet reached the recording client, which is uneven on such a connection; with
-this setting the viewer spreads the position along the server's own tick instead. The view angles are left as TF2 plays
-them. The default is `1`. For TF2's exact camera, put `demo_retimeview 0` in `settings.cfg`, or for one run use
-`tf2demoview <demo> +demo_retimeview 0`. On one stuttering demo, frames more than 50% off their neighbors fell from 20.7%
-to 3.2% (`docs/measurements/2026-10-27-retime-view-by-server-tick.md`). It has costs and limits, listed in
-`RELEASE-NOTES.md` under *Known gaps*. A SourceTV demo is unchanged by it.
+this setting the viewer spreads position and aim evenly over the recorder's own commands instead, which is
+[kindredtf's idea](https://github.com/kindredtf/tf2-pov-demo-fix). The default is `1`. For TF2's exact camera, put
+`demo_retimeview 0` in `settings.cfg`, or for one run use `tf2demoview <demo> +demo_retimeview 0`. In a modern match, frames
+where the camera stands still in the middle of a move fell from 8.4% to 0.2% (B1401 in `docs/RISKS.md`). A SourceTV demo is
+unchanged by it.
 
 `demo_reverse_hud_exact` decides the HUD while the demo plays backwards. By default (`0`) the HUD is approximate while
 reverse play runs, so it stays as fast as playing forwards: the kill feed is empty and the spectator item panel is not
@@ -454,8 +454,6 @@ affect every user:
 - A map's rain is not drawn (no map of TF2's own has any). Its dust, smoke, steam, snow and wind are.
 - Some options of TF2's highest-quality setups are missing: edge smoothing (`mat_antialias`),
   the flashlight's shadows, water quality options and a few effect options (B701 to B705). They are planned for after the viewer is faster.
-- With `demo_retimeview` on (the default), a point-of-view camera can stall or snap more often in places than TF2's
-  own, in exchange for the smoother pace. `demo_retimeview 0` gives TF2's camera.
 
 ## Troubleshooting
 
