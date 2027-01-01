@@ -723,7 +723,14 @@ public sealed class DemoPlayer
         {
             _resetInterpolation = false;
 
-            return Viewpoint(current.Origin, current.Angles, current.LocalAngles);
+            if (!serverAxis)
+            {
+                return Viewpoint(current.Origin, current.Angles, current.LocalAngles);
+            }
+
+            // The packet's place on the even line, or each fast flick would step back to the recorded one.
+            RecordedView aim = _evenAims is { } even ? Aimed(even[_current]) : current;
+            return Viewpoint(_even[_current], aim.Angles, aim.LocalAngles);
         }
 
         return Viewpoint(

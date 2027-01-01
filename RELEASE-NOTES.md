@@ -1856,6 +1856,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 ## Licences
 
 - **Tf2DemoSalvage** — MIT, `LICENSE.txt`.
+- **tf2-pov-demo-fix** (the smoothing of a point-of-view camera is after it) — MIT, kindredtf, `licenses/TF2-POV-DEMO-FIX-LICENSE.txt`.
 - **Speex 1.2.1** (`viewer/speex.dll`) — Xiph.Org BSD-style, `licenses/SPEEX-COPYING.txt`.
 - **CELT 0.11.3** (`viewer/celt.dll`) — Xiph.Org BSD-style, `licenses/CELT-COPYING.txt`.
 - **SILK SDK 1.0.9** (`viewer/silk.dll`) — Skype Limited BSD-style, `licenses/SILK-LICENSE.txt`.

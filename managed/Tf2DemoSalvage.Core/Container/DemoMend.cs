@@ -102,7 +102,7 @@ public sealed class DemoMend
 
             if (Full > 0)
             {
-                said.Add($"{(Full == 1 ? "1 tick" : $"{Full.ToString(CultureInfo.InvariantCulture)} ticks")} of it lost where more was said in a pause than it had room for");
+                said.Add($"{(Full == 1 ? "1 tick" : $"{Full.ToString(CultureInfo.InvariantCulture)} ticks")} of it lost where more was said at once than it had room for");
             }
 
             if (AtOnce > 0)

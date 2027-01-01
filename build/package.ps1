@@ -79,7 +79,7 @@ finally { $archive.Dispose() }
 $required = @(
     'LICENSE.txt', 'RELEASE-NOTES.md',
     'licenses/CELT-COPYING.txt', 'licenses/SPEEX-COPYING.txt', 'licenses/SILK-LICENSE.txt',
-    'licenses/OPUS-COPYING.txt', 'licenses/OPENAL-SOFT-COPYING.txt',
+    'licenses/OPUS-COPYING.txt', 'licenses/OPENAL-SOFT-COPYING.txt', 'licenses/TF2-POV-DEMO-FIX-LICENSE.txt',
     'viewer/tf2demoview.exe', 'viewer/tf2demoview.dll', 'viewer/tf2demoview.runtimeconfig.json',
     'viewer/coreclr.dll', 'viewer/hostfxr.dll', 'cli/coreclr.dll', 'cli/hostfxr.dll',
     # libopus keeps its runtimes/ fan-out even under a pinned RID; NativeLibraryResolver reads it

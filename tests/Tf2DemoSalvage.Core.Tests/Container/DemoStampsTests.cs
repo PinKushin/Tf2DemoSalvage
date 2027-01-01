@@ -28,7 +28,9 @@ public sealed class DemoStampsTests
         byte[] mended = Read(mend, clumped);
 
         mend.AtOnce.ShouldBe(8);
-        Stamps(mended).ShouldBe(Enumerable.Range(0, Count).Select(static at => (at * 2) + (at >= PauseAt ? PauseFor : 0)));
+        // None later than it was written, which is six ticks behind the last of its eight; the first of a side have nothing before them.
+        Stamps(mended).ShouldBe(Enumerable.Range(0, Count).Select(static at =>
+            at < PauseAt ? Math.Max(0, (at * 2) - 6) : Math.Max(PauseAt * 2, (at * 2) - 6) + PauseFor));
         mended.Length.ShouldBe(clumped.Length);
         SyntheticDemo.MessagesIn(mended).OfType<NetTickMessage>().ShouldBe(SyntheticDemo.MessagesIn(clumped).OfType<NetTickMessage>());
         DemoMend.Find(new MemoryStream(mended)).ShouldBeNull("a mended copy needs no mending");
@@ -40,7 +42,25 @@ public sealed class DemoStampsTests
     public void Find_StampsThatAreRightOrAPlayersOwn_IsNull(bool clumped, bool television) =>
         DemoMend.Find(new MemoryStream(Recording(at => clumped ? at / 4 * 8 : at * 2, television))).ShouldBeNull();
 
-    private static byte[] Recording(Func<int, int> stamp, bool television)
+    /// <summary>One whose stamps never go on, or that has no `net_Tick` to go by, is left as it is.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Find_WithNothingToStampBy_IsNull(bool clumped) =>
+        DemoMend.Find(new MemoryStream(Recording(at => clumped ? at / 4 * 8 : 0, television: true, serverTicks: !clumped))).ShouldBeNull();
+
+    /// <summary>Where the stamps begin anew behind another recording, the second is stamped by its own and not by the first's end.</summary>
+    [Test]
+    public void Find_StampsThatStepBack_BeginAnew()
+    {
+        byte[] clumped = Recording(static at => at < PauseAt ? at / 4 * 8 : ((at - PauseAt) / 4 * 8) - PauseFor, television: true);
+
+        int[] mended = Stamps(Read(DemoMend.Find(new MemoryStream(clumped)).ShouldNotBeNull(), clumped));
+
+        mended[PauseAt - 1].ShouldBe((PauseAt * 2) - 8);
+        mended[(PauseAt + 4)..].ShouldBe(Enumerable.Range(4, Count - PauseAt - 4).Select(static at => (at * 2) - 6));
+    }
+
+    private static byte[] Recording(Func<int, int> stamp, bool television, bool serverTicks = true)
     {
         ServerInfoMessage server = SyntheticDemo.ServerInfo([.. Enumerable.Repeat((byte)1, 16)]) with { IsSourceTv = television };
 
@@ -53,7 +73,7 @@ public sealed class DemoStampsTests
                 new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty),
                 .. Enumerable.Range(0, Count).Select(at => Packet(
                     stamp(at) + (at >= PauseAt ? PauseFor : 0),
-                    [.. at % 10 == 3 ? [new PrintMessage("said first")] : Array.Empty<INetMessage>(), new NetTickMessage(FirstServer + (at * 2), 1500, 0)])),
+                    [.. at % 10 == 3 ? [new PrintMessage("said first")] : Array.Empty<INetMessage>(), .. serverTicks ? [new NetTickMessage(FirstServer + (at * 2), 1500, 0)] : Array.Empty<INetMessage>()])),
             ]);
     }
 

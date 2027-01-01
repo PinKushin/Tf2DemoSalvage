@@ -14,10 +14,12 @@ public sealed class DemoFullPacketsTests
     private const int Before = 53037, Lost = Before + 1, After = Before + 2;
 
     /// <summary>The packet keeps what is whole in it, and has the end of the pause, its tick and a snapshot of no change behind; every other command is as it was.</summary>
-    [Test]
-    public void Find_APauseFullOfChat_PutsItsEndBack()
+    /// <param name="tickFits">Whether there was room for the tick, and its snapshot alone is lost with the end of the pause.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Find_APauseFullOfChat_PutsItsEndBack(bool tickFits)
     {
-        byte[] damaged = Paused(endsWhole: false);
+        byte[] damaged = Paused(endsWhole: false, tickFits);
         IReadOnlyList<INetMessage> broken = SyntheticDemo.MessagesIn(damaged);
         broken.OfType<SetPauseMessage>().Select(static pause => pause.Paused).ShouldBe([true], "the control: nothing ends the pause");
 
@@ -37,13 +39,21 @@ public sealed class DemoFullPacketsTests
         DemoMend.Find(new MemoryStream(mended)).ShouldBeNull("a mended copy needs no mending");
     }
 
-    /// <summary>A packet of that size that reads to its end is whole.</summary>
-    [Test]
-    public void Find_AFullPacketThatEndsWhole_IsNull() => DemoMend.Find(new MemoryStream(Paused(endsWhole: true))).ShouldBeNull();
+    /// <summary>A packet of that size that reads to its end is whole, and a player's own recording is not SourceTV's.</summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Find_AFullPacketThatEndsWholeOrAPlayersOwn_IsNull(bool endsWhole, bool television) =>
+        DemoMend.Find(new MemoryStream(Paused(endsWhole, television: television))).ShouldBeNull();
 
-    private static byte[] Paused(bool endsWhole)
+    private static byte[] Paused(bool endsWhole, bool tickFits = false, bool television = true)
     {
-        DemoCommand chat = Packet(50, [.. Enumerable.Range(0, 3000).Select(static said => new PrintMessage($"{said:0000}".PadRight(120, '.')))]);
+        ServerInfoMessage server = SyntheticDemo.ServerInfo([.. Enumerable.Repeat((byte)1, 16)]) with { IsSourceTv = television };
+        DemoCommand chat = Packet(
+            50,
+            [
+                .. tickFits ? [new NetTickMessage(Lost, 1499, 0)] : Array.Empty<INetMessage>(),
+                .. Enumerable.Range(0, 3000).Select(static said => new PrintMessage($"{said:0000}".PadRight(120, '.'))),
+            ]);
         byte[] full = chat.Payload.ToArray()[..DemoFullPackets.Room];
 
         if (endsWhole)
@@ -55,6 +65,7 @@ public sealed class DemoFullPacketsTests
 
         return SyntheticDemo.AsRecorded(
             SyntheticDemo.DefaultProtocol,
+            Packet(0, [server]) with { Type = DemoCommandType.Signon },
             SyntheticDemo.SignonFull() with { Type = DemoCommandType.Signon },
             SyntheticDemo.StringTables(0, ("downloadables", [("a", null)])),
             Packet(0, [new PrintMessage("the last of the load data")]) with { Type = DemoCommandType.Signon },

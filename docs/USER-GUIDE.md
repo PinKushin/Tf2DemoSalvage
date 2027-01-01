@@ -357,8 +357,8 @@ TF2; `r_screenfademinsize` and `r_screenfademaxsize` are read from your config, 
 the camera's position along the time each packet reached the recording client, which is uneven on such a connection; with
 this setting the viewer spreads position and aim evenly over the recorder's own commands instead, which is
 [kindredtf's idea](https://github.com/kindredtf/tf2-pov-demo-fix). The default is `1`. For TF2's exact camera, put
-`demo_retimeview 0` in `settings.cfg`, or for one run use `tf2demoview <demo> +demo_retimeview 0`. In a modern match, frames
-where the camera stands still in the middle of a move fell from 8.4% to 0.2% (B1401 in `docs/RISKS.md`). A SourceTV demo is
+`demo_retimeview 0` in `settings.cfg`, or for one run use `tf2demoview <demo> +demo_retimeview 0`. In one modern match the
+camera stands still in the middle of a move in 8.4% of frames in TF2's playback and in 0.2% here (B1401 in `docs/RISKS.md`). A SourceTV demo is
 unchanged by it.
 
 `demo_reverse_hud_exact` decides the HUD while the demo plays backwards. By default (`0`) the HUD is approximate while
@@ -492,7 +492,7 @@ the mended demo to a new file, which other programs can read up to where the sec
 If it says *it was recorded 8 ticks at a time*, nothing in the demo is lost: some servers let SourceTV write only every so often, and TF2 then plays it in jerks. The viewer plays it evenly, and so does TF2 with the copy that File > Save mended
 copy writes.
 
-If it says *1 tick of it lost where more was said in a pause than it had room for*, the game was paused and so much was typed that SourceTV had no room left for the moment after it, and every later one goes by that. The viewer plays on
+If it says *1 tick of it lost where more was said at once than it had room for*, the game was paused and so much was typed that SourceTV had no room left for the moment after it, and every later one goes by that. The viewer plays on
 without that one tick. It works out what appeared in it; whether TF2 plays the mended copy is not known.
 
 If it says *the starting state of … kinds of weapon was not in it and was made anew*, a SourceTV recording lacks what those weapons were as it began, and TF2 quits on such a demo. The viewer works it out from the demo's other weapons, so

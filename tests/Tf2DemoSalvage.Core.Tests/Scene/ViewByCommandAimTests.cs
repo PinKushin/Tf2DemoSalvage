@@ -40,6 +40,25 @@ public sealed class ViewByCommandAimTests
         Turns(aims.Select(static aim => aim.Local.Yaw)).Skip(100).SkipLast(100).ShouldAllBe(static turn => Math.Abs(turn - Step) < 0.1f);
     }
 
+    /// <summary>A view that is not the recorder's own, another's eyes or one the server turned, is as it was recorded, and the ones about it are even.</summary>
+    [TestCase(90f, 0f)]
+    [TestCase(0f, 5f)]
+    public void Aims_OfAViewThatIsNotHis_AreTheRecorded(float view, float local)
+    {
+        RecordedInput[] inputs = Inputs(static at => Turned(Step * at));
+        DemoViewCommand[] commands =
+        [
+            .. Packets(inputs).Select((command, at) => at is < 300 or > 310
+                ? command
+                : command with { View = command.View with { ViewAngles = (0f, Turned(command.View.Angles.Yaw + view), 0f), LocalViewAngles = (10f + local, command.View.LocalAngles.Yaw, 0f) } }),
+        ];
+
+        ((float, float, float) View, (float Pitch, float Yaw, float Roll) Local)[] aims = ViewByCommand.Aims(commands, Ticks(commands), inputs).ShouldNotBeNull();
+
+        aims[300..311].ShouldBe(commands[300..311].Select(static command => (command.View.Angles, command.View.LocalAngles)));
+        Turns(aims[100..300].Select(static aim => aim.Local.Yaw)).ShouldAllBe(static turn => Math.Abs(turn - Step) < 0.05f);
+    }
+
     /// <summary>Inputs that are not what the packets aim by, and too few of them, say nothing.</summary>
     [TestCase(40f, Count)]
     [TestCase(0f, 50)]

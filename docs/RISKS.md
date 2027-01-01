@@ -48626,7 +48626,7 @@ does not carry.
 
 *Measured* on ten recordings a player gave as laggy, of 2012 to 2024. In each of the seven looked at, packets come in groups with one stamp and then none for 4, 8 or 16 ticks, while the `net_Tick` in them goes on evenly by 1, 2 or 4. TF2 plays by the stamps, so eight ticks are read in one frame, and the next 0.12 seconds have nothing new; its tenth of a second of interpolation does not reach across that. In two recordings that play well, every stamp is its packet's `net_Tick` less one number. *Not known*: what makes a server write so.
 
-**Fixed** by `DemoStamps`, as the demo is opened and in the copy that is written (D309): each packet is stamped by its own `net_Tick`, and nothing else is touched. Over a pause, where the recording's clock runs and the game's stands, the stamps go on as recorded. A player's own recording is left alone, whose stamps are when the packets came in (D238, B1401).
+**Fixed** by `DemoStamps`, as the demo is opened and in the copy that is written (D309): each packet is stamped by its own `net_Tick`, never later than it was written, and nothing else is touched. Over a pause of more than a third of a second, where the recording's clock runs and the game's stands, each side goes by itself. A demo that two servers wrote into (B1294) is not looked through for this or for B1404. A player's own recording is left alone, whose stamps are when the packets came in (D238, B1401).
 
 *Looked at* in TF2, `match-20241010-2004-koth_bagel_rc10` and the copy of it, filmed at 60 frames a second through one player's eyes: of the recording's frames 38 percent hardly differ from the one before while the next leap, of the copy's 10 percent, where that player stands. Held by `DemoStampsTests`.
 
@@ -48634,7 +48634,7 @@ does not carry.
 
 ## B1404 — a pause full of chat breaks a SourceTV recording for good (2027-01-01) — FIXED (branch `fix/b1404-full-packet`), above Valve
 
-*Measured* on `UPP_ALT-vs-PinPals_Sunshine` (ozfortress season 34), one of 86 recordings a player gave as broken or as crashing TF2. The game is paused for two minutes and everybody fills the chat. Nothing is written while it is paused, so all of it is in the first packet after it, and that packet's payload is 288,000 bytes to the byte: the recorder's buffer was full. The last chat message breaks off, and what followed it is lost: the message that ends the pause, `net_tick` 53038 and that tick's entity update. Everything else in the file is whole. What came into being in that one tick is unknown from then on, and 5,921 of the 114,639 later snapshots do not read.
+*Measured* on `UPP_ALT-vs-PinPals_Sunshine` (ozfortress season 34), one of 86 recordings a player gave as broken or as crashing TF2. The game is paused for two minutes and everybody fills the chat. Nothing is written while it is paused, so all of it is in the first packet after it, and that packet's payload is 288,000 bytes to the byte: the recorder's buffer was full. The last chat message breaks off, and what followed it is lost: the message that ends the pause, `net_tick` 53038 and that tick's entity update. Everything else in the file is whole. What came into being in that one tick is unknown from then on, and 5,921 of the later snapshots do not read.
 
 Four of the 86 are copies of others. Of the remaining 81, 80 are whole, every snapshot of each encoding back to its own bits, and one is cut off at its end. So TF2 failed on them for reasons of its own, and not for what is in the file.
 
@@ -48658,7 +48658,11 @@ Four of the 86 are copies of others. Of the remaining 81, 80 are whole, every sn
 | `43014_ALOV_BOMBAIRSHOT_RECKONER` | 14.09 | 1.06 | 15.08 | 0.95 | 1.77 | 0.35 |
 | `20171113_2240_cp_badlands_red_blu` | 1.68 | 0.13 | 1.63 | 0.11 | 0.55 | 0.48 |
 
-*Not looked at yet by a person.* Held by `ViewByCommandTests` and `ViewByCommandAimTests`.
+"Before" is ours of October. TF2's own playback, `demo_retimeview 0`, on `rgl-pug-2026-08-10-pov`: stalls 8.39, jumps 15.82, jumps of the aim 4.38.
+
+*From the reviews*: where the recorder's game or the server stood still for more than half a second, each side is laid by itself; a view that is not the recorder's own aim (another's eyes, the killer, one the server turned) stays as recorded; a flick past `demo_avellimit` snaps to the even place and not the recorded one. *Left*: the recorder's own body and hands are predicted from the commands at their stamps, so they can be off from the even view by what it was moved, a tick or two.
+
+*Not looked at yet by a person.* Held by `ViewByCommandTests`, `ViewByCommandAimTests` and `InterpolateViewpoint_WithCommandsThatCameLate_MovesAndTurnsEvenly`.
 
 ## B1398 — what TF2's client makes of some entities by itself is not here (2027-01-01) — OPEN, a list
 

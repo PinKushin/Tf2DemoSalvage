@@ -61,6 +61,19 @@ public sealed class ViewByCommandTests
         ViewByCommand.Origins(commands, Ticks(commands)).ShouldBe(commands.Select(static command => command.View.Origin));
     }
 
+    /// <summary>Where the recorder's game stood still for three seconds, the view before and after is where it was, neither held up nor hurried.</summary>
+    [Test]
+    public void Origins_AcrossAStandstill_StayInPlace()
+    {
+        DemoViewCommand[] commands =
+        [
+            .. Recording(static at => Step * at)
+                .Select(static (command, at) => at < 300 ? command : command with { Tick = command.Tick + 200, ServerTick = command.ServerTick + 200 }),
+        ];
+
+        ViewByCommand.Origins(commands, Ticks(commands)).Zip(commands, static (even, command) => Math.Abs(even.X - command.View.Origin.X)).Max().ShouldBeLessThan(Step * 1.5f);
+    }
+
     private static DemoViewCommand[] Recording(Func<int, float> line) =>
     [
         .. Enumerable.Range(0, Packets).Select(at =>

@@ -43,7 +43,8 @@ internal readonly record struct RecordedInput(int Tick, int Command, (float Pitc
         try
         {
             RecordedUserCommand read = RecordedUserCommand.From(command);
-            return new RecordedInput(read.Tick, read.Sequence, (read.Command.Pitch, read.Command.Yaw, read.Command.Roll));
+            (float Pitch, float Yaw, float Roll) aim = (read.Command.Pitch, read.Command.Yaw, read.Command.Roll);
+            return float.IsFinite(aim.Pitch) && float.IsFinite(aim.Yaw) && float.IsFinite(aim.Roll) ? new RecordedInput(read.Tick, read.Sequence, aim) : null;
         }
         catch (InvalidDataException)
         {

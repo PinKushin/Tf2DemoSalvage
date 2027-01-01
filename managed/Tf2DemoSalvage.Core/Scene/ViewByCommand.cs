@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Core.Container;
+
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>The recorded origins laid out evenly over the recorder's own commands: the second half of <c>demo_retimeview</c> (D238, B1401).</summary>
@@ -12,11 +14,14 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// origins of the commands.
 ///
 /// **The even count** is the packet's tick less how far the commands lag behind it, smoothed over three seconds
-/// (<see cref="Window"/>), so a slow drift is followed and a hitch is not. The idea is kindredtf's
-/// (https://github.com/kindredtf/tf2-pov-demo-fix, MIT), which writes it into the file; here nothing in the demo changes.
+/// (<see cref="Window"/>), so a slow drift is followed and a hitch is not.
 ///
-/// **What is left as recorded**: a packet with no server tick or whose acknowledgements stand still, a run of few packets, and no origin is
-/// drawn across a jump of more than <see cref="Jump"/> units a command or a recorded cut.
+/// **After kindredtf's `pov_demo_retime.py`** (https://github.com/kindredtf/tf2-pov-demo-fix, Copyright (c) 2026 kindredtf, MIT;
+/// `tools/native-audio/licenses/TF2-POV-DEMO-FIX-LICENSE.txt`, in the download's `licenses`): the idea, the window, the test of the aim and the rule for a
+/// slow game's inputs. That one writes the demo anew; here nothing in it changes.
+///
+/// **What is left as recorded**: a packet with no server tick or whose acknowledgements stand still, a run of few packets, an aim that is not the
+/// recorder's own, and no origin is drawn across a jump of more than <see cref="Jump"/> units a command or a recorded cut.
 /// </remarks>
 internal static class ViewByCommand
 {
@@ -25,6 +30,9 @@ internal static class ViewByCommand
 
     /// <summary>How many inputs either side a hitch counts for.</summary>
     private const int Around = 33;
+
+    /// <summary>The difference below which two aims are one, and the most a shot, a blow or a shake puts on top of one, in degrees.</summary>
+    private const float SameAim = 0.01f, MostPunch = 30f;
 
     /// <summary>The distance a command covers from which it is a teleport: 6,700 units a second, past any speed a player reaches.</summary>
     private const float Jump = 100f;
@@ -52,7 +60,8 @@ internal static class ViewByCommand
             if (Counted(commands[start]))
             {
                 while (end < commands.Count && Counted(commands[end]) && ticks[end] >= ticks[end - 1] &&
-                       commands[end].Acknowledged.GetValueOrDefault() >= commands[end - 1].Acknowledged.GetValueOrDefault())
+                       commands[end].Acknowledged.GetValueOrDefault() >= commands[end - 1].Acknowledged.GetValueOrDefault() &&
+                       !Leaps(ticks[end - 1] - (long)commands[end - 1].Acknowledged.GetValueOrDefault(), ticks[end] - (long)commands[end].Acknowledged.GetValueOrDefault()))
                 {
                     end++;
                 }
@@ -103,20 +112,23 @@ internal static class ViewByCommand
             aims[index] = (commands[index].View.Angles, commands[index].View.LocalAngles);
         }
 
+        int knot = 0;
+
         for (int start = 0; start < commands.Count;)
         {
             int end = start + 1;
 
             if (Aimed(commands[start]))
             {
-                while (end < commands.Count && Aimed(commands[end]) && ticks[end] >= ticks[end - 1])
+                while (end < commands.Count && Aimed(commands[end]) && ticks[end] >= ticks[end - 1] &&
+                       !Leaps(ticks[end - 1] - (long)inputs[commands[end - 1].NewestInput].Command, ticks[end] - (long)inputs[commands[end].NewestInput].Command))
                 {
                     end++;
                 }
 
                 if (end - start >= Window)
                 {
-                    Turn(commands, ticks, inputs, kept, start, end, aims);
+                    Turn(commands, ticks, inputs, kept, ref knot, start, end, aims);
                 }
             }
 
@@ -127,7 +139,21 @@ internal static class ViewByCommand
     }
 
     private static bool Aimed(DemoViewCommand command) =>
-        command.Type == Container.DemoCommandType.Packet && command.ServerTick is not null && command.NewestInput >= 0 && !command.View.IsDefault;
+        command.Type == DemoCommandType.Packet && command.ServerTick is not null && command.NewestInput >= 0 && !command.View.IsDefault;
+
+    /// <summary>
+    /// Whether the commands fall behind the ticks, or catch up, by more than half a second at once: the recorder's game or the server stood still. Smoothed over,
+    /// that would stall the view before it and hurry it after, so each side is laid by itself.
+    /// </summary>
+    private static bool Leaps(long before, long after) => Math.Abs(after - before) > Around;
+
+    /// <summary>Whether a packet's view is the recorder's own aim: what the input before it had, with no more on top than a punch.</summary>
+    /// <remarks>The server can turn him, and while he is dead the view can be another's or look at his killer; his mouse has no say in those.</remarks>
+    private static bool IsOwnAim(RecordedView view, RecordedInput input) =>
+        Near(view.LocalAngles, input.Aim, SameAim) && Near(view.Angles, view.LocalAngles, MostPunch);
+
+    private static bool Near((float Pitch, float Yaw, float Roll) one, (float Pitch, float Yaw, float Roll) other, float most) =>
+        Math.Abs(Wrapped(one.Pitch - other.Pitch)) < most && Math.Abs(Wrapped(one.Yaw - other.Yaw)) < most;
 
     /// <summary>Whether nineteen packets in twenty have the aim of the input before them.</summary>
     private static bool AreTheAims(IReadOnlyList<DemoViewCommand> commands, IReadOnlyList<RecordedInput> inputs)
@@ -141,10 +167,8 @@ internal static class ViewByCommand
                 continue;
             }
 
-            (float pitch, float yaw, _) = commands[index].View.LocalAngles;
-            (float aimedPitch, float aimedYaw, _) = inputs[commands[index].NewestInput].Aim;
             asked++;
-            same += Math.Abs(Wrapped(pitch - aimedPitch)) < 0.01f && Math.Abs(Wrapped(yaw - aimedYaw)) < 0.01f ? 1 : 0;
+            same += Near(commands[index].View.LocalAngles, inputs[commands[index].NewestInput].Aim, SameAim) ? 1 : 0;
         }
 
         return asked > 0 && same > 0.95 * asked;
@@ -185,7 +209,7 @@ internal static class ViewByCommand
 
             for (int near = Math.Max(0, start - Around); near < Math.Min(inputs.Count, end + Around); near++)
             {
-                hitch = Math.Max(hitch, busy[near]);
+                hitch = Math.Max(hitch, Math.Min(busy[near], Around));
             }
 
             // Held still: every one. Else the last, which is where the turn had got to.
@@ -203,7 +227,7 @@ internal static class ViewByCommand
     }
 
     private static void Turn(
-        IReadOnlyList<DemoViewCommand> commands, int[] ticks, IReadOnlyList<RecordedInput> inputs, List<int> kept, int start, int end,
+        IReadOnlyList<DemoViewCommand> commands, int[] ticks, IReadOnlyList<RecordedInput> inputs, List<int> kept, ref int knot, int start, int end,
         ((float Pitch, float Yaw, float Roll) View, (float Pitch, float Yaw, float Roll) Local)[] aims)
     {
         double[] lag = new double[end - start];
@@ -215,15 +239,25 @@ internal static class ViewByCommand
 
         double[] even = Smooth(lag);
         double reached = double.NegativeInfinity;
-        int knot = 0;
 
         for (int index = start; index < end; index++)
         {
             reached = Math.Max(reached, ticks[index] - even[index - start]);
 
+            // Back first: a run can begin before where the last one's count had got to.
+            while (knot > 0 && inputs[kept[knot]].Command > reached)
+            {
+                knot--;
+            }
+
             while (knot + 1 < kept.Count && inputs[kept[knot + 1]].Command <= reached)
             {
                 knot++;
+            }
+
+            if (!IsOwnAim(commands[index].View, inputs[commands[index].NewestInput]))
+            {
+                continue;
             }
 
             (_, int from, (float pitch, float yaw, float roll)) = inputs[kept[knot]];
@@ -249,7 +283,7 @@ internal static class ViewByCommand
     private static float Wrapped(float angle) => MathF.IEEERemainder(angle, 360f);
 
     private static bool Counted(DemoViewCommand command) =>
-        command.Type == Container.DemoCommandType.Packet && command.ServerTick is not null && command.Acknowledged is not null && !command.View.IsDefault;
+        command.Type == DemoCommandType.Packet && command.ServerTick is not null && command.Acknowledged is not null && !command.View.IsDefault;
 
     /// <summary>One run: consecutive packets whose ticks and acknowledgements never step back.</summary>
     private static void Lay(IReadOnlyList<DemoViewCommand> commands, int[] ticks, int start, int end, (float X, float Y, float Z)[] origins)

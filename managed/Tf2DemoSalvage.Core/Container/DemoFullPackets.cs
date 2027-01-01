@@ -1,3 +1,4 @@
+using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
@@ -20,7 +21,7 @@ namespace Tf2DemoSalvage.Core.Container;
 /// </remarks>
 internal static class DemoFullPackets
 {
-    /// <summary>The most a packet holds, in bytes.</summary>
+    /// <summary>The most a packet holds, in bytes: *measured*, the size of the full one; the SDK does not state it.</summary>
     internal const int Room = 288_000;
 
     /// <summary>The demo with its full packets ended as they should be.</summary>
@@ -66,7 +67,7 @@ internal static class DemoFullPackets
         byte[] payload = DemoMend.BytesAt(file, payloadAt, Room);
         NetMessageReadResult read = NetMessageReader.Read(payload, state);
 
-        if (read.IsComplete)
+        if (read.IsComplete || state.ServerInfo is not { IsSourceTv: true })
         {
             return null;
         }
@@ -83,10 +84,20 @@ internal static class DemoFullPackets
 
         if (later.OfType<PacketEntitiesMessage>().FirstOrDefault() is { DeltaFromTick: { } tick } snapshot &&
             later.OfType<NetTickMessage>().FirstOrDefault() is { } clock &&
-            known.OfType<NetTickMessage>().LastOrDefault() is { } last && last.Tick < tick)
+            known.OfType<NetTickMessage>().LastOrDefault(one => one.Tick < tick) is { } last)
         {
-            lost.Add(clock with { Tick = tick });
-            lost.Add(snapshot with { DeltaFromTick = last.Tick, UpdatedEntries = 0, UpdateBaseline = false, LengthBits = 1, Body = new byte[1] });
+            // The tick can have been the last thing there was room for.
+            int told = Array.FindLastIndex(known, one => one is NetTickMessage there && there.Tick == tick);
+
+            if (told < 0)
+            {
+                lost.Add(clock with { Tick = tick });
+            }
+
+            if (told < 0 || !known.Skip(told).OfType<PacketEntitiesMessage>().Any())
+            {
+                lost.Add(snapshot with { DeltaFromTick = last.Tick, UpdatedEntries = 0, UpdateBaseline = false, LengthBits = 1, Body = new byte[1] });
+            }
         }
 
         BitWriter writer = new();

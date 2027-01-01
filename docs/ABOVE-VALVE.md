@@ -20,7 +20,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | A demo two servers wrote into is mended as it is opened and plays whole, and the mended copy can be saved (TF2 ends at the damage) | D309 | `OpenRead_ADemoOfTwoWriters_ReadsWhole`, `SaveMended_OfADemoTwoServersWrote_WritesACopyThatIsWhole` |
 | A weapon whose class has no starting state in the recording gets one made from the demo's other weapons, and the copy with it can be saved (TF2 ends with `GetClassBaseline failed`) | B1320 | `Decode_AWeaponEqualToALostBaseline_IsTheStockOneOfWhoHasIt`, `WriteMended_ADemoWithLostBaselines_PutsThemInTheTables` |
 | A SourceTV demo whose ticks were stamped several at a time plays evenly, and the copy can be saved and does so in TF2 (TF2 plays the recording itself in jerks) | B1405, D309 | `Find_ARecordingWrittenEightTicksAtATime_StampsEachByItsOwn` |
-| A SourceTV demo whose packet ran full of chat in a pause is mended as it is opened and plays on, and the copy can be saved (TF2 ends there) | B1404, D309 | `Find_APauseFullOfChat_PutsItsEndBack` |
+| A SourceTV demo whose packet ran full of chat in a pause is mended as it is opened and plays on, and the copy can be saved (TF2 takes each later snapshot for a change of the lost one; what it does there was not tried) | B1404, D309 | `Find_APauseFullOfChat_PutsItsEndBack` |
 | In a demo two servers wrote into, a player whose name is lost is numbered, or named by the match's server log beside the demo | D309 | `OpenRead_TwoRecordingsRunTogether_NamesWhoDiesInTheSecond` |
 | The session itself turns rewind on | D246 | `RenderFrame_AStepBackAfterTheOpening_ShowsItsTick` |
 | Rewind through the real transport bar | D246 | `Transport_JumpBackToTheStart_ShowsIt` |
