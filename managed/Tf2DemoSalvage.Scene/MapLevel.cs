@@ -323,7 +323,14 @@ public sealed record MapLevel(
         {
             nearest = Nearer(
                 nearest,
-                new BspTrace(prop.Fraction, -1, (prop.Normal.X, prop.Normal.Y, prop.Normal.Z), false, StudioSurfaceProp: prop.SurfaceProp, StaticProp: prop.Prop));
+                new BspTrace(
+                    prop.Fraction,
+                    -1,
+                    (prop.Normal.X, prop.Normal.Y, prop.Normal.Z),
+                    prop.StartSolid,
+                    StudioSurfaceProp: prop.SurfaceProp,
+                    StaticProp: prop.Prop,
+                    StartSolid: prop.StartSolid));
         }
 
         if (Leaves is { } tree)

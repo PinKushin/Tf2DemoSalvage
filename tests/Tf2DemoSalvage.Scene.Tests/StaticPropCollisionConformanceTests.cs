@@ -28,24 +28,65 @@ public sealed class StaticPropCollisionConformanceTests
 
         StaticPropHit hit = props.Trace(From, To).ShouldNotBeNull();
 
-        // Enters at x = 100 − 39.37.
-        hit.Fraction.ShouldBe((100f - 39.370079f) / 200f, 1e-5f);
+        // Enters at x = 100 − 39.37, and stops the epsilon before it.
+        hit.Fraction.ShouldBe((100f - 39.370079f - Epsilon) / 200f, 1e-5f);
         hit.Normal.X.ShouldBe(-1f, 1e-5f);
         hit.SurfaceProp.ShouldBe(7);
+        hit.StartSolid.ShouldBeFalse();
+    }
+
+    /// <summary>`TraceBox`'s 1/32 (`vphysics.dll` `0x18002d25d`), B1390.</summary>
+    private const float Epsilon = 0.03125f;
+
+    /// <remarks>
+    /// From inside, whether it leaves or not: the fraction 0, no normal, `allsolid` and `startsolid` (`vphysics.dll` `0x18002eb96-0x18002eb9f`, B1390).
+    /// </remarks>
+    [TestCase(101f)]
+    [TestCase(200f)]
+    public void Trace_ALineFromInsideAProp_StartsSolid(float to)
+    {
+        StaticPropHit hit = Props(yaw: 0f).Trace((100f, 0f, 0f), (to, 0f, 0f)).ShouldNotBeNull();
+
+        hit.ShouldBe(new StaticPropHit(0f, Vector3.Zero, 7, 0, StartSolid: true));
+    }
+
+    /// <remarks>Nearer than the epsilon it is a hit at 0 with its normal, and no start inside: `maxss` after the epsilon is taken.</remarks>
+    [Test]
+    public void Trace_ALineFromLessThanTheEpsilonAway_IsAHitAtZero()
+    {
+        StaticPropHit hit = Props(yaw: 0f).Trace((100f - 39.38f, 0f, 0f), To).ShouldNotBeNull();
+
+        hit.Fraction.ShouldBe(0f);
+        hit.Normal.X.ShouldBe(-1f, 1e-5f);
+        hit.StartSolid.ShouldBeFalse();
+    }
+
+    /// <remarks>The level's trace carries it, as `CEngineTrace::TraceRay` merges the collideable's (B681).</remarks>
+    [Test]
+    public void Trace_OfALevelFromInsideAProp_StartsSolid()
+    {
+        MapLevel level = new(null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []))
+        {
+            StaticProps = Props(yaw: 0f),
+        };
+
+        BspTrace trace = level.Trace((100f, 0f, 0f), (200f, 0f, 0f), (0f, 0f, 0f), BspLeafTree.MaskSolid, []);
+
+        (trace.Fraction, trace.StartSolid, trace.AllSolid, trace.StaticProp).ShouldBe((0f, true, true, 0));
     }
 
     [Test]
     public void Trace_ALineIntoAPropYawedNinety_MeetsItsNarrowSide()
     {
         // Yawed 90°, the prop's local y lies along world x, so the near face is 9.8425 short of its origin.
-        Props(yaw: 90f).Trace(From, To).ShouldNotBeNull().Fraction.ShouldBe((100f - 9.8425197f) / 200f, 1e-4f);
+        Props(yaw: 90f).Trace(From, To).ShouldNotBeNull().Fraction.ShouldBe((100f - 9.8425197f - Epsilon) / 200f, 1e-5f);
     }
 
     [Test]
     public void Trace_ABoxSweptInto_StopsItsHalfWidthSooner()
     {
         // A 16-wide box's leading face touches the prop 8 units before its centre would.
-        Props(yaw: 0f).Trace(From, To, halfExtent: 8f).ShouldNotBeNull().Fraction.ShouldBe((100f - 39.370079f - 8f) / 200f, 1e-5f);
+        Props(yaw: 0f).Trace(From, To, halfExtent: 8f).ShouldNotBeNull().Fraction.ShouldBe((100f - 39.370079f - 8f - Epsilon) / 200f, 1e-5f);
     }
 
     [Test]
@@ -67,7 +108,7 @@ public sealed class StaticPropCollisionConformanceTests
     [Test]
     public void Trace_ABoxAlongXWithThreeExtents_StopsByItsXExtent() =>
         Props(yaw: 0f).Trace(From, To, (8f, 2f, 1f), BspLeafTree.MaskSolid).ShouldNotBeNull()
-            .Fraction.ShouldBe((100f - 39.370079f - 8f) / 200f, 1e-5f);
+            .Fraction.ShouldBe((100f - 39.370079f - 8f - Epsilon) / 200f, 1e-5f);
 
     [Test]
     public void Trace_ABoxNarrowInYPastAYawedPropsCorner_IsBoundedByTheYBevel()
@@ -110,7 +151,7 @@ public sealed class StaticPropCollisionConformanceTests
         StaticPropCollision props = StaticPropCollision.From([Prop(0f)], _ => Collide(unused: new Vector3(50f, 0f, 0f)), _ => 7);
 
         props.Trace((1000f, 0f, 0f), (1000f, 0f, -100f), halfExtent: 24f).ShouldBeNull();
-        props.Trace(From, To).ShouldNotBeNull().Fraction.ShouldBe((100f - 39.370079f) / 200f, 1e-5f);
+        props.Trace(From, To).ShouldNotBeNull().Fraction.ShouldBe((100f - 39.370079f - Epsilon) / 200f, 1e-5f);
     }
 
     /// <remarks>`trace.hitbox` is the prop's lump index plus one, so the non-solid props before it still count.</remarks>

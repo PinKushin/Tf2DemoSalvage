@@ -588,7 +588,7 @@ public static class RagdollProps
             SerialNumber: number / ClientShells.Slots,
             TeamNumber: corpse.Team,
             GibItem: worn.Item is { } own ? (own.DefinitionIndex, own.Wire) : null,
-            WearerClass: corpse.PlayerClass);
+            WearerClass: corpse.ModelClass);
     }
 
     /// <summary>Whether a corpse's death calls <c>CreatePlayerGibs</c>: a gibbing, or a decapitation's head.</summary>
@@ -742,7 +742,7 @@ public static class RagdollProps
                 ClassName: WearableClassName,
                 TeamNumber: corpse.Team,
                 GibItem: wearing.Item is { } own ? (own.DefinitionIndex, own.Wire) : null,
-                WearerClass: corpse.PlayerClass,
+                WearerClass: corpse.ModelClass,
 
                 // The corpse's own gold or ice, applied again here — `SetMaterialOverride` on each
                 // followed econ entity, quoted above. Null for every ordinary corpse.
@@ -1091,7 +1091,8 @@ public static class RagdollProps
     /// <remarks>Found once per list and class and kept beside the list: the paths are normalised strings, and this runs a frame.</remarks>
     private static int? HeadPiece(SceneRagdoll corpse, IReadOnlyList<PhysicsBreakPiece> pieces)
     {
-        int playerClass = corpse.PlayerClass ?? 0;
+        // `GetPlayerClass()->GetClassIndex()`, the player's own, whoever he is drawn as (`:7466`, B1392).
+        int playerClass = corpse.OwnersClass ?? corpse.PlayerClass ?? 0;
 
         if (playerClass is not (> 0 and < 10))
         {

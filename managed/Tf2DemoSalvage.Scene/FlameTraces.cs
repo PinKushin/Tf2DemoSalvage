@@ -82,7 +82,8 @@ public static class FlameTraces
                 FlameHit? met = Box(from, to, min - extents, max + extents);
                 if (met is not null && BulletSolids.ByItsCollide(prop.Collision))
                 {
-                    met = ClientShots.Against(at, prop, from, to, extents) is { } hit ? new FlameHit(hit.Fraction, hit.Fraction <= 0f, hit.Normal) : null;
+                    // No normal is a start inside; a hit nearer than the trace's epsilon is at 0 too, and has one (B1390).
+                    met = ClientShots.Against(at, prop, from, to, extents) is { } hit ? new FlameHit(hit.Fraction, hit.Normal == Vector3.Zero, hit.Normal) : null;
                 }
 
                 if (met is { } one && (nearest is not { } held || one.StartSolid || one.Fraction < held.Fraction))

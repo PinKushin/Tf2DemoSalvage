@@ -2442,7 +2442,8 @@ public sealed class MomentScene : IGameSystemPerFrame
                 // B771: the wearables that follow a viewmodel, judged in `Build`.
                 _viewmodelWearables,
                 _models,
-                info.Shake);
+                info.Shake,
+                _models.MiddleOf);
 
         long addAt = Stopwatch.GetTimestamp();
 

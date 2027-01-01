@@ -90,6 +90,23 @@ public sealed class DemoHostCorpseConformanceTests
     }
 
     /// <summary>
+    /// A corpse whose player is another class as it is made has both, and takes his own's model (<c>c_tf_player.cpp:688-699</c>, B1392), but the one it
+    /// died as where he is drawn as his disguise.
+    /// </summary>
+    [TestCase(false, Soldier)]
+    [TestCase(true, Spy)]
+    public void RunFrame_ACorpseOfAnotherClassThanItsPlayer_TakesHisModelUnlessDisguised(bool disguised, int model)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, disguised, disguiseClass: disguised ? Soldier : null, corpseClass: Spy);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        SceneRagdoll actual = host.Corpses.All.ShouldHaveSingleItem();
+        (actual.PlayerClass, actual.OwnersClass, actual.ModelClass).ShouldBe((Spy, Soldier, model));
+    }
+
+    /// <summary>
     /// **Built once, as the engine builds it**: every later update of the corpse only touches <c>m_nRenderFX</c>
     /// (<c>c_tf_player.cpp:1267-1274</c>), so the yaw it took from <c>GetRenderAngles()</c> at creation (<c>:761</c>) stays.
     /// </summary>

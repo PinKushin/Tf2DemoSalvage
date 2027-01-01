@@ -1394,6 +1394,7 @@ internal static class SyntheticPlayer
     /// Whether each corpse says <c>m_bWasDisguised</c>, and the second hat is the disguise's; both in the schema only when set.
     /// </param>
     /// <param name="corpseFlags">More of `DT_TFRagdoll`'s flags, each in the schema and set on each corpse (B1092).</param>
+    /// <param name="corpseClass">The corpse's <c>m_iClass</c> where the player is of another by now (B1392); null for his.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1413,7 +1414,7 @@ internal static class SyntheticPlayer
         bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
         (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null,
         bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false, int? disguiseTeam = null,
-        bool wasDisguised = false, IReadOnlyList<string>? corpseFlags = null)
+        bool wasDisguised = false, IReadOnlyList<string>? corpseFlags = null, int? corpseClass = null)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1618,7 +1619,7 @@ internal static class SyntheticPlayer
         {
             Dictionary<string, PropertyValue> sent = new()
             {
-                ["m_iClass"] = PropertyValue.FromInt(playerClass),
+                ["m_iClass"] = PropertyValue.FromInt(corpseClass ?? playerClass),
                 ["m_iTeam"] = PropertyValue.FromInt(deadTeam),
                 [playerHandle ? "m_hPlayer" : "m_iPlayerIndex"] = PropertyValue.FromInt(playerHandle ? Dead | (Dead << 11) : Dead),
             };

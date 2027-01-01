@@ -14,7 +14,11 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Normal">The struck face's outward normal.</param>
 /// <param name="SurfaceProp">The prop model's own `$surfaceprop`, as a surface index — `trace.surface.surfaceProps`.</param>
 /// <param name="Prop">The prop's index in the map's lump — the engine's `hitbox − 1`.</param>
-public readonly record struct StaticPropHit(float Fraction, Vector3 Normal, int SurfaceProp, int Prop = -1);
+/// <param name="StartSolid">
+/// It began inside the prop, which is `startsolid` and `allsolid` at once with the fraction 0 and no normal: the sweep against a convex writes both
+/// bytes in one word (`vphysics.dll` `0x18002eb9f` of Steam's build 27630387; B1390).
+/// </param>
+public readonly record struct StaticPropHit(float Fraction, Vector3 Normal, int SurfaceProp, int Prop = -1, bool StartSolid = false);
 
 /// <summary>The map's solid static props as a line trace meets them.</summary>
 /// <remarks>
@@ -147,7 +151,18 @@ public sealed class StaticPropCollision
 
             foreach (Hull hull in prop.Hulls)
             {
-                if (Clip(start, delta, hull, grow) is { } hit && hit.Fraction < (nearest?.Fraction ?? 1f))
+                if (Clip(start, delta, hull, grow) is not { } hit)
+                {
+                    continue;
+                }
+
+                // Every plane behind it: `allsolid`, after which the engine asks no other entity (`FUN_180192780`).
+                if (hit.Normal == Vector3.Zero)
+                {
+                    return new StaticPropHit(0f, Vector3.Zero, prop.SurfaceProp, prop.Index, StartSolid: true);
+                }
+
+                if (hit.Fraction < (nearest?.Fraction ?? 1f))
                 {
                     nearest = new StaticPropHit(hit.Fraction, hit.Normal, prop.SurfaceProp, prop.Index);
                 }
@@ -255,9 +270,16 @@ public sealed class StaticPropCollision
         Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ,
     ];
 
-    /// <summary>A line against one convex hull grown by a box: the latest entry before the earliest exit.</summary>
+    /// <summary>The epsilon `TraceBox` hands its solver (`vphysics.dll` `0x18002d25d`): a hit stops this far before the face.</summary>
+    private const float DistanceEpsilon = 0.03125f;
+
+    /// <summary>A line against one convex hull grown by a box: the latest entry before the earliest exit, with no normal where it began inside.</summary>
+    /// <remarks>
+    /// `distance += epsilon / ( normal · direction )`, then at least 0 (`0x18002eb5b-0x18002eb88`), here in parts of the line (B1390).
+    /// </remarks>
     private static (float Fraction, Vector3 Normal)? Clip(Vector3 start, Vector3 delta, Hull hull, Vector3 extents)
     {
+        float back = 0f;
         float enter = 0f;
         float leave = 1f;
         Vector3 normal = Vector3.Zero;
@@ -301,6 +323,7 @@ public sealed class StaticPropCollision
                 if (at > enter)
                 {
                     enter = at;
+                    back = DistanceEpsilon / along;
                     normal = plane.Normal;
                 }
             }
@@ -315,7 +338,7 @@ public sealed class StaticPropCollision
             }
         }
 
-        return (enter, normal);
+        return (MathF.Max(enter + back, 0f), normal);
     }
 
     /// <summary>Where a line enters a box, or null when it misses it.</summary>

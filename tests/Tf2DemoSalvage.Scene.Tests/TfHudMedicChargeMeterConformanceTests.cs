@@ -24,6 +24,8 @@ public sealed class TfHudMedicChargeMeterConformanceTests
             "ChargeMeter2" { "ControlName" "ContinuousProgressBar" "wide" "19" "tall" "8" }
             "ChargeMeter3" { "ControlName" "ContinuousProgressBar" "wide" "19" "tall" "8" }
             "ChargeMeter4" { "ControlName" "ContinuousProgressBar" "wide" "19" "tall" "8" }
+            "HealthClusterIcon" { "ControlName" "ImagePanel" "wide" "36" "tall" "36" }
+            "ResistIcon" { "ControlName" "ImagePanel" "ypos" "-25" "wide" "36" "tall" "36" "visible" "1" "image" "../HUD/defense_buff_bullet_blue" }
         }
         """;
 
@@ -156,6 +158,41 @@ public sealed class TfHudMedicChargeMeterConformanceTests
         meter.FindChildByName("ChargeMeter3")!.FgColor.ShouldBe(((byte)255, (byte)255, (byte)255, (byte)255));
     }
 
+    /// <remarks>The `.res` has it visible and `ApplySchemeSettings` hides it (:136); only the Vaccinator in hand shows it (:203-224, B1391).</remarks>
+    [TestCase(0f, MedigunSlot, false)]
+    [TestCase(3f, BonesawSlot, false)]
+    [TestCase(3f, MedigunSlot, true)]
+    public void Think_TheResistIcon_IsTheVaccinatorsInHand(float mode, int active, bool shown)
+    {
+        (TfHudMedicChargeMeter meter, HudViewport viewport) = Built(mode);
+        VguiPanel icon = meter.FindChildByName("ResistIcon")!;
+
+        icon.Visible.ShouldBeFalse("before the first look");
+
+        meter.Think(State(active), viewport);
+
+        icon.Visible.ShouldBe(shown);
+    }
+
+    /// <remarks>
+    /// `GetResistType` (tf_weapon_medigun.cpp:906-915); a BLU Medic's table entry is the one named red, whose file is blue (:71-76, :209-213). It is
+    /// moved to the front and to the corner.
+    /// </remarks>
+    [TestCase(0, 3, "../HUD/defense_buff_bullet_blue")]
+    [TestCase(1, 3, "../HUD/defense_buff_explosion_blue")]
+    [TestCase(2, 2, "../HUD/defense_buff_fire_red")]
+    public void Think_TheVaccinatorInHand_HasTheSignOfItsResist(int resist, int team, string image)
+    {
+        (TfHudMedicChargeMeter meter, HudViewport viewport) = Built(mode: 3f);
+
+        meter.Think(State(active: MedigunSlot, resist: resist, team: team), viewport);
+
+        TfImagePanel icon = (TfImagePanel)meter.FindChildByName("ResistIcon")!;
+
+        (icon.ImageName, icon.X, icon.Y).ShouldBe((image, 0, 0));
+        meter.Children[^1].ShouldBe(icon);
+    }
+
     private const float Untouched = 255f;
     private const float Charged = 10f;
     private const float ChargedStop = 20f;
@@ -176,14 +213,14 @@ public sealed class TfHudMedicChargeMeterConformanceTests
         return (meter, viewport, context);
     }
 
-    private static HudState State(int active, float charge = 0f, bool releasing = false)
+    private static HudState State(int active, float charge = 0f, bool releasing = false, int resist = 0, int team = 3)
     {
         EconAttributeWire none = new([], [], HasValidItemId: false);
-        ScenePlayer player = new(1, 0f, 0f, 0f, Team: 3, Health: 150, PlayerClass: Medic, ActiveWeapon: active)
+        ScenePlayer player = new(1, 0f, 0f, 0f, Team: team, Health: 150, PlayerClass: Medic, ActiveWeapon: active)
         {
             Items =
             [
-                new SceneItem(MedigunSlot, "CWeaponMedigun", 29, none, IsWeapon: true) { ChargeLevel = charge, ChargeRelease = releasing },
+                new SceneItem(MedigunSlot, "CWeaponMedigun", 29, none, IsWeapon: true) { ChargeLevel = charge, ChargeRelease = releasing, ChargeResistType = resist },
                 new SceneItem(BonesawSlot, "CTFBonesaw", 8, none, IsWeapon: true),
                 new SceneItem(SyringeSlot, "CTFSyringeGun", 17, none, IsWeapon: true),
             ],
@@ -217,7 +254,8 @@ public sealed class TfHudMedicChargeMeterConformanceTests
         };
         HudViewport viewport = new()
         {
-            WeaponAttribute = (_, item, name, value) => name == "set_weapon_mode" && item.ClassName == "CWeaponMedigun" ? mode : value,
+            // The Vaccinator's `set_charge_type` is 3 as well.
+            WeaponAttribute = (_, item, name, value) => name is "set_weapon_mode" or "set_charge_type" && item.ClassName == "CWeaponMedigun" ? mode : value,
         };
         TfHudMedicChargeMeter meter = new(viewport);
 

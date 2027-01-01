@@ -213,6 +213,16 @@ public readonly record struct SceneRagdoll(
     public float FadeTime { get; init; } = DefaultFadeTime;
 
     /// <summary>
+    /// The player's own class as the corpse is made, whose model it takes rather than <see cref="PlayerClass"/>'s, the one he died as
+    /// (`pPlayer->GetPlayerClass()->GetModelName()`, `c_tf_player.cpp:688-691`, B1392); null for a player not found. They differ for a corpse that lies
+    /// there as a demo begins, whose player has come back as another.
+    /// </summary>
+    public int? OwnersClass { get; init; }
+
+    /// <summary>The class whose model it takes, and whose hats: the player's own, or <see cref="PlayerClass"/> drawn as his disguise or not found (B1392).</summary>
+    public int? ModelClass => DrawnAsDisguise ? PlayerClass : OwnersClass ?? PlayerClass;
+
+    /// <summary>
     /// Every wearable paired with this corpse's `m_bWasDisguised`, which the droppable ones among are thrown from whoever watches
     /// (`CreatePlayerGibs`, `c_tf_player.cpp:7510-7536`, B1008); <c>Worn</c> is this list, or none where a disguise is not seen through.
     /// </summary>

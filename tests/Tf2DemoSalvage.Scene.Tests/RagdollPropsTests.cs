@@ -296,6 +296,23 @@ public sealed class RagdollPropsTests
         scene[1].EntityIndex.ShouldNotBe(scene[2].EntityIndex, "one index per item");
     }
 
+    /// <summary>A corpse's hats are of the class of its model, its player's as it was made (B1392), not the one it died as.</summary>
+    [Test]
+    public void Fill_ACorpseOfAnotherClassThanItsPlayer_FitsItsHatsToHisClass()
+    {
+        List<SceneProp> scene = [];
+
+        SceneRagdoll dressed = Corpse(team: SceneTeams.Blu) with
+        {
+            OwnersClass = 3,
+            Worn = [new SceneWornItem("models/player/items/all/beard.mdl", ItemDefinitionIndex: null)],
+        };
+
+        RagdollProps.Fill([dressed], tick: 150d, DisguiseClasses, scene).ShouldBe(2);
+
+        scene[1].WearerClass.ShouldBe(3);
+    }
+
     /// <summary>A corpse of a medic, spoken about between ticks 100 and 200.</summary>
     /// <remarks>
     /// **A gibbed corpse draws its PIECES and no body** (B371). `CreateTFGibs` spawns the gibs and
@@ -936,6 +953,18 @@ public sealed class RagdollPropsTests
         SceneRagdoll corpse = Corpse(SceneTeams.Blu) with { DamageCustom = Decapitation, GibDisguiseClass = disguiseClass };
 
         RagdollProps.Fill([corpse], 150d, DisguiseClasses, scene, gibsOf: HeadedGibs, intervalPerTick: 0.015f).ShouldBe(drawn);
+    }
+
+    /// <remarks>One who died a soldier and is a medic as the corpse is made loses the medic's head (`GetPlayerClass()->GetClassIndex()`, `:7466`, B1392).</remarks>
+    [Test]
+    public void Fill_ADecapitatedPlayerOfAnotherClassByNow_ThrowsTheHeadOfTheOneHeIs()
+    {
+        List<SceneProp> scene = [];
+        SceneRagdoll corpse = Corpse(SceneTeams.Blu) with { DamageCustom = Decapitation, PlayerClass = 3, OwnersClass = 5 };
+
+        RagdollProps.Fill([corpse], 150d, DisguiseClasses, scene, gibsOf: HeadedGibs, intervalPerTick: 0.015f).ShouldBe(2);
+
+        Head(scene).EntityIndex.ShouldBe(RagdollProps.GibEntityIndex(0, 2));
     }
 
     /// <summary>The medic, and the soldier a disguise names.</summary>

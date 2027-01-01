@@ -74,7 +74,8 @@ public sealed class HudGoldenImageUiTests
     /// comparisons above are red for the reasons they state. A tighter tolerance, because the viewer repeats itself
     /// to the printed digit (D219).
     ///
-    /// **Regenerated 2026-12-24** (B1003): the crosses, portraits and borders had been read through smaller mip levels and
+    /// **The medic's regenerated 2027-01-01**: it held the end of the Vaccinator's sign above the meter (B1391), and his sleeve lit at the eye (B1389).
+    /// Before it, both **2026-12-24** (B1003): the crosses, portraits and borders had been read through smaller mip levels and
     /// were blurred, as TF2's are not. Before it, **2026-11-04** (B688): `52000ff5`, B636's fix, made the world behind the panels draw at the frame's tone-map
     /// scale, about 0.68 of what these images had recorded, and everything in the boxes that moved is explained by that (the
     /// measurement: B688). Before it, **2026-10-19**, because the images predated B552 and the HUD tone-map fix (ammo worst 57.8).

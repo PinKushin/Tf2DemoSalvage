@@ -324,6 +324,7 @@ internal static partial class ClientReads
         bool gibDispenser = false;
         int? wearerTeam = null;
         int playerSkin = 0;
+        int? ownersClass = null;
         bool miniBoss = false;
 
         if (deadIndex is { } modelled && entities.TryGet(modelled, out EntityState? owning))
@@ -334,6 +335,7 @@ internal static partial class ClientReads
             int? localTeam = LocalTeam(entities, resource, recorderSlot);
             int? deadTeam = PlayerTeam(owning, resource);
             customModel = owning.CustomModel();
+            ownersClass = owning.PlayerClass();
             playerSkin = owning.Skin() ?? 0;
             miniBoss = owning.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0;
             drawnAsDisguise = DrawnAsDisguise(owning, localTeam, deadTeam);
@@ -378,6 +380,7 @@ internal static partial class ClientReads
         {
             Gear = paired,
             PlayerSkin = playerSkin,
+            OwnersClass = ownersClass,
             Electrocuted = corpse.RagdollElectrocuted(),
             Ash = corpse.RagdollAsh(),
             MiniBoss = miniBoss,

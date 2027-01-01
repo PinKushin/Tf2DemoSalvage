@@ -1047,6 +1047,21 @@ public sealed partial class EntityModelSet
         return aimed;
     }
 
+    /// <summary>An entity's `WorldSpaceCenter()` this frame; null for one the frame has not.</summary>
+    /// <param name="entity">Its index.</param>
+    /// <returns>The place.</returns>
+    public (float X, float Y, float Z)? MiddleOf(int entity)
+    {
+        if (ParentOf(entity) is not { } holder)
+        {
+            return null;
+        }
+
+        Vector3 middle = WorldSpaceCenter.Of(Absolute(holder, AnimatingEntity.MaximumFollowDepth), holder.Collision);
+
+        return (middle.X, middle.Y, middle.Z);
+    }
+
     /// <summary>Where a model's light should be sampled, in world space.</summary>
     /// <param name="prop">The prop; its model must have been added.</param>
     /// <param name="pose">Where it stands.</param>
@@ -1062,11 +1077,9 @@ public sealed partial class EntityModelSet
         // at his abs origin (a player's hull, `PlayerHull`), so no bone of the item or the owner is read. A hat that fell off is still the
         // player's (`SetOwnerEntity( this )`, c_tf_player.cpp:7596), wherever he now is (B1008).
         if (prop.OwnedBy is { } owner && (prop.ItemDefinitionIndex is not null || prop.ClassName == RagdollProps.WearableGibClassName) &&
-            ParentOf(owner) is { } holder)
+            MiddleOf(owner) is { } middle)
         {
-            Vector3 centre = WorldSpaceCenter.Of(Absolute(holder, AnimatingEntity.MaximumFollowDepth), holder.Collision);
-
-            return (centre.X, centre.Y, centre.Z);
+            return middle;
         }
 
         // A point of its own replaces the illumination point outright, wherever the model stands or hangs: a flagged static prop's lump
@@ -1103,7 +1116,13 @@ public sealed partial class EntityModelSet
         // traced from the map origin; and the override went past `ModelLighting.For`'s cache, so
         // it re-traced per item per frame. Answering the wearer's point HERE sends all four
         // quantities through the one sampler and its exact-point cache — one place or it drifts.
-        if (prop is { AttachedTo: { } wearer, BoneMerged: true } &&
+        //
+        // **Not one merged under fast-cull** (B1389), whose origin IS known: its parent's `WorldSpaceCenter`, with the parent's angles
+        // (`C_BaseAnimating::GetAimEntOrigin`, c_baseanimating.cpp:5986-5994), and its own `illumposition` is placed there. So the
+        // weapon on the hands is lit at its own point and the hands at their owner's middle, which can be two cells of the light cache.
+        bool culled = prop is { BoneMergeFastCull: true, AttachedTo: { } parent } && Above(parent) is not null;
+
+        if (!culled && prop is { AttachedTo: { } wearer, BoneMerged: true } &&
             _lightPoints.TryGetValue(wearer, out (float X, float Y, float Z) worn))
         {
             return worn;
@@ -1113,7 +1132,7 @@ public sealed partial class EntityModelSet
         // `GetLocalOrigin()` (`server/baseentity.cpp:199`) and the engine samples light at the absolute place
         // `CalcAbsolutePosition` composes (`c_baseentity.cpp:4401`); lighting a `func_door`'s grate at its offset lit it
         // from wherever that offset happens to fall in the map.
-        if (prop is { AttachedTo: not null, BoneMerged: false })
+        if (culled || prop is { AttachedTo: not null, BoneMerged: false })
         {
             pose = Absolute(prop, AnimatingEntity.MaximumFollowDepth);
         }

@@ -277,6 +277,30 @@ public sealed class BoneMergeAimEntConformanceTests
     }
 
     /// <summary>
+    /// **A fast-cull merge that is no owned econ item is lit at its own `illumposition`, placed at its parent's `WorldSpaceCenter` by the parent's
+    /// angles** (`C_BaseAnimating::GetAimEntOrigin`, c_baseanimating.cpp:5986-5994, B1389): the weapon on the hands. The parent is turned 90
+    /// degrees, so 2 forward is 2 along y; his middle is 300 + 41.
+    /// </summary>
+    [Test]
+    public void IlluminationPoint_AFastCullMergeOfNobody_IsItsOwnPointAtItsParentsMiddle()
+    {
+        SceneProp player = Player(flags: 0);
+        SceneProp item = Item(fastCull: true);
+
+        EntityModelSet models = new();
+        models.Add(
+            [player, item],
+            path => Baked() with { Skinned = SyntheticSkinnedModel.WithBones("bip_pelvis"), Illumination = path == ItemModel ? (2f, 0f, 1f) : default });
+        models.Instances([player, item], [], seconds: 0d);
+
+        (float x, float y, float z) = models.IlluminationPoint(item, item.Pose);
+
+        x.ShouldBe(100f, 1e-3f);
+        y.ShouldBe(202f, 1e-3f);
+        z.ShouldBe(342f, 1e-3f);
+    }
+
+    /// <summary>
     /// The entity's own `m_hLightingOrigin` before where it hangs (`c_baseanimating.cpp:3307-3310`, B272), and an econ item's owner before that:
     /// `CEconEntity::OnInternalDrawModel` calls the base and then sets its own (econ_entity.cpp:1949-1962).
     /// </summary>

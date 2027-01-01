@@ -113,7 +113,7 @@ public readonly record struct RagdollAppearance(string? Model, int? Skin, string
     ///   `pPlayer->GetPlayerClass()->GetModelName()` over `m_iClass` when the player is still around and is not a spy
     ///   being drawn disguised. Both routes end at the same class table except for a custom player model
     ///   (`m_iszCustomModel`, `tf_playerclass_shared.cpp:136`), which the host captures at death as
-    ///   <see cref="SceneRagdoll.CustomModel"/>.
+    ///   <see cref="SceneRagdoll.CustomModel"/>, and for one who is another class by now (<see cref="SceneRagdoll.OwnersClass"/>).
     /// - **`m_nBody`**, which the engine copies WHOLE from the player: `m_nBody = pPlayer->GetBody()`
     ///   under `if ( !m_bFeignDeath || m_bWasDisguised )` (`c_tf_player.cpp:790-793`). It needs the
     ///   player's bodygroup state at the moment of death, which is a different question from this
@@ -147,8 +147,9 @@ public readonly record struct RagdollAppearance(string? Model, int? Skin, string
     {
         ArgumentNullException.ThrowIfNull(modelForClass);
 
-        // `GetPlayerClassData( m_iClass )` — and a corpse whose class never arrived has none, as one with no install does.
-        if (corpse.PlayerClass is not { } playerClass || modelForClass(playerClass) is not { } classModel)
+        // The player's own class as it is made, or `GetPlayerClassData( m_iClass )` for one drawn as his disguise or not found (B1392) — and a
+        // corpse whose class never arrived has none, as one with no install does.
+        if (corpse.ModelClass is not { } playerClass || modelForClass(playerClass) is not { } classModel)
         {
             return new RagdollAppearance(null, null);
         }

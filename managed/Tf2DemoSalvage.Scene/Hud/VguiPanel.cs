@@ -198,6 +198,19 @@ public class VguiPanel
         }
     }
 
+    /// <summary>`VPanel::MoveToFront` (vgui2.dll 0x18001c0a0): last among its siblings, then back past any of a higher `zpos`.</summary>
+    public void MoveToFront()
+    {
+        if (Parent is null || Parent._children[^1] == this)
+        {
+            return;
+        }
+
+        Parent._children.Remove(this);
+        Parent._children.Add(this);
+        ZPos = _zPos;
+    }
+
     /// <summary>`GetInset`: left, top, right, bottom.</summary>
     public (int Left, int Top, int Right, int Bottom) Inset { get; set; }
 

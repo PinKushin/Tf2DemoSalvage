@@ -629,7 +629,8 @@ public readonly record struct ScenePose
 /// A static prop flagged <c>STATIC_PROP_USE_LIGHTING_ORIGIN</c> is lit at its lump's
 /// <c>m_LightingOrigin</c>: <c>CStaticProp::Init</c>, `engine.dll` `0x1802052c0`, stores it as the
 /// handle's lighting origin that <c>CStaticPropMgr::PrecacheLighting</c> (`0x180205b20`) builds the
-/// light cache from. An entity with an <c>m_hLightingOrigin</c> is lit where that one stands (`c_baseanimating.cpp:3307-3310`, B272). Null everywhere else.
+/// light cache from. An entity with an <c>m_hLightingOrigin</c> is lit where that one stands (`c_baseanimating.cpp:3307-3310`, B272).
+/// A viewmodel is lit at its owner's middle (`tf_viewmodel.cpp:279-288`, B1389). Null everywhere else.
 /// </param>
 /// <param name="StaticFade">A static prop's distance fade entry (B430); null everywhere else.</param>
 /// <param name="StaticScreen">A static prop's screen-fade inputs (B432); null everywhere else.</param>

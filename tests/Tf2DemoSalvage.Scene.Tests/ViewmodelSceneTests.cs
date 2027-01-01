@@ -103,6 +103,32 @@ public sealed class ViewmodelSceneTests
     }
 
     /// <summary>
+    /// `CTFViewModel::OnInternalDrawModel` lights a viewmodel at its owner's `WorldSpaceCenter()` when it has one (`tf_viewmodel.cpp:279-288`, B1389);
+    /// the weapon on the hands is a `C_ViewmodelAttachmentModel`, which has no such override.
+    /// </summary>
+    [TestCase(3, true)]
+    [TestCase(null, false)]
+    public void Build_ViewmodelsAndTheirOwner_AreLitAtHisMiddle(int? owner, bool lit)
+    {
+        const string arms = "models/weapons/c_models/c_soldier_arms.mdl";
+        (float X, float Y, float Z)? middle = lit ? (3f, 20f, 41f) : null;
+
+        ViewmodelSceneResult scene = new ViewmodelScene().Build(
+            new FakeViewmodels
+            {
+                MainHand = Weapon(arms) with { OwnerEntityIndex = owner },
+                OffHand = Weapon("models/weapons/v_watch.mdl") with { OwnerEntityIndex = owner },
+            },
+            Player,
+            At,
+            hands: arms,
+            heldWeapon: "models/weapons/c_models/c_rocketlauncher.mdl",
+            middleOf: entity => (entity, 20f, 41f));
+
+        scene.Props.Select(prop => prop.LightingOrigin).ShouldBe([middle, null, middle]);
+    }
+
+    /// <summary>
     /// **The attachment fast-culls and the arms carry the viewmodel's box** (B69): `C_ViewmodelAttachmentModel` adds
     /// `EF_BONEMERGE_FASTCULL` (`econ_entity.cpp:848-849`), so its aim-ent origin is the arms' `WorldSpaceCenter`, whose box
     /// is `CBaseViewModel::Spawn`'s centred (-8,-4,-2)..(8,4,2) under `SOLID_NONE` (`baseviewmodel_shared.cpp:84-87`).
