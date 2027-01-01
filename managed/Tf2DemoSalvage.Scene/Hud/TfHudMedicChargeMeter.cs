@@ -134,7 +134,8 @@ public sealed class TfHudMedicChargeMeter : VguiEditablePanel, IHudElement
 
         if (_resistPanel.Visible)
         {
-            // `GetResistType` of `GetChargeType` (tf_weapon_medigun.cpp:818-834, :906-915).
+            // `GetResistType` of `GetChargeType` (tf_weapon_medigun.cpp:818-834, :906-915). The clamp is ours: without `set_charge_type`, which the
+            // Vaccinator has, TF2 reads outside its table.
             int type = AttributeHooks.RoundFloatToInt(viewport.WeaponAttribute?.Invoke(player, medigun, "set_charge_type", 0f) ?? 0f) + medigun.ChargeResistType;
             int resist = Math.Clamp((type - ChargeBulletResist) % ResistIcons.Length, 0, ResistIcons.Length - 1);
 

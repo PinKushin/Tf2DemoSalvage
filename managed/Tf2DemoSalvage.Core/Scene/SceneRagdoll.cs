@@ -219,6 +219,9 @@ public readonly record struct SceneRagdoll(
     /// </summary>
     public int? OwnersClass { get; init; }
 
+    /// <summary>The class whose model it takes, and whose hats: the player's own, or <see cref="PlayerClass"/> drawn as his disguise or not found (B1392).</summary>
+    public int? ModelClass => DrawnAsDisguise ? PlayerClass : OwnersClass ?? PlayerClass;
+
     /// <summary>
     /// Every wearable paired with this corpse's `m_bWasDisguised`, which the droppable ones among are thrown from whoever watches
     /// (`CreatePlayerGibs`, `c_tf_player.cpp:7510-7536`, B1008); <c>Worn</c> is this list, or none where a disguise is not seen through.

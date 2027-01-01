@@ -588,7 +588,7 @@ public static class RagdollProps
             SerialNumber: number / ClientShells.Slots,
             TeamNumber: corpse.Team,
             GibItem: worn.Item is { } own ? (own.DefinitionIndex, own.Wire) : null,
-            WearerClass: corpse.PlayerClass);
+            WearerClass: corpse.ModelClass);
     }
 
     /// <summary>Whether a corpse's death calls <c>CreatePlayerGibs</c>: a gibbing, or a decapitation's head.</summary>
@@ -742,7 +742,7 @@ public static class RagdollProps
                 ClassName: WearableClassName,
                 TeamNumber: corpse.Team,
                 GibItem: wearing.Item is { } own ? (own.DefinitionIndex, own.Wire) : null,
-                WearerClass: corpse.PlayerClass,
+                WearerClass: corpse.ModelClass,
 
                 // The corpse's own gold or ice, applied again here — `SetMaterialOverride` on each
                 // followed econ entity, quoted above. Null for every ordinary corpse.

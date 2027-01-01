@@ -85,9 +85,25 @@ public sealed class DemoHostCorpseConformanceTests
         // Its gear's flags are 0 with no install.
         (actual.FirstTick, actual.PlayerIndex, actual.LastTick, actual.GearVision, actual.BuiltTick)
             .ShouldBe((100, 2, CorpseFeed.Open, (0, 0), 100));
-        actual.OwnersClass.ShouldBe(playerClass, "the player's, not the corpse's own");
         actual.Yaw.ShouldBe(90f, 0.05f, "his yaw, as the wire quantised it");
         $"{actual.CustomModel}|{actual.DrawnAsDisguise}|{actual.GibDisguiseClass}|{actual.GibGhost}|{actual.GibDispenser}".ShouldBe(controls);
+    }
+
+    /// <summary>
+    /// A corpse whose player is another class as it is made has both, and takes his own's model (<c>c_tf_player.cpp:688-699</c>, B1392), but the one it
+    /// died as where he is drawn as his disguise.
+    /// </summary>
+    [TestCase(false, Soldier)]
+    [TestCase(true, Spy)]
+    public void RunFrame_ACorpseOfAnotherClassThanItsPlayer_TakesHisModelUnlessDisguised(bool disguised, int model)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, disguised, disguiseClass: disguised ? Soldier : null, corpseClass: Spy);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        SceneRagdoll actual = host.Corpses.All.ShouldHaveSingleItem();
+        (actual.PlayerClass, actual.OwnersClass, actual.ModelClass).ShouldBe((Spy, Soldier, model));
     }
 
     /// <summary>

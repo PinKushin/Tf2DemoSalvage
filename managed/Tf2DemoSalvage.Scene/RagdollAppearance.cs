@@ -149,8 +149,7 @@ public readonly record struct RagdollAppearance(string? Model, int? Skin, string
 
         // The player's own class as it is made, or `GetPlayerClassData( m_iClass )` for one drawn as his disguise or not found (B1392) — and a
         // corpse whose class never arrived has none, as one with no install does.
-        if ((corpse.DrawnAsDisguise ? corpse.PlayerClass : corpse.OwnersClass ?? corpse.PlayerClass) is not { } playerClass ||
-            modelForClass(playerClass) is not { } classModel)
+        if (corpse.ModelClass is not { } playerClass || modelForClass(playerClass) is not { } classModel)
         {
             return new RagdollAppearance(null, null);
         }

@@ -296,6 +296,23 @@ public sealed class RagdollPropsTests
         scene[1].EntityIndex.ShouldNotBe(scene[2].EntityIndex, "one index per item");
     }
 
+    /// <summary>A corpse's hats are of the class of its model, its player's as it was made (B1392), not the one it died as.</summary>
+    [Test]
+    public void Fill_ACorpseOfAnotherClassThanItsPlayer_FitsItsHatsToHisClass()
+    {
+        List<SceneProp> scene = [];
+
+        SceneRagdoll dressed = Corpse(team: SceneTeams.Blu) with
+        {
+            OwnersClass = 3,
+            Worn = [new SceneWornItem("models/player/items/all/beard.mdl", ItemDefinitionIndex: null)],
+        };
+
+        RagdollProps.Fill([dressed], tick: 150d, DisguiseClasses, scene).ShouldBe(2);
+
+        scene[1].WearerClass.ShouldBe(3);
+    }
+
     /// <summary>A corpse of a medic, spoken about between ticks 100 and 200.</summary>
     /// <remarks>
     /// **A gibbed corpse draws its PIECES and no body** (B371). `CreateTFGibs` spawns the gibs and
