@@ -158,19 +158,34 @@ public sealed class MovementWorld
     /// <param name="level">The map.</param>
     /// <param name="builder">Who holds it.</param>
     /// <returns>The trace.</returns>
+    /// <remarks>
+    /// `MASK_PLAYERSOLID_BRUSHONLY` has no `CONTENTS_MONSTER`, so `StandardFilterRules` refuses whatever is no brush (`util_shared.cpp:252-256`): no player
+    /// and no building is ground. `MASK_SOLID` has it, and its trace is of `COLLISION_GROUP_PLAYER` past no one (`baseobject_shared.cpp:698`): every living
+    /// player stops it, the builder too, since only player movement asks for the other team's contents.
+    /// </remarks>
     public static BlueprintTrace UnderBlueprint(ClientEntityList host, MapLevel level, ClientEntity builder)
     {
+        ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(builder);
 
         MovementWorld world = At(host, level, RecorderInputs.From(builder, host, items: null));
-        return (from, to, mins, maxs, others) =>
-        {
-            int mask = others ? BspLeafTree.MaskSolid : BrushOnly;
+        List<MovementBox> solid = world._boxes.FindAll(static box => box.Contents == 0);
 
-            return world.Trace(from, to, mins, maxs, mask) is { } met
+        foreach (ClientEntity entity in host.All)
+        {
+            if (entity is { IsDormant: false, IsPlayer: true, LifeState: 0, Team: TeamRed or TeamBlue })
+            {
+                solid.Add(PlayerHull(entity, contents: 0));
+            }
+        }
+
+        MovementWorld brushes = new(level, world._brushes, world._roundState, []);
+        MovementWorld all = new(level, world._brushes, world._roundState, solid);
+
+        return (from, to, mins, maxs, others) =>
+            (others ? all.Trace(from, to, mins, maxs, BspLeafTree.MaskSolid) : brushes.Trace(from, to, mins, maxs, BrushOnly)) is { } met
                 ? new BlueprintHit(met.Fraction, met.StartSolid, met.Normal.Z, IsTrain(host, met.BrushEntity))
                 : new BlueprintHit(1f);
-        };
     }
 
     /// <summary>`MASK_PLAYERSOLID_BRUSHONLY` (`bspflags.h:134`): `MASK_SOLID` as the tree has it, and player clip.</summary>
@@ -323,7 +338,12 @@ public sealed class MovementWorld
             return null;
         }
 
-        // VEC_HULL and VEC_DUCK_HULL (tf_gamerules.cpp:1313-1317), by his scale (shareddefs.h:88-99).
+        return PlayerHull(player, player.Team == TeamBlue ? ContentsBlueTeam : ContentsRedTeam);
+    }
+
+    /// <summary>`VEC_HULL` and `VEC_DUCK_HULL` (tf_gamerules.cpp:1313-1317), by his scale (shareddefs.h:88-99).</summary>
+    private static MovementBox PlayerHull(ClientEntity player, int contents)
+    {
         Vector3 origin = Position(player.LocalOrigin);
         float top = (player.Flags & 2) != 0 ? 62f : 82f;
 
@@ -331,7 +351,7 @@ public sealed class MovementWorld
             origin + (new Vector3(-24f, -24f, 0f) * player.ModelScale),
             origin + (new Vector3(24f, 24f, top) * player.ModelScale),
             player.Index,
-            player.Team == TeamBlue ? ContentsBlueTeam : ContentsRedTeam);
+            contents);
     }
 
     /// <summary>A solid building's world-aligned box, or null for one not <c>SOLID_BBOX</c> or not solid.</summary>

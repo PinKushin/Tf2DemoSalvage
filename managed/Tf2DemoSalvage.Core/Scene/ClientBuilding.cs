@@ -95,7 +95,7 @@ public sealed class ClientBuilding
     /// <param name="building">The building.</param>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
     /// <remarks>
-    /// *Interpolated*: the recorder's own box is not among what stops it, nor is he ever near enough. *Not here*: a carried building
+    /// *Not here*: a carried building
     /// whose server was faster (:421-437), whose sequence the next packet brings.
     /// </remarks>
     internal void Simulate(ClientEntityList list, ClientEntity building, float frameTime)
@@ -114,7 +114,7 @@ public sealed class ClientBuilding
         (Vector3 origin, bool stands) = Blueprint.Place(feet + ((low + high) * 0.5f), (high - low) * 0.5f, yaw, Sent.Box.Mins, Sent.Box.Maxs, trace);
         SceneCollision own = building.Collision ?? default;
         bool valid = stands && Sent.Allowed && !NearAnother(list, building, origin) && Blueprint.Fits(
-            origin, feet + new Vector3(0f, 0f, player.ShownEyeHeight ?? 0f), Vector(own.Mins), Vector(own.Maxs), Sent.Box.Maxs.Z, trace);
+            origin, PlayerEye.Of(player), Vector(own.Mins), Vector(own.Maxs), Sent.Box.Maxs.Z, trace);
 
         (building.Origin[0], building.Origin[1], building.Origin[2]) = (origin.X, origin.Y, origin.Z);
         (building.Angles[0], building.Angles[1], building.Angles[2]) = (0f, yaw + _turn, 0f);

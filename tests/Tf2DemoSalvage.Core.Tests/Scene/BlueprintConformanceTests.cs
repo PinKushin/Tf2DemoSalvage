@@ -86,22 +86,33 @@ public sealed class BlueprintConformanceTests
     /// The list puts it there each frame whatever the packet said, turned as he looks, with the sequence of one that may stand or may not, the ring of a
     /// sentry that may, and no way of sliding from where it was.
     /// </summary>
-    [TestCase(true, true, 7, 1)]
-    [TestCase(false, true, 3, 0)]
-    [TestCase(true, false, 0, 0)]
-    public void Simulate_ABuildingHeldByAPlayer_IsPutBeforeHim(bool allowed, bool placing, int sequence, int ring)
+    /// <remarks>
+    /// `near` is how far off another building stands, 40 wide: nearer than 24 and 20 it may not stand (:705-735). `wall` is what stands where it would
+    /// fit (:698), or between it and his eyes, 68 up (:704).
+    /// </remarks>
+    [TestCase(true, true, 7, 1, 0f, "")]
+    [TestCase(false, true, 3, 0, 0f, "")]
+    [TestCase(true, false, 0, 0, 0f, "")]
+    [TestCase(true, true, 3, 0, 43f, "")]
+    [TestCase(true, true, 7, 1, 45f, "")]
+    [TestCase(true, true, 3, 0, 0f, "there")]
+    [TestCase(true, true, 3, 0, 0f, "eyes")]
+    public void Simulate_ABuildingHeldByAPlayer_IsPutBeforeHim(bool allowed, bool placing, int sequence, int ring, float near, string wall)
     {
-        const int Man = 1, Thing = 50;
+        const int Man = 1, Thing = 50, Another = 51;
         ClientEntityList list = new(static _ => true, static _ => new ModelFacts([], StaticProp: false, SequenceLoops: null)
         {
             SequenceCount = 9,
             SelectWeightedSequence = static (activity, _, _) => activity switch { "ACT_OBJ_PLACING" => 7, "ACT_OBJ_IDLE" => 3, _ => -1 },
         })
         {
-            BlueprintWorld = static (_, _) => Floor(0f),
+            BlueprintWorld = (_, _) => (from, to, mins, maxs, others) =>
+                (wall == "there" && others) || (wall == "eyes" && mins.X == -2f && from.Z == 68f)
+                    ? new BlueprintHit(0f)
+                    : Floor(0f)(from, to, mins, maxs, others),
         };
         ClientEntity man = list.Create(Man, animating: true);
-        man.IsPlayer = true;
+        (man.IsPlayer, man.PlayerClass) = (true, 9);
         man.Collision = new SceneCollision(2, 0, 0) { Mins = (-24f, -24f, 0f), Maxs = (24f, 24f, 82f) };
         (man.Origin[0], man.EyeAngles[1]) = (100f, 90f);
         ClientEntity thing = list.Create(Thing, animating: true);
@@ -114,6 +125,15 @@ public sealed class BlueprintConformanceTests
         list.PostDataUpdate(thing, created: true, clock);
         ClientEntityList.NotifyShouldTransmit(man, transmit: true);
         ClientEntityList.NotifyShouldTransmit(thing, transmit: true);
+
+        if (near > 0f)
+        {
+            ClientEntity another = list.Create(Another, animating: true);
+            another.Collision = new SceneCollision(2, 0, 21) { Mins = (-20f, -20f, 0f), Maxs = (20f, 20f, 66f) };
+            another.Building = new ClientBuilding { Sent = new BuildingSent(0, 150, 1, false, false) };
+            (another.Origin[0], another.Origin[1]) = (100f + near, Distance);
+            ClientEntityList.NotifyShouldTransmit(another, transmit: true);
+        }
 
         list.Simulate(clock, 0.01f);
 

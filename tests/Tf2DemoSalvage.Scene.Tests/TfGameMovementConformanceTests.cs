@@ -105,6 +105,26 @@ public sealed class TfGameMovementConformanceTests
     }
 
     /// <remarks>
+    /// "we made a very short move so just collect the contact plane and don't move" (gamemovement.cpp:2635-2648, 2026-12 SDK): 0.04 from the wall he could go
+    /// 0.00875, less than `DIST_EPSILON`. He stays, and the next try is moved off the wall by one; with `sv_wallbug` he goes up to it.
+    /// </remarks>
+    [TestCase(false, 75.96f - 0.03125f - (0.03125f * 0.015f))]
+    [TestCase(true, 75.96875f)]
+    public void ProcessMovement_AHairFromAWall_TakesNoStepTowardIt(bool wallbug, float expected)
+    {
+        PredictedPlayer player = Standing() with
+        {
+            Origin = new Vector3(75.96f, 0f, 500f),
+            Velocity = new Vector3(100f, 0f, 0f),
+            OnGround = false,
+        };
+
+        Run(Wall(), ref player, Command(), wallbug: wallbug);
+
+        player.Origin.X.ShouldBe(expected, 1e-4f);
+    }
+
+    /// <remarks>
     /// "if we landed on a standable surface with a very small horizontal velocity, zero it" (gamemovement.cpp:2738-2751, 2026-12 SDK): under
     /// 1 unit a second, and not with `sv_wallbug`. He falls at 206 units a second from 2.5 up, more than the 2 that count as
     /// standing, so meets the floor at 0.799 of the tick's 3.09 units, and slides on for the rest of it or not.

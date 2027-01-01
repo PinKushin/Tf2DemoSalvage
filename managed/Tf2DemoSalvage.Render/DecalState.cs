@@ -95,8 +95,8 @@ internal static class DecalState
     /// **The reciprocal, as shaderapidx9.dll applies it** (x64 0x180014600, <c>ApplyZBias</c>):
     /// <c>D3DRS_DEPTHBIAS = 1 / m_DepthBias_Decal = -2⁻¹⁸</c> of the depth range, which on this D24
     /// buffer is −64 steps. Reading −262144 as the bias itself made it 1/64 of the range — B70's
-    /// push-through, which the engine never had. <c>DecalModulate</c> requests it; an overlay's
-    /// LightmappedGeneric does not, which is why <see cref="ConstantBias"/> stays zero.
+    /// push-through, which the engine never had. <c>DecalModulate</c> requests it, and any `$decal` material (B1364); an overlay's
+    /// plain LightmappedGeneric does not, which is why <see cref="ConstantBias"/> stays zero.
     /// </remarks>
     internal const int PolyOffsetDepthBias = -64;
 

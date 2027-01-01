@@ -1562,11 +1562,16 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
     private static bool IsMiscSlot(int slot) => slot is ItemSchema.LoadoutSlotMisc or ItemSchema.LoadoutSlotMisc2 or ItemSchema.LoadoutSlotHead;
 
     /// <inheritdoc/>
-    /// <remarks>The StatTrak module is a CMDL of its own, outside the merge list.</remarks>
+    /// <remarks>The StatTrak module and what hangs on the weapon are CMDLs of their own, outside the merge list.</remarks>
     public override void ForgetLevel()
     {
         base.ForgetLevel();
         StatTrackModel.MeshFlex.Release();
+
+        foreach (VguiMdl attached in _attachedModels)
+        {
+            attached.MeshFlex.Release();
+        }
 
         // The root's shared slots are kept per model's flex data: the old level's model, held (review 9 item 4), with the
         // buffers sized for it.
