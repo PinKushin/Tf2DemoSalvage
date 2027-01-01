@@ -156,14 +156,14 @@ public sealed class TfHudPlayerClassConformanceTests
         panel.Think(state);
 
         panel.CarryingWeaponPanel!.Visible.ShouldBeTrue();
-        panel.CarryingWeaponPanel!.DialogVariable("carrying").ShouldBe(carrying);
+        panel.CarryingWeaponPanel.DialogVariable("carrying").ShouldBe(carrying);
         panel.CarryingOwnerLabel!.Text.ShouldBe("Dropped by Bob");
 
         // "Dropped by Bob" is 14 glyphs, 140 wide, against the name's 70 or 30: 140 + 5 × 2.
         panel.CarryingBackground!.Wide.ShouldBe(150);
 
         // The owner label's y 12 and its tall, 12, plus YRES( 2 ), 2 at 480.
-        panel.CarryingBackground!.Tall.ShouldBe(26);
+        panel.CarryingBackground.Tall.ShouldBe(26);
         panel.CarryingLabel!.FgColor.ShouldBe(((byte)201, (byte)188, (byte)162, (byte)255), "no rarity: TanLight (:328)");
     }
 
@@ -203,6 +203,22 @@ public sealed class TfHudPlayerClassConformanceTests
         panel.Think(State(local, curTime: 1f) with { Players = [local, owner], AccountIds = new Dictionary<int, uint> { [1] = 100u, [2] = 200u } });
 
         panel.CarryingWeaponPanel!.DialogVariable("carrying").ShouldBe(string.Empty);
+    }
+
+    /// <summary>A layout without the name's label hides the panel, which its `.res` shows (:318, :371, :388).</summary>
+    [Test]
+    public void Think_HoldingAnotherPlayersWeaponInALayoutWithoutTheNamesLabel_HidesTheCarryingPanel()
+    {
+        (_, TfHudPlayerClass panel, _) = Built(res: Res.Replace("\"CarryingLabel\" {", "\"Renamed\" {", System.StringComparison.Ordinal));
+        panel.CarryingLabel.ShouldBeNull();
+        panel.CarryingWeaponPanel!.Visible = true;
+
+        panel.Think(State(Local(Red, Soldier) with { ActiveWeapon = 30, WeaponItem = 13, WeaponAccountId = 200u }, curTime: 1f) with
+        {
+            AccountIds = new Dictionary<int, uint> { [1] = 100u },
+        });
+
+        panel.CarryingWeaponPanel.Visible.ShouldBeFalse();
     }
 
     [Test]
@@ -334,9 +350,9 @@ public sealed class TfHudPlayerClassConformanceTests
         public int SetBodygroup(string modelPath, int group, int value, int body) => body;
     }
 
-    private static (HudViewport Viewport, TfHudPlayerClass Panel, VguiContext Context) Built(IMdlCache? mdlCache = null)
+    private static (HudViewport Viewport, TfHudPlayerClass Panel, VguiContext Context) Built(IMdlCache? mdlCache = null, string res = Res)
     {
-        VguiContext context = Context();
+        VguiContext context = Context(res);
         HudViewport viewport = new() { Wide = 640, Tall = 480, Context = context };
         // `HudLayout.res` gives `HudPlayerStatus` the whole screen.
         TfHudPlayerStatus status = new(viewport, mdlCache ?? new EntityModelSet()) { Wide = 640, Tall = 480 };
@@ -347,7 +363,7 @@ public sealed class TfHudPlayerClassConformanceTests
         return (viewport, status.PlayerClass, context);
     }
 
-    private static VguiContext Context()
+    private static VguiContext Context(string res)
     {
         KeyValuesTree scheme = KeyValuesTree.Load(
             Encoding.UTF8.GetBytes("""
@@ -363,7 +379,7 @@ public sealed class TfHudPlayerClassConformanceTests
             _ => null);
         VguiScheme colours = VguiScheme.Load(scheme);
         VguiSchemeFonts fonts = VguiSchemeFonts.Load(scheme, new VguiFontManager(new FakeGdi()), _ => null, "english", 480);
-        Dictionary<string, byte[]> files = new() { ["resource/UI/HudPlayerClass.res"] = Encoding.UTF8.GetBytes(Res) };
+        Dictionary<string, byte[]> files = new() { ["resource/UI/HudPlayerClass.res"] = Encoding.UTF8.GetBytes(res) };
         Dictionary<string, string> strings = new()
         {
             ["TF_WhoDropped"] = "Dropped by %s1",

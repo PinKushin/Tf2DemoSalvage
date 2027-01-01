@@ -142,7 +142,7 @@ public sealed class TfHudArenaNotification : VguiEditablePanel, IHudElement, IVg
             return;
         }
 
-        SetDialogVariable("notificationtip", find(notification == NoPlayers ? "TF_Arena_NoPlayers" : "TF_Arena_ProTip") ?? string.Empty);
+        SetDialogVariable("notificationtip", find("TF_Arena_ProTip") ?? string.Empty);
 
         string? token = notification switch
         {
@@ -155,6 +155,12 @@ public sealed class TfHudArenaNotification : VguiEditablePanel, IHudElement, IVg
         if (token is not null)
         {
             label.SetText(find(token) ?? string.Empty, null);
+        }
+
+        // After the text, as there: a variable set builds again what a label's `.res` had as a token.
+        if (notification == NoPlayers)
+        {
+            SetDialogVariable("notificationtip", find("TF_Arena_NoPlayers") ?? string.Empty);
         }
     }
 }

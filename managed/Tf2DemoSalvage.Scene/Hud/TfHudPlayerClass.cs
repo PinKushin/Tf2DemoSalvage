@@ -554,7 +554,7 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
     /// <summary>The carried-weapon panel (:305-389): shown with a weapon someone else owns, sized to its two labels.</summary>
     private void UpdateCarryingWeapon(HudState state, ScenePlayer player, HudViewport? viewport)
     {
-        if (CarryingWeaponPanel is not { } panel || CarryingLabel is not { } label || CarryingOwnerLabel is not { } ownerLabel || CarryingBackground is not { } background)
+        if (CarryingWeaponPanel is not { } panel)
         {
             return;
         }
@@ -566,8 +566,9 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
         {
             uint itemAccount = player.WeaponAccountId ?? 0u;
 
-            // "We're holding a weapon we dont own!"
-            if (state.AccountId(player.EntityIndex) != itemAccount)
+            // "We're holding a weapon we dont own!" Without the name's label TF2 hides the panel (:318, :371); it takes the other two to be there.
+            if (state.AccountId(player.EntityIndex) != itemAccount && CarryingLabel is { } label && CarryingOwnerLabel is { } ownerLabel &&
+                CarryingBackground is { } background)
             {
                 VguiContext? context = viewport?.Context;
                 int? definition = player.WeaponItem;

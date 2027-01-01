@@ -90,7 +90,7 @@ public sealed class VguiTextImage : VguiImage
     /// <param name="localize">The localisation table's lookup, or null.</param>
     /// <param name="clearUnlocalizedSymbol">`bClearUnlocalizedSymbol`: a plain text is then not built again as a dialog variable changes.</param>
     /// <remarks>
-    /// **A plain text leaves the symbol as it was** (TextImage.cpp:100-141, B1385): a label blanked with "" shows its `%variable%` again once that is set.
+    /// **A plain text leaves the symbol as it was** (TextImage.cpp:93-172, B1385): a label blanked with "" shows its `%variable%` again once that is set.
     /// </remarks>
     public void SetText(string? text, Func<string, string?>? localize, bool clearUnlocalizedSymbol = false)
     {

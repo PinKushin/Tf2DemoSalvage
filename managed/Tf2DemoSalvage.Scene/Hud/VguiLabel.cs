@@ -115,10 +115,17 @@ public class VguiLabel : VguiPanel
     {
         if (_textImage.UnlocalizedFormat is { } format)
         {
-            // `Label::SetText( const wchar_t * )`.
-            _textImage.SetConstructedText(VguiLocalize.ConstructString(format, variables));
+            // `Label::SetText( const wchar_t * )` (Label.cpp:318): the same text again changes nothing but the sizes' flags.
+            string text = VguiLocalize.ConstructString(format, variables);
             _autoWideDirty = _autoWideToContents;
             _autoTallDirty = _autoTallToContents;
+
+            if (string.Equals(text, _textImage.Text, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _textImage.SetConstructedText(text);
             InvalidateLayout();
         }
     }
