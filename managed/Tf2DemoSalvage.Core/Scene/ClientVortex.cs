@@ -77,8 +77,7 @@ public sealed class ClientVortex
 
         if (_state != Moved && vortex.Model?.LookupSequence?.Invoke(OpenAnimation) is int sequence and not 0)
         {
-            vortex.Sequence = sequence;
-            vortex.PlaybackRate = 1f;
+            vortex.ResetSequence(sequence);
             vortex.Cycle[0] = 0f;
         }
 

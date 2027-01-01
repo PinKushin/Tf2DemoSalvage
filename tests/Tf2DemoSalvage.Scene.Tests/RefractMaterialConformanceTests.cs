@@ -77,7 +77,7 @@ public sealed class RefractMaterialConformanceTests
     /// <remarks>
     /// **The shader WRITES depth unless told not to or it blends**: <c>EnableDepthWrites( bWriteZ )</c> with <c>bWriteZ = $nowritez == 0</c>
     /// (`refract_dx9_helper.cpp:97`, `:119`), then <c>SetDefaultBlendingShadowState( $normalmap, false )</c> (`:128`), whose blending branches turn it
-    /// off again (`shaderlib.lib`; B1401). `$translucent` alone blends nothing: the normal map is no base texture, and its own alpha decides.
+    /// off again (`shaderlib.lib`; B1402). `$translucent` alone blends nothing: the normal map is no base texture, and its own alpha decides.
     /// </remarks>
     [TestCase("", SpriteDepth.TestAndWrite)]
     [TestCase("\"$translucent\" \"1\"", SpriteDepth.TestAndWrite)]

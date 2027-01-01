@@ -5075,7 +5075,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _particleSprites.SetFog(fog, eye, _world?.LinearLightScale ?? 1f);
 
         // UpdateRefractTexture() once before a renderable that refracts (`viewrender.cpp:4609-4635`): what an effect's haze shows has nothing of
-        // the effect itself (B1401). A list of several copies before each batch of theirs.
+        // the effect itself (B1402). A list of several copies before each batch of theirs.
         ComPtr<ID3D11ShaderResourceView>? copied =
             oneEffect && frame is { } whole && _world is not null && batches.Exists(static one => one.Refract is not null)
                 ? _world.UpdateRefractTexture(_context, whole)

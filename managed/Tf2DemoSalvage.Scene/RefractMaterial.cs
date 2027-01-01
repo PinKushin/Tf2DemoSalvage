@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="VertexColorModulate">The <c>COLORMODULATE</c> combo, <c>$vertexcolormodulate</c>.</param>
 /// <param name="WritesDepth">
 /// <c>bWriteZ</c>, <c>$nowritez</c> is 0, in a material that does not blend: <c>SetDefaultBlendingShadowState( $normalmap, false )</c> comes after it
-/// (`:128`), and its blending branches end in <c>EnableDepthWrites( false )</c> (the SDK's own `shaderlib.lib`, disassembled; B1401).
+/// (`:128`), and its blending branches end in <c>EnableDepthWrites( false )</c> (the SDK's own `shaderlib.lib`, disassembled; B1402).
 /// </param>
 /// <param name="Fogged">
 /// The <c>PIXELFOGTYPE</c> combo is on: <c>GetPixelFogCombo()</c> (`:260`, `:267`) unless <c>$nofog</c>.
@@ -37,7 +37,7 @@ public sealed record RefractMaterial(
     bool WritesDepth,
     bool Fogged = true)
 {
-    /// <summary><c>$ignorez</c>: seen through what is before it, as `effects/conc_warp` is (B1344).</summary>
+    /// <summary><c>$ignorez</c>: seen through what is before it (B1344). `effects/conc_warp` has the line commented out.</summary>
     public bool IgnoresZ { get; init; }
 
     /// <summary>What it draws with: written as <see cref="WritesDepth"/> says, and neither tested nor so written under <c>$ignorez</c>.</summary>
