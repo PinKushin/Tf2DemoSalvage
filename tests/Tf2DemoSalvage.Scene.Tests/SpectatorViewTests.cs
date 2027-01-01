@@ -323,6 +323,21 @@ public sealed class SpectatorViewTests
     public void Fov_WithDemoFovOverride_IsTheOverride() =>
         View(Eyes(7, true, [Zoomed(7)])).Fov(100, CameraMode.FirstPerson, 70f, 0f).World.ShouldBe(70f);
 
+    /// <remarks>Above Valve (D310): the viewer's own default zooms from a player's eyes, and leaves every other camera wide.</remarks>
+    [TestCase(true, CameraMode.FirstPerson, 20f)]
+    [TestCase(true, CameraMode.ThirdPerson, 90f)]
+    [TestCase(true, CameraMode.Free, 90f)]
+    [TestCase(false, CameraMode.FirstPerson, 20f)]
+    [TestCase(false, CameraMode.Free, 90f)]
+    public void Fov_ByTheViewersDefault_ZoomsFromHisEyesAlone(bool pov, CameraMode mode, float expected)
+    {
+        SpectatorView view = View(pov ? Eyes(7, true, [Zoomed(7)]) : Eyes(1, false, [Player(1) with { DefaultFov = 75, Team = 1 }, Zoomed(7)]));
+        view.Spectating = 7;
+        _ = view.Fov(100, CameraMode.FirstPerson, new ViewerSettings().DemoFovOverride, 0f);
+
+        view.Fov(100, mode, new ViewerSettings().DemoFovOverride, 0f).World.ShouldBe(expected);
+    }
+
     [Test]
     public void Fov_OnASourceTvDemoInEye_IsTheTargetsFovAndTheLocalDefault()
     {

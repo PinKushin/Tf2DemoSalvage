@@ -95,6 +95,9 @@ Gamer 2008 tournament demos): TF2 plays it as SourceTV, because the server info 
 the player you watch; a dead recorder has them over his own team. `tf_spec_xray_disable 1` in your config turns them off.
 `replay_rendersetting_renderglow 1` adds TF2's colored outlines, round players, buildings, the payload cart, the flag and weapons the recorder can pick up; it is off by default, as in TF2.
 
+**Field of view.** A demo is watched at 90 degrees, and a Sniper's scope zooms in when you look through his eyes. `demo_fov_override 90` (or any number from 10 to 90) keeps one
+view through the scope too; `demo_fov_override 0` is TF2's default, the recorded player's own.
+
 **Damage numbers and hit sounds.** In a demo a player recorded, the damage they do rises over whom they hit. Your TF2 config decides, as in the game:
 `hud_combattext 0` turns the numbers off, `tf_dingalingaling 0` the sound of each hit and `tf_dingalingaling_lasthit 0` that of each kill; both are on
 unless your config says otherwise, as in TF2 since December 2026, and so are a Medic's automatic callers (`hud_medicautocallers 0`) and the bell of a

@@ -1,6 +1,8 @@
-# Tf2DemoSalvage 0.1.0-beta.79
+# Tf2DemoSalvage 0.1.0-beta.80
 
 ## Changes in 0.1.0-beta.80
+
+- **A Sniper's view zooms in as he scopes (D310),** seen from his eyes. The viewer's own default of 90 degrees held through the scope, as any number in `demo_fov_override` does in TF2; the default now lets the zoom show and is 90 otherwise. Put `demo_fov_override 90` in a config to have it as before, or 0 for TF2's default, the player's own view throughout.
 
 - **Sea foam, surf and waterfalls are as faint as in TF2 (B1356).** On nine of TF2's maps, `zi_atoll`, `koth_krampus` and `cp_cargo` among them, foam painted on the ground was a hard white. Every version had it.
 - **An Engineer's blueprint is where he points it (B1370, B1371),** with the ring that shows how far a sentry will reach. Every version left both out. Compared with TF2 for a sentry.
@@ -1657,7 +1659,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   effects TF2's client makes by itself that are still missing: the bubble over one who waits for a taunt partner, and most of Halloween's (B1310).
 - **The HUD (beta.77), open:**
-  what is still missing: in a player's own recording the list of his weapons as he switches; in a custom HUD the display of the keys held (B901); and, seen in few demos, a Medic's automatic callers, those who wait to be revived and a duel (B1309, B1310, B1338).
+  what is still missing: in a player's own recording the list of his weapons as he switches; in a custom HUD the display of the keys held (B901); and, seen in few demos, those who wait to be revived and a duel (B1309, B1310, B1338).
 - **Effects, hats and corpses (beta.72), open:**
   a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);

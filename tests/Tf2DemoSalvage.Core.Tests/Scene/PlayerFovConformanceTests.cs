@@ -56,6 +56,14 @@ public sealed class PlayerFovConformanceTests
     public void Get_TheLocalPlayerPastTheZoomTime_IsTheZoom() =>
         PlayerFov.Get(Sniper(), Nobody, isLocal: true, 0f, curTime: 12.7f).ShouldBe(20f);
 
+    /// <remarks>Above Valve (D310): 90 until he scopes, his zoom then, and the way in from 90, which is where he was shown, not from his own 75.</remarks>
+    [TestCase(0, 75, 13f, 90f)]
+    [TestCase(20, 75, 13f, 20f)]
+    [TestCase(20, 75, 12.55f, 55f)]
+    [TestCase(20, 50, 12.55f, 35f)]
+    public void Get_WideUnlessZoomed_Is90OrTheZoom(int fov, int start, float curTime, float expected) =>
+        PlayerFov.Get(Sniper() with { Fov = fov, FovStart = start }, Nobody, isLocal: true, PlayerFov.WideUnlessZoomed, curTime).ShouldBe(expected, 0.01f);
+
     [Test]
     public void Get_AnotherPlayerMidZoom_DoesNotLerp() =>
         PlayerFov.Get(Sniper(), Nobody, isLocal: false, 0f, curTime: 12.55f).ShouldBe(20f);
