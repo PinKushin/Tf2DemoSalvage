@@ -11,8 +11,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// Hidden by `HIDEHUD_MISCSTATUS` (:98). `ApplySchemeSettings` loads `resource/UI/HudMedicCharge.res` (:119). `OnTick`
 /// (:175) reads the medigun — the active weapon, or the one owned while the bonesaw or an ÜberCharge syringe gun is out —
 /// and sets the bar, or for `MEDIGUN_RESIST` the `weapon_medigun_resist_num_chunks` chunks; `HudMedicCharged` runs at a
-/// full charge and `HudMedicChargedStop` once it is spent. **Not drawn:** the Vaccinator's `ResistIcon` image, whose resist
-/// is read but whose icon path is left for when a Vaccinator demo is on hand.
+/// full charge and `HudMedicChargedStop` once it is spent. The Vaccinator in hand has the sign of its resist at the corner, hidden otherwise (B1391).
 /// </remarks>
 public sealed class TfHudMedicChargeMeter : VguiEditablePanel, IHudElement
 {
@@ -23,6 +22,13 @@ public sealed class TfHudMedicChargeMeter : VguiEditablePanel, IHudElement
     // `weapon_medigun_resist_num_chunks` (tf_weapon_medigun.cpp), FCVAR_CHEAT, default 4.
     private const int ResistChunks = 4;
 
+    /// <summary>`g_ResistIcons` (:71-76) by `medigun_resist_types_t`. A BLU Medic's is the one it calls red, whose file is the blue one, and so either has his own.</summary>
+    private static readonly string[] ResistIcons = ["bullet", "explosion", "fire"];
+
+    /// <summary>`MEDIGUN_CHARGE_BULLET_RESIST` (tf_shareddefs.h:593).</summary>
+    private const int ChargeBulletResist = 3;
+
+    private readonly TfImagePanel _resistPanel;
     private readonly VguiContinuousProgressBar _chargeMeter;
     private readonly List<VguiContinuousProgressBar> _chargeMeters = [];
     private VguiLabel? _uberchargeLabel;
@@ -37,6 +43,7 @@ public sealed class TfHudMedicChargeMeter : VguiEditablePanel, IHudElement
         : base(viewport, "HudMedicCharge")
     {
         _chargeMeter = new VguiContinuousProgressBar(this, "ChargeMeter");
+        _resistPanel = new TfImagePanel(this, "ResistIcon") { Visible = false };
 
         for (int chunk = 0; chunk < ResistChunks; chunk++)
         {
@@ -85,6 +92,9 @@ public sealed class TfHudMedicChargeMeter : VguiEditablePanel, IHudElement
             chunk.Visible = false;
         }
 
+        // Its `.res` has it visible, above the panel.
+        _resistPanel.Visible = false;
+
         if (HudViewport.Of(this) is { } viewport)
         {
             UpdateKnownChargeType(viewport.State, viewport, force: true);
@@ -117,6 +127,20 @@ public sealed class TfHudMedicChargeMeter : VguiEditablePanel, IHudElement
         if (weapon is not { ClassName: Medigun } medigun)
         {
             return;
+        }
+
+        // :203-224, "only do so if the medigun is actually the gun that's equipped".
+        _resistPanel.Visible = MedigunType(player, medigun, viewport) == MedigunResist && player.ActiveWeaponItem() == medigun;
+
+        if (_resistPanel.Visible)
+        {
+            // `GetResistType` of `GetChargeType` (tf_weapon_medigun.cpp:818-834, :906-915).
+            int type = AttributeHooks.RoundFloatToInt(viewport.WeaponAttribute?.Invoke(player, medigun, "set_charge_type", 0f) ?? 0f) + medigun.ChargeResistType;
+            int resist = Math.Clamp((type - ChargeBulletResist) % ResistIcons.Length, 0, ResistIcons.Length - 1);
+
+            _resistPanel.MoveToFront();
+            (_resistPanel.X, _resistPanel.Y) = (0, 0);
+            _resistPanel.SetImage($"../HUD/defense_buff_{ResistIcons[resist]}_{(player.Team == SceneTeams.Blu ? "blue" : "red")}");
         }
 
         float charge = medigun.ChargeLevel;

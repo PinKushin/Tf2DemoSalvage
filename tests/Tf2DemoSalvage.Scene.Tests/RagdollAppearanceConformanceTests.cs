@@ -91,6 +91,19 @@ public sealed class RagdollAppearanceConformanceTests
     }
 
     /// <remarks>
+    /// **The class he is, not the one he died as** (`c_tf_player.cpp:688-699`, B1392): a corpse on the ground as a demo begins, its player back as
+    /// a Scout. Drawn as his disguise, or not found, it is `m_iClass`.
+    /// </remarks>
+    [TestCase(1, false, "models/player/scout.mdl")]
+    [TestCase(1, true, "models/player/medic.mdl")]
+    [TestCase(null, false, "models/player/medic.mdl")]
+    public void Model_ForAPlayerOfAnotherClassByNow_IsTheOneHeIs(int? owners, bool disguised, string expected) =>
+        RagdollAppearance.Of(
+                Corpse(playerClass: 5, team: SceneTeams.Red) with { OwnersClass = owners, DrawnAsDisguise = disguised },
+                static number => number == 1 ? "models/player/scout.mdl" : "models/player/medic.mdl")
+            .Model.ShouldBe(expected);
+
+    /// <remarks>
     /// **A robot drawn as his disguise falls as his class's model** (`!pPlayer->ShouldDrawSpyAsDisguised()`,
     /// `c_tf_player.cpp:688-699`), though he carries the custom model. And with no install there is no class model, so
     /// nothing is drawn, custom model or not: the class table's answer gates both, as it does a living player's.

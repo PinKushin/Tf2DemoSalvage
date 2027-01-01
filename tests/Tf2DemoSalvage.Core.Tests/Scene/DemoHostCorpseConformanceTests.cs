@@ -85,6 +85,7 @@ public sealed class DemoHostCorpseConformanceTests
         // Its gear's flags are 0 with no install.
         (actual.FirstTick, actual.PlayerIndex, actual.LastTick, actual.GearVision, actual.BuiltTick)
             .ShouldBe((100, 2, CorpseFeed.Open, (0, 0), 100));
+        actual.OwnersClass.ShouldBe(playerClass, "the player's, not the corpse's own");
         actual.Yaw.ShouldBe(90f, 0.05f, "his yaw, as the wire quantised it");
         $"{actual.CustomModel}|{actual.DrawnAsDisguise}|{actual.GibDisguiseClass}|{actual.GibGhost}|{actual.GibDispenser}".ShouldBe(controls);
     }
