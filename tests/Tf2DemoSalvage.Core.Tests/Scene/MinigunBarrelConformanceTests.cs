@@ -124,20 +124,22 @@ public sealed class MinigunBarrelConformanceTests
 
         /// <param name="which">The event.</param>
         /// <param name="asSent">As today's server sends it: the player by his handle, and no field that is zero.</param>
-        public void Fire(PlayerAnimEvent which, bool asSent = false) => List.PlayerAnimEvent(
-            new DecodedTempEntity(1, 0f, asSent
-                ? [
-                    Property(0, "DT_TEPlayerAnimEvent", PlayerGestureFeed.PlayerHandleProperty, Player | (5 << 11)),
-                    .. which == 0 ? [] : new[] { Property(1, "DT_TEPlayerAnimEvent", PlayerGestureFeed.EventProperty, (int)which) },
-                ]
+        public void Fire(PlayerAnimEvent which, bool asSent = false)
+        {
+            List<DecodedProperty> said = asSent
+                ? [Property(0, "DT_TEPlayerAnimEvent", PlayerGestureFeed.PlayerHandleProperty, Player | (5 << 11))]
                 : [
                     Property(0, "DT_TEPlayerAnimEvent", PlayerGestureFeed.PlayerIndexProperty, Player),
-                    Property(1, "DT_TEPlayerAnimEvent", PlayerGestureFeed.EventProperty, (int)which),
                     Property(2, "DT_TEPlayerAnimEvent", PlayerGestureFeed.DataProperty, 0),
-                ]),
-            Table,
-            curTime: 1f,
-            alwaysLoser: false);
+                ];
+
+            if (!asSent || which != 0)
+            {
+                said.Insert(1, Property(1, "DT_TEPlayerAnimEvent", PlayerGestureFeed.EventProperty, (int)which));
+            }
+
+            List.PlayerAnimEvent(new DecodedTempEntity(1, 0f, said), Table, curTime: 1f, alwaysLoser: false);
+        }
     }
 
     /// <summary>

@@ -382,6 +382,28 @@ public sealed class MovementWorldConformanceTests
         trace(at with { Z = 200f }, at with { Z = 20f }, -half, half, false).Fraction.ShouldBe(1f);
     }
 
+    /// <summary>A brush is ground for a blueprint and keeps it from fitting: the ramp of <see cref="GroundUnder_ARampBelowAKart_IsItsNormalWithin64"/>, 4.6 over the origin.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void UnderBlueprint_ABrush_StopsEitherTrace(bool others)
+    {
+        MapLevel level = RotatedBrushTraceConformanceTests.Level() with
+        {
+            BrushModels = [new BspModel(default, default, default, 0, 0, 0), new BspModel(default, default, default, 1, 0, 0)],
+        };
+        ClientEntityList list = new(_ => false);
+        ClientEntity ramp = list.Create(50);
+        (ramp.ClassName, ramp.ModelPath, ramp.Collision, ramp.Angles[0]) = ("CBaseDoor", "*1", Bsp(), -60f);
+        ClientEntity builder = list.Create(1);
+        (builder.IsPlayer, builder.Team, builder.Origin[0]) = (true, 2, 900f);
+        (ramp.IsDormant, builder.IsDormant) = (false, false);
+
+        BlueprintHit met = MovementWorld.UnderBlueprint(list, level, builder)(new Vector3(0f, 0f, 40f), new Vector3(0f, 0f, -24f), Vector3.Zero, Vector3.Zero, others);
+
+        met.NormalZ.ShouldBe(0.866f, 0.001f);
+        (40f - (64f * met.Fraction)).ShouldBe(4.62f, 0.1f);
+    }
+
     private static SceneCollision Bsp() => new(SolidType: 1, SolidFlags: 0, CollisionGroup: 0);
 }
 

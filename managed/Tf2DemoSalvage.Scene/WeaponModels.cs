@@ -644,18 +644,17 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     {
         ArgumentNullException.ThrowIfNull(prop);
 
-        bool dropped = prop.ClassName == "CTFDroppedWeapon";
+        if (prop.ClassName == "CTFDroppedWeapon")
+        {
+            return prop.Econ is { HasValidItemId: true }
+                ? AttachmentsFor(prop.ItemDefinitionIndex, prop.ItemTeam, IsFestivized(prop), AttachedModel.WorldModel)
+                : [];
+        }
 
-        return dropped && prop.Econ is not { HasValidItemId: true }
-            ? []
-            : AttachmentsFor(
-                prop.ItemDefinitionIndex,
-                dropped ? prop.ItemTeam : team,
-                IsFestivized(prop),
-
-                // `kAttachedModelDisplayFlag_ViewModel` (`tf_viewmodel.cpp:304`) or `WorldModel` (B252).
-                prop.FirstPerson ? AttachedModel.ViewModel : AttachedModel.WorldModel,
-                prop.FirstPerson || dropped ? null : seen);
+        // `kAttachedModelDisplayFlag_ViewModel` (`tf_viewmodel.cpp:304`) or `WorldModel` (B252).
+        return prop.FirstPerson
+            ? AttachmentsFor(prop.ItemDefinitionIndex, team, IsFestivized(prop), AttachedModel.ViewModel)
+            : AttachmentsFor(prop.ItemDefinitionIndex, team, IsFestivized(prop), AttachedModel.WorldModel, seen);
     }
 
     /// <summary>The extra models an item hangs on itself, for the team holding it.</summary>

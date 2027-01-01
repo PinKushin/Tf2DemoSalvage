@@ -107,7 +107,7 @@ public sealed class BlueprintConformanceTests
         })
         {
             BlueprintWorld = (_, _) => (from, to, mins, maxs, others) =>
-                (wall == "there" && others) || (wall == "eyes" && mins.X == -2f && from.Z == 68f)
+                (wall == "there" && others) || (wall == "eyes" && mins == new Vector3(-2f) && from.Z is > 67.9f and < 68.1f)
                     ? new BlueprintHit(0f)
                     : Floor(0f)(from, to, mins, maxs, others),
         };

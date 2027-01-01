@@ -48620,6 +48620,16 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1379 — small parts of a gesture, a dropped weapon and a blueprint that are not built (2026-12-31) — OPEN, low, gated parts merge (D278)
+
+*Read* by the review of B1370 to B1378; none has been seen missing:
+
+- a gesture's own rate, the player's `mult_gesture_time` (tf_playeranimstate.cpp:1414-1422): 1 here;
+- what an attack's event sends the weapon besides the minigun's, `ACT_VM_PRIMARYATTACK` of a zoomed rifle and `ACT_VM_SECONDARYATTACK` (tf_playeranimstate.cpp:1026, :1067, :1250-1258);
+- an event for a player who has left, by his handle's serial, which ours plays on who has his slot (c_tf_player.cpp:461-464);
+- a dropped weapon's unusual or quality effect (tf_dropped_weapon.cpp:254, :332-399), its StatTrak module (:155-205), and `drain_effect` with `Medigun.DrainCharge` of a dropped medigun (:264-272);
+- a blueprint may stand where any other solid thing is, a map's `prop_dynamic` or the tank, and not where a passable door is; and a crouched player other than the recorder stops it at his standing height.
+
 ## B1378 — a reload's body is played at one speed whatever the weapon (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 
 *Read*: after it starts a reload's gesture, its start, loop and end, `CMultiPlayerAnimState::DoAnimationEvent` sets the layer's rate to one over the weapon's `mult_reload_time`, `mult_reload_time_hidden` and `fast_reload`, between -4 and 12 (multiplayer_animstate.cpp:174-289). Ours left it 1, which B1377 would have shown on every weapon that reloads faster or slower than its stock one. **Fixed**: `ClientEntityList.ReloadRate`. Test: `PlayerAnimEvent_AReload_IsAsFastAsItsWeapon`. Not compared.
@@ -48639,7 +48649,7 @@ does not carry.
 
 ## B1375 — a dropped weapon made by a server's script has its festive lights (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 
-*Seen* beside TF2's film of `b1372yer.dem` (bots with rocket launchers a script made and festivized): the launcher falling from who is killed has lights in ours and none in TF2. *Read*: `CTFDroppedWeapon::OnDataChanged` hangs nothing on an item without an id (tf_dropped_weapon.cpp:153-256), and a script's has none. **Fixed** in `WeaponModels.AttachmentsOf`, which also takes the team from the item and no vision filter, as there. *Not built*: a dropped strange weapon's StatTrak module (:155-205). Test: `AttachmentsOf_ADroppedWeapon_AreThoseOfAnItemWithAnId`.
+*Seen* beside TF2's film of `b1372yer.dem` (bots with rocket launchers a script made and festivized): the launcher falling from who is killed has lights in ours and none in TF2. *Read*: `CTFDroppedWeapon::OnDataChanged` hangs nothing on an item without an id (tf_dropped_weapon.cpp:153-256), and a script's has none. **Fixed** in `WeaponModels.AttachmentsOf`, which also takes the team from the item and no vision filter, as there. What else one has by its id is B1379. Test: `AttachmentsOf_ADroppedWeapon_AreThoseOfAnItemWithAnId`.
 
 ## B1374 — "CRITICAL HIT!!!" is not shown over who a critical hit killed (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 
@@ -48661,7 +48671,7 @@ does not carry.
 
 *Done*: both hit sounds and the medic's target marker on by default (`help` in the game says 1 for each); a player's own color codes taken out of the chat; `d_trainsawlaser`; the Soldier throws a Demoman's head; the lollichop is the Pyro's c_ axe without Pyroland, and both Pyroland weapons' lights are translated; in the HUD's class figure a festive weapon's lights hang on the weapon, a style's forced bodygroups, a Demoman's Half-Zatoichi held as a sword, unusual effects on a PDA; only the unusual effect of a hat follows its head origin, and a style can be without its coin.
 
-*Done after those*: festive attachments in the world through the vision filter (econ_entity.cpp:1119-1123), a cloaked corpse's shadow and cosmetics (c_tf_player.cpp:1371, :1736-1743, :10253-10258; tf_viewmodel.cpp:566-587), the bell of a fully charged sniper rifle, on by default (tf_weapon_sniperrifle.cpp:388, :1933), the item charge meters by item class (tf_hud_itemeffectmeter.cpp:126-183, :1643-1725), and the Medic's automatic callers, on by default (tf_weapon_medigun.cpp:2264, :2487-2563): the sign, the mark and the sound, compared with TF2 on `b1372medic.dem`, alike.
+*Done after those*: festive attachments in the world through the vision filter (econ_entity.cpp:1119-1123), a cloaked corpse's shadow and cosmetics (c_tf_player.cpp:1371, :1736-1743, :10253-10258; tf_viewmodel.cpp:566-587), the bell of a fully charged sniper rifle, on by default (tf_weapon_sniperrifle.cpp:388, :1933; in both films of `b1372zoom.dem` at 9.8 s and 26.3 s), the item charge meters by item class (tf_hud_itemeffectmeter.cpp:126-183, :1643-1725), and the Medic's automatic callers, on by default (tf_weapon_medigun.cpp:2264, :2487-2563): the sign, the mark and the sound, compared with TF2 on `b1372medic.dem`, alike.
 
 *And then*: a disguise weapon's model is for the disguise's class and team (tf_weaponbase.cpp:697-702); a Spy dressed as a Demoman holds the Half-Zatoichi as one (tf_weapon_sword.cpp:577-584); a jiggle bone's base stands still to the boing under a hundredth of a unit a frame (jigglebones.cpp:591-601); and the recorder's own movement slides along walls the new way unless the server set `sv_wallbug` (gamemovement.cpp:2559-2860, :3191-3262). No demo says which way its server moved players. TF2 predicts an older demo with today's movement, so this does too; the two are `DIST_EPSILON`s apart, which the smoothing of a prediction's error takes up.
 
@@ -48675,7 +48685,7 @@ does not carry.
 
 ## B1370 — an Engineer's blueprint is not drawn where he points it (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 
-*Seen* on the same film: the white sentry stands before him in TF2 and is missing or elsewhere here. *Read*: the demo sends it at (0, 0, 0), and the client places it itself each frame, `C_BaseObject::Simulate` (c_baseobject.cpp:390-432) by `CalculatePlacementPos` (baseobject_shared.cpp:509-638), with `ACT_OBJ_PLACING` or `ACT_OBJ_IDLE` by whether it may stand there, and keeps no interpolation history of it. Ours had none of this, and drew it at the world's middle. **Fixed**: `Blueprint` and `ClientBuilding.Simulate`, over the world the recorder's own movement is traced in. *Looked at* beside TF2's film: the same place, the ring with it. Every living player stops it from standing where he is, and no player or building is ground for it (found in review: at first no player did, and a building was). *Not the same yet*: in its first frames TF2's is a whiter, fuller sentry. *Not seen*: a dispenser, a teleporter, a turned one, one that may not stand there. Tests: `BlueprintConformanceTests`.
+*Seen* on the same film: the white sentry stands before him in TF2 and is missing or elsewhere here. *Read*: the demo sends it at (0, 0, 0), and the client places it itself each frame, `C_BaseObject::Simulate` (c_baseobject.cpp:390-432) by `CalculatePlacementPos` (baseobject_shared.cpp:509-638), with `ACT_OBJ_PLACING` or `ACT_OBJ_IDLE` by whether it may stand there, and keeps no interpolation history of it. Ours had none of this, and drew it at the world's middle. **Fixed**: `Blueprint` and `ClientBuilding.Simulate`, over the world the recorder's own movement is traced in. *Looked at* beside TF2's film: the same place, the ring with it. Every living player stops it from standing where he is, and no player or building is ground for it (found in review: at first no player did, and a building was); what else should stop it is B1379. *Not the same yet*: in its first frames TF2's is a whiter, fuller sentry. *Not seen*: a dispenser, a teleporter, a turned one, one that may not stand there. Tests: `BlueprintConformanceTests`.
 
 ## B1369 — time added to the clock is not shown at the clock (2026-12-31) — NOT A FAULT
 

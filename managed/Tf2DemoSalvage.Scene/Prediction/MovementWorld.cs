@@ -183,9 +183,13 @@ public sealed class MovementWorld
         MovementWorld all = new(level, world._brushes, world._roundState, solid);
 
         return (from, to, mins, maxs, others) =>
-            (others ? all.Trace(from, to, mins, maxs, BspLeafTree.MaskSolid) : brushes.Trace(from, to, mins, maxs, BrushOnly)) is { } met
+        {
+            BspTrace? trace = others ? all.Trace(from, to, mins, maxs, BspLeafTree.MaskSolid) : brushes.Trace(from, to, mins, maxs, BrushOnly);
+
+            return trace is { } met
                 ? new BlueprintHit(met.Fraction, met.StartSolid, met.Normal.Z, IsTrain(host, met.BrushEntity))
                 : new BlueprintHit(1f);
+        };
     }
 
     /// <summary>`MASK_PLAYERSOLID_BRUSHONLY` (`bspflags.h:134`): `MASK_SOLID` as the tree has it, and player clip.</summary>
