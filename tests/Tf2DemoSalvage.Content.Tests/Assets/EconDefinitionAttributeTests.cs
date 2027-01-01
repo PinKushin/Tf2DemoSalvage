@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Content.Tests.Assets;
 ///
 /// **The value string's meaning depends on its block** (B1388). The union holds 32 raw bits. In `static_attrs` an attribute that
 /// is <c>stored_as_integer</c> has its <c>"64"</c> as the integer itself (econ_item_schema.cpp:3337, :2000); in `attributes`
-/// every one is `atof` (:3437, :1990). Reading one as the other gives a denormal or a number in the billions, which is why
+/// every one is `atof` (:3434, :1990). Reading one as the other gives a denormal or a number in the billions, which is why
 /// <see cref="EconAttributeValue"/> stores bits.
 /// </remarks>
 public sealed class EconDefinitionAttributeTests

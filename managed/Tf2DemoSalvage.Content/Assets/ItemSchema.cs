@@ -2574,7 +2574,7 @@ public sealed class ItemSchema
     ///
     /// **The value string's reading depends on the block it is in** (B1388). The union holds 32 raw bits. In `static_attrs` an
     /// attribute that is <c>stored_as_integer</c> has its <c>"64"</c> as the integer itself (econ_item_schema.cpp:3337, :2000);
-    /// in `attributes` every one is `atof`, whatever it is stored as (:3437, :1990).
+    /// in `attributes` every one is `atof`, whatever it is stored as (:3434, :1990).
     ///
     /// **Built once per definition and kept, as the engine keeps it.** `CEconItemDefinition::BInitFromKV` fills
     /// `m_vecStaticAttributes` at schema init (econ_item_schema.cpp:3330-3359) and `IterateAttributes` only walks it
