@@ -91,9 +91,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="tick">The client tick it fires on, which keys a gesture's variant roll (D233).</param>
     internal void PlayerAnimEvent(DecodedTempEntity effect, EntityStateTable table, float curTime, bool alwaysLoser, long tick = 0)
     {
-        (int? player, int? anEvent, int data) = PlayerGestureFeed.Fields(effect);
-        if (player is not { } index || Get(index) is not { IsPlayer: true, IsDormant: false } target ||
-            anEvent is not { } which || which is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
+        (int index, int which, int data) = PlayerGestureFeed.Fields(effect);
+        if (Get(index) is not { IsPlayer: true, IsDormant: false } target ||
+            which is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
         {
             return;
         }

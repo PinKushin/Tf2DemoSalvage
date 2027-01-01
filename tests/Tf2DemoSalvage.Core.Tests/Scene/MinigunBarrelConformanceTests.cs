@@ -120,15 +120,40 @@ public sealed class MinigunBarrelConformanceTests
                 Property(2, "DT_WeaponMinigun", "m_iWeaponState", state), Property(3, "DT_TFWeaponBase", "m_bResetParity", resetParity),
             ]));
 
-        public void Fire(PlayerAnimEvent which) => List.PlayerAnimEvent(
-            new DecodedTempEntity(1, 0f, [
-                Property(0, "DT_TEPlayerAnimEvent", PlayerGestureFeed.PlayerIndexProperty, Player),
-                Property(1, "DT_TEPlayerAnimEvent", PlayerGestureFeed.EventProperty, (int)which),
-                Property(2, "DT_TEPlayerAnimEvent", PlayerGestureFeed.DataProperty, 0),
-            ]),
+        /// <param name="which">The event.</param>
+        /// <param name="asSent">As today's server sends it: the player by his handle, and no field that is zero.</param>
+        public void Fire(PlayerAnimEvent which, bool asSent = false) => List.PlayerAnimEvent(
+            new DecodedTempEntity(1, 0f, asSent
+                ? [
+                    Property(0, "DT_TEPlayerAnimEvent", PlayerGestureFeed.PlayerHandleProperty, Player | (5 << 11)),
+                    .. which == 0 ? [] : new[] { Property(1, "DT_TEPlayerAnimEvent", PlayerGestureFeed.EventProperty, (int)which) },
+                ]
+                : [
+                    Property(0, "DT_TEPlayerAnimEvent", PlayerGestureFeed.PlayerIndexProperty, Player),
+                    Property(1, "DT_TEPlayerAnimEvent", PlayerGestureFeed.EventProperty, (int)which),
+                    Property(2, "DT_TEPlayerAnimEvent", PlayerGestureFeed.DataProperty, 0),
+                ]),
             Table,
             curTime: 1f,
             alwaysLoser: false);
+    }
+
+    /// <summary>
+    /// A temp entity is sent against zero, so a shot, event 0, comes with its player alone, and today's server names him by handle (`tf_player.cpp:341`):
+    /// what he holds and whether he ducks is read either way (B1377).
+    /// </summary>
+    [TestCase(PlayerAnimEvent.AttackPrimary, 0, 20f)]
+    [TestCase(PlayerAnimEvent.AttackPre, 0, 20f)]
+    [TestCase(PlayerAnimEvent.AttackPre, PlayerActivityState.Ducking, 7f)]
+    [TestCase(PlayerAnimEvent.AttackPost, 0, 0f)]
+    public void PlayerAnimEvent_AsTodaysServerSendsIt_ReachesWhatHeHolds(PlayerAnimEvent which, int flags, float target)
+    {
+        Held held = new(flags: flags);
+        held.Gun.Barrel = new BarrelSpin(7f, 0f, 0f);
+
+        held.Fire(which, asSent: true);
+
+        held.Gun.Barrel.Target.ShouldBe(target);
     }
 
     /// <summary>

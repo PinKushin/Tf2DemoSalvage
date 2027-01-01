@@ -48620,6 +48620,19 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1378 — a reload's body is played at one speed whatever the weapon (2026-12-31) — OPEN, gated parts merge (D278)
+
+*Read*: after it starts a reload's gesture, its start, loop and end, `CMultiPlayerAnimState::DoAnimationEvent` sets the layer's rate to one over the weapon's `mult_reload_time`, `mult_reload_time_hidden` and `fast_reload`, between -4 and 12 (multiplayer_animstate.cpp:174-289). Ours leaves it 1, as `PlayerAnimState.DoAnimationEvent` says. It shows since B1377 on weapons that reload faster or slower than their stock one, in others' hands.
+
+## B1377 — most shots and, in recent demos, every reload of another player move no one's body (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* beside TF2's film of `b1372yer.dem`: a Medic with a rocket launcher lifts it to load between shots, and ours stood still. Two faults in the read of `CTEPlayerAnimEvent`, in every version:
+
+- **A field that is not sent is 0**, for a temp entity is written against zero, and the shot is event 0 (`PLAYERANIMEVENT_ATTACK_PRIMARY`). `PlayerGestureFeed.Fields` called that "no event" and the shot was dropped, but where the same packet held another event before it. Of the events of `tf2-2026-pub-pov-clean.dem`, 20,415, a number is said in 4,410; of `tf2-2012-build4833-pov-cp_badlands.dem`'s 7,133, in 4,772; of `b903_pov.dem`'s 4,940 (2017), in 3,729.
+- **A recent demo names the player by handle**, `m_hPlayer`, and `ClientReads.PostureOf` knew `m_iPlayerIndex` alone. So what he held was unknown there, his activity was not made his weapon's, and his model has none of the plain name: no reload, no aim, no swing. `z1800.dem`, by which this was built (B282), has the index.
+
+**Fixed**: `Fields` starts from zero, and is the one reader of the player. *Looked at* beside TF2's film, alike. The eight other readers of temp entities start from zero already (looked at each). Test: `PlayerAnimEvent_AsTodaysServerSendsIt_ReachesWhatHeHolds`. **Why no test found it**: each one sent its zeros, which no server does.
+
 ## B1376 — an animated texture stands still wherever it is drawn small (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 
 *Seen* beside TF2's film of `b1372bell.dem` (`cp_granary`, a RED Sniper with a festivized rifle, made for B1372): each second the bulbs change which are lit, and in ours some faces of a bulb kept the first picture. **The small mips of every frame were frame zero's**: a VTF's mip holds all frames before the next mip begins, and the walk past the smaller mips (`VtfTexture.DecodeCore`) left the frame out of their place, with a comment that said only frame zero is read. That was so when it was written (`16e0f7c38`, 2026-08-23), and not since B338. So whatever is animated, water's ripples, fire over who burns, conveyor lights, moved near by and stood still far off or at a slant. Test: `Levels_OfOneFrameOfThree_AreAllItsOwn`, red for frames 1 and 2 without it. **Why no picture test found it**: a still frame of fire or water is as plausible as another.

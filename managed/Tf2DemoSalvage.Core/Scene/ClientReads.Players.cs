@@ -610,24 +610,8 @@ internal static partial class ClientReads
     /// team and stun. The rule is <see cref="LoserState.IsLoser"/>, which the HUD asks too.
     /// </remarks>
     internal static GestureContext PostureOf(
-        DecodedTempEntity effect, EntityStateTable entities, bool alwaysLoser, IClassAnimationScripts? classes)
-    {
-        int player = 0;
-
-        foreach (DecodedProperty property in effect.State)
-        {
-            if (string.Equals(
-                property.Definition.Property.Name,
-                PlayerGestureFeed.PlayerIndexProperty,
-                StringComparison.Ordinal))
-            {
-                player = (int)property.Value.AsInt;
-                break;
-            }
-        }
-
-        return ContextOf(player, entities, alwaysLoser, classes);
-    }
+        DecodedTempEntity effect, EntityStateTable entities, bool alwaysLoser, IClassAnimationScripts? classes) =>
+        ContextOf(PlayerGestureFeed.Fields(effect).Player, entities, alwaysLoser, classes);
 
     /// <summary><see cref="PostureOf"/> for a player by entity index.</summary>
     /// <param name="player">The player's entity index.</param>
