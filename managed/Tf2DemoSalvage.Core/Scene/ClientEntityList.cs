@@ -774,6 +774,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Boss?.DataChanged(this, entity, created);
             entity.Vortex?.DataChanged(this, entity);
             entity.Duck?.DataChanged(this, entity, created);
+            entity.Gift?.DataChanged(this, created);
             entity.Soul?.DataChanged(this, entity, created, curtime);
             entity.Robot?.DataChanged(this, entity);
             entity.Dropped?.DataChanged(this, entity);

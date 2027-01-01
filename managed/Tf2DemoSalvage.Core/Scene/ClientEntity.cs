@@ -1434,6 +1434,9 @@ public sealed class ClientEntity
     /// <summary>A duck that fell from someone; null for anything else (B1400).</summary>
     public ClientDuck? Duck { get; internal set; }
 
+    /// <summary>A Halloween gift; null for anything else (B1400).</summary>
+    public ClientGift? Gift { get; internal set; }
+
     /// <summary>A Halloween soul on its way; null for anything else (B1395).</summary>
     public ClientSoul? Soul { get; internal set; }
 

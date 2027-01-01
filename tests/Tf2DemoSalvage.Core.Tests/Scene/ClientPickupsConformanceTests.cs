@@ -45,6 +45,26 @@ public sealed class ClientPickupsConformanceTests
         gift.HasRenderHandle.ShouldBe(drawn);
     }
 
+    /// <summary>The local player hears a gift become his and go, in any packet but its first; another's he does not.</summary>
+    [TestCase(Me, new[] { "sf15.Merasmus.Gargoyle.Spawn", "sf15.Merasmus.Gargoyle.Gone" })]
+    [TestCase(Other, new string[0])]
+    public void DataChanged_AGiftComesAndGoes_SoundsToWhomItIsFor(int target, string[] sounds)
+    {
+        ClientEntityList list = Sent("CHalloweenGiftPickup", out ClientEntity gift, ("DT_CHalloweenGiftPickup", "m_hTargetPlayer", target | (Serial << 11)));
+        ClientEntity me = list.Create(Me);
+        me.IsPlayer = true;
+        gift.Gift!.DataChanged(list, created: true);
+        list.OwnSounds.ShouldBeEmpty("the first packet says nothing");
+
+        gift.Gift.DataChanged(list, created: false);
+        gift.Gift.DataChanged(list, created: false);
+        gift.Gift.Receive(new EntityState(Pickup, 9, Serial, "CHalloweenGiftPickup"));
+        gift.Gift.DataChanged(list, created: false);
+
+        list.OwnSounds.Select(static heard => heard.Script).ShouldBe(sounds);
+        list.OwnSounds.ShouldAllBe(static heard => heard.Weapon == Me);
+    }
+
     private static ClientEntityList Sent(string className, out ClientEntity entity, params (string Table, string Name, int Value)[] fields)
     {
         const int Model = 9;

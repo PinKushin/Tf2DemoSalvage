@@ -1400,7 +1400,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _context.RSSetViewports(1, in near);
 
         // `DrawViewModels` comes after `DisableFog()` (`viewrender.cpp:2132`, `:2160`; B1109).
-        DrawParticleBatches(_mainPlaced.ViewModel, camera, new WaterFrameTarget(_backBufferView, _depthView, _width, _height), (null, default));
+        // All of them under one copy of the frame: `DrawViewModels` takes it before the first (`viewrender.cpp:1000-1016`, `:1144-1146`).
+        DrawParticleBatches(
+            _mainPlaced.ViewModel, camera, new WaterFrameTarget(_backBufferView, _depthView, _width, _height), (null, default), oneEffect: true);
 
         Viewport whole = PixelCentre.Scene(0f, 0f, _width, _height);
 
@@ -5055,7 +5057,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// The fog and eye the batches are drawn under, where the view is not the main one — the sky's, a monitor's,
     /// whose <c>DrawOneMonitor</c> sets the camera's own fog and origin (`viewrender.cpp:3185-3214`); null for the main view's.
     /// </param>
-    /// <param name="oneEffect">Whether the batches are one effect's, which copies the frame once, before any of it.</param>
+    /// <param name="oneEffect">Whether the batches are one effect's, or the view models', which copy the frame once, before any of them.</param>
     private void DrawParticleBatches(
         List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> batches,
         float[] viewProjection,
@@ -5076,10 +5078,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         // UpdateRefractTexture() once before a renderable that refracts (`viewrender.cpp:4609-4635`): what an effect's haze shows has nothing of
         // the effect itself (B1402). A list of several copies before each batch of theirs.
-        ComPtr<ID3D11ShaderResourceView>? copied =
-            oneEffect && frame is { } whole && _world is not null && batches.Exists(static one => one.Refract is not null)
-                ? _world.UpdateRefractTexture(_context, whole)
-                : null;
+        // Not a conditional: its null would be a pointer to nothing, and never absent (B754).
+        ComPtr<ID3D11ShaderResourceView>? copied = null;
+
+        if (oneEffect && frame is { } whole && _world is not null && batches.Exists(static one => one.Refract is not null))
+        {
+            copied = _world.UpdateRefractTexture(_context, whole);
+        }
 
         foreach ((ComPtr<ID3D11ShaderResourceView> sheet,
                   SpriteBlend blend,

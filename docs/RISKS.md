@@ -48622,9 +48622,9 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
-## B1403 — a view model's rate is written over by any packet, and haze in the hands shows its own glow (2027-01-01) — OPEN, low
+## B1403 — a view model's rate is written over by any packet (2027-01-01) — OPEN, low
 
-*Read* in B1399's review, neither seen. `ClientEntityPackets` writes a view model's `m_flPlaybackRate` with every packet that names it, sent or not, where the engine writes a field that is sent; only a rate the client set itself can tell. And `_mainPlaced.ViewModel` is one list of several effects, so each haze in it copies the frame before itself and not before its effect (B1402).
+*Read* in B1399's review, not seen. `ClientEntityPackets` writes a view model's `m_flPlaybackRate` with every packet that names it, sent or not, where the engine writes a field that is sent; only a rate the client set itself can tell.
 
 ## B1402 — an effect's heat haze blocks what is drawn behind it, and warps the effect's own glow (2027-01-01) — FIXED (branch `fix/b1399-teleport-vortex`)
 
@@ -48638,7 +48638,9 @@ does not carry.
 
 *Read*, from B1398's list: `C_BonusDuckPickup` makes a trail by its team as it comes into sight, a special one a glow too, and quacks (entity_halloween_pickup.cpp:564-597). `C_HalloweenGiftPickup` is drawn to the player it is for and to nobody else (:743-750); so in a SourceTV demo to nobody.
 
-*Fixed*: `ClientDuck`, `ClientEntity.ForAnother`; held by `ClientPickupsConformanceTests`. *Looked at* (`b1399vtx`, two ducks, a gift for the recorder and one for nobody, filmed in TF2 and here): the same, the last in neither. *Left*: the gift's two notices, which TF2 shows in no demo (`CNotificationQueuePanel`), and their sounds with them.
+It also makes that player's own sound as it becomes theirs, and as it goes (:703-740).
+
+*Fixed*: `ClientDuck`, `ClientGift`; held by `ClientPickupsConformanceTests`. *Looked at* (`b1399vtx`, two ducks, a gift for the recorder and one for nobody, filmed in TF2 and here): the same, the last in neither. *Left*: the gift's two notices, which TF2 shows in no demo (`CNotificationQueuePanel`). The two sounds were not compared: TF2 had no file for them in this install.
 
 ## B1399 — no portal opens where MONOCULUS went, and its book stands still (2027-01-01) — FIXED (branch `fix/b1399-teleport-vortex`)
 

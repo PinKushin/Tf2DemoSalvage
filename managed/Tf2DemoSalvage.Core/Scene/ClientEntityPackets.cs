@@ -235,6 +235,7 @@ public sealed class ClientEntityPackets(
                 entity.Boss = ClientBoss.For(state.ClassName, clock.CurTime);
                 entity.Vortex = ClientVortex.For(state.ClassName, clock.CurTime);
                 entity.Duck = string.Equals(state.ClassName, ClientDuck.ClassName, StringComparison.Ordinal) ? new ClientDuck() : null;
+                entity.Gift = string.Equals(state.ClassName, ClientGift.ClassName, StringComparison.Ordinal) ? new ClientGift() : null;
                 entity.Soul = string.Equals(state.ClassName, ClientSoul.ClassName, StringComparison.Ordinal) ? new ClientSoul() : null;
                 if (string.Equals(state.ClassName, "CBonusPack", StringComparison.Ordinal))
                 {
@@ -505,8 +506,8 @@ public sealed class ClientEntityPackets(
         // `m_nRenderMode` is received before `m_fEffects` (`baseentity.cpp:277-278`), so the effects proxy's
         // `UpdateVisibility` sees this update's render mode.
         entity.RopeFlags = state.RopeFlags();
-        entity.ForAnother = string.Equals(state.ClassName, "CHalloweenGiftPickup", StringComparison.Ordinal)
-            && EntityState.Slot(state.Integer("DT_CHalloweenGiftPickup.m_hTargetPlayer")) != list.LocalPlayer;
+        entity.Gift?.Receive(state);
+        entity.ForAnother = entity.Gift?.IsForAnotherThan(list.LocalPlayer) ?? false;
         entity.RenderMode = state.RenderMode() ?? RenderModes.Normal;
         entity.RenderAlpha = state.RenderAlpha();
 

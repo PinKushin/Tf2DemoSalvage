@@ -94,9 +94,12 @@ public sealed class ClientVortex
     internal void Think(ClientEntityList list, ClientEntity vortex, float curtime)
     {
         float elapsed = curtime - _spawned;
-        float up = elapsed <= Ramp ? Curve(elapsed / Ramp)
-            : elapsed >= Life - Ramp ? Curve(1f - ((elapsed - Life + Ramp) / Ramp))
-            : 1f;
+        float up = elapsed switch
+        {
+            <= Ramp => Curve(elapsed / Ramp),
+            >= Life - Ramp => Curve(1f - ((elapsed - Life + Ramp) / Ramp)),
+            _ => 1f,
+        };
 
         Root = new RootBone(new Vector3(Ahead, 0f, (Bob * MathF.Sin(BobSpeed * curtime)) + (Deep * (1f - up))), Facing(list.PlayerAt(list.LocalPlayer), vortex));
     }

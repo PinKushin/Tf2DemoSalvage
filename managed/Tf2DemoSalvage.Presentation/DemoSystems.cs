@@ -164,6 +164,7 @@ public sealed class DemoSystems
             ClientBoss.Footfalls,
             .. ClientVortex.Scripts,
             ClientDuck.Quack,
+            .. ClientGift.Scripts,
             ClientRobotLogic.Beep,
             ClientRobotLogic.LastBeep,
 
