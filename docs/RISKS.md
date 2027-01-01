@@ -48582,7 +48582,7 @@ weapon hands on the attachments of the model in his hands (`econ_entity.cpp:1967
 Sniper's is off too. *Looked at*: the Classic's beam stands in the same place with the rifle shown and hidden. *Not beside TF2* with it hidden, but for the film
 that found it.
 
-## B1271 — a particle that is to fade with how much of it is seen is drawn full (2026-12-30) — OPEN, gated parts merge (D278)
+## B1271 — a particle that is to fade with how much of it is seen is drawn full (2026-12-30) — FIXED as B1382, where what is left of it stands
 
 *Found* beside TF2 in the film for B1310: a Manmelter's comet is not there on its first frame, dim on its second and full by its fourth, where ours is full at once.
 *Read*: `manmelter_projectile_trail`'s renderer names a "Visibility Proxy Input Control Point Number" with a radius of 8; the engine asks
@@ -53407,7 +53407,7 @@ nor is his cycle or a view model's put back by prediction, whose field is privat
 *Read*, left of B1093 and B1094; seen in no picture. `GetRagdollInitBoneArrays` interpolates the player anew at each of its two times, and his pose parameters with him (`c_baseanimating.cpp:890`, `:4763-4782`), so a man who dies turning his aim throws his arms; the recorder's also by his cycle, set 0.05 seconds back
 (`c_baseplayer.cpp:2666-2686`). Ours gives every limb his place's motion and poses him as his last frame left him, where TF2's pose parameters are some two ticks older. *How much is not measured.* His gestures are not among them: `SetNumAnimOverlays` makes his layers without a history (`c_baseanimatingoverlay.cpp:156-166`, against `:107`).
 And a corpse is put at `PhysGetSyncCreateTime()` (`physics.cpp:1038-1052`, `c_baseanimating.cpp:4784-4793`), up to a frame back along its player's way, so as to reach his place at `curtime`: ours starts there and is up to a frame ahead, some units and no more.
-Two more of its places: the death animation of a player out of the client's sight stands where he was last drawn (`c_tf_player.cpp:844`) and ours where the server says; and pieces made late, of a body that dissolves or bursts by the Bombinomicon, start where the player is drawn (`:1106`, `bCurrentPosition`, `:1432-1490`), which ours does not have.
+Two more of its places: the death animation of a player out of the client's sight stands where he was last drawn (`c_tf_player.cpp:844`) and ours where the server says; and pieces made late, of a body that bursts by the Bombinomicon, start where the player is drawn (`:1106`, `bCurrentPosition`, `:1432-1490`), which B1305 built.
 
 ## B1094 — a corpse started where the server had moved its player back to, not where he was seen (2026-12-27) — FIXED 2026-12-29 (branch `fix/b1094-corpse-place`)
 
