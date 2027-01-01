@@ -1675,6 +1675,8 @@ public sealed partial class ViewerPresenter : IDisposable
                 _settings.Interp,
                 _ => new ClientEntityList(_ => false, DecodedWith is { } models ? models.FactsOf : null)
                 {
+                    LocallyRecorded = preRead.LocallyRecorded,
+
                     // Asked per player, not captured: the install can arrive after the demo (as `CorpseModels`).
                     Install = () => DecodedWith,
 
@@ -1805,7 +1807,8 @@ public sealed partial class ViewerPresenter : IDisposable
             _playback is { } played && decoded.PreRead is { } read1
                 ? FaceFeed.Of(played, read1.IntervalPerTick) with
                 {
-                    Interpolation = decoded.Interpolation,
+                    // A player is animated every tick (`player.cpp:5041-5042`), so a locally recorded demo's faces wait one tick (B861).
+                    Interpolation = read1.LocallyRecorded ? InterpolationSchedule.Constant(read1.IntervalPerTick, amount: 0d) : decoded.Interpolation,
                     PlayedSounds = _items.PlayedSounds,
                 }
                 : null);

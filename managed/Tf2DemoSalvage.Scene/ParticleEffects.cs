@@ -79,7 +79,7 @@ public sealed class ParticleEffects
     /// <summary>Played frames on which a burst stood asleep, once per burst per frame (`BuildParticleSimList`'s skip).</summary>
     public long Slept { get; private set; }
 
-    /// <summary>Effects with particles handed to the draw by the scene's <see cref="Build(Vector3, Vector3, Vector3, IReadOnlyDictionary{string, ParticleMaterial}, CollationView)"/>.</summary>
+    /// <summary>Effects with particles handed to the draw by the scene's <see cref="Build(Vector3, Vector3, Vector3, IReadOnlyDictionary{string, ParticleMaterial}, CollationView, Func{GlowQuery, float})"/>.</summary>
     public long Gathered { get; private set; }
 
     /// <summary>What every effect asks of the game (B984); set by the caller before each frame's steps.</summary>
@@ -1424,12 +1424,14 @@ public sealed class ParticleEffects
     /// rest sleep once past it. With no view (no device, a test) every effect is drawn, as before.
     /// </remarks>
     /// <param name="view">The views this frame collated by; null to draw every effect.</param>
+    /// <param name="sees">How much of a proxy the main view sees, for a renderer with one (<see cref="ParticleVisibility"/>); null has every such effect whole.</param>
     public IReadOnlyList<ParticleBatch> Build(
         Vector3 eye,
         Vector3 right,
         Vector3 up,
         IReadOnlyDictionary<string, ParticleMaterial> materials,
-        CollationView? view = null)
+        CollationView? view = null,
+        Func<GlowQuery, float>? sees = null)
     {
         ArgumentNullException.ThrowIfNull(materials);
 
@@ -1468,7 +1470,7 @@ public sealed class ParticleEffects
 
             if (view is null || _mainKeys.Contains(key))
             {
-                GatherRenderable(key, running.Effect, eye, right, up, materials, _mainGather);
+                GatherRenderable(key, running.Effect, eye, right, up, materials, _mainGather, sees: sees);
             }
         }
 
@@ -1488,7 +1490,7 @@ public sealed class ParticleEffects
 
     /// <summary>
     /// Builds the quads of effects someone else owns — a model panel's `m_particleList`, rendered by
-    /// `CBaseModelPanel::PostPaint3D` (basemodel_panel.cpp:904-912) — the way <see cref="Build(Vector3, Vector3, Vector3, IReadOnlyDictionary{string, ParticleMaterial}, CollationView)"/>
+    /// `CBaseModelPanel::PostPaint3D` (basemodel_panel.cpp:904-912) — the way <see cref="Build(Vector3, Vector3, Vector3, IReadOnlyDictionary{string, ParticleMaterial}, CollationView, Func{GlowQuery, float})"/>
     /// builds this scene's.
     /// </summary>
     /// <param name="effects">The effects to draw.</param>
@@ -1542,7 +1544,8 @@ public sealed class ParticleEffects
         Vector3 up,
         IReadOnlyDictionary<string, ParticleMaterial> materials,
         ViewGather view,
-        bool waterTarget = false)
+        bool waterTarget = false,
+        Func<GlowQuery, float>? sees = null)
     {
         int renderable = view.Used++;
 
@@ -1573,7 +1576,7 @@ public sealed class ParticleEffects
         }
 
         Gathered += effect.Empty || !ReferenceEquals(view, _mainGather) ? 0 : 1;
-        Gather(effect, eye, right, up, materials, target);
+        Gather(effect, eye, right, up, materials, target, sees);
 
         Vector3 centre = (min + max) * 0.5f;
         // `SetSortOrigin` follows each control point `UpdateControlPoint` sets (`particle_property.cpp:665`); point 0 is
@@ -2024,13 +2027,14 @@ public sealed class ParticleEffects
         Vector3 right,
         Vector3 up,
         IReadOnlyDictionary<string, ParticleMaterial> materials,
-        GatherTarget into)
+        GatherTarget into,
+        Func<GlowQuery, float>? sees)
     {
-        GatherOwn(effect, eye, right, up, materials, into);
+        GatherOwn(effect, eye, right, up, materials, into, sees);
 
         foreach (ParticleEffect child in effect.Children)
         {
-            Gather(child, eye, right, up, materials, into);
+            Gather(child, eye, right, up, materials, into, sees);
         }
     }
 
@@ -2064,7 +2068,8 @@ public sealed class ParticleEffects
         Vector3 right,
         Vector3 up,
         IReadOnlyDictionary<string, ParticleMaterial> materials,
-        GatherTarget into)
+        GatherTarget into,
+        Func<GlowQuery, float>? sees)
     {
         string named = MaterialOf(effect.System);
 
@@ -2090,8 +2095,10 @@ public sealed class ParticleEffects
         //
         // **A system with no renderer at all draws nothing**, which is what `ExplosionCore_Wall` is: a pure parent
         // whose children do the work, carrying a `material` nothing draws with.
-        foreach (ParticleFunction renderer in effect.System.Renderers)
+        for (int number = 0; number < effect.System.Renderers.Count; number++)
         {
+            ParticleFunction renderer = effect.System.Renderers[number];
+
             switch (renderer.Function)
             {
                 case AnimatedSprites:
@@ -2112,7 +2119,8 @@ public sealed class ParticleEffects
                             ? ((float)renderer.Number("second sequence animation rate", 0d), zoom)
                             : null,
                         sorted,
-                        (float)renderer.Number("Visibility Camera Depth Bias", 0d));
+                        (float)renderer.Number("Visibility Camera Depth Bias", 0d),
+                        ParticleVisibility.Of(renderer, number, effect, sees));
                     break;
 
                 // `C_OP_RenderSpriteTrail`, read out of `client.dll` — see `ParticleSpriteTrails`. Its defaults are

@@ -47371,7 +47371,9 @@ so would put a signon message after every packet in time, and out of tick order 
 types per `dem_signon` over gcor and lcor first; fix each history a signon reaches, as the light styles are fixed. A
 signon game event matters more now that it hears the ConVars of its tick (B843). *Not fixed*.
 
-## B861 — a locally recorded demo's every-tick entities take one tick of interpolation, where the viewer takes the full amount for every demo (2026-11-25) — OPEN
+## B861 — a locally recorded demo's every-tick entities take one tick of interpolation, where the viewer takes the full amount for every demo (2026-11-25) — FIXED 2027-01-01 (branch `fix/b1379-gestures`)
+
+**What the engine answers**, *disassembled* (`engine.dll` of 2026-12, `CEngineClient` slot by RTTI, `0x180072900`): true while a demo plays whose header's server name begins with `localhost`, nine letters compared. So a listen server's recording of itself, with every practice and jump map recorded alone, and no recording of a server elsewhere, a player's or SourceTV's. *Seen*: in `b1382king.dem`, made for it, TF2's Cow Mangler shots fly 0.1 seconds ahead of ours. **Not every player**, as the text below feared: `C_BasePlayer::PostDataUpdate` clears `m_bSimulatedEveryTick` for all but the local one (`c_baseplayer.cpp:845-851`), so their places keep the full amount, and only what is animated (pose parameters, faces) takes the tick. **Fixed**: `DemoPreRead.LocallyRecorded`, `ClientEntityList.InterpolationOf`. Tests: `InterpolationOf_AnEntityMovedEveryTick_IsOneTickInALocallyRecordedDemo`, `InterpolateServerEntities_ARocketInALocallyRecordedDemo_IsDrawnATickBehind`, `LocallyRecorded_ByTheHeadersServer_IsAListenServersAlone`. As filed:
 
 Found in B848 review 4 (Sonnet), split from B860 in review 5 (Fable): it does not need a rise. `GetInterpolationAmount`'s
 `:5937` return (`c_baseentity.cpp`) is reached only in multiplayer or for a demo that is not locally recorded
@@ -47387,7 +47389,7 @@ are networked, so the viewer could decide per entity. Fix shape: read `IsPlaying
 `engine.dll` for WHICH demos it answers true (B848 reviews 6 and 7, Fable, *recalled* not read: by the header's server
 name being `localhost`, which would make it per demo, a listen-server recording yes and a POV recorded on a remote
 server no); record that per corpus specimen; for those demos decode the two flags and take a tick for those entities,
-with a test predicting the engine's delay; if it answers true for no demo, close this with the read. *Not fixed*.
+with a test predicting the engine's delay; if it answers true for no demo, close this with the read.
 
 ## B866 — a variable whose target passes an update that came in the latest packet is held, where the engine extrapolates (2026-11-25) — OPEN
 
@@ -48620,9 +48622,21 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
-## B1382 — an effect's brightness and size do not follow how much of its light is in sight (2027-01-01) — OPEN, gated parts merge (D278), low
+## B1384 — the gun in hand turns gray for a third of a second after a teleport (2027-01-01) — OPEN, gated parts merge (D278), low
 
-*Read in disassembly*, `SetupParticleVisibility` in `builtin_particle_render_ops.obj`: where a renderer's `Visibility Proxy Input Control Point Number` is 0 or more, the pixels in sight of a proxy of `Visibility Proxy Radius` at that control point (`IParticleSystemQuery::GetPixelVisibility`) scale the whole collection's alpha and radius, between the `Visibility input` bounds and the two `Scale` pairs. No renderer here asks it. *Measured* (the `particle-functions` probe): 108 systems ask it of point 0 and 5 of point 1, the Cow Mangler's charged hit, the Manmelter's shot, the Pomson's flare, a high five's ring, the isotope unusual's muzzle and the eyes of Mann vs. Machine's upgraded robots among them. Without it such a light stays whole behind a corner that hides its middle.
+*Seen* beside TF2 in `b1382king.dem`, film frames 665 to 678 (tick 1,478 on), the recorder moved by a script from a dark room to a lit street: the metal of the Crusader's Crossbow is bright gray at once and darkens over about ten frames at 30 a second; TF2's is dark throughout. TF2's film is from Direct3D 9, whose shading of models is no measure of ours (B514), so this wants a film with `-vulkan` first, and a real teleporter. Not looked into: the light averaged over `r_lightinterp` (B676) explains the fading, not the first bright frame.
+
+Beside it, and smaller: the damage indicators of hits read in the very packet that moved the recorder point by the new view here and by the last drawn one in TF2 (`MainViewOrigin()`, tf_hud_damageindicator.cpp:304).
+
+## B1383 — killed by a sentry whose engineer is out of sight, the freeze-frame names nobody (2027-01-01) — FIXED (branch `fix/b1379-gestures`)
+
+*Seen* beside TF2 in `b1382king.dem`: "You were killed by the Sentry Gun of N@XXORZ" there, "(unknown)" here. `pObj->GetOwner()` (tf_hud_freezepanel.cpp:311-315) is a handle, and the client keeps a player who leaves the recorder's sight, dormant; our panel looked among the players in sight. Every version had it. **Fixed**: `TfFreezePanel.ShowFor` asks `HudState.PlaceOf` for him as well. Test: `HandleGameEvent_ShowByASentryWhoseBuilderIsOutOfSight_NamesHimWhileTheClientHoldsHim`.
+
+## B1382 — an effect's brightness and size do not follow how much of its light is in sight (2027-01-01) — FIXED in the main view (branch `fix/b1379-gestures`)
+
+**Built**: `ParticleVisibility`, asking the queries the entity glows ask (`PixelVisibility`), and `ParticleSprites.Build`'s `visibility`. *Compared* in `b1382king.dem`, made for it: the Cow Mangler's hits look alike, TF2's a frame later at 30 a second. A reflection, a monitor and the sky's view ask nothing here and draw such an effect whole, where TF2 asks for each view. As filed:
+
+*Read in disassembly*, `SetupParticleVisibility` in `builtin_particle_render_ops.obj`: where a renderer's `Visibility Proxy Input Control Point Number` is 0 or more, the pixels in sight of a proxy of `Visibility Proxy Radius` at that control point (`IParticleSystemQuery::GetPixelVisibility`) scale the whole collection's alpha and radius, between the `Visibility input` bounds and the two `Scale` pairs. No renderer here asked it. *Measured* (the `particle-functions` probe): 108 systems ask it of point 0 and 5 of point 1, the Cow Mangler's charged hit, the Manmelter's shot, the Pomson's flare, a high five's ring, the isotope unusual's muzzle and the eyes of Mann vs. Machine's upgraded robots among them. Without it such a light stays whole behind a corner that hides its middle.
 
 ## B1381 — mist and glow on a weapon are hidden inside it (2027-01-01) — FIXED (branch `fix/b1379-gestures`)
 

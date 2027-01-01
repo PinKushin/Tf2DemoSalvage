@@ -2,6 +2,9 @@
 
 ## Changes in 0.1.0-beta.81
 
+- **In a demo you recorded on your own server, rockets and other shots are where TF2 has them (B861).** TF2 smooths such a demo's shots over one tick instead of a tenth of a second, so ours flew behind. Practice and jump maps recorded alone are such demos; one recorded on someone else's server is not. Compared with TF2.
+- **The freeze-frame names the engineer whose sentry killed you, in sight or not (B1383).** It said "(unknown)" for one you could not see. Every version had it. Compared with TF2.
+- **The glow of some hits fades as its middle goes out of sight (B1382),** the Cow Mangler's, the Pomson's and the Manmelter's among them. Every version drew it whole. Follows TF2's own code; how the hits look was compared.
 - **A weapon no longer takes on what its owner wears (B1380).** The attributes of a shield or a hat counted for the weapon in hand too, in how fast others reload and fire, and in the glow of a kill streak. Follows TF2's source; not compared.
 - **The mist, glow and sparks of unusual weapons and taunts lie over them, not inside (B1381).** TF2 draws them a little nearer to the camera; every version drew them where they are, so the weapon hid most of them. Compared with TF2.
 - **A weapon on the ground keeps its unusual effect, and a dropped medigun puffs as it loses its charge (B1379).** Every version left both out. The effect was compared with TF2; the puff follows its source.

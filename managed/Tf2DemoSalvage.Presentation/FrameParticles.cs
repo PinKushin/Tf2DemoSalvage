@@ -670,12 +670,58 @@ public sealed class FrameParticles
         (float ux, float uy, float uz) = AngleVectors.Up(
             viewing.Angles.Pitch, viewing.Angles.Yaw, viewing.Angles.Roll);
 
+        (float ahead, float across, float above) = AngleVectors.Forward(
+            viewing.Angles.Pitch, viewing.Angles.Yaw);
+
+        // **The occlusion gate: `PixelVisibility_FractionVisible`** (B378, B521) — how much of each glow's proxy
+        // the last frame's depth let through, counted by the device and approached over the fade time. One gate
+        // for the entity sprites, the beams' halos and the particle systems with a visibility proxy (B1382). It was a
+        // line of sight, all or nothing (`GlowSight`, the engine's fallback), which left a ceiling lamp seen at a slant a fifth brighter than TF2's.
+        //
+        // **The demo's frame time, zero while paused** (B880 review 13d): `GetFractionVisible` approaches its target
+        // at `gpGlobals->frametime * fadeTimeInv` (`c_pixel_visibility.cpp:362, 390`), and `GetFrameTime` (engine.dll
+        // `0x1800a4040`) answers 0 while `cl.IsPaused()`, so a glow holds its fade through a pause and resumes after.
+        // It was the real frame seconds, for a camera flying while paused; the engine's camera flies on the same
+        // held fade.
+        //
+        // **`r_dopixelvisibility 0` is the engine's line of sight** (`GlowSight`, `c_pixel_visibility.cpp:567-570`),
+        // and a user's config may say so (D69): brushes AND static props, as `MASK_OPAQUE` is — on
+        // `koth_harvest_final` a lamp's halo sits under a roof of `corrugated_metal` props. Latched at the level's
+        // load (`LevelInit`); the live reading only stops new queries.
+        _pixelVisibility.DoPixelVisibility = frame.DoPixelVisibility;
+        // `GlowSightDistance` traces from `CurrentViewOrigin()` along `CurrentViewForward()`: the asking view's own eye (B711).
+        Vector3 mainEye = new(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z);
+        Vector3 mainAhead = new(ahead, across, above);
+        float distanceFactor = frame.DistanceFactor;
+        _pixelVisibility.BeginFrame(
+            frame.FrameSeconds,
+            (entity, view) => occluding.OcclusionResult(entity, view),
+            (glow, view) =>
+            {
+                if (map?.Level is not { } level)
+                {
+                    return true;
+                }
+
+                // The main view asks as itself; a sub-view as the step asking now, since views of one kind share a view id
+                // and each traces from its own eye (B716).
+                (Vector3 eye, Vector3 forward) = view != 0 && _asking is { } other ? other : (mainEye, mainAhead);
+
+                return GlowSight.Visible(
+                    eye, forward, glow, (from, to) => level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f).Fraction >= 1f, distanceFactor);
+            });
+
+        float Sees(GlowQuery glow) => _pixelVisibility.FractionVisible(glow);
+
+        partAt = FrameParts.Lap(Parts, "camera particles/build/visibility", partAt);
+
         IReadOnlyList<ParticleBatch> batches = _particles.Build(
-            new Vector3(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z),
+            mainEye,
             new Vector3(rx, ry, rz),
             new Vector3(ux, uy, uz),
             map?.ParticleMaterials ?? NoParticleMaterials,
-            frame.View);
+            frame.View,
+            Sees);
 
         // **Each water view's own effects** (B711), billboarded to its own camera; a refracting one is skipped there.
         _water.Clear();
@@ -718,56 +764,12 @@ public sealed class FrameParticles
 
         partAt = FrameParts.Lap(Parts, "camera particles/build/systems", partAt);
 
+        _view = frame.View;
+
         // **Entity sprites join the particle batches rather than getting a pass of their own**
         // (B378). A sprite IS a particle with one quad — a texture, a blend and six corners — so
         // it goes through the same renderer, and a second pass would agree with this one only
         // until one of them gained a feature.
-        (float ahead, float across, float above) = AngleVectors.Forward(
-            viewing.Angles.Pitch, viewing.Angles.Yaw);
-
-        // **The occlusion gate: `PixelVisibility_FractionVisible`** (B378, B521) — how much of each glow's proxy
-        // the last frame's depth let through, counted by the device and approached over the fade time. One gate
-        // for the entity sprites and the beams' halos. It was a line of sight, all or nothing (`GlowSight`, the
-        // engine's fallback), which left a ceiling lamp seen at a slant a fifth brighter than TF2's.
-        //
-        // **The demo's frame time, zero while paused** (B880 review 13d): `GetFractionVisible` approaches its target
-        // at `gpGlobals->frametime * fadeTimeInv` (`c_pixel_visibility.cpp:362, 390`), and `GetFrameTime` (engine.dll
-        // `0x1800a4040`) answers 0 while `cl.IsPaused()`, so a glow holds its fade through a pause and resumes after.
-        // It was the real frame seconds, for a camera flying while paused; the engine's camera flies on the same
-        // held fade.
-        //
-        // **`r_dopixelvisibility 0` is the engine's line of sight** (`GlowSight`, `c_pixel_visibility.cpp:567-570`),
-        // and a user's config may say so (D69): brushes AND static props, as `MASK_OPAQUE` is — on
-        // `koth_harvest_final` a lamp's halo sits under a roof of `corrugated_metal` props. Latched at the level's
-        // load (`LevelInit`); the live reading only stops new queries.
-        _pixelVisibility.DoPixelVisibility = frame.DoPixelVisibility;
-        // `GlowSightDistance` traces from `CurrentViewOrigin()` along `CurrentViewForward()`: the asking view's own eye (B711).
-        Vector3 mainEye = new(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z);
-        Vector3 mainAhead = new(ahead, across, above);
-        float distanceFactor = frame.DistanceFactor;
-        _pixelVisibility.BeginFrame(
-            frame.FrameSeconds,
-            (entity, view) => occluding.OcclusionResult(entity, view),
-            (glow, view) =>
-            {
-                if (map?.Level is not { } level)
-                {
-                    return true;
-                }
-
-                // The main view asks as itself; a sub-view as the step asking now, since views of one kind share a view id
-                // and each traces from its own eye (B716).
-                (Vector3 eye, Vector3 forward) = view != 0 && _asking is { } other ? other : (mainEye, mainAhead);
-
-                return GlowSight.Visible(
-                    eye, forward, glow, (from, to) => level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f).Fraction >= 1f, distanceFactor);
-            });
-
-        float Sees(GlowQuery glow) => _pixelVisibility.FractionVisible(glow);
-
-        partAt = FrameParts.Lap(Parts, "camera particles/build/visibility", partAt);
-
-        _view = frame.View;
 
         IReadOnlyList<ParticleBatch> glows = _sprites.Build(
             frame.Drawn,

@@ -56,6 +56,7 @@ public static class ParticleSprites
     /// <param name="second">A `$dualsequence` card's second sequence: its `second sequence animation rate` and `$zoomanimateseq2` (B984); null for none.</param>
     /// <param name="sorted">The definition's "Sort particles" (<see cref="ParticleDrawOrder"/>); nothing sorts with no <paramref name="eye"/>.</param>
     /// <param name="cameraBias">Its <c>Visibility Camera Depth Bias</c> (B1381): how far each card is moved toward the eye.</param>
+    /// <param name="visibility">What its visibility proxy scales every particle's alpha and radius by (<see cref="ParticleVisibility"/>, B1382); null for none.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **Two triangles rather than a quad**, because the existing pass draws a triangle list. The
@@ -81,8 +82,10 @@ public static class ParticleSprites
         SpriteFacing? facing = null,
         (float Rate, float Zoom)? second = null,
         bool sorted = true,
-        float cameraBias = 0f)
+        float cameraBias = 0f,
+        (float Alpha, float Radius)? visibility = null)
     {
+        (float seen, float grown) = visibility ?? (1f, 1f);
         SpriteFacing faces = facing ?? SpriteFacing.View;
 
         ArgumentNullException.ThrowIfNull(particles);
@@ -91,7 +94,9 @@ public static class ParticleSprites
 
         foreach (int index in ParticleDrawOrder.Of(particles, eye, Vector3.Cross(up, right), sorted))
         {
-            float radius = particles.RadiusOf(index);
+            // `s_GenerateData` (`particle_sort.obj`): both scaled as the render list is filled, the alpha clamped.
+            float radius = particles.RadiusOf(index) * grown;
+            float opacity = visibility is null ? particles.DrawnAlphaOf(index) : Math.Clamp(particles.DrawnAlphaOf(index) * seen, 0f, 1f);
             Vector3 centre = particles.PositionOf(index);
             float fade = 1f;
 
@@ -109,7 +114,7 @@ public static class ParticleSprites
                 (radius, fade) = sized.Apply(radius, Vector3.Distance(centre, from));
             }
 
-            if (radius <= 0f || particles.DrawnAlphaOf(index) <= 0f)
+            if (radius <= 0f || opacity <= 0f)
             {
                 // A particle with no size or no opacity costs six vertices and draws nothing.
                 continue;
@@ -126,7 +131,7 @@ public static class ParticleSprites
             // `ORIENTATION == 2` lays the card out by the vertex's own radius and not the clamped one (`spritecard_vsxx.fxc:272`).
             if (faces is { Card: true, Type: 2 })
             {
-                radius = particles.RadiusOf(index);
+                radius = particles.RadiusOf(index) * grown;
             }
 
             // **`ROTATION` spins the CARD about the view axis**, which is what the engine does with
@@ -143,7 +148,7 @@ public static class ParticleSprites
             Vector3 above = ((card.Above * cosine) - (card.Across * sine)) * radius;
 
             // `tint *= …` is all four channels in the shader, so the fade scales the colour and the alpha both.
-            float alpha = particles.DrawnAlphaOf(index) * fade;
+            float alpha = opacity * fade;
 
             // **`TINT_RGB` is 0..255 and the vertex takes 0..1**, which is the split this class's
             // remarks already named — and which was being sidestepped by writing white. A rocket

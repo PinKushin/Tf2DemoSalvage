@@ -1551,8 +1551,8 @@ public sealed partial class DemoHost : IDisposable
     /// <summary>
     /// `GetInterpolationAmount`'s branch for a demo not recorded locally (`c_baseentity.cpp:5916-5938`):
     /// <c>TICKS_TO_TIME( TIME_TO_TICKS( GetClientInterpAmount() ) + 1 )</c>, `TIME_TO_TICKS` rounding to nearest
-    /// (`shareddefs.h:17`). Not ported: `AdjustInterpolationAmount`'s NPC minimum (`:5880-5912`), and the predicted and
-    /// locally recorded branches, as <see cref="InterpolationSchedule"/> leaves them.
+    /// (`shareddefs.h:17`); the other branches are the entity's (<see cref="ClientEntityList.InterpolationOf"/>). Not ported:
+    /// `AdjustInterpolationAmount`'s NPC minimum (`:5880-5912`).
     /// </summary>
     private float InterpolationAmountNow()
     {

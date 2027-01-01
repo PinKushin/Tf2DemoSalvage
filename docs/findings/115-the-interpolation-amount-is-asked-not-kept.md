@@ -27,9 +27,10 @@ amount (`:5925-5928`). That `:5937` path is the one for multiplayer and for a de
 where an entity animated and simulated every tick (or latched for the one it is) takes `TICK_INTERVAL ×` the tick
 multiple, and only the rest take the amount (**read**; the `g_nThreadModeTicks` added when threaded is a file-scope
 `static int` declared 0 at `:60` whose only other use is that read, so in the SDK nothing can write it and it adds
-nothing). What makes a demo "locally recorded" is the engine's
-(`IsPlayingDemoALocallyRecordedDemo`, not read); findings 20 takes a POV demo to be one, B267 chose the non-local path
-for every demo on purpose, and B861 holds that open as a parity question.
+nothing). What makes a demo "locally recorded" is its header's server name, which begins with `localhost`
+(**disassembled**, B861): a listen server's recording of itself. Until 2027 findings 20 took any POV demo to be one, and
+B267 took the non-local path for every demo; TF2's own film of such a demo, its rockets 0.1 seconds ahead of ours,
+is what settled it.
 
 Each interpolated variable keeps its OWN amount (`SetInterpolationAmount` only stores it, `interpolatedvar.h:608-611`,
 **read**). `C_BaseEntity::CheckCLInterpChanged` (`c_baseentity.cpp:6443-6465`, **read**), called at `FRAME_START`
@@ -121,4 +122,4 @@ no file under `client/tf` or `shared/tf` names that class, and TF2's bosses and 
   commit message in review 27 also said an entry equal to the head is not added — wrong: `AddToHead` at `:649` is
   unconditional, which is B382's whole point.
 
-The locally recorded every-tick path is still the open question of B861.
+The locally recorded every-tick path is `ClientEntityList.InterpolationOf`'s (B861).

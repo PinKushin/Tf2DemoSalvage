@@ -126,6 +126,25 @@ public sealed class TfFreezePanelConformanceTests
         panel.KillerHealth!.Building.ShouldBeTrue();
     }
 
+    /// <summary>`pObj->GetOwner()` is a handle (:311-315): an engineer out of sight is still the client's, so named; one it never received is nobody (B1383).</summary>
+    [TestCase(true, "Engie", 3)]
+    [TestCase(false, null, 40)]
+    public void HandleGameEvent_ShowByASentryWhoseBuilderIsOutOfSight_NamesHimWhileTheClientHoldsHim(bool held, string? name, int killer)
+    {
+        TfFreezePanel panel = Built();
+
+        Fire(panel, "show_freezepanel", new Dictionary<string, object?> { ["killer"] = 40 }, State(1f) with
+        {
+            Players = [Self(), Killer()],
+            PlaceOf = index => held && index == 3
+                ? new HudEntityPlace(default, default, 1f, FeignDeathReady: false) { Player = new HudHeldPlayer(9, 2, 0, Stealthed: false) }
+                : null,
+        });
+
+        Base(panel).DialogVariable("killername").ShouldBe(name);
+        panel.KillerIndex.ShouldBe(killer);
+    }
+
     [Test]
     public void HandleGameEvent_ShowByABlueKiller_PaintsTheBlueBackground()
     {

@@ -246,9 +246,10 @@ public sealed partial class ClientEntityList
         float cycle = index == LocalPlayer ? (10f + pose.Cycle - (player.PlaybackRate * LimbSwing.Seconds)) % 1f : pose.Cycle;
 
         // The pose before is taken first (`c_baseanimating.cpp:4780-4781`).
+        float interpolation = InterpolationOf(player, ClientEntity.LatchAnimationVar, clock.Interpolation);
         LimbSwing swing = new(
-            player.PoseParametersAt(clock.CurTime - LimbSwing.Seconds, clock.Interpolation)[..count],
-            player.PoseParametersAt(clock.CurTime, clock.Interpolation)[..count],
+            player.PoseParametersAt(clock.CurTime - LimbSwing.Seconds, interpolation)[..count],
+            player.PoseParametersAt(clock.CurTime, interpolation)[..count],
             cycle);
         return pose with { Bones = pose.Bones with { Swing = swing } };
     }
@@ -285,8 +286,9 @@ public sealed partial class ClientEntityList
         // `c_baseentity.cpp:3255-3259`). `Interpolate` leaves `m_vecOrigin` as it is when there is no history.
         Span<float> now = [player.Origin[0], player.Origin[1], player.Origin[2]];
         Span<float> before = [now[0], now[1], now[2]];
-        player.OriginWatcher.Interpolate(clock.CurTime, clock.Interpolation, now, default, default, extrapolation: null);
-        player.OriginWatcher.Interpolate(clock.CurTime - BoneDt, clock.Interpolation, before, default, default, extrapolation: null);
+        float interpolation = InterpolationOf(player, ClientEntity.LatchSimulationVar, clock.Interpolation);
+        player.OriginWatcher.Interpolate(clock.CurTime, interpolation, now, default, default, extrapolation: null);
+        player.OriginWatcher.Interpolate(clock.CurTime - BoneDt, interpolation, before, default, default, extrapolation: null);
         return (
             player.RenderOrigin(player.MoveParent is null ? (now[0], now[1], now[2]) : player.AbsOrigin),
             ((now[0] - before[0]) / BoneDt, (now[1] - before[1]) / BoneDt, (now[2] - before[2]) / BoneDt));

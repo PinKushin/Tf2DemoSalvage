@@ -1355,7 +1355,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 ArrowThink(entity, curtime);
             }
 
-            entity.Trails?.Think(this, entity, curtime, interpolation);
+            entity.Trails?.Think(this, entity, curtime, InterpolationOf(entity, 0, interpolation));
 
             if (entity.Trails is not null && string.Equals(entity.ClassName, ProjectileTrails.FireballClass, StringComparison.Ordinal))
             {
@@ -2898,7 +2898,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         Span<float> velocity = stackalloc float[3];
-        entity.OriginWatcher.SmoothVelocity(clock.CurTime, clock.Interpolation, velocity, extrapolation: 0f);
+        entity.OriginWatcher.SmoothVelocity(
+            clock.CurTime, InterpolationOf(entity, ClientEntity.LatchSimulationVar, clock.Interpolation), velocity, extrapolation: 0f);
         return (velocity[0], velocity[1], velocity[2]);
     }
 
@@ -3217,7 +3218,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// values"), the element loops as the head's sequence does, and it is interpolated again at once. Bone setup calls it
     /// again (`:325`); with the entries already rewritten, that second call finds nothing.
     /// </summary>
-    private static void CheckForLayerChanges(ClientEntity entity, ModelFacts model, ClientFrameClock clock)
+    private void CheckForLayerChanges(ClientEntity entity, ModelFacts model, ClientFrameClock clock)
     {
         for (int element = 0; element < entity.Layers.Count; element++)
         {
@@ -3225,7 +3226,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             InterpolatedVar watcher = layer.Watcher;
 
             // `GetInterpolationInfo( currentTime, &iHead, &iPrev1, &iPrev2 )` with the watcher's own amount (`:892-905`).
-            if (!watcher.Info(clock.CurTime - clock.Interpolation, out InterpolationInfo info) ||
+            float interpolation = InterpolationOf(entity, ClientEntity.LatchAnimationVar, clock.Interpolation);
+            if (!watcher.Info(clock.CurTime - interpolation, out InterpolationInfo info) ||
                 info.Older < 0 || info.Newer < 0)
             {
                 continue;
@@ -3262,12 +3264,31 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `SetLooping` sets the struct's one flag, which only the cycle's blend reads.
             watcher.SetLooping(loops, ClientEntity.LayerCycle);
-            watcher.Interpolate(clock.CurTime, clock.Interpolation, layer.Data, watcher.Looping, layer.Kinds.Span, extrapolation: null);
+            watcher.Interpolate(clock.CurTime, interpolation, layer.Data, watcher.Looping, layer.Kinds.Span, extrapolation: null);
 
             // "reset event indexes" (`:281`).
             entity.OverlayEventCycles[element] = (float)(head[ClientEntity.LayerPrevCycle] - 0.01d);
         }
     }
+
+    /// <summary>
+    /// `engine->IsPlayingDemoALocallyRecordedDemo()` (*disassembled*, `engine.dll` of 2026-12 `0x180072900`): the demo's header names a server whose name
+    /// begins with "localhost", a listen server's own recording (B861).
+    /// </summary>
+    public bool LocallyRecorded { get; init; }
+
+    /// <summary>`GetInterpolationAmount( flags )` of an entity that is not predicted (`c_baseentity.cpp:5916-5961`, B861).</summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="flags">The variable's `LATCH_*` flags.</param>
+    /// <param name="amount">The amount of one not simulated every tick: `GetClientInterpAmount()` in whole ticks and one.</param>
+    /// <returns>That, or one tick for what a locally recorded demo's server moved or animated every tick.</returns>
+    internal float InterpolationOf(ClientEntity entity, int flags, float amount) =>
+        LocallyRecorded &&
+        ((entity.AnimatedEveryTick && entity.SimulatedEveryTick) ||
+            ((flags & ClientEntity.LatchAnimationVar) != 0 && entity.AnimatedEveryTick) ||
+            ((flags & ClientEntity.LatchSimulationVar) != 0 && entity.SimulatedEveryTick))
+                ? IntervalPerTick
+                : amount;
 
     /// <summary>`OnLatchInterpolatedVariables` (`c_baseentity.cpp:2806-2836`) with `GetLastChangeTime` (`:5964-5992`).</summary>
     /// <param name="entity">The entity.</param>
@@ -3283,11 +3304,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         // A predictable's change time is `curtime` (`:5966-5968`), and its amount one tick (`GetInterpolationAmount`, `:5925-5928`).
-        float interpolation = clock.Interpolation;
         if (entity.Predictable)
         {
             changeTime = clock.CurTime;
-            interpolation = IntervalPerTick;
         }
 
         float? lastTimeStamp = omitLastNetworked ? null : clock.LastTimeStamp;
@@ -3299,7 +3318,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         foreach (VarMapEntry entry in entity.Vars)
         {
             if ((entry.Type & flags) != 0
-                && entry.Watcher.NoteChanged(clock.CurTime, changeTime, interpolation, entry.Data, lastTimeStamp))
+                && entry.Watcher.NoteChanged(
+                    clock.CurTime,
+                    changeTime,
+                    entity.Predictable ? IntervalPerTick : InterpolationOf(entity, entry.Type, clock.Interpolation),
+                    entry.Data,
+                    lastTimeStamp))
             {
                 entry.NeedsToInterpolate = true;
             }
@@ -3582,7 +3606,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>`Interp_Interpolate` (`c_baseentity.cpp:861-893`).</summary>
-    private static bool InterpInterpolate(ClientEntity entity, ClientFrameClock clock, float? lastTimeStamp)
+    private bool InterpInterpolate(ClientEntity entity, ClientFrameClock clock, float? lastTimeStamp)
     {
         bool noMoreChanges = true;
         if (clock.CurTime < entity.LastInterpolationTime)
@@ -3604,7 +3628,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
 
             if (entry.Watcher.Interpolate(
-                clock.CurTime, clock.Interpolation, entry.Data, entry.Watcher.Looping, entry.Kinds.Span, lastTimeStamp))
+                clock.CurTime,
+                InterpolationOf(entity, entry.Type, clock.Interpolation),
+                entry.Data,
+                entry.Watcher.Looping,
+                entry.Kinds.Span,
+                lastTimeStamp))
             {
                 entry.NeedsToInterpolate = false;
             }

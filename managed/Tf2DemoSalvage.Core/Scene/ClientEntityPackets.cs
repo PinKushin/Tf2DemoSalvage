@@ -473,6 +473,12 @@ public sealed class ClientEntityPackets(
 
         entity.Team = state.Team() ?? 0;
         entity.LifeState = state.LifeState() ?? 0;
+        entity.AnimatedEveryTick = state.Integer("DT_BaseEntity.m_bAnimatedEveryTick") is not (null or 0);
+
+        // A player's is the client's own: `C_BasePlayer::PostDataUpdate` sets it for the local one and clears it for the rest (`c_baseplayer.cpp:845-851`).
+        entity.SimulatedEveryTick = entity.IsPlayer
+            ? entity.Index == list.LocalPlayer
+            : state.Integer("DT_BaseEntity.m_bSimulatedEveryTick") is not (null or 0);
         entity.Collision = state.Collision();
         entity.MoveType = state.MoveType ?? MoveTypeNone;
         entity.InterpolationFrame = (byte)state.HeldNoInterpolationParity;
