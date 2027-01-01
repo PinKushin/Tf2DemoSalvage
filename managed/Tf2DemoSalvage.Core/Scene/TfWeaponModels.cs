@@ -1055,10 +1055,13 @@ internal sealed class TfWeaponModels
     }
 
     /// <summary><see cref="VisionModels.ForWeapon"/>.</summary>
-    internal static string ForVision(string model, int weaponVision) =>
-        WeaponTranslations.TryGetValue(model, out (string? Plain, string? Pyro) row)
-            ? ((weaponVision & PyroVision) != 0 ? row.Pyro : null) ?? row.Plain ?? model
-            : model;
+    internal static string ForVision(string model, int weaponVision)
+    {
+        // A name no row holds reads as an empty row, so as itself.
+        _ = WeaponTranslations.TryGetValue(model, out (string? Plain, string? Pyro) row);
+
+        return ((weaponVision & PyroVision) != 0 ? row.Pyro : null) ?? row.Plain ?? model;
+    }
 
     /// <summary>`modelinfo->GetModelIndex( name )` as a model: null (-1) for NULL or a name no table holds.</summary>
     /// <remarks>
@@ -1140,12 +1143,22 @@ internal sealed class TfWeaponModels
             && (string.Equals(weapon.ClassName, BuilderClass, StringComparison.Ordinal)
                 || string.Equals(weapon.ClassName, SapperClass, StringComparison.Ordinal));
 
+        int? playerClass = player is null ? null : player.PlayerClass() ?? 0;
+        int team = player?.Team() ?? 0;
+
+        // "if this is a disguise weapon we need the disguise target's team and class" (tf_weaponbase.cpp:697-702, 2026-12 SDK).
+        if (player is not null && weapon.OfDisguise())
+        {
+            playerClass = player.DisguiseClass() is { } asClass and not 0 ? asClass : playerClass;
+            team = player.DisguiseTeam() is { } asTeam and not 0 ? asTeam : team;
+        }
+
         return new WeaponModelQuestion(
             weapon.ClassName,
             weapon.ItemDefinitionIndex(),
             EconWireOf(weapon),
-            player is null ? null : player.PlayerClass() ?? 0,
-            player?.Team() ?? 0,
+            playerClass,
+            team,
             weapon.ObjectType(),
             context.ServerConVar,
             MapHolidayType(context.Entities))

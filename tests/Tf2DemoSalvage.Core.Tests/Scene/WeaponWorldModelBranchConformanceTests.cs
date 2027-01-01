@@ -298,6 +298,51 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **A disguise weapon is made for whom its Spy is dressed as** (tf_weaponbase.cpp:697-702, 2026-12 SDK), and for the Spy
+    /// himself where he has no such class or team yet. The Spy's own weapon is always for him.
+    /// </summary>
+    /// <param name="asClass">`m_nDisguiseClass`.</param>
+    /// <param name="asTeam">`m_nDisguiseTeam`.</param>
+    /// <param name="expectedClass">The class the model is asked for.</param>
+    /// <param name="expectedTeam">The team.</param>
+    [TestCase(3, 2, 3, 2)]
+    [TestCase(0, 0, 8, 3)]
+    public void Build_ADisguiseWeapon_IsAskedForTheDisguisesClassAndTeam(int asClass, int asTeam, int expectedClass, int expectedTeam)
+    {
+        List<(int? Item, int? Class, int Team)> asked = [];
+        RecordingWeaponFacts facts = Facts().Answering(question =>
+        {
+            asked.Add((question.Item, question.OwnerClass, question.OwnerTeam));
+            return new WeaponModelAnswer(question.Item == DisguiseItem ? DisguiseModel : ItemModel, FromScript: false);
+        });
+
+        _ = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 8,
+                    OwnerTeam = 3,
+                    OwnerFrames = _ => new Dictionary<string, int>
+                    {
+                        ["m_nPlayerCond"] = Disguised,
+                        ["m_hDisguiseWeapon"] = (1 << 11) | SyntheticAnimatingProp.DisguiseWeaponIndex,
+                        ["m_nDisguiseClass"] = asClass,
+                        ["m_nDisguiseTeam"] = asTeam,
+                    },
+                    DisguiseWeapon = ("CWeaponMedigun", DisguiseItem),
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                },
+                Frames(2)),
+            models: facts);
+
+        asked.Where(one => one.Item == DisguiseItem).Distinct().ShouldBe([(DisguiseItem, expectedClass, expectedTeam)]);
+        asked.Where(one => one.Item == Item).Distinct().ShouldBe([(Item, 8, 3)]);
+    }
+
+    /// <summary>
     /// **The base's world model is translated for the local player's vision** (`c_basecombatweapon.cpp:104-118`): the
     /// Rainblower's model is the plain flamethrower's in the `"0"` block, and itself in Pyrovision's `"1"`
     /// (`tf_gamerules.cpp:17411-17419`), the flags being `vision_opt_in_flags` hooked on the recorder over what he

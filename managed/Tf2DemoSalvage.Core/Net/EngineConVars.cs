@@ -145,6 +145,7 @@ public static class EngineConVars
         new("sv_airaccelerate", "10", Replicated: true, Cheat: false),
         new("sv_friction", "4", Replicated: true, Cheat: false),
         new("sv_bounce", "0", Replicated: true, Cheat: false),
+        new("sv_wallbug", "0", Replicated: true, Cheat: false), // gamemovement.cpp:56, 2026-12 SDK
         new("sv_maxvelocity", "3500", Replicated: true, Cheat: false),
         new("sv_stepsize", "18", Replicated: true, Cheat: false),
 

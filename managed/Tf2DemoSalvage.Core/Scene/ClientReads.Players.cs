@@ -680,7 +680,8 @@ internal static partial class ClientReads
             table,
             player.Conditions().Has(PlayerConditions.CompetitiveWinner),
             player.PlayerClass(),
-            First(player, TeamProperties));
+            First(player, TeamProperties),
+            player.DisguiseClass());
 
     /// <summary>`m_Shared.IsLoser()` of one player against the game rules, by <see cref="LoserState.IsLoser"/>.</summary>
     /// <param name="state">The player.</param>

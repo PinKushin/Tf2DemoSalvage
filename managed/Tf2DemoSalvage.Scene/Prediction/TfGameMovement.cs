@@ -1779,6 +1779,11 @@ public sealed class TfGameMovement
         _player.Velocity += accelSpeed * wishDirection;
     }
 
+    /// <remarks>
+    /// **As TF2 moves him since December 2026** (gamemovement.cpp:2559-2860, 2026-12 SDK) unless the server set `sv_wallbug`.
+    /// A demo does not say which its server had, and TF2 predicts an older one with today's movement too; the two differ by
+    /// `DIST_EPSILON`s, which the prediction error's smoothing takes up.
+    /// </remarks>
     /// <returns>The blocked bits: 1 a floor, 2 a wall or step, 4 all solid (<c>gamemovement.cpp:2558</c>).</returns>
     private int TryPlayerMove(Vector3? firstDest, BspTrace? firstTrace, float slideMultiplier)
     {
@@ -1792,18 +1797,37 @@ public sealed class TfGameMovement
         float allFraction = 0f;
         float timeLeft = _frametime;
         Vector3 newVelocity = Vector3.Zero;
+        bool wallbugs = _convars.Wallbug;
+        bool inAir = !_player.OnGround;
+        float length = MathF.Max(1f, primalVelocity.Length());
 
         for (int bump = 0; bump < NumBumps; bump++)
         {
-            if (_player.Velocity.Length() == 0f)
+            float speed = _player.Velocity.Length();
+
+            if (speed == 0f)
             {
                 break;
             }
 
             Vector3 end = _player.Origin + (timeLeft * _player.Velocity);
+
+            if (!wallbugs && numPlanes == 1)
+            {
+                // "sometimes this computation ends up with a movement vector that crosses the plane we are sliding against"
+                end += planes[0] * DistEpsilon;
+            }
+
             BspTrace pm = firstDest is { } dest && dest == end && firstTrace is { } given
                 ? given
                 : TracePlayerBBox(_player.Origin, end);
+
+            if (!wallbugs && allFraction == 0f && pm.Fraction < 1f
+                && speed * timeLeft >= DistEpsilon && pm.Fraction * (speed * timeLeft) < DistEpsilon)
+            {
+                // "we made a very short move so just collect the contact plane and don't move"
+                pm = pm with { Fraction = 0f };
+            }
 
             allFraction += pm.Fraction;
 
@@ -1813,7 +1837,7 @@ public sealed class TfGameMovement
                 return 4;
             }
 
-            if (pm.Fraction > 0f)
+            if (pm.Fraction * length > (wallbugs ? 0f : DistEpsilon))
             {
                 Vector3 endPos = EndPos(_player.Origin, end, pm);
 
@@ -1854,6 +1878,13 @@ public sealed class TfGameMovement
             timeLeft -= timeLeft * pm.Fraction;
 
             if (numPlanes >= MaxClipPlanes)
+            {
+                _player.Velocity = Vector3.Zero;
+                break;
+            }
+
+            // "if we landed on a standable surface with a very small horizontal velocity, zero it"
+            if (!wallbugs && inAir && _player.Velocity.Z < 0f && normal.Z >= 0.7f && Length2D(_player.Velocity) < 1f)
             {
                 _player.Velocity = Vector3.Zero;
                 break;
@@ -1917,7 +1948,7 @@ public sealed class TfGameMovement
             }
         }
 
-        if (allFraction == 0f)
+        if (allFraction == 0f && (wallbugs || numPlanes > 0))
         {
             _player.Velocity = Vector3.Zero;
         }
@@ -1932,10 +1963,20 @@ public sealed class TfGameMovement
         return blocked;
     }
 
-    private static Vector3 ClipVelocity(Vector3 velocity, Vector3 normal, float overbounce, float redirectCoeff)
+    /// <summary>`ClipVelocity` (gamemovement.cpp:3191-3262, 2026-12 SDK), whose way without `sv_wallbug` leaves him moving off the plane by `DIST_EPSILON`.</summary>
+    private Vector3 ClipVelocity(Vector3 velocity, Vector3 normal, float overbounce, float redirectCoeff)
     {
-        float blocked = Vector3.Dot(velocity, normal);
-        Vector3 output = velocity - (normal * (blocked * overbounce));
+        // How hard it blocks him; the redirect takes it without the overbounce before, and with it since.
+        float blocked = -Vector3.Dot(velocity, normal);
+        float push = blocked * overbounce;
+
+        if (!_convars.Wallbug)
+        {
+            blocked = MathF.Max(push, 0f);
+            push = blocked + DistEpsilon;
+        }
+
+        Vector3 output = velocity + (normal * push);
 
         float adjust = Vector3.Dot(output, normal);
 
@@ -1947,7 +1988,7 @@ public sealed class TfGameMovement
         if (redirectCoeff > 0f)
         {
             float length = output.Length();
-            output *= ((-1f * blocked * redirectCoeff) + length) / length;
+            output *= ((blocked * redirectCoeff) + length) / length;
         }
 
         return output;

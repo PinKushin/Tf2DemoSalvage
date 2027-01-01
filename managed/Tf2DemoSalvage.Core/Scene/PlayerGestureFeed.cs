@@ -12,6 +12,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="CompetitiveWinner">`TF_COND_COMPETITIVE_WINNER`.</param>
 /// <param name="PlayerClass">The player's class, which the winner's stand and the weapon role read.</param>
 /// <param name="Team">The team, which picks the item's replacement rows.</param>
+/// <param name="DisguiseClass">`m_Shared.GetDisguiseClass()`, which a Spy's katana reads.</param>
 /// <remarks>
 /// **`RestartGesture` calls `TranslateActivity( iGestureActivity )` once** (<c>multiplayer_animstate.cpp:603</c>), and
 /// `AddToGestureSlot` keeps the sequence it picked (<c>:633</c>), so a weapon switch while a gesture plays does not
@@ -23,7 +24,8 @@ public readonly record struct GestureHolder(
     PlayerActivityOverride ActivityOverride,
     bool CompetitiveWinner,
     int? PlayerClass,
-    int? Team);
+    int? Team,
+    int? DisguiseClass = null);
 
 /// <summary>One animation layer an entity sends on the wire.</summary>
 /// <param name="Order">

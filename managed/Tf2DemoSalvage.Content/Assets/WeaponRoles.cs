@@ -65,7 +65,15 @@ public sealed class WeaponRoles(Func<string, byte[]?> readFile)
     private const int ItemOne = 6;
 
     /// <summary><c>TF_CLASS_DEMOMAN</c>, <c>tf_shareddefs.h:210</c>.</summary>
-    private const int Demoman = 4;
+    private const int Demoman = 4, Spy = 8;
+
+    /// <summary>The class a weapon's role is asked for: a Spy dressed as a Demoman holds the katana as one (tf_weapon_sword.cpp:577-584, 2026-12 SDK).</summary>
+    /// <param name="serverClass">The weapon's server class.</param>
+    /// <param name="playerClass">`GetPlayerClass()->GetClassIndex()`.</param>
+    /// <param name="disguiseClass">`m_Shared.GetDisguiseClass()`.</param>
+    /// <returns>The class for <see cref="Suffix(string?, int?, int)"/>.</returns>
+    public static int? HolderClass(string? serverClass, int? playerClass, int? disguiseClass) =>
+        playerClass == Spy && disguiseClass == Demoman && string.Equals(serverClass, Katana, StringComparison.Ordinal) ? Demoman : playerClass;
 
     /// <summary>The katana's server class, <c>IMPLEMENT_NETWORKCLASS_ALIASED( TFKatana, … )</c> (<c>tf_weapon_sword.cpp:37</c>).</summary>
     private const string Katana = "CTFKatana";
@@ -179,6 +187,7 @@ public sealed class WeaponRoles(Func<string, byte[]?> readFile)
     /// </remarks>
     public string Suffix(string? serverClass, int? playerClass, int animSlot)
     {
+        // A Spy dressed as a Demoman comes here as one: HolderClass.
         if (string.Equals(serverClass, Katana, StringComparison.Ordinal) && playerClass == Demoman)
         {
             return ActivityList(ItemOne);

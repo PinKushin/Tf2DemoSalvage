@@ -146,6 +146,14 @@ public sealed class ActivityWeaponRoleConformanceTests
         roles.Suffix("CTFKatana", holder, animSlot).ShouldBe(expected);
     }
 
+    /// <remarks>A Spy dressed as a Demoman holds the katana as he would (tf_weapon_sword.cpp:577-584, 2026-12 SDK), and nothing else so.</remarks>
+    [TestCase("CTFKatana", 8, Demoman, Demoman)]
+    [TestCase("CTFKatana", 8, Soldier, 8)]
+    [TestCase("CTFKatana", Soldier, Demoman, Soldier)]
+    [TestCase("CTFKnife", 8, Demoman, 8)]
+    public void HolderClass_ASpyDressedAsADemoman_HoldsTheKatanaAsOne(string weapon, int holder, int disguise, int expected) =>
+        WeaponRoles.HolderClass(weapon, holder, disguise).ShouldBe(expected);
+
     /// <remarks>
     /// **Neither class ever asks for its role while it has an owner** — both replace `ActivityList` and return their own
     /// tables (tf_weapon_grapplinghook.cpp:150-168, tf_weapon_passtime_gun.cpp:304-310). So the item's slot changes

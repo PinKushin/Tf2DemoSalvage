@@ -699,6 +699,7 @@ internal static class SyntheticAnimatingProp
                     Property(disguiseFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(disguise.Item)),
                     Property(disguiseFlat, "m_hOwner", PropertyValue.FromInt((OwnerSerial << EdictBits) | OwnerIndex)),
                     Property(disguiseFlat, "m_hOwnerEntity", PropertyValue.FromInt((OwnerSerial << EdictBits) | OwnerIndex)),
+                    Property(disguiseFlat, "m_bDisguiseWeapon", PropertyValue.FromInt(1)),
                 ];
 
                 disguiseProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
@@ -1237,6 +1238,8 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.Int, "m_nPlayerCond", 1, string.Empty, 0f, 0f, 32, 0),
                 new SendProperty(SendPropType.Int, "m_iTauntIndex", 1, string.Empty, 0f, 0f, 8, 0),
                 new SendProperty(SendPropType.Int, "m_hDisguiseWeapon", 1, string.Empty, 0f, 0f, 21, 0),
+                new SendProperty(SendPropType.Int, "m_nDisguiseClass", 1, string.Empty, 0f, 0f, 4, 0),
+                new SendProperty(SendPropType.Int, "m_nDisguiseTeam", 1, string.Empty, 0f, 0f, 3, 0),
             ]),
             new SendTable("DT_TFPlayer", NeedsDecoder: true,
             [

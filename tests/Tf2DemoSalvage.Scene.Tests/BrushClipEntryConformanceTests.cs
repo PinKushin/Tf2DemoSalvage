@@ -131,7 +131,8 @@ public sealed class BrushClipEntryConformanceTests
     {
         // TryPlayerMove (gamemovement.cpp:2558-2760): the first bump stops at fraction 0 on the face x = 4, ClipVelocity takes
         // the x away (sv_bounce 0, so overbounce 1), and the second bump runs along y at 150. Refusing the crossing put the
-        // box inside the slab and the stuck re-trace at its end zeroed all of it.
+        // box inside the slab and the stuck re-trace at its end zeroed all of it. The clip and the second bump's end are
+        // each moved off the face by DIST_EPSILON (:2600-2608, :3232-3240, 2026-12 SDK).
         MapLevel level = Level();
         PlayerTraceRay trace = (start, end, mins, maxs, mask) => level.TraceHull(
             (start.X, start.Y, start.Z), (end.X, end.Y, end.Z), (mins.X, mins.Y, mins.Z), (maxs.X, maxs.Y, maxs.Z), mask, [Slab(0f, 0f, 0f)]);
@@ -146,9 +147,9 @@ public sealed class BrushClipEntryConformanceTests
             .ProcessMovement(ref player, new UserCommand(1, 1, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0), Tick, first: true, commandNumber: 1)
             .ShouldBeTrue();
 
-        player.Velocity.X.ShouldBe(0f);
+        player.Velocity.X.ShouldBe(0.03125f);
         player.Velocity.Y.ShouldBe(150f);
-        player.Origin.X.ShouldBe(WithinEpsilon);
+        player.Origin.X.ShouldBe(WithinEpsilon + 0.03125f + (0.03125f * Tick), 1e-4f);
         player.Origin.Y.ShouldBe(150f * Tick, 1e-4f);
     }
 }

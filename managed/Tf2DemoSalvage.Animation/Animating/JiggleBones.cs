@@ -812,15 +812,16 @@ public sealed class JiggleBones
 
         data.LastBoingPosition = basePosition;
 
-        float speed = velocity.Length();
+        float speed = 0f;
 
-        if (speed < 0.00001f)
+        // `vel.IsZero()`, whose tolerance is 0.01 on each axis (jigglebones.cpp:591-601, 2026-12 SDK; vector.h:132).
+        if (Vector3.Abs(velocity) is { X: < 0.01f, Y: < 0.01f, Z: < 0.01f })
         {
             velocity = new Vector3(0f, 0f, 1f);
-            speed = 0f;
         }
         else
         {
+            speed = velocity.Length();
             velocity /= speed;
             speed /= step;
         }

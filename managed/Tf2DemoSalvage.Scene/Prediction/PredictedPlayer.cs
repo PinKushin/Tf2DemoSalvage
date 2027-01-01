@@ -290,6 +290,12 @@ public sealed record MovementConVars(
             server.Number("cl_sidespeed"),
 
             // GetBool() reads m_nValue, the value truncated: m_nValue = ( int )m_fValue (convar.cpp:937), as MSVC truncates (B823).
-            server.GetBool("tf_clamp_airducks"));
+            server.GetBool("tf_clamp_airducks"))
+        {
+            Wallbug = server.GetBool("sv_wallbug"),
+        };
     }
+
+    /// <summary>`sv_wallbug`: a player slides along a wall as before December 2026, and may stick at its seams (gamemovement.cpp:56, 2026-12 SDK).</summary>
+    public bool Wallbug { get; init; }
 }

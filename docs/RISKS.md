@@ -48636,7 +48636,11 @@ does not carry.
 
 *Done after those*: festive attachments in the world through the vision filter (econ_entity.cpp:1119-1123), a cloaked corpse's shadow and cosmetics (c_tf_player.cpp:1371, :1736-1743, :10253-10258; tf_viewmodel.cpp:566-587), the bell of a fully charged sniper rifle, on by default (tf_weapon_sniperrifle.cpp:388, :1933), the item charge meters by item class (tf_hud_itemeffectmeter.cpp:126-183, :1643-1725), and the Medic's automatic callers, on by default (tf_weapon_medigun.cpp:2264, :2487-2563): the sign, the mark and the sound, compared with TF2 on `b1372medic.dem`, alike.
 
-*Open*: (6) A disguise weapon's model is for the disguise's class and team (tf_weaponbase.cpp:697-702), and a Spy dressed as a Demoman holds the Half-Zatoichi as one (tf_weapon_sword.cpp:580). (7) The `Health` material proxy works, in lower case, and is the wearer's (ProxyHealth.cpp:47-119). (8) `sv_wallbug` 0: `TryPlayerMove` and `ClipVelocity` are new (gamemovement.cpp:2586-2760, :3206-3256); only right for a demo whose server had it. (9) `fov_desired` is 90 by default. (10) A jiggle bone's boing at rest (jigglebones.cpp:591-600).
+*And then*: a disguise weapon's model is for the disguise's class and team (tf_weaponbase.cpp:697-702); a Spy dressed as a Demoman holds the Half-Zatoichi as one (tf_weapon_sword.cpp:577-584); a jiggle bone's base stands still to the boing under a hundredth of a unit a frame (jigglebones.cpp:591-601); and the recorder's own movement slides along walls the new way unless the server set `sv_wallbug` (gamemovement.cpp:2559-2860, :3191-3262). No demo says which way its server moved players. TF2 predicts an older demo with today's movement, so this does too; the two are `DIST_EPSILON`s apart, which the smoothing of a prediction's error takes up.
+
+*Nothing to do*: `fov_desired` is 90 by default, and plays no part in a demo: the server turned it into the player's own.
+
+*Open, low*: the `Health` material proxy works again, in lower case, and is the wearer's (ProxyHealth.cpp:47-119). Ours has no such proxy. None of the 31,524 materials in `tf2_misc` and `hl2_misc` names it (7,341 name `AnimatedTexture`, the control), so only a map's or a pack's own material could show it.
 
 ## B1371 — an Engineer with a sentry's blueprint out does not see how far it will reach (2026-12-31) — FIXED with B1370 (branch `fix/b1359-silent-corpses`)
 

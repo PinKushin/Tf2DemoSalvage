@@ -234,6 +234,40 @@ public sealed class JiggleBoneConformanceTests
             swung, "the gap re-seeded the bone at its goal instead of integrating ten seconds");
     }
 
+    /// <remarks>
+    /// **A base that moves less than a hundredth of a unit on each axis stands still to the boing** (jigglebones.cpp:591-601,
+    /// 2026-12 SDK: `vel.IsZero()`, whose tolerance is 0.01), however fast the frames: 9 units a second at 1000 frames a
+    /// second starts none, 11 does. The bone has settled before, so without one it is its goal.
+    /// </remarks>
+    [TestCase(0.009f, 1f)]
+    [TestCase(0.011f, 0.5f)]
+    public void Build_ABaseThatCreeps_BoingsOnlyPastAHundredthAFrame(float moved, float expectedLength)
+    {
+        const float Frame = 0.001f;
+        JiggleBones bones = new();
+        StudioJiggleBone jiggle = Spring() with
+        {
+            Flags = StudioJiggleFlags.Boing,
+            BoingImpactSpeed = 1f,
+            BoingImpactAngle = -2f,
+            BoingDampingRate = 10f,
+            BoingAmplitude = -0.5f,
+        };
+        float[] goal = Goal();
+        float[] into = new float[12];
+
+        for (int call = 0; call <= 600; call++)
+        {
+            bones.Build(0, Frame * call, jiggle, goal, into, flipped: false);
+        }
+
+        // `1 + boingAmplitude` in its first frame, on the axis the engine's rows give to a move along world X.
+        goal[3] = moved;
+        bones.Build(0, Frame * 601, jiggle, goal, into, flipped: false);
+
+        MathF.Abs(into[2]).ShouldBe(expectedLength, 0.01f);
+    }
+
     /// <summary>How much of the bone's forward axis still lies along the goal after falling.</summary>
     private static float ForwardAlongGoal(StudioJiggleBone jiggle)
     {
