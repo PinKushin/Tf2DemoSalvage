@@ -40,6 +40,7 @@ public sealed class TfHudPlayerClassConformanceTests
                 "ControlName" "EditablePanel" "xpos" "20" "ypos" "r27" "zpos" "100" "wide" "500" "tall" "28"
                 "CarryingBackground" { "ControlName" "CTFImagePanel" "xpos" "0" "ypos" "0" "wide" "500" "tall" "28" "image" "../hud/color_panel_brown" "scaleImage" "1" }
                 "CarryingLabel" { "ControlName" "CExLabel" "xpos" "5" "ypos" "3" "zpos" "1" "wide" "200" "tall" "12" "textAlignment" "North-West" "labelText" "%carrying%" }
+                "CarryingLabelDropShadow" { "ControlName" "CExLabel" "xpos" "6" "ypos" "4" "wide" "200" "tall" "12" "fgcolor_override" "1 2 3 255" "labelText" "%carrying%" }
                 "OwnerLabel" { "ControlName" "Label" "xpos" "5" "ypos" "12" "wide" "200" "tall" "12" "textAlignment" "North-West" }
             }
         }
@@ -126,7 +127,7 @@ public sealed class TfHudPlayerClassConformanceTests
 
         panel.SpyImage.Visible.ShouldBeTrue();
         panel.ClassImage.ImageName.ShouldBe("../hud/class_medicblue");
-        panel.CarryingWeaponPanel.Visible.ShouldBeFalse("hidden while disguised — the panels overlap (:308)");
+        panel.CarryingWeaponPanel!.Visible.ShouldBeFalse("hidden while disguised — the panels overlap (:308)");
     }
 
     /// <remarks>
@@ -154,16 +155,36 @@ public sealed class TfHudPlayerClassConformanceTests
 
         panel.Think(state);
 
-        panel.CarryingWeaponPanel.Visible.ShouldBeTrue();
-        panel.CarryingWeaponPanel.DialogVariable("carrying").ShouldBe(carrying);
-        panel.CarryingOwnerLabel.Text.ShouldBe("Dropped by Bob");
+        panel.CarryingWeaponPanel!.Visible.ShouldBeTrue();
+        panel.CarryingWeaponPanel!.DialogVariable("carrying").ShouldBe(carrying);
+        panel.CarryingOwnerLabel!.Text.ShouldBe("Dropped by Bob");
 
         // "Dropped by Bob" is 14 glyphs, 140 wide, against the name's 70 or 30: 140 + 5 × 2.
-        panel.CarryingBackground.Wide.ShouldBe(150);
+        panel.CarryingBackground!.Wide.ShouldBe(150);
 
         // The owner label's y 12 and its tall, 12, plus YRES( 2 ), 2 at 480.
-        panel.CarryingBackground.Tall.ShouldBe(26);
-        panel.CarryingLabel.FgColor.ShouldBe(((byte)201, (byte)188, (byte)162, (byte)255), "no rarity: TanLight (:328)");
+        panel.CarryingBackground!.Tall.ShouldBe(26);
+        panel.CarryingLabel!.FgColor.ShouldBe(((byte)201, (byte)188, (byte)162, (byte)255), "no rarity: TanLight (:328)");
+    }
+
+    /// <summary>
+    /// The name's shadow is the black its `fgcolor_override` asks for, after a second load too: the file's controls are made anew at each (:151, :170),
+    /// so their scheme and its override come after their settings (B1387).
+    /// </summary>
+    [Test]
+    public void ApplySchemeSettings_TheCarriedNamesShadow_IsBlackAtEveryLoad()
+    {
+        (HudViewport viewport, TfHudPlayerClass panel, _) = Built();
+
+        for (int load = 0; load < 2; load++)
+        {
+            VguiLayout.SolveTraverse(viewport, viewport.Context!, forceApplySchemeSettings: true);
+            VguiLayout.SolveTraverse(viewport, viewport.Context!, forceApplySchemeSettings: true);
+
+            panel.CarryingWeaponPanel!.FindChildByName("CarryingLabelDropShadow").ShouldNotBeNull().FgColor
+                .ShouldBe(((byte)1, (byte)2, (byte)3, (byte)255), $"load {load}");
+            panel.InvalidateLayout(reloadScheme: true);
+        }
     }
 
     [Test]
@@ -181,7 +202,7 @@ public sealed class TfHudPlayerClassConformanceTests
 
         panel.Think(State(local, curTime: 1f) with { Players = [local, owner], AccountIds = new Dictionary<int, uint> { [1] = 100u, [2] = 200u } });
 
-        panel.CarryingWeaponPanel.DialogVariable("carrying").ShouldBe(string.Empty);
+        panel.CarryingWeaponPanel!.DialogVariable("carrying").ShouldBe(string.Empty);
     }
 
     [Test]
@@ -192,7 +213,7 @@ public sealed class TfHudPlayerClassConformanceTests
         ScenePlayer local = Local(Red, Soldier) with { ActiveWeapon = 30, WeaponItem = 13, WeaponAccountId = 100u };
         panel.Think(State(local, curTime: 1f) with { AccountIds = new Dictionary<int, uint> { [1] = 100u } });
 
-        panel.CarryingWeaponPanel.Visible.ShouldBeFalse();
+        panel.CarryingWeaponPanel!.Visible.ShouldBeFalse();
     }
 
     [Test]
