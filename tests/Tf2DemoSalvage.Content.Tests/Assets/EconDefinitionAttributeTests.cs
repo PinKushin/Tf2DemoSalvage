@@ -170,7 +170,7 @@ public sealed class EconDefinitionAttributeTests
 
         bytes.ShouldBe(0L);
         again.ShouldBe(first);
-        first.Length.ShouldBe(3);
+        first.Length.ShouldBe(4);
     }
 
     /// <remarks>
