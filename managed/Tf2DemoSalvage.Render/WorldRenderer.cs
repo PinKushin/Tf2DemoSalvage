@@ -2973,8 +2973,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private readonly Dictionary<int, bool> _modulate = [];
 
     /// <summary>
-    /// Materials whose shader requests <c>SHADER_POLYOFFSET_DECAL</c> — `DecalModulate`, in its SHADOW_STATE
-    /// (DecalModulate_dx9.cpp:67), so on every bind, a brush face's as much as a decal's (B635 review).
+    /// Materials drawn with <c>SHADER_POLYOFFSET_DECAL</c> — `DecalModulate`, which asks in its SHADOW_STATE
+    /// (DecalModulate_dx9.cpp:67), and every one that says `$decal`, for which shaderlib's <c>SetInitialShadowState</c> asks (B1364) — on
+    /// every bind, a brush face's as much as a decal's (B635 review).
     /// </summary>
     private readonly HashSet<int> _decalPolyOffsetMaterials = [];
 
@@ -3046,7 +3047,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>The state a run draws with: <paramref name="drawn"/>, plus the decal polygon offset for a shader that asks.</summary>
     /// <param name="drawn">The state the draw would use: its culling is kept.</param>
     /// <param name="material">The material index.</param>
-    /// <returns>The offset twin of <paramref name="drawn"/> for DecalModulate, else <paramref name="drawn"/> itself.</returns>
+    /// <returns>The offset twin of <paramref name="drawn"/> for DecalModulate or a `$decal` material (B1364), else <paramref name="drawn"/> itself.</returns>
     private ComPtr<ID3D11RasterizerState> WithDecalOffset(ComPtr<ID3D11RasterizerState> drawn, int material) =>
         _decalPolyOffsetMaterials.Contains(material) && _polyOffsetFor.TryGetValue((nint)drawn.Handle, out ComPtr<ID3D11RasterizerState> twin)
             ? twin
@@ -4763,6 +4764,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             if (texture is { IsDecal: true })
             {
                 _decalMaterials.Add(index);
+
+                // `SetInitialShadowState` turns the offset on for the flag, whatever the shader (B1364; see WireframeRaster).
+                _decalPolyOffsetMaterials.Add(index);
             }
 
             if (texture is { TakesVertexAlpha: true })
@@ -8757,10 +8761,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="cap">The B597 vertex cap, model decals only; null draws the run whole (<see cref="ModelVertexClamp"/>).</param>
     private void DrawDecalBatch(ComPtr<ID3D11DeviceContext> context, WorldBatch batch, float alpha = 1f, int? cap = null)
     {
-        // **And its polygon offset, which is the shader's too**: DecalModulate requests
-        // SHADER_POLYOFFSET_DECAL (DecalModulate_dx9.cpp:67); plain Modulate does not (no EnablePolyOffset in
-        // modulate_dx9.cpp's shadow state, :139-211), nor does LightmappedGeneric (shaderapidx9 0x180014600 applies it).
-        // Until B635's review 4 every modulating material took it here, plain Modulate included.
+        // **And its polygon offset**: DecalModulate's shader asks for SHADER_POLYOFFSET_DECAL (DecalModulate_dx9.cpp:67), and any
+        // material does that says `$decal` (B1364). Others take none, plain Modulate among them (modulate_dx9.cpp:139-211).
         ComPtr<ID3D11RasterizerState> raster =
             _decalPolyOffsetMaterials.Contains(batch.MaterialIndex) && _decalPolyOffset.Handle is not null ? _decalPolyOffset : _decalOffset;
 
@@ -9147,16 +9149,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>The rasteriser a translucent-world run draws with: the decal polygon offset for a shader that asks for it.</summary>
     /// <param name="material">The material index.</param>
-    /// <returns>The run's cull (<see cref="SideOf"/>) with `SHADER_POLYOFFSET_DECAL` added for DecalModulate (DecalModulate_dx9.cpp:67).</returns>
-    /// <remarks>
-    /// **A DecalModulate brush face** (B635 review): the shader's own offset is what keeps a face flush with another in
-    /// front of it. Only DecalModulate asks for it; plain Modulate does not, on this path or the overlay path.
-    /// </remarks>
+    /// <returns>The run's cull (<see cref="SideOf"/>) with `SHADER_POLYOFFSET_DECAL` added for DecalModulate (DecalModulate_dx9.cpp:67) and a `$decal` material (B1364).</returns>
+    /// <remarks>**The offset is what keeps a face flush with another in front of it** (B635 review).</remarks>
     private ComPtr<ID3D11RasterizerState> BlendedRaster(int material) => Raster(WithDecalOffset(SideOf(material), material), material);
 
     /// <summary>The rasteriser an opaque world run draws with (B1208).</summary>
     /// <param name="material">The material index.</param>
-    private ComPtr<ID3D11RasterizerState> WorldRaster(int material) => Raster(SideOf(material), material);
+    private ComPtr<ID3D11RasterizerState> WorldRaster(int material) => Raster(WithDecalOffset(SideOf(material), material), material);
 
     /// <summary>
     /// Which sides of a world surface show: the one it faces, as `MATERIAL_CULLMODE_CCW` leaves it (`imaterialsystem.h:180`) and `R_DrawLeaf`'s plane

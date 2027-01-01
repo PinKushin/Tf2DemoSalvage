@@ -353,10 +353,18 @@ public static class RagdollProps
             };
         }
 
+        // A cloaked corpse casts no shadow (`C_TFRagdoll::ShadowCastType`, c_tf_player.cpp:1371), nor does what it wears (:10253-10258), which fades with it:
+        // `spy_invis` and `invis` look for the corpse in an item's move parent and owner (:1736-1743, tf_viewmodel.cpp:568-584; 2026-12 SDK, B1372).
+        if (corpse.Cloaked)
+        {
+            body = body with { Pose = body.Pose with { NoShadow = true } };
+        }
+
         into.Add(body);
         for (int item = 0; item < outfit.Worn.Count; item++)
         {
-            into.Add(outfit.Worn[item]);
+            SceneProp worn = outfit.Worn[item];
+            into.Add(corpse.Cloaked ? worn with { CorpseInvisibility = body.CorpseInvisibility, Pose = worn.Pose with { NoShadow = true } } : worn);
         }
 
         return 1 + outfit.Worn.Count + Pieces(outfit, (curAge * interval, peakAge * interval), hidden, into);

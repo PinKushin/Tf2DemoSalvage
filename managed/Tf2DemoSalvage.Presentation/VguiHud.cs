@@ -926,8 +926,12 @@ public sealed class VguiHud
         if (reset)
         {
             Account.SeekReset(metal);
+
+            // At the demo's start he is just made, so what he has is told of as gained (`m_iPreviousMetal`, c_tf_player.cpp:3927, B1366).
+            _lastMetal = AtDemosStart ? 0 : metal;
         }
-        else if (metal != _lastMetal)
+
+        if (metal != _lastMetal)
         {
             Account.Change(
                 _lastMetal, metal,

@@ -557,7 +557,16 @@ public sealed class ClientEntityPackets(
                 state.Integer("DT_BaseObject.m_iMaxHealth") ?? 0,
                 state.Integer("DT_BaseObject.m_iUpgradeLevel") ?? 0,
                 state.Integer("DT_BaseObject.m_bBuilding") is > 0,
-                state.Integer("DT_BaseObject.m_bCarryDeploy") is > 0);
+                state.Integer("DT_BaseObject.m_bCarryDeploy") is > 0)
+            {
+                Placing = state.Integer("DT_BaseObject.m_bPlacing") is > 0 && ((state.Integer("DT_BaseObject.m_fObjectFlags") ?? 0) & 2) == 0,
+                Box = (Corner("DT_BaseObject.m_vecBuildMins"), Corner("DT_BaseObject.m_vecBuildMaxs")),
+                Turns = state.Integer("DT_BaseObject.m_iDesiredBuildRotations") ?? 0,
+                Allowed = state.Integer("DT_BaseObject.m_bServerOverridePlacement") is not 0,
+                Mini = state.Integer("DT_BaseObject.m_bMiniBuilding") is > 0,
+            };
+
+            System.Numerics.Vector3 Corner(string name) => state.Vector(name) is { } corner ? new(corner.X, corner.Y, corner.Z) : default;
         }
 
         entity.Dispenser?.Receive(state, table, sent.HealingTargets);

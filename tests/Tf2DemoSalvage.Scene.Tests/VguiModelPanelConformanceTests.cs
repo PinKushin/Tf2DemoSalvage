@@ -1146,6 +1146,38 @@ public sealed class VguiModelPanelConformanceTests
         mergeBone.ShouldBe(rootBone);
     }
 
+    /// <summary>
+    /// Each paint poses anew (B1367): `CMDL::SetUpBones` keeps nothing of the paint before, whether the sequence goes on or starts again (mdlpanel.cpp:547).
+    /// The root and what is merged onto it stand where the panel has them now.
+    /// </summary>
+    [Test]
+    public void Paint_Again_PosesAnew([Values] bool anew)
+    {
+        // One model each, as a cache has: a new one each time is posed anew for being new.
+        PropModels.SkinnedModel root = SyntheticSkinnedModel.WithBones("root"), merged = SyntheticSkinnedModel.WithBones("root");
+        VguiMdlPanel panel = new(null, "model", Cache.Of(path => path == "models/player/demo.mdl" ? root : merged)) { Wide = 100, Tall = 100 };
+
+        panel.SetMDL("models/player/demo.mdl");
+        panel.SetMergeMDL("models/weapons/c_models/c_toolbox.mdl");
+
+        (Painted(500f, 10d), Painted(700f, 10.1d)).ShouldBe(((500f, 500f), (700f, 700f)));
+
+        (float Root, float Merge) Painted(float at, double now)
+        {
+            panel.RealTimeSeconds = now;
+
+            if (anew)
+            {
+                panel.SetSequence(0, resetSequence: true);
+            }
+
+            panel.SetModelAnglesAndPosition((0f, 0f, 0f), (at, 0f, 0f));
+            RecordingModelSurface surface = new();
+            panel.Paint(surface, Context());
+            return (surface.Draws[0].Models[0].Bones![0][3], surface.Draws[0].Models[1].Bones![0][3]);
+        }
+    }
+
     [Test]
     public void Paint_ASkinAndBody_DrawTheModelsOwnSkinRowAndBodyNumber()
     {

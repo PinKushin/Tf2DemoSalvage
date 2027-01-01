@@ -17,4 +17,12 @@ A remote player's absolute angles are zero in the client; do not read them as hi
 
 **Our own film, one image a tick: `+host_framerate 66.66`, never `66.6667`.** The latter is a hair shorter than a tick, so every frame is drawn just before the next tick's packet, and a fast shot's first places collapse (B1310: a comet's "shorter tail" that was only this). Give our `viewmodel_fov` TF2's value too: 54 when the demo's `viewmodel_fov` was refused.
 
+**A demo from its very first frame** (2026-12-31): `hideconsole; host_framerate 10; startmovie name_ jpg; playdemo X` in one line. The first film frame is the demo's first, so TF2's frame n is ours n, with no offset to guess. When the demo ends the film goes on with the main menu, which shows the friends list: 2,450 ticks are 366 frames at 10 a second, so delete every later frame by number, unseen.
+
+**TF2 keeps HUD state between games in one process** (B1357, B1358): the chat history, which items the "is carrying" card has shown, the bright clock. A difference in the HUD is evidence only from a freshly started TF2. The card was filed as our fault because TF2 had already shown those items while the demo was recorded; the fresh film showed a different, real fault.
+
+**Our viewer runs the owner's own TF2 config, the test install does not** (B1374): give ours `+cl_interp 0.1 +hud_combattext 1 +hud_combattext_batching 0 +tf_dingalingaling_lasthit 1`, else damage numbers are missing and blood and blasts come three frames early at 30 a second. Use 30 frames a second for events; at 10 TF2 itself makes artefacts.
+
+**A staged kill beside other players finds more than the part it was staged for**: one minute with bots firing found five faults in an evening (B1374 to B1378). Look at the bystanders too.
+
 See [[compare-with-tf2-at-its-best]], [[driving-tf2-demo-playback]], [[a-film-must-cover-the-moment]].

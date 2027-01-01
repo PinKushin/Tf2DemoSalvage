@@ -387,6 +387,7 @@ public sealed partial class TfHudDeathNoticeConformanceTests
     [TestCase(0, 0, "tracktrain", "maps/cp_test.bsp", "d_vehicle")]
     [TestCase(0, 0, "TrackTrain", "maps/cp_test.bsp", "d_vehicle")]
     [TestCase(0, 1 << 4, "world", "maps/PD_Galleria.bsp", "d_resurfacer")]
+    [TestCase(0, 1 << 4, "world", "maps/koth_trainsawlaser.bsp", "d_trainsawlaser")]
     [TestCase(0, 0, "world", "maps/cp_test.bsp", "d_world")]
     public void HandleGameEvent_AWorldDeath_TakesItsSpecialIcon(int flags, int damage, string weapon, string map, string icon)
     {

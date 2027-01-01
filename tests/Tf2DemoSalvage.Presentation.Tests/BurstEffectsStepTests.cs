@@ -974,6 +974,30 @@ public sealed class BurstEffectsStepTests
         bursts.Bursts.ShouldHaveSingleItem().At.At.ShouldBe(new Vector3(1f, 18f, 30f));
     }
 
+    /// <summary>
+    /// What is made on a player's head as he dies, `crit_text`, follows the bones he has yet though nothing draws him (B1374). What his own animation made
+    /// does not: no one saw it begin.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void StepOver_AnEffectOnAPlayerJustKilled_FollowsHisHead(bool whoeverWatches)
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(Scout, "rocketjump_smoke", 4, 8, 100, whoeverWatches: whoeverWatches);
+        (BurstEffects bursts, _, _) = Presenter();
+
+        bursts.StepOver(
+            Frame(Timeline(), 100) with
+            {
+                Effects = feeds,
+                UndrawnPoint = static (entity, number) => ParticleControlPoint.Unoriented(new Vector3(entity, number, 75f)),
+            },
+            World());
+
+        bursts.Bursts.Where(static burst => !burst.Undrawn).Select(static burst => burst.At.At)
+            .ShouldBe(whoeverWatches ? [new Vector3(Scout, 8f, 75f)] : []);
+    }
+
     /// <summary>B1308: a dispenser's beam ends 50 above whom it heals, `AddControlPoint( …, 1, pTarget, …, Vector( 0, 0, 50 ) )`, wherever it is drawn.</summary>
     [Test]
     public void StepOver_ABeamToWhomItHeals_EndsAtHisChest()

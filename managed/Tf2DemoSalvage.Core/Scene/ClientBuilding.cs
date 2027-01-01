@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -9,7 +10,23 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="UpgradeLevel">`m_iUpgradeLevel`.</param>
 /// <param name="Building">`m_bBuilding`.</param>
 /// <param name="CarryDeploy">`m_bCarryDeploy`: set down again and not yet what it was.</param>
-public readonly record struct BuildingSent(int Health, int MaxHealth, int UpgradeLevel, bool Building, bool CarryDeploy);
+public readonly record struct BuildingSent(int Health, int MaxHealth, int UpgradeLevel, bool Building, bool CarryDeploy)
+{
+    /// <summary>`m_bPlacing` of one that stands on the ground, and not on another thing (`OF_MUST_BE_BUILT_ON_ATTACHMENT`, 2): a blueprint (B1370).</summary>
+    public bool Placing { get; init; }
+
+    /// <summary>`m_vecBuildMins` and `m_vecBuildMaxs`.</summary>
+    public (Vector3 Mins, Vector3 Maxs) Box { get; init; }
+
+    /// <summary>`m_iDesiredBuildRotations`.</summary>
+    public int Turns { get; init; }
+
+    /// <summary>`m_bServerOverridePlacement`: false where the server knows of something the client does not.</summary>
+    public bool Allowed { get; init; }
+
+    /// <summary>`m_bMiniBuilding`.</summary>
+    public bool Mini { get; init; }
+}
 
 /// <summary>`C_BaseObject`'s smoke and fire (`c_baseobject.cpp:153-247`, `:624-655`, B1043): one effect, by how much of its health is left.</summary>
 /// <remarks>Each body is quoted by its lines in `ClientBuildingConformanceTests`. *Not here:* `cl_obj_test_building_damage`, a cheat's.</remarks>
@@ -66,6 +83,79 @@ public sealed class ClientBuilding
             }
         }
     }
+
+    /// <summary>`m_flCurrentBuildRotation`.</summary>
+    private float _turn;
+
+    /// <summary>
+    /// `C_BaseObject::Simulate` of a blueprint (`c_baseobject.cpp:390-418`, B1370): where its builder points it, turned as he is, the sequence of one
+    /// that may stand there or not whatever the server sends, and no history, so it does not slide to where the server then puts it.
+    /// </summary>
+    /// <param name="list">The client's entities.</param>
+    /// <param name="building">The building.</param>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    /// <remarks>
+    /// *Not here*: a carried building
+    /// whose server was faster (:421-437), whose sequence the next packet brings.
+    /// </remarks>
+    internal void Simulate(ClientEntityList list, ClientEntity building, float frameTime)
+    {
+        if (!Sent.Placing || building.Builder is not { } builder || list.Get(builder) is not { IsPlayer: true, Collision: { } his } player ||
+            list.BlueprintWorld?.Invoke(list, player) is not { } trace)
+        {
+            return;
+        }
+
+        Vector3 low = Vector(his.Mins), high = Vector(his.Maxs), feet = player.AbsPlace;
+        float yaw = list.EyeAnglesOf(player).Yaw;
+
+        _turn = Blueprint.Turn(_turn, Sent.Turns, frameTime);
+
+        (Vector3 origin, bool stands) = Blueprint.Place(feet + ((low + high) * 0.5f), (high - low) * 0.5f, yaw, Sent.Box.Mins, Sent.Box.Maxs, trace);
+        SceneCollision own = building.Collision ?? default;
+        bool valid = stands && Sent.Allowed && !NearAnother(list, building, origin) && Blueprint.Fits(
+            origin, PlayerEye.Of(player), Vector(own.Mins), Vector(own.Maxs), Sent.Box.Maxs.Z, trace);
+
+        (building.Origin[0], building.Origin[1], building.Origin[2]) = (origin.X, origin.Y, origin.Z);
+        (building.Angles[0], building.Angles[1], building.Angles[2]) = (0f, yaw + _turn, 0f);
+        building.WatcherOf(building.Origin)?.ClearHistory();
+        building.WatcherOf(building.Angles)?.ClearHistory();
+
+        // `OnPlacementStateChanged` (:375, `c_obj_sentrygun.cpp:678`): the ring of its reach under a sentry that may stand there.
+        if (building.Model?.SelectWeightedSequence?.Invoke(valid ? "ACT_OBJ_PLACING" : "ACT_OBJ_IDLE", building.Sequence, 0UL) is { } sequence and >= 0)
+        {
+            building.Sequence = sequence;
+        }
+
+        if (building.ClassName == SceneBuilding.SentrygunClass)
+        {
+            building.EditBody("sentry1_range", valid && !Sent.Mini ? 1 : 0);
+            building.EditBody("sentry1_range_mini", valid && Sent.Mini ? 1 : 0);
+        }
+    }
+
+    /// <summary>`UTIL_EntitiesInBox` (`baseobject_shared.cpp:705-735`): no other building, but for a blueprint, within 24 units, or 32 under it.</summary>
+    private static bool NearAnother(ClientEntityList list, ClientEntity building, Vector3 origin)
+    {
+        foreach (ClientEntity other in list.All)
+        {
+            if (other.IsDormant || other.Index == building.Index || other.Building is not { Sent.Placing: false } || other.Collision is not { } solid)
+            {
+                continue;
+            }
+
+            Vector3 low = other.AbsPlace + Vector(solid.Mins) - origin, high = other.AbsPlace + Vector(solid.Maxs) - origin;
+
+            if (low.X <= 24f && high.X >= -24f && low.Y <= 24f && high.Y >= -24f && low.Z <= 24f && high.Z >= -32f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static Vector3 Vector((float X, float Y, float Z) value) => new(value.X, value.Y, value.Z);
 
     /// <summary>`C_ObjectSentrygun::OnNewModel` after its base's, which has stopped what there was; no other building has one.</summary>
     /// <param name="list">The client's entities.</param>

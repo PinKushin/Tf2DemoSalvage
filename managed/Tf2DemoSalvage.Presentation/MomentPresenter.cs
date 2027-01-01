@@ -141,6 +141,9 @@ public sealed class MomentPresenter
     /// </summary>
     public IReadOnlyList<ScenePlayer> Players => _players;
 
+    /// <summary>What the installed game says they look like.</summary>
+    public IPlayerAppearance Appearance => _moment.Appearance;
+
     /// <summary>The whole tick the last frame showed; null before any frame.</summary>
     private int? _shownTick;
 

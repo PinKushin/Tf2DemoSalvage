@@ -148,6 +148,9 @@ public sealed class TfHudItemEffectMeterConformanceTests
 
         manager.SetPlayer(null);
         manager.HandleGameEvent(Event("localplayer_pickup_weapon"), state);
+        manager.Meters.ShouldBeEmpty("made anew at the next update (:147, 2026-12 SDK, B1372)");
+
+        manager.Update(Local(Spy));
         manager.Meters.Count.ShouldBe(9);
     }
 
@@ -330,23 +333,27 @@ public sealed class TfHudItemEffectMeterConformanceTests
         cloak.X.ShouldBe(80, "SetPos( xPos - m_iXOffset ) (:452)");
     }
 
-    [TestCase(10.099f, null)]
-    [TestCase(10.1f, 51)]
-    public void OnTick_ALostItemWhileHidden_IsLookedForAgainOnlyOnTheHundredMillisecondTick(float realTime, int? found)
+    /// <summary>And only an item of the meter's class is found again (`IsEntityOfItemClass`, :1645, 2026-12 SDK, B1372).</summary>
+    [TestCase(10.099f, 7, null)]
+    [TestCase(10.1f, 7, 51)]
+    [TestCase(10.1f, 8, null)]
+    public void OnTick_ALostItemWhileHidden_IsLookedForAgainOnlyOnTheHundredMillisecondTick(float realTime, int into, int? found)
     {
         (HudViewport viewport, TfItemEffectMeterManager manager, VguiContext context) = Built();
         viewport.Items = ItemSchema.Read(Encoding.UTF8.GetBytes("""
-            "items_game" { "items" { "7" { "item_slot" "secondary" "used_by_classes" { "heavy" "1" } } } }
+            "items_game" { "items" {
+                "7" { "item_slot" "secondary" "item_class" "tf_weapon_lunchbox" "used_by_classes" { "heavy" "1" } }
+                "8" { "item_slot" "secondary" "item_class" "tf_weapon_shotgun" "used_by_classes" { "heavy" "1" } } } }
             """));
-        SceneItem Worn(int entity) => new(entity, "CTFWearable", 7, new EconAttributeWire([], [], false), IsWeapon: false);
-        ScenePlayer heavy = Local(6) with { Items = [Worn(50)] };
+        SceneItem Worn(int entity, int item) => new(entity, "CTFWearable", item, new EconAttributeWire([], [], false), IsWeapon: false);
+        ScenePlayer heavy = Local(6) with { Items = [Worn(50, 7)] };
         viewport.Think(State(heavy) with { RealTime = 10f });
-        TfItemAttributeEffectMeter meter = new(manager, heavy, 1, "#TF_SecondaryMeter", beeps: true);
+        TfItemAttributeEffectMeter meter = new(manager, heavy, 1, "tf_weapon_lunchbox", "#TF_SecondaryMeter", beeps: true);
         meter.Item().ShouldNotBeNull().EntityIndex.ShouldBe(50);
 
         // Entity 50 is gone and 51 is worn in its slot; `AddTickSignal( GetVPanel(), 100 )` (:1661) asks again at 10.1 s,
         // through vgui's tick list, which reaches a hidden panel.
-        ScenePlayer swapped = heavy with { Items = [Worn(51)] };
+        ScenePlayer swapped = heavy with { Items = [Worn(51, into)] };
         meter.Visible = false;
         viewport.Think(State(swapped) with { RealTime = realTime });
         VguiLayout.SolveTraverse(viewport, context);

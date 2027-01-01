@@ -527,7 +527,7 @@ public sealed class EconParticleBurstsTests
         BurstEffects bursts = Presenter(models);
         EconParticleItem hat = Unusual("bip_head") with
         {
-            Systems = [new EconParticle("superrare_burning1", 0, false, false, false, ["bip_head", "eyes"])],
+            Systems = [new EconParticle("superrare_burning1", 0, false, false, false, ["bip_head", "eyes"]) { Unusual = true }],
             HeadOrigin = headOrigin,
             VerticalOffset = headOrigin ? 4.5f : 0f,
         };
@@ -689,12 +689,19 @@ public sealed class EconParticleBurstsTests
     {
         ParticleControlPoint head = ParticleControlPoint.Unoriented(new Vector3(10f, 20f, 60f));
         FakePosedEntities models = new() { Heads = { [Hat] = head } };
+
+        // A point whose attachment the item lacks would stop the effect as made.
+        foreach (char point in "abcdef")
+        {
+            models.Named[(Hat, point.ToString())] = Head;
+        }
+
         BurstEffects bursts = Presenter(models);
         EconParticleItem[] items =
         [
             Unusual("bip_head") with
             {
-                Systems = [new EconParticle("superrare_burning1", 0, false, false, false, ["bip_head", "a", "b", "c", "d", "e", "f"])],
+                Systems = [new EconParticle("superrare_burning1", 0, false, false, false, ["bip_head", "a", "b", "c", "d", "e", "f"]) { Unusual = true }],
                 HeadOrigin = true,
                 VerticalOffset = 4.5f,
             },
@@ -811,5 +818,5 @@ public sealed class EconParticleBurstsTests
 
     private static EconParticleItem Unusual(string attachment) =>
         new(Hat, Wearable: true, Received: null, Dormant: false, EconParticleState.Visible,
-            [new EconParticle("superrare_burning1", 0, false, false, false, [attachment])], Worn);
+            [new EconParticle("superrare_burning1", 0, false, false, false, [attachment]) { Unusual = true }], Worn);
 }

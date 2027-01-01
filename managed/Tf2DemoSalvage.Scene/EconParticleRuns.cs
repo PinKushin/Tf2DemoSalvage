@@ -49,6 +49,9 @@ public readonly record struct EconParticleItem(
     /// </summary>
     public bool HeadOrigin { get; init; }
 
+    /// <summary>Its style's <c>UseCoinParticleEffect()</c> is false (econ_entity.cpp:1591, 2026-12 SDK, B1372).</summary>
+    public bool CoinStyleOff { get; init; }
+
     /// <summary><c>CALL_ATTRIB_HOOK_FLOAT_ON_OTHER( item, …, particle_effect_vertical_offset )</c>, from 0 (:588).</summary>
     public float VerticalOffset { get; init; }
 
@@ -114,6 +117,9 @@ public readonly record struct EconParticleRun(
     /// back), not its create, so its owner's dormancy holds from there as playing through showed it (B69 review).
     /// </summary>
     public bool MetRunning { get; init; }
+
+    /// <summary>`bUseItemHeadOrigin`: it is the item's unusual effect (<see cref="EconParticle.Unusual"/>).</summary>
+    public bool Unusual { get; init; }
 
     /// <summary>
     /// This frame's <see cref="EconParticleItem.HeadOrigin"/>: a control point whose entity is the item is its head bone
@@ -183,6 +189,9 @@ public sealed class EconParticleRuns
 
     /// <summary>The style rule's system (<c>:1573</c>).</summary>
     private const string PipeSmoke = "drg_pipe_smoke";
+
+    /// <summary>The coin of the treasure hats (econ_entity.cpp:1591, 2026-12 SDK, B1372).</summary>
+    private const string CoinSpin = "coin_spin";
 
     private readonly Dictionary<int, Created> _created = [];
     private readonly HashSet<int> _seen = [];
@@ -376,9 +385,9 @@ public sealed class EconParticleRuns
                 _runs.Add(run with
                 {
                     AttachmentModel = item.AttachmentModel,
-                    HeadOrigin = item.HeadOrigin,
+                    HeadOrigin = run.Unusual && item.HeadOrigin,
                     VerticalOffset = item.VerticalOffset,
-                    OwnerHeadOrigin = onExtraWearable && item.ExtraWearableHeadOrigin,
+                    OwnerHeadOrigin = run.Unusual && onExtraWearable && item.ExtraWearableHeadOrigin,
                     OwnerVerticalOffset = onExtraWearable ? item.ExtraWearableVerticalOffset : 0f,
                 });
             }
@@ -530,7 +539,6 @@ public sealed class EconParticleRuns
             ExtraWearable = item.ExtraWearable is not null,
             ExtraWearableViewModel = item.ExtraWearableViewModel is not null,
             HasViewModelOwner = item.Holder.HasViewModelOwner || item.ExtraWearableViewModel is not null,
-            HeadOrigin = item.HeadOrigin,
         };
 
         for (int index = 0; index < item.Systems.Count; index++)
@@ -544,8 +552,9 @@ public sealed class EconParticleRuns
             }
 
             bool visible = state != EconParticleState.NotVisible &&
-                !(state == EconParticleState.Visible && item.SmokeStyleOff &&
-                  string.Equals(system.System, PipeSmoke, StringComparison.Ordinal));
+                !(state == EconParticleState.Visible &&
+                  ((item.SmokeStyleOff && string.Equals(system.System, PipeSmoke, StringComparison.Ordinal)) ||
+                   (item.CoinStyleOff && string.Equals(system.System, CoinSpin, StringComparison.Ordinal))));
 
             // `static char pszTempNameVM[256]` (:1659): written by a view-model entry, read stale by any other (:1672-1716).
             string? written = holder.HasLocalPlayer ? EconParticleSystems.ViewModelBuffer(system, holder.ParticleSuffix, found) : null;
@@ -595,6 +604,7 @@ public sealed class EconParticleRuns
                     new EconParticleRun(entity, effect with { AttachmentIndices = IndicesOf(effect, owner, entity, attachmentIndex) }, from, owner, index)
                     {
                         MetRunning = from < clearedAt,
+                        Unusual = system.Unusual,
                     });
                 created.ClearedAt = clearedAt;
             }

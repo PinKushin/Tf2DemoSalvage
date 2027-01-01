@@ -145,6 +145,7 @@ public static class EngineConVars
         new("sv_airaccelerate", "10", Replicated: true, Cheat: false),
         new("sv_friction", "4", Replicated: true, Cheat: false),
         new("sv_bounce", "0", Replicated: true, Cheat: false),
+        new("sv_wallbug", "0", Replicated: true, Cheat: false), // gamemovement.cpp:56, 2026-12 SDK
         new("sv_maxvelocity", "3500", Replicated: true, Cheat: false),
         new("sv_stepsize", "18", Replicated: true, Cheat: false),
 
@@ -403,7 +404,10 @@ public static class EngineConVars
         new("mat_wireframe", "0", Replicated: false, Cheat: true),                           // viewdebug.cpp:46; engine.dll 0x180007b94, B791
         new("r_dopixelvisibility", "1", Replicated: false, Cheat: false),                    // c_pixel_visibility.cpp:24
         new("cl_drawhud", "1", Replicated: false, Cheat: true),                              // clientmode_shared.cpp:81
-        new("hud_medichealtargetmarker", "0", Replicated: false, Cheat: false),              // tf/tf_weapon_medigun.cpp:205
+        new("hud_medichealtargetmarker", "1", Replicated: false, Cheat: false),              // tf/tf_weapon_medigun.cpp:205, 2026-12 SDK (B1372)
+        new("hud_medicautocallers", "1", Replicated: false, Cheat: false),                   // tf/tf_weapon_medigun.cpp:203, 2026-12 SDK (B1372)
+        new("hud_medicautocallersthreshold", "75", Replicated: false, Cheat: false),         // tf/tf_weapon_medigun.cpp:204
+        new("tf_sniper_fullcharge_bell", "1", Replicated: false, Cheat: false),              // tf/tf_weapon_sniperrifle.cpp:49, 2026-12 SDK (B1372)
         new("demo_fov_override", "0", Replicated: false, Cheat: false),                      // c_baseplayer.cpp:120
         new("r_decals", "2048", Replicated: false, Cheat: false),                            // EffectsClient.cpp:77
         new("violence_hblood", "1", Replicated: false, Cheat: false),                        // util_shared.cpp:817
@@ -580,12 +584,13 @@ public static class EngineConVars
         new("hud_combattext_red", "255", Replicated: false, Cheat: false),
         new("hud_combattext_green", "0", Replicated: false, Cheat: false),
         new("hud_combattext_blue", "0", Replicated: false, Cheat: false),
-        new("tf_dingalingaling", "0", Replicated: false, Cheat: false),
+        // Both hit sounds are on since 2026-12-15 (source-sdk-2013 f7095e3, tf_hud_account.cpp:88, :94; `help` in the game says so), B1372.
+        new("tf_dingalingaling", "1", Replicated: false, Cheat: false),
         new("tf_dingaling_volume", "0.75", Replicated: false, Cheat: false, Min: 0f, Max: 1f),
         new("tf_dingaling_pitchmindmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
         new("tf_dingaling_pitchmaxdmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
         new("tf_dingaling_pitch_override", "-1", Replicated: false, Cheat: false),
-        new("tf_dingalingaling_lasthit", "0", Replicated: false, Cheat: false),
+        new("tf_dingalingaling_lasthit", "1", Replicated: false, Cheat: false),
         new("tf_dingaling_lasthit_volume", "0.75", Replicated: false, Cheat: false, Min: 0f, Max: 1f),
         new("tf_dingaling_lasthit_pitchmindmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),
         new("tf_dingaling_lasthit_pitchmaxdmg", "100", Replicated: false, Cheat: false, Min: 1f, Max: 255f),

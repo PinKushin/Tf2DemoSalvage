@@ -282,6 +282,27 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
     }
 
     /// <summary>
+    /// An attachment of a player no view draws, `C_BaseAnimating::GetAttachment`, which sets up his bones whoever draws him: one just killed keeps what
+    /// follows his head, his `crit_text`, while his corpse lies elsewhere (B1374).
+    /// </summary>
+    /// <param name="player">The player.</param>
+    /// <param name="appearance">What the installed game says he looks like.</param>
+    /// <param name="seconds">`gpGlobals->curtime`.</param>
+    /// <param name="number">The attachment's number, from 1.</param>
+    /// <returns>The point; null for one with no model here, or whose model has none of that number.</returns>
+    public ParticleControlPoint? UndrawnPlayerPoint(ScenePlayer player, IPlayerAppearance appearance, double seconds, int number)
+    {
+        ShotPoses alone = new([player with { Drawn = true }], appearance, seconds);
+
+        lock (_gate)
+        {
+            Ask(alone, player.EntityIndex);
+
+            return _bodies.AttachmentPoint(player.EntityIndex, number);
+        }
+    }
+
+    /// <summary>
     /// An attachment of the weapon a player holds, merged onto him: `GetActiveWeapon()->GetAttachment( name )` as an effect asks it
     /// (`tf_projectile_base.cpp:304-330`, B1032).
     /// </summary>

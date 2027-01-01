@@ -338,6 +338,16 @@ public sealed class PlayerPropsTests
         PlayerProps.TranslateActivity(holder, "ACT_MP_RUN", new Appearance(), null).ShouldBe(expected);
     }
 
+    /// <remarks>A Spy dressed as a Demoman runs with the Half-Zatoichi as he does (tf_weapon_sword.cpp:577-584, 2026-12 SDK).</remarks>
+    [TestCase(4, "ACT_MP_RUN_ITEM1")]
+    [TestCase(3, "ACT_MP_RUN_MELEE")]
+    public void TranslateActivity_ADisguisedSpysKatana_IsHeldByTheDisguise(int disguise, string expected)
+    {
+        GestureHolder holder = new("CTFKatana", null, PlayerActivityOverride.None, false, 8, SceneTeams.Red, disguise);
+
+        PlayerProps.TranslateActivity(holder, "ACT_MP_RUN", new Appearance(), null).ShouldBe(expected);
+    }
+
     /// <summary>
     /// **His hull, ducked or not** (B69): a fast-cull item's origin is the wearer's `WorldSpaceCenter`
     /// (`c_baseanimating.cpp:5989-5993`), and `C_BasePlayer::PostThink` sets the box from `FL_DUCKING`
@@ -421,6 +431,11 @@ public sealed class PlayerPropsTests
             if (weaponClass is null)
             {
                 return null;
+            }
+
+            if (weaponClass == "CTFKatana")
+            {
+                return playerClass == 4 ? "ITEM1" : "MELEE";
             }
 
             return weaponItem == FryingPan ? "MELEEALLCLASS" : "PRIMARY";

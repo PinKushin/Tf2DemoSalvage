@@ -51,6 +51,9 @@ public readonly record struct OwnSound(int Weapon, string Slot, string? Script =
     /// <summary>When in the frame it is made: his prediction, but for one that another entity's think plays to him.</summary>
     public ClientSoundPhase Phase { get; init; } = ClientSoundPhase.Prediction;
 
+    /// <summary>The watcher's ConVar that turns it off at 0; null for none.</summary>
+    public string? Switch { get; init; }
+
     /// <summary>Whether it is `StopSound( name )`, which ends the script's sounds from that entity.</summary>
     public bool Stops { get; init; }
 

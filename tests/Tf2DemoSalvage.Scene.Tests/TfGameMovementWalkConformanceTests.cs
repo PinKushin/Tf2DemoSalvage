@@ -422,15 +422,16 @@ public sealed class TfGameMovementWalkConformanceTests
     public void ProcessMovement_InTheAirAgainstTwoWalls_SlidesOffBothAndKeepsOnlyTheFall()
     {
         // TryPlayerMove (gamemovement.cpp:2558-2760): touching x = 100 and y = 100, the first plane clips x away; the
-        // second, met without moving, clips y away against both planes; the fall alone goes on: −6, then −6 more.
+        // second, met without moving, clips y away against both planes; the fall alone goes on: −6, then −6 more. Each clip
+        // leaves him moving off its wall by DIST_EPSILON (:3232-3240, 2026-12 SDK).
         const float Touching = 100f - 24f - 0.03125f;
         PredictedPlayer player = Airborne() with { Origin = new Vector3(Touching, Touching, 500f), Velocity = new Vector3(100f, 50f, 0f) };
 
         Run(ref player, Move(), trace: Corner());
 
-        player.Velocity.ShouldBe(new Vector3(0f, 0f, -12f));
-        player.Origin.X.ShouldBe(Touching);
-        player.Origin.Y.ShouldBe(Touching);
+        player.Velocity.ShouldBe(new Vector3(-0.03125f, -0.03125f, -12f));
+        player.Origin.X.ShouldBe(Touching - (0.03125f * 0.015f), 1e-5f);
+        player.Origin.Y.ShouldBe(Touching - (0.03125f * 0.015f), 1e-5f);
         player.Origin.Z.ShouldBe(500f - 0.09f, 1e-4f);
     }
 

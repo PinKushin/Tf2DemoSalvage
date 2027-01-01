@@ -232,6 +232,7 @@ public record struct WeaponHeld(
 /// <param name="MinBurstUntil">A flamethrower's `m_flMinPrimaryAttackBurstTime` (`tf_weapon_flamethrower.cpp:591-593`, `:757-760`), its 0 as null.</param>
 /// <param name="NextIdleRoll">A sword's `m_flNextIdleWavRoll` (`tf_weapon_sword.h:109`), null from the switch away until its next idle.</param>
 /// <param name="IdleRollHeads">A sword's `m_iPrevWavDecap` (`tf_weapon_sword.h:110`): the heads it had at its last idle.</param>
+/// <param name="PlayedBell">A sniper rifle's `m_bPlayedBell` (`tf_weapon_sniperrifle.cpp:144`): its full charge has been told of.</param>
 /// <remarks>
 /// Not kept, as nothing here reads them (D180): `m_iReloadStartClipAmount`, read only to pick the player's reload animation
 /// event, and `m_nIdealSequence`, read only by `MaintainIdealActivity`, whose transition refuses (B947).
@@ -239,7 +240,7 @@ public record struct WeaponHeld(
 public readonly record struct WeaponUnpredicted(
     int IdealActivity, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false,
     bool WasTaunting = false, float? StartedFiringAt = null, float? StartedWindUpAt = null, float LastDenySoundTime = 0f, int? TossTick = null,
-    float? MinBurstUntil = null, float? NextIdleRoll = null, int IdleRollHeads = 0);
+    float? MinBurstUntil = null, float? NextIdleRoll = null, int IdleRollHeads = 0, bool PlayedBell = false);
 
 /// <summary>The game rules the weapons read (B862).</summary>
 /// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>

@@ -1696,6 +1696,9 @@ public sealed partial class ViewerPresenter : IDisposable
 
                     KartGround = (list, kart) => _loaded?.Level is { } ground ? Scene.Prediction.MovementWorld.GroundUnder(list, ground, kart) : null,
 
+                    BlueprintWorld = (list, builder) =>
+                        _loaded?.Level is { } ground ? Scene.Prediction.MovementWorld.UnderBlueprint(list, ground, builder) : null,
+
                     // What a brush hung from a prop's attachment is carried by (B942), from the map's own models.
                     AttachmentToWorld = (host, entity, number) => _loaded?.Shots?.Bodies?.AttachmentToWorld(host, entity, number),
 
@@ -1737,6 +1740,7 @@ public sealed partial class ViewerPresenter : IDisposable
                             MedigunMode = _demoSystems.MedigunMode,
                             WeaponSound = (item, weapon, holder, team, slot) => _game?.WeaponSound(item, weapon, holder, team, slot),
                             Items = _game?.Weapons.Items,
+                            ConVars = name => _settings.ConVars.TryGetValue(name, out string? value) ? value : null,
                         }
                         : null),
 

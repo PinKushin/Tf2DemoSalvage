@@ -122,17 +122,18 @@ public sealed class EconParticleRunsConformanceTests
     }
 
     /// <summary>A custom entry is the weapon's own (:1550-1552); the style rule hides only `drg_pipe_smoke` (:1556-1576).</summary>
-    [Test]
-    public void At_ACustomEntryAndAStyleWithoutSmoke_CreateOnlyTheRest()
+    [TestCase(true, false, "coin_spin superrare_burning1")]
+    [TestCase(false, true, "drg_pipe_smoke superrare_burning1")]
+    public void At_ACustomEntryAndAStyleWithoutSmokeOrCoin_CreateOnlyTheRest(bool smokeless, bool coinless, string made)
     {
         EconParticleItem pipe = Wearable(EconParticleState.Visible) with
         {
-            Systems = [Entry("drg_pipe_smoke"), Entry("superrare_burning1"), Entry("weapon_own") with { CustomType = 1 }],
-            SmokeStyleOff = true,
+            Systems = [Entry("drg_pipe_smoke"), Entry("coin_spin"), Entry("superrare_burning1"), Entry("weapon_own") with { CustomType = 1 }],
+            SmokeStyleOff = smokeless,
+            CoinStyleOff = coinless,
         };
 
-        new EconParticleRuns().At(100, landed: true, [pipe], Loaded, NoAttachment)
-            .Select(run => run.Effect.System).ShouldBe(["superrare_burning1"]);
+        string.Join(' ', new EconParticleRuns().At(100, landed: true, [pipe], Loaded, NoAttachment).Select(run => run.Effect.System)).ShouldBe(made);
     }
 
     /// <summary>The attachment question is asked of the item's own entity.</summary>
@@ -685,25 +686,25 @@ public sealed class EconParticleRunsConformanceTests
     }
 
     /// <summary>
-    /// **A head-origin item's control point never fails its attachment** (B69 review K): the head branch of
-    /// <c>UpdateControlPoint</c> places the point on the bone and skips <c>GetAttachment</c>, whose failure is what stops an
-    /// effect as made (particle_property.cpp:558-617). So an item missing <c>eyes</c> runs, carrying its head origin and
-    /// offset to the draw. The control: without the head origin the same item's effect is stopped as made.
+    /// **Of a head-origin item only the unusual effect is on its head** (`SetUseItemHeadOrigin`, particle_property.cpp:225 and econ_entity.cpp:1795,
+    /// 2026-12 SDK, B1372), and it is put there after its points are: one whose attachment the item lacks is stopped as made all the same
+    /// (particle_property.cpp:626-636).
     /// </summary>
+    [TestCase(true, true)]
     [TestCase(true, false)]
     [TestCase(false, true)]
-    public void At_AHeadOriginItemMissingAControlPointsAttachment_IsNotStoppedAsMade(bool headOrigin, bool stopped)
+    public void At_AHeadOriginItem_PutsOnlyItsUnusualEffectThere(bool headOrigin, bool unusual)
     {
         EconParticleItem hat = Wearable(EconParticleState.Visible) with
         {
-            Systems = [new EconParticle("superrare_burning1", 0, false, false, false, ["bip_head", "eyes"])],
+            Systems = [new EconParticle("superrare_burning1", 0, false, false, false, ["bip_head", "eyes"]) { Unusual = unusual }],
             HeadOrigin = headOrigin,
-            VerticalOffset = headOrigin ? 4.5f : 0f,
+            VerticalOffset = 4.5f,
         };
 
         EconParticleRun run = new EconParticleRuns().At(100, landed: true, [hat], Loaded, NoAttachment).ShouldHaveSingleItem();
 
-        (run.Effect.StoppedAsMade, run.HeadOrigin, run.VerticalOffset).ShouldBe((stopped, headOrigin, headOrigin ? 4.5f : 0f));
+        (run.Effect.StoppedAsMade, run.HeadOrigin).ShouldBe((true, headOrigin && unusual));
     }
 
     /// <summary>
@@ -852,7 +853,7 @@ public sealed class EconParticleRunsConformanceTests
         new(Gun, Wearable: false, received, Dormant: false, state, [Entry("superrare_burning1")], Worn with { IsWeapon = true });
 
     private static EconParticle Entry(string name, string? attachment = null) =>
-        new(name, 0, FollowRootBone: false, DrawInViewModel: false, UseSuffixName: false, [attachment]);
+        new(name, 0, FollowRootBone: false, DrawInViewModel: false, UseSuffixName: false, [attachment]) { Unusual = name == "superrare_burning1" };
 
     private static bool Loaded(string name) => true;
 

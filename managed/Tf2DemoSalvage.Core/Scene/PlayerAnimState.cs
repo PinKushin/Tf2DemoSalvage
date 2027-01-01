@@ -103,8 +103,8 @@ public sealed class PlayerAnimState
     /// <param name="translate">`TranslateActivity`.</param>
     /// <param name="tick">The tick the event fires on, which keys the variant roll (D233).</param>
     /// <remarks>
-    /// **Not ported:** an activity carried as a private number (the custom and voice gestures' unnamed ordinals); the
-    /// reload's attribute playback rate (`:189-205`), which is 1 without attributes; the base reload's raw `FL_DUCKING`,
+    /// A reload's rate is the caller's, which knows the weapon (<see cref="ClientEntityList.ReloadRate"/>).
+    /// **Not ported:** an activity carried as a private number (the custom and voice gestures' unnamed ordinals); the base reload's raw `FL_DUCKING`,
     /// which differs from TF's `bInDuck` only on a model without the crouch walk; and `m_bInSwim`, read here as the water
     /// level `HandleSwimming` stores it from.
     /// </remarks>

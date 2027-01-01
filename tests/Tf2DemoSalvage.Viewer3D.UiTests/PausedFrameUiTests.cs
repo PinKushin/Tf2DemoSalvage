@@ -82,7 +82,25 @@ public sealed class PausedFrameUiTests
 
         viewer.Count("for a 0x0 viewport").ShouldBe(0, "a minimized window keeps its last size");
         after.Size.ShouldBe(before.Size);
-        FrameStructure.Differing(before, after).ShouldBe(0);
+
+        int differing = FrameStructure.Differing(before, after);
+
+        if (differing != 0)
+        {
+            // It failed once with nothing kept to say what had changed (B1363).
+            Keep(before, "minimize-before.png");
+            Keep(after, "minimize-after.png");
+        }
+
+        differing.ShouldBe(0, "the two pictures are kept beside the test's assembly");
+    }
+
+    private static void Keep(Bitmap picture, string name)
+    {
+        string path = System.IO.Path.Combine(TestContext.CurrentContext.WorkDirectory, name);
+
+        picture.Save(path);
+        TestContext.AddTestAttachment(path);
     }
 
     /// <summary>The same while the demo plays, as a watcher would do it: the playback goes on and nothing ends (B999).</summary>

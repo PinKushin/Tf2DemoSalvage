@@ -366,7 +366,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         new TfWeaponPrediction(Guns(1), OwnAttribute(player, "sniper_full_charge_damage_bonus", bonus), items: null).Run(list, Aimed(10f), firstTime: true);
 
         list.OwnShots.ShouldHaveSingleItem().Shot.WeaponId.ShouldBe(17);
-        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, slot)]);
+        list.OwnSounds.Where(static sound => sound.Switch is null).ShouldBe([new OwnSound(WeaponIndex, slot)], "but for the bell of a full charge");
     }
 
     /// <summary>`WeaponSound( EMPTY )` on the first trigger pull of an empty gun (`basecombatweapon_shared.cpp:1833-1837`), not within half a second of the last.</summary>

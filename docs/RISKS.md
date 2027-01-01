@@ -48620,6 +48620,101 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1379 — small parts of a gesture, a dropped weapon and a blueprint that are not built (2026-12-31) — OPEN, gated parts merge (D278), low
+
+*Read* by the review of B1370 to B1378; none has been seen missing:
+
+- a gesture's own rate, the player's `mult_gesture_time` (tf_playeranimstate.cpp:1414-1422): 1 here;
+- what an attack's event sends the weapon besides the minigun's, `ACT_VM_PRIMARYATTACK` of a zoomed rifle and `ACT_VM_SECONDARYATTACK` (tf_playeranimstate.cpp:1026, :1067, :1250-1258);
+- an event for a player who has left, by his handle's serial, which ours plays on who has his slot (c_tf_player.cpp:461-464);
+- a dropped weapon's unusual or quality effect (tf_dropped_weapon.cpp:254, :332-399), its StatTrak module (:155-205), and `drain_effect` with `Medigun.DrainCharge` of a dropped medigun (:264-272);
+- a blueprint may stand where any other solid thing is, a map's `prop_dynamic` or the tank, and not where a passable door is; and a crouched player other than the recorder stops it at his standing height.
+
+## B1378 — a reload's body is played at one speed whatever the weapon (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Read*: after it starts a reload's gesture, its start, loop and end, `CMultiPlayerAnimState::DoAnimationEvent` sets the layer's rate to one over the weapon's `mult_reload_time`, `mult_reload_time_hidden` and `fast_reload`, between -4 and 12 (multiplayer_animstate.cpp:174-289). Ours left it 1, which B1377 would have shown on every weapon that reloads faster or slower than its stock one. **Fixed**: `ClientEntityList.ReloadRate`. Test: `PlayerAnimEvent_AReload_IsAsFastAsItsWeapon`. Not compared.
+
+## B1377 — most shots and, in recent demos, every reload of another player move no one's body (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* beside TF2's film of `b1372yer.dem`: a Medic with a rocket launcher lifts it to load between shots, and ours stood still. Two faults in the read of `CTEPlayerAnimEvent`, in every version:
+
+- **A field that is not sent is 0**, for a temp entity is written against zero, and the shot is event 0 (`PLAYERANIMEVENT_ATTACK_PRIMARY`). `PlayerGestureFeed.Fields` called that "no event" and the shot was dropped, but where the same packet held another event before it. Of the events of `tf2-2026-pub-pov-clean.dem`, 20,415, a number is said in 4,410; of `tf2-2012-build4833-pov-cp_badlands.dem`'s 7,133, in 4,772; of `b903_pov.dem`'s 4,940 (2017), in 3,729.
+- **A recent demo names the player by handle**, `m_hPlayer`, and `ClientReads.PostureOf` knew `m_iPlayerIndex` alone. So what he held was unknown there, his activity was not made his weapon's, and his model has none of the plain name: no reload, no aim, no swing. `z1800.dem`, by which this was built (B282), has the index.
+
+**Fixed**: `Fields` starts from zero, and is the one reader of the player. *Looked at* beside TF2's film, alike. The eight other readers of temp entities start from zero already (looked at each). Test: `PlayerAnimEvent_AsTodaysServerSendsIt_ReachesWhatHeHolds`. **Why no test found it**: each one sent its zeros, which no server does.
+
+## B1376 — an animated texture stands still wherever it is drawn small (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* beside TF2's film of `b1372bell.dem` (`cp_granary`, a RED Sniper with a festivized rifle, made for B1372): each second the bulbs change which are lit, and in ours some faces of a bulb kept the first picture. **The small mips of every frame were frame zero's**: a VTF's mip holds all frames before the next mip begins, and the walk past the smaller mips (`VtfTexture.DecodeCore`) left the frame out of their place, with a comment that said only frame zero is read. That was so when it was written (`16e0f7c38`, 2026-08-23), and not since B338. So whatever is animated, water's ripples, fire over who burns, conveyor lights, moved near by and stood still far off or at a slant. Test: `Levels_OfOneFrameOfThree_AreAllItsOwn`, red for frames 1 and 2 without it. **Why no picture test found it**: a still frame of fire or water is as plausible as another.
+
+## B1375 — a dropped weapon made by a server's script has its festive lights (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* beside TF2's film of `b1372yer.dem` (bots with rocket launchers a script made and festivized): the launcher falling from who is killed has lights in ours and none in TF2. *Read*: `CTFDroppedWeapon::OnDataChanged` hangs nothing on an item without an id (tf_dropped_weapon.cpp:153-256), and a script's has none. **Fixed** in `WeaponModels.AttachmentsOf`, which also takes the team from the item and no vision filter, as there. What else one has by its id is B1379. Test: `AttachmentsOf_ADroppedWeapon_AreThoseOfAnItemWithAnId`.
+
+## B1374 — "CRITICAL HIT!!!" is not shown over who a critical hit killed (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* on the same film: after the second stab TF2 has the words over the victim for a second and a half, and ours nothing; over one who lives they were there. *Read*: the hit's event makes `crit_text` on the victim's `head` (c_tf_player.cpp:10885-10975), and `GetAttachment` sets up a player's bones whether anything draws him or not. Ours asks the scene's posed bodies, which a dead player has none of from the packet of his death on. **Fixed**: `HostBodies.UndrawnPlayerPoint`, asked where the scene has none, for what was made on him for all to see. *Looked at*: the words hang over the spot he died on. Tests: `StepOver_AnEffectOnAPlayerJustKilled_FollowsHisHead`, `UndrawnPlayerPoint_OfOneJustKilled_IsHisAttachmentWhereHeStands`.
+
+*Two differences in that film were no faults*: the damage numbers, which the watcher's own config turned off, and blood and blasts three frames early, as `cl_interp` was 0.1 in TF2 and 0.015 in ours. A run to compare passes `+cl_interp 0.1 +hud_combattext 1`.
+
+## B1373 — with `demo_fov_override 0` a gun's shells come out at the middle of the screen (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* beside TF2's film of `b1372sniper.dem` (`cp_granary`, a RED Sniper, made for B1372): the casing of each shot flew from over the scope to the left, where TF2's falls from the bolt. *Read*: the place on the rifle is brought out of the viewmodel's projection by the view's field of view (`FormatViewModelAttachment`), and ours used the watcher's `demo_fov_override` for it, whose 0 means the player's own. With our default of 90 it was right. **Fixed** in `ClientShells.ViewOf`, by `PlayerFov.Get`, zoom and all. *Looked at* beside TF2's film, alike. Test: `ViewOf_ByTheWatchersSetting_IsThePlayersOwnFov`.
+
+**For the owner**: our default of 90 (D91) also keeps a Sniper's view from zooming, as it would in TF2 with that setting: the scope is drawn round a view that is not nearer.
+
+## B1372 — Valve's published source is a year newer than the copy this project reads (2026-12-31) — OPEN, gated parts merge (D278)
+
+`F:/src/source-sdk-2013` stands at 22288b9 of 2025-11-11; upstream is at 93cc9fd of 2026-12-28, with *"Latest code as of 2026/12/15"* (f7095e3), and the game installed here was updated on 2026-12-12. 176 files of the client, the shared code, the material system and `public/` differ. So "TF2 does X" in this repository is a year old wherever one of those changed. The new tree is at `F:/src/source-sdk-2013-2026-12`, **beside** the old one, whose line numbers our citations have. 
+
+**Read on 2026-12-31**, all of the client, the shared code, `public/`, the material system and `vgui2` (`git diff HEAD origin/master -- …`); most of it is bounds checks, formatting and the server's. What a demo shows, and citations to the new tree say "2026-12 SDK":
+
+*Done*: both hit sounds and the medic's target marker on by default (`help` in the game says 1 for each); a player's own color codes taken out of the chat; `d_trainsawlaser`; the Soldier throws a Demoman's head; the lollichop is the Pyro's c_ axe without Pyroland, and both Pyroland weapons' lights are translated; in the HUD's class figure a festive weapon's lights hang on the weapon, a style's forced bodygroups, a Demoman's Half-Zatoichi held as a sword, unusual effects on a PDA; only the unusual effect of a hat follows its head origin, and a style can be without its coin.
+
+*Done after those*: festive attachments in the world through the vision filter (econ_entity.cpp:1119-1123), a cloaked corpse's shadow and cosmetics (c_tf_player.cpp:1371, :1736-1743, :10253-10258; tf_viewmodel.cpp:566-587), the bell of a fully charged sniper rifle, on by default (tf_weapon_sniperrifle.cpp:388, :1933; in both films of `b1372zoom.dem` at 9.8 s and 26.3 s), the item charge meters by item class (tf_hud_itemeffectmeter.cpp:126-183, :1643-1725), and the Medic's automatic callers, on by default (tf_weapon_medigun.cpp:2264, :2487-2563): the sign, the mark and the sound, compared with TF2 on `b1372medic.dem`, alike.
+
+*And then*: a disguise weapon's model is for the disguise's class and team (tf_weaponbase.cpp:697-702); a Spy dressed as a Demoman holds the Half-Zatoichi as one (tf_weapon_sword.cpp:577-584); a jiggle bone's base stands still to the boing under a hundredth of a unit a frame (jigglebones.cpp:591-601); and the recorder's own movement slides along walls the new way unless the server set `sv_wallbug` (gamemovement.cpp:2559-2860, :3191-3262). No demo says which way its server moved players. TF2 predicts an older demo with today's movement, so this does too; the two are `DIST_EPSILON`s apart, which the smoothing of a prediction's error takes up.
+
+*Nothing to do*: `fov_desired` is 90 by default, and plays no part in a demo: the server turned it into the player's own.
+
+*Open, low*: the `Health` material proxy works again, in lower case, and is the wearer's (ProxyHealth.cpp:47-119). Ours has no such proxy. None of the 31,524 materials in `tf2_misc` and `hl2_misc` names it (7,341 name `AnimatedTexture`, the control), so only a map's or a pack's own material could show it. A player's own body, and a disguise's, does not take what a worn item's style hides or forces (econ_entity.cpp:2080-2116, tf_item_wearable.cpp:585-666); the HUD's figure does. An item in a demo has a style only where the server sent `item style override` (econ_item_view.cpp:731-783), so this needs an item made so by a server. And `player_calledformedic` takes an automatic caller's sign off where the user id of whom it stands for is the caller's entity index (tf_hud_mediccallers.cpp:504-520), two numbers that are alike by chance only.
+
+## B1371 — an Engineer with a sentry's blueprint out does not see how far it will reach (2026-12-31) — FIXED with B1370 (branch `fix/b1359-silent-corpses`)
+
+*Seen* in TF2's film of `b1364e.dem` (`cp_granary`, a RED Engineer): from the frame the blueprint comes out until it goes, a red field stands in the doorway of RED's own forward spawn. Nothing of it here. **A wrong turn**: `func_respawnroomvisualizer` 448 stands in that doorway, so it was filed as a mark of where he may not build, which no source has. It is the ring of the sentry's reach, `sentry1_range` of the blueprint's own model (c_obj_sentrygun.cpp:678-700), a red wall 1100 units out seen through the door; it came with B1370's fix, unasked.
+
+## B1370 — an Engineer's blueprint is not drawn where he points it (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* on the same film: the white sentry stands before him in TF2 and is missing or elsewhere here. *Read*: the demo sends it at (0, 0, 0), and the client places it itself each frame, `C_BaseObject::Simulate` (c_baseobject.cpp:390-432) by `CalculatePlacementPos` (baseobject_shared.cpp:509-638), with `ACT_OBJ_PLACING` or `ACT_OBJ_IDLE` by whether it may stand there, and keeps no interpolation history of it. Ours had none of this, and drew it at the world's middle. **Fixed**: `Blueprint` and `ClientBuilding.Simulate`, over the world the recorder's own movement is traced in. *Looked at* beside TF2's film: the same place, the ring with it. Every living player stops it from standing where he is, and no player or building is ground for it (found in review: at first no player did, and a building was); what else should stop it is B1379. *Not the same yet*: in its first frames TF2's is a whiter, fuller sentry. *Not seen*: a dispenser, a teleporter, a turned one, one that may not stand there. Tests: `BlueprintConformanceTests`.
+
+## B1369 — time added to the clock is not shown at the clock (2026-12-31) — NOT A FAULT
+
+*Seen* on the same film: as the middle point is captured TF2 has a green "+0:48" over the clock for a while, and ours had nothing in the frame beside it. **Ours has it too**: the two films are two frames apart there, and the one frame compared was ours just after it had faded. Frames 262 to 270 side by side are alike.
+
+## B1368 — the Engineer's and the Spy's building panels stay where they are while he watches (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Read*: `CTFSpectatorGUI::ShowPanel` puts both right under its top bar and back after (tf_spectatorgui.cpp:815-829, :874-882). Ours was left out as the panels were not drawn then (B733); B1309 draws them, so their top was hidden behind the bar. Test: `ShowPanel_ShownThenHidden_PutsTheBuildingsUnderTheTopBarAndBack`.
+
+## B1367 — the HUD's Engineer does not carry his toolbox (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* on the same film: with a blueprint out, the player model in the HUD holds the red toolbox before him in TF2, and ours had it through his chest, in the pose of his shotgun. **Every class and every weapon had it**: the panel's sequence was right (184, `stand_BUILDING`), but the figure's bones are kept until the next frame of the world (c_baseanimating.cpp:2874) and nothing told a panel's figures of one, so each stood for good in the pose it was first painted in, and did not breathe either. `CMDL::SetUpBones` keeps nothing. **Fixed** in `VguiMdlPanel.SetUpBones`; *looked at* beside TF2's film, alike. Test: `Paint_Again_PosesAnew`, red without it. **The first fixture could not fail**: it made a new model each paint, which is posed anew for being new.
+
+## B1366 — metal picked up is not counted in green beside the metal (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* on the same film, its first second: "+200" over the Engineer's metal. *Read*: he is made with a metal of before of 0 (`m_iPreviousMetal`, c_tf_player.cpp:3927), so the first of it the demo sends is told of as gained (:4800-4814). Metal gained and spent later was told of already (B1309); ours took the demo's first frame for a skip, which tells of nothing. *Looked at* beside TF2's film, alike. Test: `Frame_ALandingOnAnEngineer_TellsOfHisMetalAtTheDemosStartAlone`.
+
+## B1365 — a map's goal is shown by its name, `Granary_red_setup_goal` (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* on the same film. *Read*: `SetupGoalPanel` looks the goal up as it is, with or without a `#` (tf_hud_teamgoal.cpp:177-190), and `tf_english.txt` has it: "Capture all five Control Points to win the game!". Ours looked up only what begins with `#`. Test: `SetupGoalPanel_AGoalByAnyName_IsLookedUp`. **Not a fault**: TF2's film says "You are now Attacking!", the words its `.res` file holds; the first show after TF2 starts sets the text before the panel has loaded.
+
+## B1364 — what a map lays flush on water or a wall as a `$decal` material is cut through by it (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* beside TF2's film of `b1359w.dem` on `zi_atoll`: TF2's shore has a whole band of foam, ours scraps of it with straight edges. The foam is terrain in the water's own plane, -120, and its material says `$decal`. *Read in disassembly* before (B803): shaderlib's `SetInitialShadowState` turns `SHADER_POLYOFFSET_DECAL` on for that flag, for every shader; ours gave it to DecalModulate alone, by a reading of the published shaders (B70, B635), so the foam and the water took turns by rounding. **Fixed**: `_decalPolyOffsetMaterials` has every material with the flag, so an overlay, a model and an opaque face that say so take it too. *Looked at* beside TF2: the foam alone, line for line. Test: `DrawWorld_ATranslucentFaceJustBehindAnother_IsSeenForTheDecalFlagAlone`.
+
+## B1363 — a window test's picture once changed while the viewer was minimized and paused (2026-12-31) — OPEN, gated parts merge (D278), low
+
+`Minimize_WhilePausedOnAHud_KeepsTheViewersSizeAndPicture` failed once, 359,322 pixels different, in a whole run of the window tests on `e0802b6af`; it passed alone and in the next whole run. Two tests before it had failed the same minute as menus closed under them, so someone may have been at the keyboard. The two pictures were not kept, so what differed is not known: a fault in the viewer is not ruled out. The test now keeps both pictures when they differ.
+
 ## B1362 — after another map is opened, some of its materials are taken for the last map's (2026-12-31) — FIXED (branch `fix/b1355-more-modes`)
 
 *Read*, while a reviewer's note was checked: `WorldRenderer.ReleaseTextures` clears what it knows of each material by its number (B635), and left out which are decals and which take the vertex's alpha. So a material of the second map could be drawn as a decal, without depth, or fade with its overlay, because the first map had one at that number. Not seen in a picture. Of the other collections there never cleared, none is by material but for lists of what was already logged. Test: `DrawWorld_ASecondMapsMaterial_IsNotWhatTheFirstMapsWas`.
@@ -48632,9 +48727,9 @@ does not carry.
 
 *Seen* on the same film. `IsInFreezeCam` hides the icons (hud_controlpointicons.cpp:475, :766); of its fifteen readers this was the one ours had left out, but for a mission's lost panel and training, not checked. Test: `Think_InAnObserverMode_HidesTheIconsInTheFreezeCamAlone`.
 
-## B1359 — corpses already there as a recording begins splash into water where TF2's do not (2026-12-31) — OPEN, low, gated parts merge (D278)
+## B1359 — corpses already there as a recording begins splash into water where TF2's do not (2026-12-31) — OPEN, gated parts merge (D278), low
 
-*Seen* beside TF2's film of `b1355zi2.dem`, both from the first frame (`startmovie`, then `playdemo`, so frame n is frame n). The first packet has three `CTFRagdoll`s. Two of their players are dead and watch from (-976, -2608, -80), over the sea, and both here and in TF2 the corpses are made there, before the camera, and fall. Ours throw up columns of foam at once (frame 2) and again as they come up (frames 40 to 72); TF2's go under with nothing, then or later. *Ruled out*: no water there (the map's physics lump has a `fluid` with its surface at -120, and ours float in it); light too dim to see it by (`FX_GetSplashLighting` never answers less than 0.25); `cl_show_splashes` (1 in both). On 2fort's moat a corpse splashes in both (B1074). *Not known*: whether TF2's meet the water at all. *Next*: the same film with its sound, where `Physics.WaterSplash` would tell, and at 60 frames a second.
+*Seen* beside TF2's film of `b1355zi2.dem`, both from the first frame (`startmovie`, then `playdemo`, so frame n is frame n). The first packet has three `CTFRagdoll`s. Two of their players are dead and watch from (-976, -2608, -80), over the sea, and both here and in TF2 the corpses are made there, before the camera, and fall. Ours throw up columns of foam at once (frame 2) and again as they come up (frames 40 to 72); TF2's go under with nothing, then or later. *Ruled out*: no water there (the map's physics lump has a `fluid` with its surface at -120, and ours float in it); light too dim to see it by (`FX_GetSplashLighting` never answers less than 0.25); `cl_show_splashes` (1 in both). On 2fort's moat a corpse splashes in both (B1074). *Filmed again* with its sound, at 60 frames a second: no `Physics.WaterSplash` either, so TF2's `PhysicsSplash` is never reached or returns at once. **Only for corpses of the first packet**: three medics killed over the same place in a recording made for it (`b1359w.dem`) splash in both alike, the same columns and rings at the same size, and the bodies come up again in the same place. *A guess, not read*: `DeltaTimeSinceLastFluid` gives a negative time, always under 0.5, if the first touch was noted while the clock still stood later than the recording's own, and `UpdateFluidEvents` would then never forget it; that would silence the later touches as well, which is what is seen. *Next*: what `curtime` is in the frame that makes those corpses, in a debugger.
 
 ## B1358 — "X is carrying" leaves out the first item, and is blank for eight seconds the first time (2026-12-31) — FIXED (branch `fix/b1355-more-modes`)
 
@@ -48704,7 +48799,7 @@ The `hud` probe drew two frames, too few for a panel that loads its layout on it
 
 *Seen* beside TF2's film as Monoculus goes (`eyeboss_tp_escape`): his ball of light had jagged pieces missing, other ones each frame, where TF2's is whole. Its warp (`effects/conc_warp`) is a card at the very same place, drawn before it, and writes its depth, in TF2 as well (refract_dx9_helper.cpp:97, :119). The two then have the same depth, so the later passes everywhere, if it is the same to the bit. TF2's is: `spritecard_vsxx.fxc:231-244` moves the corners of a card that faces the view in view space, where their z is their middle's. Ours made the corners in the world and transformed each, and rounding chose. Any effect with a warp in it can show it, the blasts among them. `DetailSpriteVertex.Middle` gives such a card one depth. *Looked at*: whole, as TF2's. Tests: `Render_ALightWhereAWarpWroteItsDepth_IsWhole`, red without it (1,141 and 783 pixels missing), `Build_ACard_HasItsMiddleOnlyInTheViewsPlane`.
 
-## B1345 — a notice in a recording's very first packet shows, where TF2 shows none (2026-12-31) — OPEN, low, gated parts merge (D278)
+## B1345 — a notice in a recording's very first packet shows, where TF2 shows none (2026-12-31) — OPEN, gated parts merge (D278), low
 
 *Seen* beside TF2's film of `b1343bosses.dem`: its tick 0 has a `HudNotify` ("The truce has ended!"), which ours shows for its ten seconds and TF2 does not; the same notice at tick 2178 stands in both. `MsgFunc_HudNotify` (tf_hud_notification_panel.cpp:96) sets its end from `gpGlobals->curtime`. Why the first is lost was not read: the clock of the first packet is a guess.
 
@@ -48731,7 +48826,7 @@ A map's or an entity's sprite asks it too (`PassesFor_ASpriteThatIgnoresZ_TestsN
 
 *Compared* on a recording made in TF2 for it (`b1342medic.dem`: a caller to the right behind, a hurt one to the left behind, one behind a wall). The colors are the same to the digit. The first build put the sign over his feet at eye height; TF2 has it over the model's `head`, which stood 22 units before them and turned the sign a few degrees round the circle, so the head is asked now. *Not explained*: in one of the three TF2 pictures the hurt sign's cross is a plain red, 214 24 0, where ours and TF2's own third picture have a dark one.
 
-*Interpolated*: after a jump the head's place and the sign's size are those of the landing, not of the call. *Left*, and filed with B1338: the automatic callers, off unless `hud_medicautocallers` is set; and Mann vs. Machine's fallen, which wait for revival (`CTFReviveMarker`, tf_revive.cpp:167).
+*Interpolated*: after a jump the head's place and the sign's size are those of the landing, not of the call. The automatic callers came with B1372. *Left*, and filed with B1338: Mann vs. Machine's fallen, which wait for revival (`CTFReviveMarker`, tf_revive.cpp:167).
 
 ## B1341 — what the HUD plays comes from the middle of the map (2026-12-31) — FIXED (branch `fix/b1332-robot-points`)
 
@@ -48753,7 +48848,7 @@ A map's or an entity's sprite asks it too (`PassesFor_ASpriteThatIgnoresZ_TestsN
 
 *Counted* by listing every sound script named in the SDK's client code and asking which ours names. A demo carries none of them. **Done**: a body turned to gold or to ice, and a shocked one, `Saxxy.TurnGold`, `Icicle.TurnToIce` and `TFPlayer.MedicChargedDeath` (c_tf_player.cpp:732, :738, :938), in `DecapitationSounds`; and a bullet on a robot, a giant or a tank, `MVM_Robot.BulletImpact`, `MVM_Giant.BulletImpact` and `MVM_Tank.BulletImpact` (tf_fx_impacts.cpp:97-131), in `ClientFrameSounds.OnMetal`. The others a demo can call for, most wanted first:
 
-- a call for a Medic as his own autocaller shows it: `Medic.AutoCallerAnnounce` (c_tf_player.cpp:8172), with the mark itself (tf_weapon_medigun.cpp:2490-2560), for a recorder who set `hud_medicautocallers`; and the sign of one who waits to be revived (tf_revive.cpp:167, B1342);
+- ~~a call for a Medic as his own autocaller shows it~~ (B1372); the sign of one who waits to be revived (tf_revive.cpp:167, B1342);
 - `Bombinomicon.Explode` and `Game.HappyBirthday` as a body bursts (c_tf_player.cpp:1099, :1117), with their pieces and confetti.
 
 **Done too**: Halloween's bosses as they come, die and go, with the lines about Monoculus and Merasmus in the chat (clientmode_tf.cpp:933-1303), in `TfHudChat`; their notices TF2 shows in no demo (econ_notifications.cpp:738). *Not to be done*: a vote's three sounds and its panel, and training's text. TF2 returns from each of their messages while a demo plays (hud_vote.cpp:1185, :1343, :1415, :1666; tf_hud_trainingmessage.cpp:83, :101), so what I had listed here was wrong.

@@ -3,6 +3,19 @@
 ## Changes in 0.1.0-beta.80
 
 - **Sea foam, surf and waterfalls are as faint as in TF2 (B1356).** On nine of TF2's maps, `zi_atoll`, `koth_krampus` and `cp_cargo` among them, foam painted on the ground was a hard white. Every version had it.
+- **An Engineer's blueprint is where he points it (B1370, B1371),** with the ring that shows how far a sentry will reach. Every version left both out. Compared with TF2 for a sentry.
+- **The figure of your class in the HUD moves, and holds each weapon as it is held (B1367).** It kept the pose of the first weapon it was drawn with, so an Engineer had his toolbox through his chest. Every version had it. Compared with TF2.
+- **An Engineer's first metal is counted in green at the start of his demo (B1366),** as TF2 does.
+- **Other players move as they shoot and reload (B1377).** Most shots, in every demo, and every reload and swing in demos of recent years left a player's body still. Compared with TF2. A reload is as fast as the weapon's own (B1378), which follows TF2's source and was not compared.
+- **Water, fire and blinking lights move at a distance too (B1376).** An animated texture showed its first picture wherever it was drawn small or at a slant. Every version since August had it.
+- **"CRITICAL HIT!!!" stands over a player a critical hit killed (B1374),** not only over one who lived. Compared with TF2.
+- **A Medic is told who is hurt (B1372).** In a demo a Medic recorded, a teammate near him at three quarters of his health or less calls by himself: a sound, a red cross over him, and a sign with an arrow when he is out of sight. TF2 does so for everyone since December 2026; `hud_medicautocallers 0` turns it off. Compared with TF2.
+- **A fully charged sniper rifle rings (B1372),** in a demo a Sniper recorded, as in TF2 since December 2026; `tf_sniper_fullcharge_bell 0` turns it off. Compared with TF2.
+- **Shells fall from the gun with `demo_fov_override 0` (B1373).** With that setting, which follows the recorder's own view, they flew from the middle of the screen. Compared with TF2.
+- **TF2's update of December 2026 (B1372).** Hit sounds and the marker of a Medic's target are on unless your config turns them off; a player's own color codes are gone from the chat; an unusual hat's height setting no longer moves its other effects, such as a pipe's smoke; a festive weapon's lights hang on the weapon in the HUD's class figure; the hat of a victim of Your Eternal Reward fades with the body, which casts no shadow; the Lollichop is the Pyro's new axe without Pyroland glasses; a disguised Spy's weapon is the one made for the class he is dressed as; and the kill icon of `koth_trainsawlaser`. The defaults were read in the running game; the rest follows TF2's source and was not compared.
+- **A map's goal is in words (B1365).** At the start of a round on `cp_granary` and others the notice said "Granary_red_setup_goal" instead of "Capture all five Control Points to win the game!".
+- **An Engineer's and a Spy's building panels stand under the bar while he is dead (B1368),** where the top of them was hidden behind it.
+- **Foam on a shore is whole (B1364).** Foam and other marks a mapper laid flush on water or on a wall were cut through by it. Compared with TF2 on `zi_atoll`.
 - **A locked control point counts down to the right second (B1355).** The count over it, and the announcer's, could be up to a second late. Every version had it. Compared with TF2.
 - **Killed by a sentry, the freeze-frame shows the sentry (B1361).** The camera stood right on top of it, with its engineer behind you; now it stands off as TF2's does. Every version had it. Compared with TF2.
 - **A second map opened in the same session is drawn by its own materials (B1362).** A few could be taken for decals, or fade, because the first map had one there. Found by reading the code, not seen in a picture.

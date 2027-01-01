@@ -25,7 +25,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </remarks>
 public sealed class ClientOwnEffectsConformanceTests
 {
-    private const int Watcher = 1, Mate = 2, Other = 3, Machine = 40;
+    private const int Watcher = 1, Mate = 2, Other = 3, Machine = 40, Gun = 41;
     private const int Red = 2, Blue = 3;
     private const int Soldier = 3, Medic = 5, Spy = 8;
     private const int AbsOriginFollow = 1, Point = 3, PointFollow = 4;
@@ -126,6 +126,54 @@ public sealed class ClientOwnEffectsConformanceTests
         client.Player(110, caller, team, caller == Watcher ? recorder : Soldier, called: true, dead: dead && caller == Watcher);
 
         client.List.MedicCallers.ShouldBe(signs == 0 ? [] : [new MedicCaller(caller, (110 * 0.015f) + 5f)]);
+    }
+
+    /// <summary>
+    /// `UpdateMedicAutoCallers` (tf_weapon_medigun.cpp:2487-2563, B1372): who is at 75 percent or under calls by himself to the Medic who has his
+    /// medigun, heard and with a sign of its own, once until he is well again; an enemy, a dead one, whom he heals and one 1000 units off do not,
+    /// nor anyone where the watcher turned it off or the recorder is no Medic.
+    /// </summary>
+    [TestCase("hurt", 150, 1)]
+    [TestCase("hurt", 152, 0)]
+    [TestCase("hurt, at 90", 152, 1)]
+    [TestCase("an enemy", 100, 0)]
+    [TestCase("a spy of theirs dressed as ours", 100, 1)]
+    [TestCase("dead", 100, 0)]
+    [TestCase("healed", 100, 0)]
+    [TestCase("far", 100, 0)]
+    [TestCase("turned off", 100, 0)]
+    [TestCase("a Soldier's", 100, 0)]
+    public void UpdateAutoCallers_ByWhoIsHurt_CallsForHim(string what, int health, int signs)
+    {
+        System.ArgumentNullException.ThrowIfNull(what);
+        Client client = new(name => (name, what) switch
+        {
+            ("hud_medicautocallers", "turned off") => "0",
+            ("hud_medicautocallersthreshold", "hurt, at 90") => "90",
+            _ => null,
+        });
+        client.Player(90, Watcher, Blue, what == "a Soldier's" ? Soldier : Medic);
+        bool spy = what.StartsWith("a spy", System.StringComparison.Ordinal);
+        Hurt(100, health);
+        client.Medigun(100, what == "healed" ? Mate : null);
+
+        client.List.MedicCallers.ShouldBe(signs == 0 ? [] : [new MedicCaller(Mate, (100 * 0.015f) + 5f, Auto: true)]);
+        client.Made.Count(static made => made.System == "speech_mediccall_auto").ShouldBe(signs);
+        client.List.OwnSounds.Count(static own => own is { Weapon: Mate, Script: "Medic.AutoCallerAnnounce", FromWeapon: true }).ShouldBe(signs);
+
+        // Once, till he has been well; and the check is every quarter of a second.
+        client.Medigun(120, null);
+        Hurt(140, 200);
+        client.Medigun(141, null);
+        Hurt(150, health);
+        client.Medigun(151, null);
+        client.Made.Count(static made => made.System == "speech_mediccall_auto").ShouldBe(what == "healed" ? 1 : signs, "within the quarter second");
+        client.Medigun(170, null);
+        client.Made.Count(static made => made.System == "speech_mediccall_auto").ShouldBe(what == "healed" ? 2 : 2 * signs);
+
+        void Hurt(int tick, int left) => client.Player(
+            tick, Mate, what == "an enemy" || spy ? Red : Blue, spy ? Spy : Soldier, spy ? [PlayerConditions.Disguised] : null, left,
+            disguiseTeam: spy ? Blue : 0, disguiseClass: spy ? Soldier : 0, dead: what == "dead", x: what == "far" ? 1006f : 5f);
     }
 
     /// <summary>`CTFMedicCallerPanel::OnTick` (tf_hud_mediccallers.cpp:260-292): what takes a sign off, and what leaves it.</summary>
@@ -609,7 +657,8 @@ public sealed class ClientOwnEffectsConformanceTests
             ModelPrecache models = new();
             models.Replace([new StringTableEntry(9, "models/buildables/dispenser.mdl", [])]);
             _packets = new ClientEntityPackets(
-                List, static _ => false, animating: static _ => true, models: models, protocol: 24, player: static state => state.EntityIndex < Machine);
+                List, static _ => false, animating: static _ => true, models: models, protocol: 24, player: static state => state.EntityIndex < Machine,
+                tfWeapon: static state => state.EntityIndex == Gun);
             List.LocalPlayer = Watcher;
             Player(50, Watcher, Blue);
         }
@@ -625,7 +674,7 @@ public sealed class ClientOwnEffectsConformanceTests
 
         public void Player(
             int tick, int player, int team, int playerClass = Soldier, IReadOnlyCollection<int>? conditions = null, int health = 200, bool called = false,
-            int disguiseTeam = 0, int disguiseClass = 0, int water = 0, int spawn = 0, bool dead = false, int flags = 0, bool giant = false)
+            int disguiseTeam = 0, int disguiseClass = 0, int water = 0, int spawn = 0, bool dead = false, int flags = 0, bool giant = false, float x = 5f)
         {
             int Word(int word) =>
                 (conditions ?? []).Where(one => one / 32 == word).Aggregate(0, static (bits, one) => bits | (1 << (one % 32)));
@@ -644,7 +693,7 @@ public sealed class ClientOwnEffectsConformanceTests
                 Int(9, "DT_TFPlayer", "m_bSaveMeParity", called ? 1 : 0),
                 Int(10, "DT_BasePlayer", "m_iHealth", health),
                 Int(11, "DT_BasePlayer", "m_lifeState", dead ? 2 : 0),
-                Of(12, "DT_BaseEntity", "m_vecOrigin", PropertyValue.FromVector(5f, 6f, 7f), SendPropType.Vector),
+                Of(12, "DT_BaseEntity", "m_vecOrigin", PropertyValue.FromVector(x, 6f, 7f), SendPropType.Vector),
                 Int(13, "DT_BasePlayer", "m_fFlags", flags),
                 Int(14, "DT_TFPlayer", "m_bIsMiniBoss", giant ? 1 : 0),
             ]);
@@ -667,6 +716,17 @@ public sealed class ClientOwnEffectsConformanceTests
             }
 
             Send(tick, Machine, 9, properties);
+        }
+
+        /// <summary>The recorder's medigun, and whom it heals.</summary>
+        public void Medigun(int tick, int? heals)
+        {
+            _table.SetClassName(10, "CWeaponMedigun");
+            Send(tick, Gun, 10,
+            [
+                Int(0, "DT_BaseCombatWeapon", "m_hOwner", Watcher | (Serial << EdictBits)),
+                Int(1, "DT_WeaponMedigun", "m_hHealingTarget", heals is { } patient ? patient | (Serial << EdictBits) : (1 << (EdictBits + 10)) - 1),
+            ]);
         }
 
         /// <summary>He leaves the recorder's sight.</summary>

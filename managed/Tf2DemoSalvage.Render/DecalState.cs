@@ -57,6 +57,10 @@ internal static class DecalState
     /// a material whose shader did not request it. <c>lightmappedgeneric_dx9.cpp</c> does not
     /// request it.
     ///
+    /// **Corrected (B1364): by the material's flag too.** Shaderlib's <c>SetInitialShadowState</c>, closed, asks for it for every
+    /// material that says <c>$decal</c>, LightmappedGeneric or not, with <see cref="PolyOffsetDepthBias"/>'s terms. The rest stands
+    /// for an overlay whose material does not.
+    ///
     /// An <c>info_overlay</c> is ordinarily LightmappedGeneric. So Valve's decal bias governs
     /// bullet holes and sprays, and never the stripes painted down a corridor — which is what this
     /// project kept applying it to.
@@ -91,8 +95,8 @@ internal static class DecalState
     /// **The reciprocal, as shaderapidx9.dll applies it** (x64 0x180014600, <c>ApplyZBias</c>):
     /// <c>D3DRS_DEPTHBIAS = 1 / m_DepthBias_Decal = -2⁻¹⁸</c> of the depth range, which on this D24
     /// buffer is −64 steps. Reading −262144 as the bias itself made it 1/64 of the range — B70's
-    /// push-through, which the engine never had. <c>DecalModulate</c> requests it; an overlay's
-    /// LightmappedGeneric does not, which is why <see cref="ConstantBias"/> stays zero.
+    /// push-through, which the engine never had. <c>DecalModulate</c> requests it, and any `$decal` material (B1364); an overlay's
+    /// plain LightmappedGeneric does not, which is why <see cref="ConstantBias"/> stays zero.
     /// </remarks>
     internal const int PolyOffsetDepthBias = -64;
 

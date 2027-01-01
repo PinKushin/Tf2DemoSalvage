@@ -343,6 +343,67 @@ public sealed class MovementWorldConformanceTests
         Vector3.Distance(normal.ShouldNotBeNull(), new Vector3(0.5f, 0f, 0.8660254f)).ShouldBeLessThan(0.0001f);
     }
 
+    /// <summary>
+    /// What stops a blueprint (`baseobject_shared.cpp:576`, :698; B1370): where it fits, every living player and every building; what it is set down on,
+    /// neither. The controls: a dead player, and nobody.
+    /// </summary>
+    [TestCase("nobody", false)]
+    [TestCase("builder", true)]
+    [TestCase("mate", true)]
+    [TestCase("enemy", true)]
+    [TestCase("dead", false)]
+    [TestCase("building", true)]
+    public void UnderBlueprint_WhoeverStandsThere_StopsItButIsNoGround(string what, bool stops)
+    {
+        ClientEntityList list = new(_ => false);
+        ClientEntity builder = list.Create(1);
+        (builder.IsPlayer, builder.Team, builder.Origin[0], builder.IsDormant) = (true, 2, what == "builder" ? 500f : 900f, false);
+
+        if (what is not ("nobody" or "builder"))
+        {
+            ClientEntity other = list.Create(40);
+            (other.Origin[0], other.IsDormant) = (500f, false);
+
+            if (what == "building")
+            {
+                other.ClassName = "CObjectDispenser";
+                other.Collision = new SceneCollision(SolidType: 2, SolidFlags: 0, CollisionGroup: 21) { Mins = (-20f, -20f, 0f), Maxs = (20f, 20f, 66f) };
+            }
+            else
+            {
+                (other.IsPlayer, other.Team, other.LifeState) = (true, what == "mate" ? 2 : 3, what == "dead" ? 2 : 0);
+            }
+        }
+
+        BlueprintTrace trace = MovementWorld.UnderBlueprint(list, RotatedBrushTraceConformanceTests.Level(), builder);
+        Vector3 at = new(500f, 0f, 10f), half = new(20f, 20f, 0f);
+
+        trace(at, at, -half, half, true).StartSolid.ShouldBe(stops);
+        trace(at with { Z = 200f }, at with { Z = 20f }, -half, half, false).Fraction.ShouldBe(1f);
+    }
+
+    /// <summary>A brush is ground for a blueprint and keeps it from fitting: the ramp of <see cref="GroundUnder_ARampBelowAKart_IsItsNormalWithin64"/>, 4.6 over the origin.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void UnderBlueprint_ABrush_StopsEitherTrace(bool others)
+    {
+        MapLevel level = RotatedBrushTraceConformanceTests.Level() with
+        {
+            BrushModels = [new BspModel(default, default, default, 0, 0, 0), new BspModel(default, default, default, 1, 0, 0)],
+        };
+        ClientEntityList list = new(_ => false);
+        ClientEntity ramp = list.Create(50);
+        (ramp.ClassName, ramp.ModelPath, ramp.Collision, ramp.Angles[0]) = ("CBaseDoor", "*1", Bsp(), -60f);
+        ClientEntity builder = list.Create(1);
+        (builder.IsPlayer, builder.Team, builder.Origin[0]) = (true, 2, 900f);
+        (ramp.IsDormant, builder.IsDormant) = (false, false);
+
+        BlueprintHit met = MovementWorld.UnderBlueprint(list, level, builder)(new Vector3(0f, 0f, 40f), new Vector3(0f, 0f, -24f), Vector3.Zero, Vector3.Zero, others);
+
+        met.NormalZ.ShouldBe(0.866f, 0.001f);
+        (40f - (64f * met.Fraction)).ShouldBe(4.62f, 0.1f);
+    }
+
     private static SceneCollision Bsp() => new(SolidType: 1, SolidFlags: 0, CollisionGroup: 0);
 }
 

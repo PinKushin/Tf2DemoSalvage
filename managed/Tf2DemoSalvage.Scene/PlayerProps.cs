@@ -589,7 +589,10 @@ public static class PlayerProps
         ArgumentNullException.ThrowIfNull(appearance);
         return PlayerActivityTable.Translate(
             activity,
-            appearance.WeaponSuffix(holder.WeaponClass, holder.PlayerClass, holder.WeaponItem) ?? "PRIMARY",
+            appearance.WeaponSuffix(
+                holder.WeaponClass,
+                WeaponRoles.HolderClass(holder.WeaponClass, holder.PlayerClass, holder.DisguiseClass),
+                holder.WeaponItem) ?? "PRIMARY",
             holder.ActivityOverride,
             holder.CompetitiveWinner ? holder.PlayerClass : null,
             holder.WeaponClass is null ? null : appearance.ItemActivities(holder.WeaponItem, holder.Team ?? 0),

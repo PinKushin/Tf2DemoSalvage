@@ -82,10 +82,14 @@ public sealed class TfGameMovementConformanceTests
         player.Velocity.X.ShouldBe(30f, 1e-3f);
     }
 
-    [Test]
-    public void ProcessMovement_FlyingIntoAWall_LosesTheComponentIntoIt()
+    /// <remarks>
+    /// TryPlayerMove's first plane in the air clips with an overbounce of 1 + sv_bounce · (1 − friction) = 1, and leaves him moving off it
+    /// by `DIST_EPSILON` unless `sv_wallbug` (gamemovement.cpp:3232-3240, 2026-12 SDK).
+    /// </remarks>
+    [TestCase(false, -0.03125f)]
+    [TestCase(true, 0f)]
+    public void ProcessMovement_FlyingIntoAWall_LosesTheComponentIntoIt(bool wallbug, float across)
     {
-        // TryPlayerMove's first plane in the air clips with an overbounce of 1 + sv_bounce · (1 − friction) = 1.
         PredictedPlayer player = Standing() with
         {
             Origin = new Vector3(50f, 0f, 500f),
@@ -93,11 +97,54 @@ public sealed class TfGameMovementConformanceTests
             OnGround = false,
         };
 
-        Run(Wall(), ref player, Command());
+        Run(Wall(), ref player, Command(), wallbug: wallbug);
 
-        player.Velocity.X.ShouldBe(0f, 1e-3f);
+        player.Velocity.X.ShouldBe(across, 1e-4f);
         player.Velocity.Z.ShouldBe(-12f, 1e-3f);
         player.Origin.X.ShouldBeLessThan(100f - 24f);
+    }
+
+    /// <remarks>
+    /// "we made a very short move so just collect the contact plane and don't move" (gamemovement.cpp:2635-2648, 2026-12 SDK): 0.04 from the wall he could go
+    /// 0.00875, less than `DIST_EPSILON`. He stays, and the next try is moved off the wall by one; with `sv_wallbug` he goes up to it.
+    /// </remarks>
+    [TestCase(false, 75.96f - 0.03125f - (0.03125f * 0.015f))]
+    [TestCase(true, 75.96875f)]
+    public void ProcessMovement_AHairFromAWall_TakesNoStepTowardIt(bool wallbug, float expected)
+    {
+        PredictedPlayer player = Standing() with
+        {
+            Origin = new Vector3(75.96f, 0f, 500f),
+            Velocity = new Vector3(100f, 0f, 0f),
+            OnGround = false,
+        };
+
+        Run(Wall(), ref player, Command(), wallbug: wallbug);
+
+        player.Origin.X.ShouldBe(expected, 1e-4f);
+    }
+
+    /// <remarks>
+    /// "if we landed on a standable surface with a very small horizontal velocity, zero it" (gamemovement.cpp:2738-2751, 2026-12 SDK): under
+    /// 1 unit a second, and not with `sv_wallbug`. He falls at 206 units a second from 2.5 up, more than the 2 that count as
+    /// standing, so meets the floor at 0.799 of the tick's 3.09 units, and slides on for the rest of it or not.
+    /// </remarks>
+    [TestCase(false, 0.9f, 0.9f * 0.015f * 0.799f)]
+    [TestCase(false, 1.1f, 1.1f * 0.015f)]
+    [TestCase(true, 0.9f, 0.9f * 0.015f)]
+    public void ProcessMovement_LandingAlmostStill_StopsHim(bool wallbug, float across, float expected)
+    {
+        PredictedPlayer player = Standing() with
+        {
+            Origin = new Vector3(0f, 0f, 2.5f),
+            Velocity = new Vector3(across, 0f, -200f),
+            OnGround = false,
+        };
+
+        Run(Floor(), ref player, Command(), wallbug: wallbug);
+
+        player.OnGround.ShouldBeTrue("the control: he landed");
+        player.Origin.X.ShouldBe(expected, 1e-4f);
     }
 
     [Test]
@@ -312,11 +359,11 @@ public sealed class TfGameMovementConformanceTests
     }
 
     private static bool Run(
-        PlayerTraceRay trace, ref PredictedPlayer player, UserCommand command, uint button = 0, int commandNumber = 1)
+        PlayerTraceRay trace, ref PredictedPlayer player, UserCommand command, uint button = 0, int commandNumber = 1, bool wallbug = false)
     {
         player.OldButtons = button;
 
-        return new TfGameMovement(trace, MovementConVars.Defaults, maxClients: 24)
+        return new TfGameMovement(trace, MovementConVars.Defaults with { Wallbug = wallbug }, maxClients: 24)
             .ProcessMovement(ref player, command, Tick, first: true, commandNumber);
     }
 

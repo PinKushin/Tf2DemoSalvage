@@ -107,8 +107,16 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
     /// <summary>The items whose attributes hook `provide_on_active` to 1.</summary>
     public IReadOnlySet<int> ProvidesOnActive { get; init; } = new HashSet<int>();
 
+    /// <summary>What a hook by this name multiplies its value by, whoever provides it.</summary>
+    public IReadOnlyDictionary<string, float> Multiplies { get; init; } = new Dictionary<string, float>();
+
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources)
     {
+        if (Multiplies.TryGetValue(attributeClass, out float factor))
+        {
+            return value * factor;
+        }
+
         if (attributeClass == "vision_opt_in_flags")
         {
             VisionSources.Add([.. sources.Skip(1).Select(source => source.Item)]);

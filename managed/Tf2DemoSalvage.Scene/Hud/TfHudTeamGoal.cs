@@ -119,7 +119,10 @@ public sealed class TfHudTeamGoal : VguiEditablePanel, IHudElement
     {
         VguiLabel? goal = FindChildByName("GoalLabel") as VguiLabel, turn = FindChildByName("SwitchLabel") as VguiLabel;
         Func<string, string?>? localize = HudViewport.Of(this)?.Context?.Localize;
-        goal?.SetText(state.Rules.GoalOf(state.Team), localize);
+
+        // `g_pVGuiLocalize->Find( pszGoal )`, which takes a token with its `#` or without, else the words as they are (:181-189, B1365).
+        string? words = state.Rules.GoalOf(state.Team);
+        goal?.SetText(words is null ? null : localize?.Invoke(words.TrimStart('#')) ?? words, null);
         bool turned = false;
 
         if (state.TeamStanding(state.Team) is { Role: >= 0 } team && team.Role < Icons.Length)

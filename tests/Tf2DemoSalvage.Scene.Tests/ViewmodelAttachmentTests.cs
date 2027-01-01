@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -54,6 +55,44 @@ public sealed class ViewmodelAttachmentTests
                 "models/weapons/c_models/c_both_views.mdl",
                 "models/weapons/c_models/c_viewmodel_only.mdl",
             ]);
+    }
+
+    /// <summary>A dropped weapon has what hangs on it for an item with an id alone (tf_dropped_weapon.cpp:153, B1375); a held one has it anyhow.</summary>
+    [TestCase("CTFDroppedWeapon", false, 0)]
+    [TestCase("CTFDroppedWeapon", true, 2)]
+    [TestCase("CTFRocketLauncher", false, 2)]
+    public void AttachmentsOf_ADroppedWeapon_AreThoseOfAnItemWithAnId(string className, bool id, int count)
+    {
+        SceneProp prop = new(50, "models/weapons/c_models/c_both_views.mdl", SceneModelKind.Studio, new ScenePose(), ItemDefinitionIndex: Item, ClassName: className)
+        {
+            Econ = new EconAttributeWire([], [], HasValidItemId: id),
+        };
+
+        Weapons().AttachmentsOf(prop, team: null, seen: null).Count.ShouldBe(count);
+    }
+
+    /// <summary>
+    /// A festive Rainblower's lights are the flamethrower's to who has no Pyroland glasses, where the demo's tables hold them (`econ_entity.cpp:1119-1122`,
+    /// `tf_gamerules.cpp:17527`, 2026-12 SDK, B1372); what is no festive entry is not translated; and the packing set has each.
+    /// </summary>
+    [Test]
+    public void AttachmentsFor_FestiveLightsThroughTheVisionFilter_AreTheGlassess()
+    {
+        const string Rainblower = "models/weapons/c_models/c_rainblower/c_rainblower_festivizer.mdl";
+        const string Flamethrower = "models/weapons/c_models/c_flamethrower/c_flamethrower_festivizer.mdl";
+        WeaponModels weapons = new(
+            _ => System.Text.Encoding.UTF8.GetBytes("\"items_game\" { \"items\" { \"741\" { \"visuals\" { \"attached_models\" { \"0\" { \"model\" \"" + Rainblower +
+                "\" } } \"attached_models_festive\" { \"0\" { \"model\" \"" + Rainblower + "\" } } } } } }"),
+            new RecordingLogger());
+
+        string Seen(System.Func<string, string?>? sight) =>
+            string.Join(' ', weapons.AttachmentsFor(741, team: null, festivized: true, AttachedModel.WorldModel, sight));
+
+        Seen(null).ShouldBe($"{Rainblower} {Rainblower}");
+        Seen(static model => VisionModels.ForWeapon(model, 0)).ShouldBe($"{Rainblower} {Flamethrower}");
+        Seen(static model => VisionModels.ForWeapon(model, VisionModels.PyroFlag)).ShouldBe($"{Rainblower} {Rainblower}");
+        Seen(static _ => null).ShouldBe(Rainblower, "a name no table holds");
+        weapons.AllAttachmentsIn([("CTFFlameThrower", 741)]).Distinct().ShouldBe([Rainblower, Flamethrower]);
     }
 
     private static WeaponModels Weapons() => new(_ => Schema(), new RecordingLogger());

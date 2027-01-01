@@ -103,7 +103,7 @@ public sealed class TfGameMovementLandingConformanceTests
 
         movement.ProcessMovement(ref player, Command(), Tick, first: true, commandNumber: 1).ShouldBeTrue();
 
-        player.Velocity.X.ShouldBe(0f, 0.01f, "the control: the wall took it");
+        player.Velocity.X.ShouldBe(-0.03125f, 0.01f, "the control: the wall took it");
         movement.LandingVolume.ShouldBe(volume);
         movement.LandingPunchRoll.ShouldBe(volume is null ? null : 1.3f);
     }

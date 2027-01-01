@@ -66,6 +66,20 @@ public sealed class RagdollPropsTests
         scene.Select(prop => prop.CorpseInvisibility).ShouldBe([0.3f, 1f, 0f], tolerance: 1e-5f);
     }
 
+    /// <summary>What a cloaked corpse wears fades with it, and neither casts a shadow (`c_tf_player.cpp:1371`, `:1736`, `:10253`, 2026-12 SDK, B1372).</summary>
+    [TestCase(true, 0.3f)]
+    [TestCase(false, 0f)]
+    public void Fill_ACloakedCorpseInAHat_FadesTheHatAndCastsNoShadow(bool cloaked, float invisibility)
+    {
+        List<SceneProp> scene = [];
+
+        RagdollProps.Fill(
+            [Corpse(SceneTeams.Red) with { Cloaked = cloaked, Worn = [new SceneWornItem("models/hat.mdl", 1)] }], tick: 120d, Classes, scene, intervalPerTick: 0.015f);
+
+        scene.Count.ShouldBe(2);
+        scene.ShouldAllBe(prop => MathF.Abs(prop.CorpseInvisibility - invisibility) < 1e-5f && prop.Pose.NoShadow == cloaked);
+    }
+
     /// <summary>One that died alight has burned since its death, and one that did not never does (`c_tf_player.cpp:928-930`, B1092).</summary>
     [TestCase(true, 0.3f)]
     [TestCase(false, null)]

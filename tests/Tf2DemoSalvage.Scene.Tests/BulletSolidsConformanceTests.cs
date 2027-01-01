@@ -187,6 +187,28 @@ public sealed class BulletSolidsConformanceTests
         (skin.Bones.ShouldHaveSingleItem()[3], skin.Vertices[0].WeightA).ShouldBe((300f, 1f));
     }
 
+    /// <summary>A player no view draws has his bones yet (`C_BaseAnimating::GetAttachment`, B1374): his head's attachment, 75 up, where he stands.</summary>
+    [TestCase(1, true)]
+    [TestCase(2, false)]
+    public void UndrawnPlayerPoint_OfOneJustKilled_IsHisAttachmentWhereHeStands(int number, bool there)
+    {
+        PropModels.ModelFrames model = new(
+            [new PropVertex[] { new(1f, 0f, 0f, 0f, 0f, 3), new(0f, 1f, 0f, 1f, 0f, 3), new(0f, 0f, 1f, 0f, 1f, 3) }],
+            new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
+            [0],
+            [true],
+            Skinned: SyntheticSkinnedModel.WithBones("root"))
+        {
+            Attachments = [new StudioAttachment("head", 0u, 0, [1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 75f])],
+        };
+        ScenePlayer killed = new(5, 300f, 40f, 10f, Red, Health: 0, PlayerClass: 3, LifeState: 2, Drawn: false);
+
+        ParticleControlPoint? point = new HostBodies(_ => model).UndrawnPlayerPoint(killed, new StubAppearance(), 1d, number);
+
+        point?.At.ShouldBe(new Vector3(300f, 40f, 85f));
+        point.HasValue.ShouldBe(there);
+    }
+
     [Test]
     public void First_BehindTheWorld_IsNothing() =>
         BulletSolids.First(

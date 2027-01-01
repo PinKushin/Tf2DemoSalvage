@@ -211,6 +211,9 @@ public sealed record TfItemView(int DefinitionIndex, int Quality, IReadOnlyDicti
 public sealed class TfPlayerModelPanel : VguiBaseModelPanel
 {
     private const int ClassUndefined = 0;
+
+    /// <summary>`TF_CLASS_DEMOMAN`, and `TF_WPN_TYPE_ITEM1`.</summary>
+    private const int ClassDemoman = 4, WeaponTypeItem1 = 6;
     private const int TeamRed = 2;
     private const int TeamBlue = 3;
 
@@ -479,6 +482,9 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
     private void SwitchHeldItemTo(TfItemView item)
     {
         _body = 0;
+
+        // "purge weapon attachments" (:534, 2026-12 SDK).
+        _attachedModels.Clear();
         HeldItem = item;
 
         SetToPlayerClass(CurrentClassIndex);
@@ -518,6 +524,9 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
         // "update eyeglows" (:767).
         _updateEyeGlows = true;
     }
+
+    /// <summary>`m_AttachedModels`: what the items equipped have on them, such as a festive weapon's lights.</summary>
+    private readonly List<VguiMdl> _attachedModels = [];
 
     /// <summary>`m_bDrawActionSlotEffects`.</summary>
     private bool _drawActionSlotEffects;
@@ -682,6 +691,16 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
             SetBody(_body);
         }
 
+        // :885-895 (2026-12 SDK, B1372).
+        foreach ((string group, int value) in schema.StyleForcedBodygroups(item.DefinitionIndex, item.Style(schema)))
+        {
+            if (MdlCache.FindBodygroup(root, group) is int index and not -1)
+            {
+                _body = MdlCache.SetBodygroup(root, index, value, _body);
+                SetBody(_body);
+            }
+        }
+
         // For `m_iTeam` (:871). Valve sets m_nBody here and does not call SetBody (:875); the next SetBody carries it.
         (int bodyOverride, int stateOverride) = schema.WorldmodelBodygroupOverrideFor(item.DefinitionIndex, Team);
 
@@ -783,7 +802,10 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
 
             if (animSlot == -1)
             {
-                animSlot = schema.LoadoutSlot(definition, CurrentClassIndex);
+                // A Demoman's Half-Zatoichi is held as his swords are (:1030-1037, 2026-12 SDK, B1372).
+                animSlot = CurrentClassIndex == ClassDemoman && string.Equals(schema.ItemClass(definition), "tf_weapon_katana", StringComparison.Ordinal)
+                    ? WeaponTypeItem1
+                    : schema.LoadoutSlot(definition, CurrentClassIndex);
             }
 
             if (animSlot >= 0 && animSlot < ItemSchema.WeaponTypeSubstrings.Count && RootStudioHdr() is { } model)
@@ -808,7 +830,10 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
             {
                 if ((model.DisplayFlags & AttachedModel.WorldModel) != 0 && model.Model.Length > 0)
                 {
-                    LoadAndAttachAdditionalModel(model.Model, item);
+                    // `m_AttachedModels`, each merged onto the weapon and not onto the player (:1086-1096, :1119-1129, 2026-12 SDK, B1372).
+                    VguiMdl attachedModel = new() { Path = model.Model, Paint = ItemPaint.Tint(item.Attributes, schema, item.ForceBlueTeam) };
+                    SetMDLSkinForTeam(attachedModel, item, Team);
+                    _attachedModels.Add(attachedModel);
                 }
             }
         }
@@ -1038,7 +1063,12 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
         (ItemSchema.LoadoutSlotPrimary, ParticleSlot.Weapon),
         (ItemSchema.LoadoutSlotSecondary, ParticleSlot.Weapon),
         (ItemSchema.LoadoutSlotMelee, ParticleSlot.Weapon),
+        (LoadoutSlotBuilding, ParticleSlot.Weapon),
+        (LoadoutSlotPda, ParticleSlot.Weapon),
     ];
+
+    /// <summary>`LOADOUT_POSITION_BUILDING`, `_PDA` and `_PDA2`.</summary>
+    private const int LoadoutSlotBuilding = 4, LoadoutSlotPda = 5, LoadoutSlotPda2 = 6;
 
     /// <summary>`static bool bAlternate` in `PostPaint3D` (:1370): shared by every panel, flipped each paint.</summary>
     private static bool s_alternate;
@@ -1341,6 +1371,12 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
         if (CurrentSlotIndex == chosen.Position)
         {
             RenderStatTrack(renderContext, mdlHandle);
+
+            // `RenderAttachedModels` (:1653-1674, 2026-12 SDK, B1372).
+            foreach (VguiMdl attached in _attachedModels)
+            {
+                DrawBoneMergedOnto(renderContext, attached, mdlHandle, 1f);
+            }
         }
     }
 
@@ -1365,7 +1401,7 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
         {
             int slot = schema.LoadoutSlot(item.DefinitionIndex, CurrentClassIndex);
 
-            if (((IsMiscSlot(slot) && IsMiscSlot(position)) || (IsValidPickupWeaponSlot(slot) && slot == position))
+            if (((IsMiscSlot(slot) && IsMiscSlot(position)) || (slot == position && slot is >= ItemSchema.LoadoutSlotPrimary and <= LoadoutSlotPda2))
                 && schema.PlayerDisplayModel(item.DefinitionIndex, CurrentClassIndex, Team, item.Style(schema)) is { } display
                 && string.Equals(modelName, display, StringComparison.Ordinal))
             {
@@ -1525,16 +1561,17 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
     /// <summary>`IsMiscSlot` (tf_item_constants.h:105).</summary>
     private static bool IsMiscSlot(int slot) => slot is ItemSchema.LoadoutSlotMisc or ItemSchema.LoadoutSlotMisc2 or ItemSchema.LoadoutSlotHead;
 
-    /// <summary>`IsValidPickupWeaponSlot` (tf_item_constants.h:152).</summary>
-    private static bool IsValidPickupWeaponSlot(int slot) =>
-        slot is ItemSchema.LoadoutSlotPrimary or ItemSchema.LoadoutSlotSecondary or ItemSchema.LoadoutSlotMelee;
-
     /// <inheritdoc/>
-    /// <remarks>The StatTrak module is a CMDL of its own, outside the merge list.</remarks>
+    /// <remarks>The StatTrak module and what hangs on the weapon are CMDLs of their own, outside the merge list.</remarks>
     public override void ForgetLevel()
     {
         base.ForgetLevel();
         StatTrackModel.MeshFlex.Release();
+
+        foreach (VguiMdl attached in _attachedModels)
+        {
+            attached.MeshFlex.Release();
+        }
 
         // The root's shared slots are kept per model's flex data: the old level's model, held (review 9 item 4), with the
         // buffers sized for it.

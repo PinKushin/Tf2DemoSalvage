@@ -318,9 +318,17 @@ public sealed class TfAccountPanelsConformanceTests
 
         sounds.Select(static sound => sound.Script).ShouldBe(["Player.HitSoundDefaultDing", "Player.KillSoundDefaultDing", "Player.HitSoundDefaultDing"]);
 
-        (TfDamageAccountPanel silent, HudState shipped) = Damage();
+        (TfDamageAccountPanel silent, HudState off) = Damage(("tf_dingalingaling", "0"), ("tf_dingalingaling_lasthit", "0"));
         silent.HitSound = static _ => throw new System.InvalidOperationException("no sound was asked for");
-        silent.HandleGameEvent(Hurt(), shipped);
+        silent.HandleGameEvent(Hurt(), off);
+
+        // Since 2026-12-15 both are on unless a config says otherwise (tf_hud_account.cpp:88, :94, B1372).
+        sounds.Clear();
+        (TfDamageAccountPanel panelAsShipped, HudState shipped) = Damage();
+        panelAsShipped.HitSound = sounds.Add;
+        panelAsShipped.HandleGameEvent(Hurt(more: ("health", 100)), shipped);
+        panelAsShipped.HandleGameEvent(Hurt(more: ("health", 0)), shipped);
+        sounds.Select(static sound => sound.Script).ShouldBe(["Player.HitSoundDefaultDing", "Player.KillSoundDefaultDing"]);
     }
 
     /// <summary>What he heals himself by a hit rises at the panel over his health, `+` before it (:315-384); another's is no number.</summary>

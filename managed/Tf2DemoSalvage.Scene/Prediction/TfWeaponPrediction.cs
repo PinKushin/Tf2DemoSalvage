@@ -255,6 +255,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 player.NextMeleeCrit = 0; // MELEE_NOCRIT
             }
 
+            holstered.WeaponUnpredicted = holstered.WeaponUnpredicted with { PlayedBell = false }; // tf_weapon_sniperrifle.cpp:247
             holstered.Held?.Holster(list, holstered);
 
             if (firstTime && ChargeSound(holstered.Item?.ClassName) is { } charging && (holstered.Weapon.ChargeBeginTime > 0f || holstered.Weapon.DetonateTime > 0f))
@@ -2671,6 +2672,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 AddCond(Aiming);
                 _sent.Charging = true;
                 _sent.ChargedDamage = Math.Min(_sent.ChargedDamage + (_frameTime * SniperChargeRate()), ChargedDamageMax);
+                RingBell();
             }
             else if (_sent.Charging)
             {
@@ -2694,6 +2696,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CTFSniperRifleClassic::WeaponReset` (`:1998-2027`) over `CTFWeaponBase`'s (`tf_weaponbase.cpp:2986-2993`).</summary>
         private void ClassicReset()
         {
+            _unpredicted = _unpredicted with { PlayedBell = false };
             _sent.ChargedDamage = 0f;
             _sent.Charging = false;
             _viewModelSends.Add(() => _weapon.Held?.ManageChargeBeam(_list, _weapon, charging: false));
@@ -2763,12 +2766,25 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 _local.RezoomTime = -1f;
                 _local.RezoomAfterShot = false;
                 _sent.ChargedDamage = 0f;
+                _unpredicted = _unpredicted with { PlayedBell = false };
             }
         }
 
         /// <summary>
-        /// `CTFSniperRifle::ItemPostFrame` (`tf_weapon_sniperrifle.cpp:329-432`), which calls no base. The sniper dot is the server's,
-        /// and the full-charge bell an effect.
+        /// "play the recharged bell if we're fully charged" (`tf_weapon_sniperrifle.cpp:387-395`, `:1932-1940`), once until he unzooms, fires or puts it
+        /// away; on by default since 2026-12-15 (B1372).
+        /// </summary>
+        private void RingBell()
+        {
+            if (_sent.ChargedDamage >= ChargedDamageMax && !_unpredicted.PlayedBell)
+            {
+                _unpredicted = _unpredicted with { PlayedBell = true };
+                _sounds.Add(new OwnSound(_weapon.Index, string.Empty, "TFPlayer.ReCharged") { Switch = "tf_sniper_fullcharge_bell" });
+            }
+        }
+
+        /// <summary>
+        /// `CTFSniperRifle::ItemPostFrame` (`tf_weapon_sniperrifle.cpp:329-432`), which calls no base. The sniper dot is the server's.
         /// </summary>
         private void SniperPostFrame()
         {
@@ -2812,6 +2828,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
 
                     _sent.ChargedDamage = Math.Min(_sent.ChargedDamage + (_frameTime * rate), ChargedDamageMax);
+                    RingBell();
                 }
                 else
                 {

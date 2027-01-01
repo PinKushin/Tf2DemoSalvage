@@ -22,7 +22,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// *Interpolated*: any cloak is one of the cloaking conditions, since the host keeps no `m_flInvisibility`: smoke is back a moment early as a
 /// spy uncloaks. The recorder's own call is made and not drawn from his eyes, where TF2 makes none in his first person (`:8141`): which view is
 /// the watcher's choice, which nothing the client keeps may hang on (D270). It shows only where the view leaves his eyes within the bubble's life.
-/// *Not built*: the medic's automatic callers (`hud_medicautocallers`, off unless set).
+/// *Not built*: `player_calledformedic` takes an automatic sign off where its player's user id is the caller's entity index (tf_hud_mediccallers.cpp:504-520),
+/// two numbers that have nothing to do with one another.
 /// </remarks>
 public sealed class PlayerEffects
 {
@@ -40,7 +41,7 @@ public sealed class PlayerEffects
     private const string Cigarette = "cig_smoke", Dive = "water_playerdive", Emerge = "water_playeremerge";
 
     /// <summary>Every system named here, which a map loads whether or not the demo's table lists it.</summary>
-    public static IReadOnlyList<string> Systems { get; } = ["speech_mediccall", Cigarette, Dive, Emerge];
+    public static IReadOnlyList<string> Systems { get; } = ["speech_mediccall", "speech_mediccall_auto", Cigarette, Dive, Emerge];
 
     /// <summary>`m_pSaveMeEffect`, by its place in the feed.</summary>
     private int? _call;
@@ -146,8 +147,13 @@ public sealed class PlayerEffects
         }
     }
 
-    /// <summary>`CreateSaveMeEffect( CALLER_TYPE_NORMAL )`.</summary>
-    private void Call(ClientEntityList list, ClientEntity player, int? maxHealth, float curtime)
+    /// <summary>`CreateSaveMeEffect( nType )`.</summary>
+    /// <param name="list">The client's entities.</param>
+    /// <param name="player">The player.</param>
+    /// <param name="maxHealth">`GetMaxHealth()`; null with none.</param>
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    /// <param name="auto">`CALLER_TYPE_AUTO`: he is hurt and has not called (<see cref="ClientMedigun.UpdateAutoCallers"/>).</param>
+    internal void Call(ClientEntityList list, ClientEntity player, int? maxHealth, float curtime, bool auto = false)
     {
         bool dressedUp = player.Conditions.Has(PlayerConditions.Disguised) && player.DisguiseTeam != player.Team && !player.Conditions.IsStealthed;
 
@@ -162,23 +168,28 @@ public sealed class PlayerEffects
             _call = null;
         }
 
+        if (auto)
+        {
+            list.AddOwnSound(new OwnSound(player.Index, string.Empty, "Medic.AutoCallerAnnounce") { FromWeapon = true, Phase = ClientSoundPhase.DataChanged });
+        }
+
         if (player.Model?.LookupAttachment?.Invoke("head") is > 0 and int head)
         {
             float left = (float)player.Health / (maxHealth is > 0 and int most ? most : Math.Max(player.Health, 1));
 
             _call = list.Particles.Create(
-                player.Index, "speech_mediccall", PointFollow, head, list.FrameTick,
+                player.Index, auto ? "speech_mediccall_auto" : "speech_mediccall", PointFollow, head, list.FrameTick,
                 whoeverWatches: player.Index != list.LocalPlayer, color: (left, left, left));
 
             // His own call makes none in his own eyes (`:8141`), where a recorder is.
             if (player.Index != list.LocalPlayer && list.Get(list.LocalPlayer) is { PlayerClass: Medic, LifeState: 0 })
             {
-                list.MedicCallers = [.. list.MedicCallers, new MedicCaller(player.Index, curtime + 5f)];
+                list.MedicCallers = [.. list.MedicCallers, new MedicCaller(player.Index, curtime + 5f, auto)];
             }
         }
     }
 
-    private const int Medic = 5;
+    internal const int Medic = 5;
 
     /// <summary>`CanLightCigarette`, but that he lives, and the view from his eyes, which where the effect is drawn asks.</summary>
     private static bool CanLight(ClientEntityList list, ClientEntity player)

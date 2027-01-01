@@ -907,9 +907,13 @@ public sealed class TfHudDeathNotice : VguiPanel, IHudElement
             }
             else if ((e.GetInt("damagebits") & DamageVehicle) != 0 || string.Equals(msg.Icon, "d_tracktrain", StringComparison.OrdinalIgnoreCase))
             {
-                msg.Icon = string.Equals(System.IO.Path.GetFileNameWithoutExtension(fired.MapName), "pd_galleria", StringComparison.OrdinalIgnoreCase)
-                    ? "d_resurfacer"
-                    : "d_vehicle";
+                // hud_basedeathnotice.cpp:538-546 (2026-12 SDK, B1372).
+                msg.Icon = System.IO.Path.GetFileNameWithoutExtension(fired.MapName).ToUpperInvariant() switch
+                {
+                    "PD_GALLERIA" => "d_resurfacer",
+                    "KOTH_TRAINSAWLASER" => "d_trainsawlaser",
+                    _ => "d_vehicle",
+                };
             }
         }
 

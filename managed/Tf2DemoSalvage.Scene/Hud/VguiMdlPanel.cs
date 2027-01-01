@@ -149,9 +149,20 @@ public class VguiMdlPanel : VguiPotteryWheelPanel
             rootPose.Cycle = CycleAt(rootModel, _root.Sequence, poseValues, CycleTime);
         }
 
-        root.SetupBones(FullBoneMask, CycleTime);
+        SetUpBones(root);
 
         return root;
+    }
+
+    /// <summary>`CMDL::SetUpBones`, which keeps no bones from one paint to the next.</summary>
+    /// <remarks>
+    /// **An entity keeps them until the next frame of the world** (c_baseanimating.cpp:2874), and a panel has no such frame: nothing here told of one, so
+    /// the class figure stood for good in the pose it was first painted in, whatever he took out (B1367).
+    /// </remarks>
+    private void SetUpBones(AnimatingEntity entity)
+    {
+        entity.InvalidateBoneCache();
+        entity.SetupBones(FullBoneMask, CycleTime);
     }
 
     /// <summary>`Studio_FindAttachment` (bone_setup.cpp): the first attachment of that name, case ignored, or -1.</summary>
@@ -477,7 +488,7 @@ public class VguiMdlPanel : VguiPotteryWheelPanel
 
             AnimatingEntity merged = EntityFor(mergePath, mergeModel);
             merged.Follows = root;
-            merged.SetupBones(FullBoneMask, CycleTime);
+            SetUpBones(merged);
 
             // A merge's CMDL keeps its constructor's view target, (0, 0, 0) in model space, carried by its identity
             // `m_MDLToWorld` (`SetMergeMDL`, mdlpanel.cpp:853) to the world origin; its flex controls stay zero.
@@ -526,7 +537,7 @@ public class VguiMdlPanel : VguiPotteryWheelPanel
         }
 
         merged.Follows = parent;
-        merged.SetupBones(FullBoneMask, CycleTime);
+        SetUpBones(merged);
 
         float[][] skinned = new float[merged.Bones.Count][];
 

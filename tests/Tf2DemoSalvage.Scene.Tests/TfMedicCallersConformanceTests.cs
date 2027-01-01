@@ -123,6 +123,18 @@ public sealed class TfMedicCallersConformanceTests
         sign.FindChildByName("CallerAuto")!.Visible.ShouldBeFalse("whatever its file says");
     }
 
+    /// <summary>The sign of one who is hurt and did not call is a picture of its own, and says nothing of how he is (:79-105, :294-325, B1372).</summary>
+    [Test]
+    public void OnTick_AnAutomaticCaller_HasItsOwnPictureAlone()
+    {
+        PlayerConditions conditions = new() { Cond = (1 << PlayerConditions.Burning) | (1 << PlayerConditions.Bleeding) };
+        TfMedicCallerPanel sign = Shown(State(new Vector3(1000f, 1f, 0f), inSight: true, conditions: conditions), auto: true);
+
+        string.Join(' ', new[] { "CallerAuto", "CallerBG", "CallerBurning", "CallerBleeding", "CallerHealth" }.Where(name => sign.FindChildByName(name)!.Visible))
+            .ShouldBe("CallerAuto");
+        sign.Shown.ShouldBeTrue();
+    }
+
     /// <summary>Half as large at 2000 units and past it, about the middle of the sign.</summary>
     [TestCase(0f, 30)]
     [TestCase(0.5f, 29, Description = "whole pixels, cut")]
@@ -185,12 +197,12 @@ public sealed class TfMedicCallersConformanceTests
             NothingOpaqueTo = _ => inSight,
         };
 
-    private static TfMedicCallerPanel Shown(HudState state)
+    private static TfMedicCallerPanel Shown(HudState state, bool auto = false)
     {
         HudViewport viewport = Viewport();
         viewport.SetState(state);
         TfMedicCallers signs = new(viewport);
-        signs.Update([new MedicCaller(Mate, 15f)]);
+        signs.Update([new MedicCaller(Mate, 15f, auto)]);
         VguiLayout.SolveTraverse(viewport, viewport.Context!, forceApplySchemeSettings: true);
         TfMedicCallerPanel sign = signs.Panels.ShouldHaveSingleItem();
         sign.OnTick();

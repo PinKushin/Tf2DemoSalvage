@@ -15,7 +15,14 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="UseSuffixName"><c>bUseSuffixName</c>.</param>
 /// <param name="ControlPoints"><c>pszControlPoints[0..6]</c>, the first being the attachment.</param>
 public readonly record struct EconParticle(
-    string System, int CustomType, bool FollowRootBone, bool DrawInViewModel, bool UseSuffixName, IReadOnlyList<string?> ControlPoints);
+    string System, int CustomType, bool FollowRootBone, bool DrawInViewModel, bool UseSuffixName, IReadOnlyList<string?> ControlPoints)
+{
+    /// <summary>
+    /// `pUnusualSystem`, the one of `set_attached_particle`: it alone follows the item's head origin and offset (`SetUseItemHeadOrigin`,
+    /// econ_entity.cpp:1795-1798, 2026-12 SDK, B1372); the smoke of the same hat's pipe stays at the pipe.
+    /// </summary>
+    public bool Unusual { get; init; }
+}
 
 /// <summary>The names <c>UpdateSingleParticleSystem</c> settles on for one entry (B69 e).</summary>
 /// <param name="System"><c>pszSystemName</c>: what is created, the <c>_vm</c> one on the view model.</param>
@@ -96,7 +103,7 @@ public static partial class EconParticleSystems
         // `set_attached_particle`, unless `throwable_particle_trail_only` (:1457-1492).
         if (dynamicEffect > 0 && !throwableTrailOnly && schema.AttributeControlledParticleSystem(dynamicEffect) is { } dynamic)
         {
-            Add(systems, TeamColoured(schema, dynamic, team));
+            Add(systems, TeamColoured(schema, dynamic, team), unusual: true);
         }
 
         return [.. systems];
@@ -189,11 +196,11 @@ public static partial class EconParticleSystems
     }
 
     /// <summary>Adds one attribute-controlled system, dropping a missing or nameless one (<c>:1496-1504</c>).</summary>
-    private static void Add(List<EconParticle> systems, AttributeParticleSystem? system)
+    private static void Add(List<EconParticle> systems, AttributeParticleSystem? system, bool unusual = false)
     {
         if (system is { SystemName: { Length: > 0 } name })
         {
-            systems.Add(new EconParticle(name, 0, system.FollowRootBone, system.DrawInViewModel, system.UseSuffixName, system.ControlPoints));
+            systems.Add(new EconParticle(name, 0, system.FollowRootBone, system.DrawInViewModel, system.UseSuffixName, system.ControlPoints) { Unusual = unusual });
         }
     }
 }

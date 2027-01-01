@@ -94,6 +94,7 @@ public sealed class AttachedParticleConformanceTests
                         {
                             "0" { "name" "smoking" }
                             "1" { "name" "quiet" "use_smoke_particle_effect" "0" }
+                            "2" { "name" "still" "use_coin_particle_effect" "0" }
                         }
                     }
                 }
@@ -141,6 +142,14 @@ public sealed class AttachedParticleConformanceTests
     public void StyleUsesSmokeParticleEffect_AStyle_IsItsFlagDefaultingTrue(int style, bool smokes)
     {
         Read().StyleUsesSmokeParticleEffect(103, style).ShouldBe(smokes);
+    }
+
+    /// <summary>`use_coin_particle_effect` (econ_item_schema.cpp:2880, 2026-12 SDK, B1372), apart from the smoke's.</summary>
+    [TestCase(1, true)]
+    [TestCase(2, false)]
+    public void StyleUsesCoinParticleEffect_AStyle_IsItsFlagDefaultingTrue(int style, bool spins)
+    {
+        Read().StyleUsesCoinParticleEffect(103, style).ShouldBe(spins);
     }
 
     /// <summary>No style info (<c>GetStyleInfo</c> null) is no answer: the engine's rule does not run.</summary>

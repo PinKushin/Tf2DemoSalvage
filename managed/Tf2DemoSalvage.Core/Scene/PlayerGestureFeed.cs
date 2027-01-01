@@ -12,6 +12,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="CompetitiveWinner">`TF_COND_COMPETITIVE_WINNER`.</param>
 /// <param name="PlayerClass">The player's class, which the winner's stand and the weapon role read.</param>
 /// <param name="Team">The team, which picks the item's replacement rows.</param>
+/// <param name="DisguiseClass">`m_Shared.GetDisguiseClass()`, which a Spy's katana reads.</param>
 /// <remarks>
 /// **`RestartGesture` calls `TranslateActivity( iGestureActivity )` once** (<c>multiplayer_animstate.cpp:603</c>), and
 /// `AddToGestureSlot` keeps the sequence it picked (<c>:633</c>), so a weapon switch while a gesture plays does not
@@ -23,7 +24,8 @@ public readonly record struct GestureHolder(
     PlayerActivityOverride ActivityOverride,
     bool CompetitiveWinner,
     int? PlayerClass,
-    int? Team);
+    int? Team,
+    int? DisguiseClass = null);
 
 /// <summary>One animation layer an entity sends on the wire.</summary>
 /// <param name="Order">
@@ -94,11 +96,9 @@ public sealed class PlayerGestureFeed
 
     /// <summary>The property naming the player, by index rather than by handle.</summary>
     /// <remarks>
-    /// **The SDK declares <c>m_hPlayer</c> as an <c>EHANDLE</c>** (<c>tf_player.cpp:335</c>) and
-    /// modern TF2 sends <c>m_iPlayerIndex</c> instead — measured on the wire, where every one of
-    /// the 40,288 events in <c>z1800.dem</c> names the field that way. Both spellings are accepted
-    /// because the published SDK is one build's snapshot and an era demo may well use the other;
-    /// a handle is decoded to its entity index by the same mask the rest of the project uses.
+    /// **Both spellings are on the wire, by the demo's age**: every one of the 40,288 events in <c>z1800.dem</c> says
+    /// <c>m_iPlayerIndex</c>, and a demo of 2026 the SDK's <c>m_hPlayer</c> (<c>tf_player.cpp:335</c>), a handle, decoded to its
+    /// entity index by the same mask the rest of the project uses. <see cref="Fields"/> alone reads either.
     /// </remarks>
     public const string PlayerIndexProperty = "m_iPlayerIndex";
 
@@ -133,9 +133,9 @@ public sealed class PlayerGestureFeed
             return false;
         }
 
-        (int? player, int? anEvent, _) = Fields(effect);
+        (int who, int which, _) = Fields(effect);
 
-        if (player is not { } who || anEvent is not { } which || who <= 0)
+        if (who <= 0)
         {
             return false;
         }
@@ -146,12 +146,16 @@ public sealed class PlayerGestureFeed
 
     /// <summary>A `CTEPlayerAnimEvent`'s player, event and data word, either spelling of the player.</summary>
     /// <param name="effect">The decoded event.</param>
-    /// <returns>The player and the event, each null when absent, and the data, 0 when absent.</returns>
-    internal static (int? Player, int? Event, int Data) Fields(DecodedTempEntity effect)
+    /// <returns>The player, the event and the data.</returns>
+    /// <remarks>
+    /// **What is not sent is 0**, as an event is written against zero (<see cref="EntityDecoder.DecodeTempEntities"/>): a shot, event 0, comes with its player
+    /// alone. Read as "no event" until B1377, which left most shots without their gesture.
+    /// </remarks>
+    internal static (int Player, int Event, int Data) Fields(DecodedTempEntity effect)
     {
         ArgumentNullException.ThrowIfNull(effect);
-        int? player = null;
-        int? anEvent = null;
+        int player = 0;
+        int anEvent = 0;
         int data = 0;
 
         foreach (DecodedProperty property in effect.State)

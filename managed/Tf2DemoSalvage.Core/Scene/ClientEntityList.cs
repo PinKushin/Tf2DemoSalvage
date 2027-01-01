@@ -18,7 +18,8 @@ public readonly record struct ClientFrameClock(float CurTime, float Interpolatio
 /// <summary>One `CTFMedicCallerPanel` (B1342).</summary>
 /// <param name="Caller">`m_hEntity`.</param>
 /// <param name="RemoveAt">`m_flRemoveAt`.</param>
-public readonly record struct MedicCaller(int Caller, float RemoveAt);
+/// <param name="Auto">`CALLER_TYPE_AUTO`: he is hurt, and did not call himself (<see cref="ClientMedigun.UpdateAutoCallers"/>).</param>
+public readonly record struct MedicCaller(int Caller, float RemoveAt, bool Auto = false);
 
 /// <summary>
 /// The client's entity list and the two lists `C_BaseEntity` keeps for interpolation, `g_InterpolationList` and
@@ -90,9 +91,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="tick">The client tick it fires on, which keys a gesture's variant roll (D233).</param>
     internal void PlayerAnimEvent(DecodedTempEntity effect, EntityStateTable table, float curTime, bool alwaysLoser, long tick = 0)
     {
-        (int? player, int? anEvent, int data) = PlayerGestureFeed.Fields(effect);
-        if (player is not { } index || Get(index) is not { IsPlayer: true, IsDormant: false } target ||
-            anEvent is not { } which || which is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
+        (int index, int which, int data) = PlayerGestureFeed.Fields(effect);
+        if (Get(index) is not { IsPlayer: true, IsDormant: false } target ||
+            which is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
         {
             return;
         }
@@ -125,8 +126,32 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                     ? translate(holder, activity, declared)
                     : activity,
                 tick);
+
+            // TF's own case for one in his air walk starts the gesture and leaves the rate (`tf_playeranimstate.cpp:1138-1177`).
+            if (!posture.InAirWalk && (Scene.PlayerAnimEvent)which is Scene.PlayerAnimEvent.Reload or Scene.PlayerAnimEvent.ReloadLoop or Scene.PlayerAnimEvent.ReloadEnd)
+            {
+                animState.Slots.Layers[(int)GestureSlot.AttackAndReload].PlaybackRate = ReloadRate(target);
+            }
+
             ActOnFired(curTime);
         }
+    }
+
+    /// <summary>How fast a reload's body is played: one over what the weapon's reload takes of its usual time (`multiplayer_animstate.cpp:189-205`, B1378).</summary>
+    /// <param name="player">Who reloads.</param>
+    /// <returns>`m_flPlaybackRate`.</returns>
+    internal float ReloadRate(ClientEntity player)
+    {
+        float time = 1f;
+
+        if (ActiveWeaponOf(player) is { } weapon)
+        {
+            time = WeaponHook(weapon, "mult_reload_time", time);
+            time = WeaponHook(weapon, "mult_reload_time_hidden", time);
+            time = WeaponHook(weapon, "fast_reload", time);
+        }
+
+        return time > 0f ? Math.Clamp(1f / time, -4f, 12f) : time;
     }
 
     /// <summary>
@@ -765,6 +790,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             entity.Flamethrower?.DataChanged(this, entity);
             entity.Held?.DataChanged(this, entity, curtime);
+            entity.Medigun?.UpdateAutoCallers(this, entity, received, curtime);
             entity.BuilderTool?.DataChanged(this, entity);
             entity.FlameManager?.DataChanged(this, entity);
 
@@ -1268,6 +1294,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// frame that has a kart, with the first of them, and what it hands back answers for them all.
     /// </summary>
     public Func<ClientEntityList, ClientEntity, Func<ClientEntity, System.Numerics.Vector3?>?>? KartGround { get; init; }
+
+    /// <summary>What a blueprint is set down on, for the player who holds it (B1370): asked once a frame for each. Null for no map.</summary>
+    public Func<ClientEntityList, ClientEntity, BlueprintTrace?>? BlueprintWorld { get; init; }
 
     /// <summary>What the taunt camera is kept out of on a host (B1042): asked only in a frame whose camera is out. Null for no map.</summary>
     public Func<DemoHost, TauntCameraTrace?>? CameraTrace { get; init; }
@@ -3082,6 +3111,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             if (!entity.IsDormant)
             {
                 entity.Trails?.Simulate(this, entity, clock.CurTime);
+                entity.Building?.Simulate(this, entity, frameTime);
             }
 
             if (!entity.IsAnimating)
