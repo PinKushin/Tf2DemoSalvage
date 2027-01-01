@@ -11,8 +11,8 @@ public sealed class ClientDroppedWeaponConformanceTests
     private const int Weapon = 50;
 
     /// <summary>
-    /// `fmod( m_flChargeLevel, 0.1f ) &lt; 0.01f`, as the charge changes: once each tenth, at `RemapVal( charge, 0, 1, 90, 180 )`. A hundredth
-    /// over a tenth is not under it, and a packet that leaves the charge alone makes nothing.
+    /// `fmod( m_flChargeLevel, 0.1f ) &lt; 0.01f`, as the charge changes: once each tenth, at `RemapVal( charge, 0, 1, 90, 180 )`. A packet
+    /// that leaves the charge alone makes nothing.
     /// </summary>
     [Test]
     public void DataChanged_ADrainingMedigun_PuffsAndSoundsAtEachTenth()

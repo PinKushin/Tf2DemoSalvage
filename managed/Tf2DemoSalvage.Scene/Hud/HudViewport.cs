@@ -232,6 +232,9 @@ public readonly record struct HudState(
     /// <summary>`ClientEntityList().GetBaseEntity( index )`'s place; null for no such entity (B1309).</summary>
     public Func<int, HudEntityPlace?>? PlaceOf { get; init; }
 
+    /// <summary>A player as the client last received him, out of sight too; null for one it has no entity of (B1383).</summary>
+    public Func<int, Core.Scene.ScenePlayer?>? LastReceived { get; init; }
+
     /// <summary>The local player's `GetLocalVelocity()` (B1326).</summary>
     public System.Numerics.Vector3 LocalVelocity { get; init; }
 
@@ -394,9 +397,14 @@ public readonly record struct HudState(
         return null;
     }
 
-    /// <summary>`cl_entitylist->GetEnt` for a player: the one at that index, or null.</summary>
+    /// <summary>`UTIL_PlayerByIndex`, and what a handle to a player answers: him in sight or dormant (B1383).</summary>
     /// <param name="index">The entity index.</param>
-    /// <returns>The player.</returns>
+    /// <returns>The player, or null where the client has no entity of him.</returns>
+    public Core.Scene.ScenePlayer? HeldPlayer(int index) => Player(index) ?? LastReceived?.Invoke(index);
+
+    /// <summary>The player in sight at that index, for a caller that asks `IsDormant()` of him; else <see cref="HeldPlayer"/>.</summary>
+    /// <param name="index">The entity index.</param>
+    /// <returns>The player, or null for one out of sight.</returns>
     public Core.Scene.ScenePlayer? Player(int index)
     {
         // By index, not `foreach`: an interface's enumerator is a heap object on every call, and the HUD asks per frame.

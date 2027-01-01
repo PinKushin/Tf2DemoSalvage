@@ -86,8 +86,13 @@ public sealed class ClientEventsConformanceTests
     public void PlayerAnimEvent_ByHandle_StartsTheJumpOfThePlayerOfItsSerialAlone(int serial, bool jumps) =>
         Jumps(AnimEvent(3 | (serial << 11), PlayerAnimEvent.Jump, PlayerGestureFeed.PlayerHandleProperty)).ShouldBe(jumps);
 
+    /// <summary>Behind the join of two recordings a handle has the second's serial, which the player held since the first has not (B1294).</summary>
+    [Test]
+    public void PlayerAnimEvent_ByAHandleOfTheSecondRecording_StartsTheJumpOfThePlayerHeld() =>
+        Jumps(AnimEvent(3 | (4 << 11), PlayerAnimEvent.Jump, PlayerGestureFeed.PlayerHandleProperty), joined: true).ShouldBeTrue();
+
     /// <summary>Whether player 3, of serial 5, jumps at an event.</summary>
-    private static bool Jumps(DecodedTempEntity anEvent, bool dormant = false)
+    private static bool Jumps(DecodedTempEntity anEvent, bool dormant = false, bool joined = false)
     {
         ClientEntityList list = new(_ => false);
         ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
@@ -96,6 +101,11 @@ public sealed class ClientEventsConformanceTests
         table.Apply(enter);
         packets.Apply([enter], table, new ClientFrameClock(1f, 0.1f, 1f));
         list.Get(3)!.IsDormant = dormant;
+
+        if (joined)
+        {
+            table.TablesReplaced();
+        }
 
         list.PlayerAnimEvent(anEvent, table, curTime: 1f, alwaysLoser: false);
 

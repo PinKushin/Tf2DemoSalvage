@@ -57,18 +57,18 @@ public static class ParticleVisibility
         float least = (float)renderer.Number("Visibility input minimum", 0d);
         float most = (float)renderer.Number("Visibility input maximum", 1d);
 
+#pragma warning disable S1244 // Valve's own exact compare, which keeps the division from a zero.
+        bool step = least == most;
+#pragma warning restore S1244
+        float along = step ? Convert.ToSingle(visible >= most) : Math.Clamp((visible - least) / (most - least), 0f, 1f);
+
         return (Scale("Alpha", 0d), Scale("Radius", 1d));
 
         float Scale(string named, double otherwise)
         {
             float from = (float)renderer.Number($"Visibility {named} Scale minimum", otherwise);
-            float to = (float)renderer.Number($"Visibility {named} Scale maximum", 1d);
 
-#pragma warning disable S1244 // Valve's own exact compare, which keeps the division from a zero.
-            return least == most
-#pragma warning restore S1244
-                ? (visible < most ? from : to)
-                : from + ((to - from) * Math.Clamp((visible - least) / (most - least), 0f, 1f));
+            return from + (((float)renderer.Number($"Visibility {named} Scale maximum", 1d) - from) * along);
         }
     }
 }

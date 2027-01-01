@@ -72,7 +72,7 @@ public sealed class TfHudArenaVsPanel : VguiEditablePanel, IHudElement
                 (string side, string plain) = team.TeamNumber == SceneTeams.Blu ? ("blue", "Team BLU") : ("red", "Team RED");
 
                 // `GetTeamLeader()` is the entity, null for one the recorder was not sent.
-                string says = team.Leader is { } leader && state.Player(leader) is not null && state.Names?.GetValueOrDefault(leader) is { } name ? $"Team {name}" : plain;
+                string says = team.Leader is { } leader && state.HeldPlayer(leader) is not null && state.Names?.GetValueOrDefault(leader) is { } name ? $"Team {name}" : plain;
 
                 // `char buf[100]` (:141).
                 (FindChildByName($"{side}panel") as VguiEditablePanel)?.SetDialogVariable($"{side}leader", says.Length > 99 ? says[..99] : says);

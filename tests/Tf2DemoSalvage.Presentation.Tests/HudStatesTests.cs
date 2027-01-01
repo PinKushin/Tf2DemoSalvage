@@ -369,6 +369,21 @@ public sealed class HudStatesTests
         HudStates.For(host).PlaceOf.ShouldNotBeNull()(1).ShouldNotBeNull().Player.ShouldBe(new HudHeldPlayer(8, 3, 2, true));
     }
 
+    /// <summary>`UTIL_PlayerByIndex` and a handle find a player out of sight, whom the client keeps dormant (B1383); nobody where it holds none, or another thing.</summary>
+    [Test]
+    public void HeldPlayer_OneOutOfSight_IsHimAsLastReceived()
+    {
+        DemoHost host = Hosted.At(SyntheticPlayer.DemoOfASticky(1, playerClass: 4, shield: false), 100);
+        host.Entities.ShouldNotBeNull().Get(1).ShouldNotBeNull().IsDormant = true;
+
+        HudState state = HudStates.For(host);
+
+        state.Player(1).ShouldBeNull("out of sight");
+        state.HeldPlayer(1).ShouldNotBeNull().EntityIndex.ShouldBe(1);
+        state.HeldPlayer(1999).ShouldBeNull();
+        HudStates.For(Hosted.At(SyntheticPlayer.DemoWithBuilding(), 100)).HeldPlayer(55).ShouldBeNull("a building");
+    }
+
     /// <summary>One the frame does not hold, as where its model would not load, stands where the client has it: the engine asks no draw for `GetAbsOrigin()`.</summary>
     [Test]
     public void WithHungBuildings_OneTheFrameDoesNotHold_IsWhereTheClientHasIt()

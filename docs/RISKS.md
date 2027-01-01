@@ -48624,13 +48624,21 @@ does not carry.
 
 ## B1384 — the gun in hand turns gray for a third of a second after a teleport (2027-01-01) — OPEN, gated parts merge (D278), low
 
-*Seen* beside TF2 in `b1382king.dem`, film frames 665 to 678 (tick 1,478 on), the recorder moved by a script from a dark room to a lit street: the metal of the Crusader's Crossbow is bright gray at once and darkens over about ten frames at 30 a second; TF2's is dark throughout. TF2's film is from Direct3D 9, whose shading of models is no measure of ours (B514), so this wants a film with `-vulkan` first, and a real teleporter. Not looked into: the light averaged over `r_lightinterp` (B676) explains the fading, not the first bright frame.
+*Seen* beside TF2 in `b1382king.dem`, film frames 665 to 678 (tick 1,478 on), the recorder moved by a script from a dark room to a lit street: the metal of the Crusader's Crossbow is bright gray at once and darkens over about ten frames at 30 a second; TF2's is dark throughout. Dark in a film with `-vulkan` too, so the difference is ours (B514).
+
+*The cause, measured* (every ask and miss of the light cache printed over those frames): the gun is lit by the wrong entry for six frames, and only then by its own. The cache builds `lightcache_maxmiss` (2) entries a frame and hands everyone after them the nearest one (`LightcacheGet`, `engine.dll` `0x1801b9cd0`), which is TF2's rule and ours. The frame the recorder moved, drawn halfway between the two places, built an entry there with four lights in reach. For the next five frames bottles lying about, a flying minigun's bearer and syringes came into view and took both builds before the arms in the recorder's hands asked, which are drawn last in both programs. On the seventh frame nothing else missed, the gun got its own entry, no lights at all, and eased to it over `r_lightinterp` (B676).
+
+So both programs race for two builds and TF2's gun wins sooner. *Not established:* which of our asks TF2 does not make. That needs TF2's own count of misses in those frames, not another reading of ours.
 
 Beside it, and smaller: the damage indicators of hits read in the very packet that moved the recorder point by the new view here and by the last drawn one in TF2 (`MainViewOrigin()`, tf_hud_damageindicator.cpp:304).
 
-## B1383 — killed by a sentry whose engineer is out of sight, the freeze-frame names nobody (2027-01-01) — FIXED (branch `fix/b1379-gestures`)
+## B1383 — the HUD knows nobody who is out of sight: a killer, a sentry's engineer, a team's leader (2027-01-01) — FIXED (branch `fix/b1379-gestures`)
 
-*Seen* beside TF2 in `b1382king.dem`: "You were killed by the Sentry Gun of N@XXORZ" there, "(unknown)" here. `pObj->GetOwner()` (tf_hud_freezepanel.cpp:311-315) is a handle, and the client keeps a player who leaves the recorder's sight, dormant; our panel looked among the players in sight. Every version had it. **Fixed**: `TfFreezePanel.ShowFor` asks `HudState.PlaceOf` for him as well. Test: `HandleGameEvent_ShowByASentryWhoseBuilderIsOutOfSight_NamesHimWhileTheClientHoldsHim`.
+*Seen* beside TF2 in `b1382king.dem`: "You were killed by the Sentry Gun of N@XXORZ" there, "(unknown)" here. `pObj->GetOwner()` (tf_hud_freezepanel.cpp:311-315) is a handle, and the client keeps a player who leaves the recorder's sight, dormant; our panel looked among the players in sight. Every version had it.
+
+*Read* in review, the same mistake wherever TF2 takes a player by `UTIL_PlayerByIndex`, `GetBaseEntity` or a handle and never asks `IsDormant()`: the killer himself, whose card showed no name, health or team color; a revive marker's owner; the name and color of a voice line's disguised Spy; the name a Spy is disguised by; who earned an achievement or found an item; the leaders' names before an arena round; the points over a Player Destruction leader; the thief of a Robot Destruction core; and the streak a disguised Spy's eyes glow by.
+
+**Fixed**: `HudState.HeldPlayer` answers with the player as last received (`DemoHost.PlayerOf`), and those callers ask it; `HudState.Player` stays for callers that ask `IsDormant()`. Its other callers were not each compared with TF2's. Tests: `HandleGameEvent_ShowByASentryWhoseBuilderIsOutOfSight_NamesHimWhileTheClientHoldsHim`, `HandleGameEvent_ShowByAPlayerOutOfSight_ShowsHimAsLastReceived`, `HeldPlayer_OneOutOfSight_IsHimAsLastReceived`.
 
 ## B1382 — an effect's brightness and size do not follow how much of its light is in sight (2027-01-01) — FIXED in the main view (branch `fix/b1379-gestures`)
 
@@ -48661,7 +48669,8 @@ Beside it, and smaller: the damage indicators of hits read in the very packet th
 
 **Open:**
 
-- a blueprint may stand where any other solid thing is, a map's `prop_dynamic` or the tank, and not where a passable door is; and a crouched player other than the recorder stops it at his standing height.
+- a blueprint may stand where any other solid thing is, a map's `prop_dynamic` or the tank, and not where a passable door is; and a crouched player other than the recorder stops it at his standing height;
+- a dropped weapon's unusual effect is hung as a held item's is, where TF2 always makes it at the weapon's origin and adds the named points after (tf_dropped_weapon.cpp:402-412), so one whose model lacks a point shows mist here and none there; and it starts again as the weapon comes back into sight, where TF2's went on. *Read*, no such item looked for.
 
 ## B1378 — a reload's body is played at one speed whatever the weapon (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 

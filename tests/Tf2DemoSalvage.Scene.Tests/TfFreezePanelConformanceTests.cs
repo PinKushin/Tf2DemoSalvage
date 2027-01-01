@@ -136,13 +136,29 @@ public sealed class TfFreezePanelConformanceTests
         Fire(panel, "show_freezepanel", new Dictionary<string, object?> { ["killer"] = 40 }, State(1f) with
         {
             Players = [Self(), Killer()],
-            PlaceOf = index => held && index == 3
-                ? new HudEntityPlace(default, default, 1f, FeignDeathReady: false) { Player = new HudHeldPlayer(9, 2, 0, Stealthed: false) }
-                : null,
+            LastReceived = index => held && index == 3 ? Engineer() : null,
         });
 
         Base(panel).DialogVariable("killername").ShouldBe(name);
         panel.KillerIndex.ShouldBe(killer);
+    }
+
+    /// <summary>`GetBaseEntity( m_iKillerIndex )` (:297) finds a killer out of sight as he was last received; one never received is no player (B1383).</summary>
+    [TestCase(true, "Killer", "75", "../hud/color_panel_blu")]
+    [TestCase(false, null, "", "../hud/color_panel_red")]
+    public void HandleGameEvent_ShowByAPlayerOutOfSight_ShowsHimAsLastReceived(bool held, string? name, string health, string background)
+    {
+        TfFreezePanel panel = Built();
+
+        Fire(panel, "show_freezepanel", new Dictionary<string, object?> { ["killer"] = 2 }, State(1f) with
+        {
+            Players = [Self()],
+            LastReceived = index => held && index == 2 ? Killer() : null,
+        });
+
+        Base(panel).DialogVariable("killername").ShouldBe(name);
+        (panel.KillerHealth!.DialogVariable("Health") ?? string.Empty).ShouldBe(health);
+        panel.Background!.ImageName.ShouldBe(background);
     }
 
     [Test]

@@ -243,15 +243,12 @@ public sealed class TfFreezePanel : VguiEditablePanel, IHudElement
     private void ShowFor(int killer, HudState state)
     {
         _killerIndex = killer;
-        ScenePlayer? killerPlayer = state.Player(killer);
+        // `GetBaseEntity( m_iKillerIndex )` and `pObj->GetOwner()` answer for one out of sight too (B1383).
+        ScenePlayer? killerPlayer = state.HeldPlayer(killer);
         SceneBuilding? killerBuilding = killerPlayer is null ? state.Building(killer) : null;
 
         // `pTFPlayerKiller`: the player, or a building's owner.
-        ScenePlayer? owner = killerPlayer ?? (killerBuilding?.BuilderEntityIndex is { } builder ? state.Player(builder) : null);
-
-        // `pObj->GetOwner()` is a handle, which a player out of sight still answers: the client keeps him, dormant (B1383).
-        int? ownerIndex = owner?.EntityIndex ??
-            (killerBuilding?.BuilderEntityIndex is { } away && state.PlaceOf?.Invoke(away)?.Player is not null ? away : null);
+        ScenePlayer? owner = killerPlayer ?? (killerBuilding?.BuilderEntityIndex is { } builder ? state.HeldPlayer(builder) : null);
 
         // `if ( !g_TF_PR )`: no player resource, no panel.
         if (state.Players is null)
@@ -286,7 +283,7 @@ public sealed class TfFreezePanel : VguiEditablePanel, IHudElement
         }
         else if (killerBuilding is { } building)
         {
-            ShowBuildingKiller(building, owner, ownerIndex, state);
+            ShowBuildingKiller(building, owner, state);
         }
         else
         {
@@ -308,7 +305,7 @@ public sealed class TfFreezePanel : VguiEditablePanel, IHudElement
         }
 
         // `ToTFPlayer( pKiller )`, and the building branch has made `pKiller` its builder (:508).
-        ShowNemesis(ownerIndex, state);
+        ShowNemesis(owner?.EntityIndex, state);
     }
 
     /// <summary>The player killer's card (:353-490): health, the label by nemesis and life, the name.</summary>
@@ -400,8 +397,7 @@ public sealed class TfFreezePanel : VguiEditablePanel, IHudElement
     }
 
     /// <summary>The building killer's card (:492-540): its health, its builder's name, and what it was.</summary>
-    /// <remarks>*Interpolated:* a builder out of sight is taken as alive and adds nothing to the health bar, as no state here says how he was last received.</remarks>
-    private void ShowBuildingKiller(SceneBuilding building, ScenePlayer? owner, int? ownerIndex, HudState state)
+    private void ShowBuildingKiller(SceneBuilding building, ScenePlayer? owner, HudState state)
     {
         if (_killerHealth is { } healthPanel)
         {
@@ -414,16 +410,16 @@ public sealed class TfFreezePanel : VguiEditablePanel, IHudElement
             healthPanel.SetHealth(building.Health, building.MaxHealth, buffed);
         }
 
-        if (ownerIndex is { } builder)
+        if (owner is { } builder)
         {
-            _killerIndex = builder;
-            _basePanel?.SetDialogVariable("killername", PlayerName(state, builder));
+            _killerIndex = builder.EntityIndex;
+            _basePanel?.SetDialogVariable("killername", PlayerName(state, builder.EntityIndex));
         }
 
         // Shown with an owner, hidden without (:502-516).
         if (_avatar is { } avatar)
         {
-            avatar.Visible = ownerIndex is not null;
+            avatar.Visible = owner is not null;
         }
 
         // `pKiller` is the builder once there is one, and a building is alive while it stands.

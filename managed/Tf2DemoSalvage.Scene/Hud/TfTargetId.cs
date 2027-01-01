@@ -637,7 +637,7 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
                 (health, maxHealth, maxBuffedHealth) = (entity.Health, entity.MaxHealth, entity.MaxHealth);
 
                 // "Display respawn timer on revive markers by hacking bountymode's player level display" (:985).
-                if (entity.OwnerEntityIndex is { } ownerIndex && state.Player(ownerIndex) is { } owner)
+                if (entity.OwnerEntityIndex is { } ownerIndex && state.HeldPlayer(ownerIndex) is { } owner)
                 {
                     float respawn = TfRespawnWave.GetNextRespawnWave(state, entity.Team ?? 0, owner) - state.ServerTime;
 

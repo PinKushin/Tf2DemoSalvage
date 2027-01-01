@@ -95,7 +95,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         // A handle names one player, not whoever has his slot now (`m_hPlayer.Get()`, `c_tf_player.cpp:461`).
         if (Get(index) is not { IsPlayer: true, IsDormant: false } target ||
-            (serial is { } named && table.TryGet(index, out EntityState? now) && now.SerialNumber != named) ||
+            (serial is { } named && table.Resolve((named << EntityState.EdictBitCount) | index) is null) ||
             which is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
         {
             return;

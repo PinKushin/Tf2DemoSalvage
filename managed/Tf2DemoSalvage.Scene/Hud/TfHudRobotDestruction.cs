@@ -874,7 +874,7 @@ public sealed class TfHudRobotDestruction : VguiEditablePanel, IVguiTickSignal
     /// <summary>`PaintPDPlayerScore` (:796): above the leader's hull, 20 higher, never over the local player.</summary>
     private void PaintPDPlayerScore(IVguiSurface surface, VguiContext context, HudState state, int leader)
     {
-        if (leader == 0 || leader == state.LocalIndex || state.Player(leader) is not { } player || state.WorldToScreen is not { } matrix)
+        if (leader == 0 || leader == state.LocalIndex || state.HeldPlayer(leader) is not { } player || state.WorldToScreen is not { } matrix)
         {
             return;
         }
@@ -1309,7 +1309,7 @@ public sealed class TfHudRobotDestruction : VguiEditablePanel, IVguiTickSignal
     {
         // "If this is about the other team, we dont care".
         // `USERID2PLAYER` finding nobody leaves `pNewOwner` null, which goes on.
-        if (newOwner is > 0 and int owner && state.Player(owner) is { } ownerPlayer && ownerPlayer.Team != state.Team)
+        if (newOwner is > 0 and int owner && state.HeldPlayer(owner) is { } ownerPlayer && ownerPlayer.Team != state.Team)
         {
             return;
         }

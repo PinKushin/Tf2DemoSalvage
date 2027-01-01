@@ -40,6 +40,34 @@ public sealed class ClientEntityProjectileConformanceTests
     }
 
     /// <summary>
+    /// `m_bAnimatedEveryTick` and `m_bSimulatedEveryTick` are as sent, but for a player's second, which the client sets for the local one and clears for the
+    /// rest (`c_baseplayer.cpp:845-851`, B861).
+    /// </summary>
+    [TestCase(false, 1, 1, 9, true, true)]
+    [TestCase(false, 1, 0, 9, true, false)]
+    [TestCase(false, 0, 1, Index, false, true)]
+    [TestCase(true, 1, 1, 9, true, false)]
+    [TestCase(true, 1, 0, Index, true, true)]
+    public void Apply_WhatTheServerMovesEveryTick_IsAsSentButForAPlayersMoves(
+        bool player, int animated, int simulated, int localPlayer, bool animatedHere, bool simulatedHere)
+    {
+        static DecodedProperty Flag(int index, string name, int value) =>
+            new(index, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 1, 0), "DT_BaseEntity", null), PropertyValue.FromInt(value));
+
+        ClientEntityList list = new(_ => false) { LocalPlayer = localPlayer };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => player);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity enter = new(
+            Index, 1, 5, EntityUpdateType.Enter, [Flag(0, "m_bAnimatedEveryTick", animated), Flag(1, "m_bSimulatedEveryTick", simulated)]);
+        table.Apply(enter);
+
+        packets.Apply([enter], table, new ClientFrameClock(1f, 0.1f, 1f));
+
+        ClientEntity entity = list.Get(Index)!;
+        (entity.AnimatedEveryTick, entity.SimulatedEveryTick).ShouldBe((animatedHere, simulatedHere));
+    }
+
+    /// <summary>
     /// `GetInterpolationAmount( flags )` (`c_baseentity.cpp:5940-5960`, B861): in a locally recorded demo one tick for a variable whose kind the server
     /// moves every tick, and for every variable of what it moves and animates so; in any other demo the full amount always.
     /// </summary>

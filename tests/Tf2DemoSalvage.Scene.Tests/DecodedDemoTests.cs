@@ -80,6 +80,29 @@ public sealed class DecodedDemoTests
         }
     }
 
+    /// <summary>A player is animated every tick (`player.cpp:5041-5042`), so in a locally recorded demo his face waits one tick; in any other the full amount (B861).</summary>
+    [TestCase("localhost:27025", 1)]
+    [TestCase("169.254.1.2:27015", 8)]
+    public void FaceInterpolation_ByTheHeadersServer_IsOneTickInALocallyRecordedDemo(string server, int ticks)
+    {
+        byte[] file = SyntheticViews.Demo(9, [SyntheticViews.Packet(5, (1f, 2f, 3f))]);
+        Array.Clear(file, 16, 260);
+        System.Text.Encoding.ASCII.GetBytes(server).CopyTo(file, 16);
+        string path = Temporary(file);
+
+        try
+        {
+            DecodedDemo decoded = DecodedDemo.Read(path, NullLogger.Instance);
+
+            decoded.FaceInterpolation.ShouldNotBeNull().TicksAt(5).ShouldBe(ticks);
+            decoded.Interpolation.ShouldNotBeNull().TicksAt(5).ShouldBe(8, "the control: a tenth of a second and the tick added to it, what every other entity waits");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     /// <summary>A demo that lacks weapons' baselines alone is mended, which is what the viewer says of it and offers a copy by (B1320).</summary>
     [Test]
     public void Read_ADemoThatLacksWeaponsBaselines_IsMended()

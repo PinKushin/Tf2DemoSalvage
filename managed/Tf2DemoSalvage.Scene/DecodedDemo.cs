@@ -34,6 +34,13 @@ public sealed record DecodedDemo(LoadedDemo Demo)
     /// <summary>The watcher's interpolation under the server's bounds (<see cref="DemoPreRead.Interpolation"/>); null with no pre-read.</summary>
     public InterpolationSchedule? Interpolation { get; init; }
 
+    /// <summary>
+    /// A face's `GetInterpolationAmount( LATCH_ANIMATION_VAR )`: one tick in a locally recorded demo, whose players are animated every tick
+    /// (`player.cpp:5041-5042`, B861), else <see cref="Interpolation"/>.
+    /// </summary>
+    public InterpolationSchedule? FaceInterpolation =>
+        PreRead is { LocallyRecorded: true, IntervalPerTick: float interval } ? InterpolationSchedule.Constant(interval, amount: 0d) : Interpolation;
+
     /// <summary>What to tell a user of a file that does not play to the end its header states; null for one that does (B1293).</summary>
     /// <remarks>
     /// Of 224 demos with a stated length, the 221 with a `dem_stop` are whole and the three without are damaged. One cut by a crash states no length: the

@@ -81,7 +81,7 @@ public sealed class TfKillStreakEyes
         // "Disguised Spies, Use targets kill streak. Otherwise nothing" (:10434).
         if (player.Conditions.Has(PlayerConditions.Disguised))
         {
-            count = player.DisguiseTarget is { } target && state.Player(target) is { } disguiseTarget ? disguiseTarget.KillStreak ?? 0 : 0;
+            count = player.DisguiseTarget is { } target && state.HeldPlayer(target) is { } disguiseTarget ? disguiseTarget.KillStreak ?? 0 : 0;
         }
 
         int effectIndex = AttributeHooks.RoundFloatToInt(hook(player, weapon, "killstreak_effect", 0f));

@@ -1807,8 +1807,7 @@ public sealed partial class ViewerPresenter : IDisposable
             _playback is { } played && decoded.PreRead is { } read1
                 ? FaceFeed.Of(played, read1.IntervalPerTick) with
                 {
-                    // A player is animated every tick (`player.cpp:5041-5042`), so a locally recorded demo's faces wait one tick (B861).
-                    Interpolation = read1.LocallyRecorded ? InterpolationSchedule.Constant(read1.IntervalPerTick, amount: 0d) : decoded.Interpolation,
+                    Interpolation = decoded.FaceInterpolation,
                     PlayedSounds = _items.PlayedSounds,
                 }
                 : null);
