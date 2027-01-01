@@ -136,6 +136,7 @@ public sealed class ViewmodelScene
     /// </param>
     /// <param name="bodygroups">The models' body groups, for what an animation set on the weapon (B963); null sets none.</param>
     /// <param name="shake">The frame's view shake, which each viewmodel takes after its own bob (B1106).</param>
+    /// <param name="middleOf">An entity's `WorldSpaceCenter()` (<see cref="EntityModelSet.MiddleOf"/>); null leaves each viewmodel lit where it is.</param>
     public ViewmodelSceneResult Build(
         IViewmodelSource viewmodels,
         int follower,
@@ -148,10 +149,14 @@ public sealed class ViewmodelScene
         Func<int, bool>? itemFlips = null,
         IReadOnlyList<SceneProp>? wearables = null,
         IModelBodygroups? bodygroups = null,
-        (System.Numerics.Vector3 Offset, float Angle) shake = default)
+        (System.Numerics.Vector3 Offset, float Angle) shake = default,
+        Func<int, (float X, float Y, float Z)?>? middleOf = null)
     {
         ArgumentNullException.ThrowIfNull(viewmodels);
         ViewmodelPlacement eye = at;
+
+        // `CTFViewModel::OnInternalDrawModel`: lit at its owner's `WorldSpaceCenter()`, where it has one (`tf_viewmodel.cpp:279-288`, B1389).
+        (float X, float Y, float Z)? LitAt(SceneViewmodel held) => held.OwnerEntityIndex is { } owner ? middleOf?.Invoke(owner) : null;
 
         // **B515: `ShouldFlipViewModel`, per viewmodel** — its weapon's item against the owner's preference, or the
         // watcher's `cl_flipviewmodels` when the viewmodel names no owner. The attached `c_` weapon takes its
@@ -203,7 +208,8 @@ public sealed class ViewmodelScene
 
                 // `CBaseViewModel::Spawn`: `SetSize( (-8,-4,-2), (8,4,2) )`, `SOLID_NONE` (`baseviewmodel_shared.cpp:84-87`) —
                 // world-aligned and centred, so a fast-cull item merged onto the arms stands at their origin (B69).
-                Collision: ViewmodelBox),
+                Collision: ViewmodelBox,
+                LightingOrigin: LitAt(weapon)),
         ];
 
         // **The comparison is a PATH comparison and the separators differ.** A model named in the
@@ -321,7 +327,8 @@ public sealed class ViewmodelScene
                 Econ: offHand.WeaponEcon,
                 ItemTeam: offHand.WeaponItemTeam,
                 FirstPerson: true,
-                FlipViewModel: Flips(offHand)));
+                FlipViewModel: Flips(offHand),
+                LightingOrigin: LitAt(offHand)));
         }
 
         // **The wearables that follow this viewmodel** (B771): `CEconWearable::Equip` has a `CTFWearableVM` follow
