@@ -48620,6 +48620,38 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1372 — Valve's published source is a year newer than the copy this project reads (2026-12-31) — OPEN, gated parts merge (D278)
+
+`F:/src/source-sdk-2013` stands at 22288b9 of 2025-11-11; upstream is at 93cc9fd of 2026-12-28, with *"Latest code as of 2026/12/15"* (f7095e3), and the game installed here was updated on 2026-12-12. 176 files of the client, the shared code, the material system and `public/` differ. So "TF2 does X" in this repository is a year old wherever one of those changed. The new tree is at `F:/src/source-sdk-2013-2026-12`, **beside** the old one, whose line numbers our citations have. *Next*: read the difference file by file (`git diff HEAD origin/master -- src/game/client src/game/shared src/public src/materialsystem src/vgui2`) and file what a demo shows. Seen in the list so far: weapon attachments in team colors, attachments on projectiles and on weapons that change their model, disguises in the HUD's player model, the Spy's and the Engineer's PDA closing, `gamemovement.cpp`, `bone_setup.cpp`, `ragdoll_shared.cpp`, `entity_capture_flag.cpp`.
+
+## B1371 — an Engineer with a blueprint out is not shown where he may not build (2026-12-31) — OPEN
+
+*Seen* in TF2's film of `b1364e.dem` (`cp_granary`, a RED Engineer): from the frame the blueprint comes out until it goes, a red field stands in the doorway of RED's own forward spawn, where `func_respawnroomvisualizer` 448 is. Nothing of it here. **Not in the published source**, old or new: `C_FuncRespawnRoomVisualizer::DrawModel` hides a field from its own team (c_func_respawnroom.cpp:47-66), and the demo sends that entity nothing in that packet. *Next*: that function in `client.dll`.
+
+## B1370 — an Engineer's blueprint is not drawn where he points it (2026-12-31) — OPEN
+
+*Seen* on the same film: the white sentry stands before him in TF2 and is missing or elsewhere here. *Read*: the demo sends it at (0, 0, 0), and the client places it itself each frame, `C_BaseObject::Simulate` (c_baseobject.cpp:390-432) by `CalculatePlacementPos` (baseobject_shared.cpp:509-638), with `ACT_OBJ_PLACING` or `ACT_OBJ_IDLE` by whether it may stand there, and keeps no interpolation history of it. Ours has none of this. It is the recorder's alone.
+
+## B1369 — time added to the clock is not shown at the clock (2026-12-31) — OPEN
+
+*Seen* on the same film: as the middle point is captured TF2 has a green "+0:45" over the clock for a while; ours has nothing in the frame beside it. Not read yet.
+
+## B1368 — the Engineer's and the Spy's building panels stay where they are while he watches (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Read*: `CTFSpectatorGUI::ShowPanel` puts both right under its top bar and back after (tf_spectatorgui.cpp:815-829, :874-882). Ours was left out as the panels were not drawn then (B733); B1309 draws them, so their top was hidden behind the bar. Test: `ShowPanel_ShownThenHidden_PutsTheBuildingsUnderTheTopBarAndBack`.
+
+## B1367 — the HUD's Engineer does not carry his toolbox (2026-12-31) — OPEN
+
+*Seen* on the same film: with a blueprint out, the player model in the HUD holds the red toolbox in TF2, and ours the small PDA. Not read yet.
+
+## B1366 — metal picked up is not counted in green beside the metal (2026-12-31) — OPEN
+
+*Seen* on the same film, its first half second: "+200" over the Engineer's metal. Not read yet, and it may be TF2's own start.
+
+## B1365 — a map's goal is shown by its name, `Granary_red_setup_goal` (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
+
+*Seen* on the same film. *Read*: `SetupGoalPanel` looks the goal up as it is, with or without a `#` (tf_hud_teamgoal.cpp:177-190), and `tf_english.txt` has it: "Capture all five Control Points to win the game!". Ours looked up only what begins with `#`. Test: `SetupGoalPanel_AGoalByAnyName_IsLookedUp`. **Not a fault**: TF2's film says "You are now Attacking!", the words its `.res` file holds; the first show after TF2 starts sets the text before the panel has loaded.
+
 ## B1364 — what a map lays flush on water or a wall as a `$decal` material is cut through by it (2026-12-31) — FIXED (branch `fix/b1359-silent-corpses`)
 
 *Seen* beside TF2's film of `b1359w.dem` on `zi_atoll`: TF2's shore has a whole band of foam, ours scraps of it with straight edges. The foam is terrain in the water's own plane, -120, and its material says `$decal`. *Read in disassembly* before (B803): shaderlib's `SetInitialShadowState` turns `SHADER_POLYOFFSET_DECAL` on for that flag, for every shader; ours gave it to DecalModulate alone, by a reading of the published shaders (B70, B635), so the foam and the water took turns by rounding. **Fixed**: `_decalPolyOffsetMaterials` has every material with the flag, so an overlay, a model and an opaque face that say so take it too. *Looked at* beside TF2: the foam alone, line for line. Test: `DrawWorld_ATranslucentFaceJustBehindAnother_IsSeenForTheDecalFlagAlone`.

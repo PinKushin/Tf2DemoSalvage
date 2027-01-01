@@ -806,8 +806,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     /// </summary>
     /// <param name="show">Whether to show it.</param>
     /// <remarks>
-    /// **Not ported:** the Engineer and Spy building panels moved under the top bar (:815-829, :874-882), which this viewer
-    /// does not draw, the item attribute tracker's relayout and the replay message. The tip and key labels are set every
+    /// **Not ported:** the item attribute tracker's relayout and the replay message. The tip and key labels are set every
     /// <see cref="Update"/> instead (B733).
     /// </remarks>
     public void ShowPanel(bool show) => ShowWatching(show, HudViewport.Of(this)?.State.ObserverTarget ?? 0);
@@ -833,6 +832,8 @@ public sealed class TfSpectatorGui : VguiEditablePanel
                 }
             }
 
+            MoveBuildings(show);
+
             if (show)
             {
                 InvalidateLayout();
@@ -855,6 +856,31 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         }
 
         Visible = show;
+    }
+
+    /// <summary>`m_nEngBuilds_ypos` and `m_nSpyBuilds_ypos`: where the building panels stood.</summary>
+    private readonly Dictionary<TfHudBuildingStatusContainer, int> _buildingsStood = [];
+
+    /// <summary>The Engineer's and the Spy's building panels right under the top bar while it is up, and back after (:815-829, :874-882; B1368).</summary>
+    private void MoveBuildings(bool show)
+    {
+        foreach (VguiPanel panel in Parent?.Children ?? [])
+        {
+            if (panel is not TfHudBuildingStatusContainer buildings)
+            {
+                continue;
+            }
+
+            if (show)
+            {
+                _buildingsStood[buildings] = buildings.Y;
+                buildings.Y = TopBar.Tall;
+            }
+            else
+            {
+                buildings.Y = _buildingsStood.GetValueOrDefault(buildings);
+            }
+        }
     }
 
     /// <summary>`g_TFTips` as the HUD made it: a fresh `RandomInt` stream and no hours played, both interpolated (<see cref="TfTips"/>).</summary>

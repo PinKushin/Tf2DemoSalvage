@@ -79,6 +79,20 @@ public sealed class TfHudTeamGoalConformanceTests
         turn.Text.ShouldBe(switched ? "Now attack" : turn.Text);
     }
 
+    /// <summary>The map's goal is looked up with its `#` or without, and is its own words where the game does not know it (:181-189): that of `cp_granary` has no `#` (B1365).</summary>
+    [TestCase("#Goal", "Take it")]
+    [TestCase("Goal", "Take it")]
+    [TestCase("Hold the hill", "Hold the hill")]
+    public void SetupGoalPanel_AGoalByAnyName_IsLookedUp(string goal, string says)
+    {
+        (TfHudTeamGoal panel, _) = Built();
+        HudState state = State(10f);
+
+        panel.ShouldDraw(state with { Rules = state.Rules with { TeamGoals = (goal, "x") } }).ShouldBeTrue();
+
+        Label(panel, "GoalLabel").Text.ShouldBe(says);
+    }
+
     /// <summary>Put on the other team he is told so for ten seconds, and what to do only after (:84-100, tf_hud_teamgoal.cpp:148); another's move is not his.</summary>
     [Test]
     public void TeamSwitch_ToEvenTheTeams_ComesBeforeTheGoal()

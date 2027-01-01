@@ -109,6 +109,25 @@ public sealed class TfSpectatorGuiConformanceTests
         (gui.Visible, status.Parent).ShouldBe((false, viewport));
     }
 
+    /// <remarks>`pEngBuilds->SetPos( xPos, GetTopBarHeight() )` as it is shown, and back where it stood after (:815-829, :874-882; B1368).</remarks>
+    [Test]
+    public void ShowPanel_ShownThenHidden_PutsTheBuildingsUnderTheTopBarAndBack()
+    {
+        HudViewport viewport = new() { Wide = 640, Tall = 480 };
+        TfHudEngineerBuildings engineer = new(viewport) { Y = 7 };
+        TfHudSpyBuildings spy = new(viewport) { Y = 5 };
+        TfSpectatorGui gui = new(viewport);
+        gui.TopBar.Tall = 52;
+        HudState shown = State(false, false) with { IsHltv = true, CurTime = 1f };
+
+        gui.Update(shown);
+        gui.Update(shown with { CurTime = 2f });
+        (engineer.Y, spy.Y).ShouldBe((52, 52));
+
+        gui.Update(shown with { IsHltv = false });
+        (engineer.Y, spy.Y).ShouldBe((7, 5));
+    }
+
     [Test]
     public void TakeNewPlayerPanels_AfterCardsAreMade_IsTrueOnceThenFalse()
     {
