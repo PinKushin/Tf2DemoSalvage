@@ -48622,6 +48622,34 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1398 — what TF2's client makes of some entities by itself is not here (2027-01-01) — OPEN, a list
+
+*Counted* by reading every networked class of TF2's client that has code of its own against the names in `managed/`: of 377, some 120 are named nowhere. A class not named can still be drawn, by its model; what is missing is what its client adds. Most are Half-Life 2's or unused grenades. **Those a TF2 map or match has**, each read only as far as to see that it does something, none looked for in a demo:
+- **Halloween**: `CTeleportVortex` and `CHightower_TeleportVortex` (an effect by state, a scale, teleport_vortex.cpp:523), `CBonusDuckPickup` (three effects, entity_halloween_pickup.cpp:581-589), `CHalloweenGiftPickup`, `CTFHellZap`, the karts' `CTFProjectile_SpellKartMirv` and `SpellKartPumpkin`.
+- **Mann vs. Machine**: `CTFBotHintEngineerNest` (`teleporter_mvm_bot_persist`, c_tf_bot_hint_engineer_nest.cpp:65), `CCurrencyPack` (a glow nothing calls for, c_entity_currencypack.cpp:42-59, so perhaps nothing).
+- **Everyone**: `CTFProjectile_GrapplingHook` (its rope is drawn as every rope is; its class is not named), `CTFTauntProp`.
+- **Maps**: `CEntityFlame` and `CFireSmoke` (c_fire_smoke.cpp:191, :336), `CBreakableSurface`, `CEntityParticleTrail`, `CEmbers`, `CEnvQuadraticBeam`, `CDynamicLight`, `CEnvProjectedTexture`, `CEnvScreenOverlay`, `CTesla`, `CFish`, `CFuncAreaPortalWindow`, `SmokeTrail`, `CFireTrail`, `CMaterialModifyControl`, `CSlideshowDisplay`; and the temp entities of beams, sprites, smoke and bubbles a map's logic can fire.
+
+Found so: B1395, B1396, B1397.
+
+## B1397 — no banner stands on a Soldier's back as he blows his horn (2027-01-01) — FIXED (branch `fix/b1396-gas-and-banner`)
+
+*Read*, from B1398's list: `CTFBuffItem` makes a model of its own on `deploy_buff_banner`, by `set_buff_type`, and merges it onto its owner for 10 seconds or what `mod_buff_duration` says (tf_weapon_buff_item.cpp:278-346, c_tf_buff_banner.cpp). It moves to his corpse (c_tf_player.cpp:870). No version had it.
+
+*Fixed*: `BuffBanners`, TF2's own client list of them, filled by the event, moved to the corpse as one is made, and drawn from `DemoMoments`. Held by `BuffBannersConformanceTests`. *Looked at* (`b1396bn2`, all three banners blown on `koth_king`, filmed in TF2 and here): each in the same place and size, coming and going on the same frames, one of them on a man who dies with it.
+
+## B1396 — a Gas Passer's can leaves no cloud (2027-01-01) — FIXED (branch `fix/b1396-gas-and-banner`)
+
+*Read*, from B1398's list: `C_TFGasManager` puts `gas_can_red` or `gas_can_blue` at each of up to 20 points, which its client places from the server's seed and ticks, lets fall and pushes apart, for 5 seconds (tf_weapon_jar_gas.cpp:397-646, tf_point_manager.cpp:181-219). No version had it.
+
+*Fixed*: `ClientGas`, stepped once a drawn frame as the client's think is; the way each effect went is kept (`EffectTrack`), so a seek draws what playing drew. Held by `ClientGasConformanceTests`.
+
+*Two things the source does not say.* `Vector( RandomFloat( … ), RandomFloat( … ), 0 )` (tf_weapon_jar_gas.cpp:617) draws y first, since the compiler evaluates the last argument first. And the server's cloud is not the client's: it seeds a point before the point's tick is stored (tf_point_manager.cpp:149-152), so who the gas soaks is decided by points nobody sees. That made an exact check: our code given the server's seeds (`gas` probe) moves the middle of the points as the server sent it in `b1396bn2`, within a tenth of a unit for all twelve places it sent; with x drawn first the two came out exchanged. That the client is compiled as the server is, is an *interpolation*; the other calls of this kind in TF2's client draw from its free-running numbers, where no order can be told.
+
+*Looked at* (`b1396bn2`, filmed in TF2 and here): the same burst, colors, spread and end. The sprites cut off flat where they meet the ground do so in TF2 too.
+
+*Left*: the points part 10 units a **frame**, in TF2 too, so the cloud opens faster at a higher frame rate, and two films of it are alike only at one rate. A skip into one plays it a frame a tick, so it lands on the cloud of a 66 frames a second's play.
+
 ## B1395 — at Halloween no soul flies from the dead to who killed him (2027-01-01) — FIXED (branch `fix/b1305-halloween-dead`)
 
 *Seen* beside TF2 in `b1305hlw.dem`, recorded on `koth_lakeside_event`: a white light with a violet trail leaves each dead man, circles wide and ends in the recorder's chest, 1 to 3 seconds later. It is `C_HalloweenSoulPack`, an entity without a model, of which no version drew anything. *Read* (tf_halloween_souls_pickup.cpp:90-113, :172-217): three effects as it is made, and its client flies it each frame along a spline to where the target stands now, by `Bias`. **Fixed** in `ClientSoul`. *Looked at*: twelve moments of four flights, the same curve at the same time; ours ends a little thinner. The sound at its end is the server's. Tests: `ClientSoulConformanceTests`.

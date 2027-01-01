@@ -990,6 +990,8 @@ public sealed partial class DemoHost : IDisposable
         Entities?.PerformThinkFunctions(
             frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames, this);
         Corpses.Think(FrameTime, PlaybackTick, player => Entities?.StartOfTheDead(player, frame).Stood);
+        Entities?.Banners.CorpsesMade(Corpses.All);
+        Entities?.Banners.Think(Entities, Corpses.All, frame.CurTime, PlaybackTick);
         foreach (NearMiss miss in Entities?.NearMisses ?? [])
         {
             Entities!.TempEntities?.NearMiss(this, miss);
@@ -2844,7 +2846,7 @@ public sealed partial class DemoHost : IDisposable
                 };
                 HudHeard.Add(heard);
                 _tally.Hear(eventName, heard.GetInt("index"), _table);
-                Entities?.BodiesHear(heard);
+                Entities?.BodiesHear(heard, LastTimeStamp);
                 Entities?.Hits.Hear(Entities, heard);
                 if (string.Equals(eventName, "recalculate_holidays", StringComparison.Ordinal))
                 {

@@ -289,6 +289,7 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
         {
             host.Shields.Fill(entities, _shown, IntervalPerTick, Clock, into);
             entities.SentryShields.Fill(entities, host.CurTime, into);
+            entities.Banners.Fill(RagdollProps.FirstCorpseEntityIndex, into);
             foreach (ClientEntity entity in entities.All)
             {
                 entity.Kart?.Fill(entity.Index, into);

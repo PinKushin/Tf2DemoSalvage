@@ -536,6 +536,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Held?.Removed(this, entity);
             entity.BuilderTool?.Removed(this);
             entity.FlameManager?.Removed(this, entity);
+            entity.Gas?.Removed(this, entity);
             CritBoostRemoved(entity);
             if (entity.IsPlayer)
             {
@@ -1346,6 +1347,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         DemoHost? host = null)
     {
         FlameWorld? world = null;
+        TauntCameraTrace? brushes = null;
         Func<ClientEntity, ClientEntity, ClientEntity?, System.Numerics.Vector3?>? lasers = null;
         Func<int, System.Numerics.Vector3, System.Numerics.Vector3, (System.Numerics.Vector3 End, bool Player)>? shots = null;
         SentryShields.Think(curtime);
@@ -1401,6 +1403,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:170-179`, `:223-229`).
             entity.FlameManager?.Think(this, entity, curtime, world ??= new FlameWorld(flames));
+
+            if (entity.Gas is { } gas)
+            {
+                gas.Think(this, entity, curtime, host is null ? null : brushes ??= CameraTrace?.Invoke(host));
+            }
 
             // `ClientEffectsThink`, a context think his own commands run.
             entity.Sparks?.Think(this, entity);
@@ -1493,6 +1500,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>The bubbles round players whom a resist keeps (B987), handed by the host.</summary>
     public ResistShields Shields { get; set; } = new();
+
+    /// <summary>The banners on soldiers' backs (B1397).</summary>
+    public BuffBanners Banners { get; } = new();
 
     /// <summary>The shields round wrangled sentries (B1310).</summary>
     public SentryShields SentryShields { get; } = new();
