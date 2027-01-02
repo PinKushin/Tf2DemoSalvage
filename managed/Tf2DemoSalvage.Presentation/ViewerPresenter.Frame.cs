@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 using Tf2DemoSalvage.Core.Text;
@@ -90,6 +91,15 @@ public sealed partial class ViewerPresenter
 
     /// <summary>What was mended of the open demo as it was read (D309); null for a whole one, or none open.</summary>
     public string? Mended { get; private set; }
+
+    /// <summary>The open demo's moments (D300 step 2); none with no demo, or one that could not be read.</summary>
+    public IReadOnlyList<Core.Scene.Highlight> Highlights => _items.Highlights;
+
+    /// <summary>The open demo's seconds a tick; 0 for none.</summary>
+    public double SecondsPerTick { get; private set; }
+
+    /// <summary>Told when <see cref="Highlights"/> are another demo's, or gone.</summary>
+    public Action? HighlightsChanged { get; set; }
 
     /// <summary>The map the open demo names, or null.</summary>
     public string? MapName => _demo?.MapName;

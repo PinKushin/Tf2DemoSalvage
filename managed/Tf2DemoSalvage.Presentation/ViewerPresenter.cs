@@ -1649,6 +1649,8 @@ public sealed partial class ViewerPresenter : IDisposable
         _openMap = map;
         DecodedWith = decoded.Models;
         _items = decoded.Items;
+        SecondsPerTick = decoded.PreRead?.IntervalPerTick ?? 0d;
+        HighlightsChanged?.Invoke();
         _precached = decoded.PreRead?.Precached;
 
         // **One call where there were six assignments, and that is the whole point** (B193). The
@@ -1919,6 +1921,7 @@ public sealed partial class ViewerPresenter : IDisposable
         _demo = null;
         _openMap = null;
         _items = [];
+        HighlightsChanged?.Invoke();
         _precached = null;
         ClosePlayback();
 

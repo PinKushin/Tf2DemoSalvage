@@ -9,6 +9,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 
 | Feature | Decision | Test |
 |---|---|---|
+| A demo's airshots, streaks, medic picks, headshots, backstabs and big lives are found and listed, and choosing one goes to just before it (TF2 has only the marks a player's own client writes beside a demo it records) | D300 | `Found_AKill_IsOfItsKinds`, `JumpToHighlight_ADeathInTheOpenDemo_IsFiveSecondsBefore` |
 | In a player's own recording the first-person view moves and turns evenly over the count of the recorder's commands, where their connection was uneven (`demo_retimeview`, on unless set to 0; TF2 stalls and skips with the packets). The idea is kindredtf's | D238, B1401 | `Origins_OfARunWithLateCommands_MoveEvenly`, `Aims_OfPacketsThatMissedAnInput_TurnEvenly` |
 | How a ghost or a kart is steered is told each time a demo tells it, so a demo plays alike each time (TF2 tells one watcher three times in all) | B1309 | `HandleUserMessage_HowToSteerAFourthTime_IsToldAgain` |
 | Arena's panel after a round shows (in TF2 it is lost as the window takes its size, until `hud_reloadscheme`) | B1309 | `ArenaWinPanel_AHostLandedByASeek_IsTheOnePlayingThereHasUp` |

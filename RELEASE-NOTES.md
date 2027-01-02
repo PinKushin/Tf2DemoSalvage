@@ -2,6 +2,8 @@
 
 ## Changes in 0.1.0-beta.81
 
+- **New: the good moments of a demo are found for you (D300).** Under the list of demos stands a list of the open one's airshots, kill streaks, medic picks (with how full the ÜberCharge was), headshots, backstabs and big lives. Double-click one to go to five seconds before it, watching that player.
+  Choose a kind or type a name to narrow it. See *Find the good moments* in the user guide, also for what it cannot tell.
 - **First person no longer stalls and skips in a player's own recording (B1401).** In a modern match, 8.4% of the frames in motion stood still in TF2's own playback, and 0.2% do here; the aim skips a tenth as often. **The idea is
   [kindredtf](https://github.com/kindredtf/tf2-pov-demo-fix)'s**, who found that the recorder's place follows the count of their own commands, and whose tool fixes the demo file itself for TF2. Our fix of October missed it. `demo_retimeview 0` is TF2's exact camera.
 - **Laggy SourceTV demos play smoothly, in TF2 too (B1405).** Some servers let SourceTV write only every eighth or sixteenth tick, and TF2 then plays eight ticks at once and nothing for an eighth of a second. The real time of each is in the demo, so the viewer spreads them out as it opens one. `File > Save mended copy`, or `-m` on the command line, writes a copy that plays smoothly in TF2 as well, if your TF2 can play the demo at all. Found with the laggy demos Beater gave.

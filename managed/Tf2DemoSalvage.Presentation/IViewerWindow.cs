@@ -84,6 +84,11 @@ public interface IViewerWindow
     /// <param name="rows">How many rows the list has now.</param>
     public void ShowPlaylist(int rows);
 
+    /// <summary>Shows a list of the open demo's moments of this many rows, asked for one at a time as the playlist's are.</summary>
+    /// <param name="rows">How many rows the list has now.</param>
+    /// <param name="any">Whether the demo has any at all; with none the list is hidden.</param>
+    public void ShowHighlights(int rows, bool any);
+
     /// <summary>Shows the keys the menu's items answer to.</summary>
     /// <param name="bindings">The bindings in force.</param>
     public void ShowBindings(KeyBindings bindings);

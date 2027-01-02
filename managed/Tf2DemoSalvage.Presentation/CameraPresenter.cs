@@ -929,6 +929,29 @@ public sealed class CameraPresenter
         _spectator.AutoDirector = autoDirector;
     }
 
+    /// <summary>
+    /// Watches a player, whose moment was chosen from the list (D300 step 2): through his eyes where the camera was nobody's, as `--spectate` does, and else
+    /// as it follows now. A recording a player made has his view and no other, so there it does nothing.
+    /// </summary>
+    /// <param name="entity">The player's entity.</param>
+    public void Watch(int entity)
+    {
+        if (_client is not { IsSourceTv: true })
+        {
+            return;
+        }
+
+        _spectator.Spectating = entity;
+        _pickedByHolding = false;
+
+        if (_freeLook || _holding)
+        {
+            _cameraMode = CameraMode.FirstPerson;
+        }
+
+        _view.CameraChanged();
+    }
+
     /// <summary>Whom the watcher asked to follow (`--spectate`, a spectate key), or null for whom the spectator picks.</summary>
     public int? Spectating => _spectator.Spectating;
 

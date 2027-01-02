@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Tests.Bsp;
 using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Render;
 using Tf2DemoSalvage.Scene;
 
@@ -3445,6 +3446,42 @@ public sealed class ViewerSessionTests
         rig.Transport.Scrub(40);
 
         (rig.Window.Count("Redraw") - redraws).ShouldBe(1);
+    }
+
+    // ---- the moments ----
+
+    /// <summary>Opening a demo with a death in it lists it, choosing it puts the clock five seconds before, and a demo with none hides the list.</summary>
+    [Test]
+    public async Task JumpToHighlight_ADeathInTheOpenDemo_IsFiveSecondsBefore()
+    {
+        byte[] record = new byte[PlayerInfo.RecordBytes];
+        "Ann"u8.CopyTo(record);
+        BitConverter.GetBytes(101).CopyTo(record, 32);
+        GameEventListMessage events = new([new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short)])]);
+        string path = Path.Combine(_folder, "death.dem");
+        byte[] demo = Core.Tests.SyntheticPlayer.DemoOfOnePlayerWithMessagesAt(
+            (10, []),
+            (1000, [events, new GameEventMessage(1, "player_death", new Dictionary<string, object?> { ["userid"] = (short)101 })]),
+            (1200, []));
+
+        // On the map the rig has, the names first, as the writer lays a table out without a server's message.
+        DemoCommand names = Core.Tests.SyntheticDemo.Packet(
+            Core.Tests.SyntheticDemo.DefaultProtocol, 0, Core.Tests.SyntheticDemo.StringTable(RosterBuilder.TableName, [("0", record)]));
+        await File.WriteAllBytesAsync(path, DemoWriter.Write(
+            DemoHeader.Parse(demo) with { MapName = Map, PlaybackTicks = 1200 }, [names, .. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes))])).ConfigureAwait(false);
+        using Rig rig = Build();
+
+        (await rig.Session.Presenter.LoadDemoAsync(path).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Window.Told.ShouldContain("ShowHighlights 0 True", "a plain death is not worth a look by itself");
+        rig.Session.FilterHighlights(HighlightsPresenter.Kinds.Count - 1, "ann");
+
+        rig.Window.Told[^1].ShouldBe("ShowHighlights 1 True");
+        rig.Session.HighlightRow(0).ShouldBe(new HighlightRow("0:15", "Ann died"));
+        rig.Session.JumpToHighlight(0);
+        rig.Log.Count($"{HighlightsPresenter.JumpedTo}Ann died, tick {1000 - 333}, player 1").ShouldBe(1);
+
+        (await rig.Session.Presenter.LoadDemoAsync(WriteDemo("quiet")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Window.Told.ShouldContain("ShowHighlights 0 False");
     }
 
     // ---- the playlist ----

@@ -226,6 +226,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         _effects = _presenter.Effects;
         _effects.SkipsAcrossFrames = true;
         _camera = _presenter.Camera;
+        _presenter.HighlightsChanged = TakeHighlights;
 
         // What the presenter asks of the frame at its own moment, attached once; it gives the HUD the rest (D214).
         _presenter.AttachWindow(
@@ -449,6 +450,45 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
     /// <param name="index">The row.</param>
     /// <returns>Its name, folder and path.</returns>
     public PlaylistRow? PlaylistRow(int index) => _library.Row(index);
+
+    /// <summary>The list of the open demo's moments (D300 step 2).</summary>
+    private readonly HighlightsPresenter _highlights = new();
+
+    /// <summary>Another demo's moments, or none: the list shows them.</summary>
+    private void TakeHighlights()
+    {
+        _highlights.Open(_presenter.Highlights, _presenter.SecondsPerTick);
+        _window.ShowHighlights(_highlights.Count, _highlights.HasAny);
+    }
+
+    /// <summary>Narrows the list of moments to a kind and a search and shows it.</summary>
+    /// <param name="kind">Which of <see cref="HighlightsPresenter.Kinds"/>.</param>
+    /// <param name="search">A part of a name or a weapon.</param>
+    public void FilterHighlights(int kind, string search)
+    {
+        _highlights.Filter(kind, search);
+        _window.ShowHighlights(_highlights.Count, _highlights.HasAny);
+    }
+
+    /// <summary>One row of the list of moments as it is shown now, or null past its end.</summary>
+    /// <param name="index">The row.</param>
+    /// <returns>Its time and what it is.</returns>
+    public HighlightRow? HighlightRow(int index) => _highlights.Row(index);
+
+    /// <summary>Puts the picture a little before a moment, watching whose it is. Whether it plays is left as it is.</summary>
+    /// <param name="index">The row.</param>
+    public void JumpToHighlight(int index)
+    {
+        if (_highlights.Jump(index) is not { } to)
+        {
+            return;
+        }
+
+        _log.LogInformation("{Message}", $"{HighlightsPresenter.JumpedTo}{_highlights.Row(index)?.What}, tick {to.Tick}, player {to.Player}");
+        _playback.Seek(to.Tick);
+        _camera.Watch(to.Player);
+        _window.Redraw();
+    }
 
     /// <summary>Loads a demo a playlist row names, if one is selected.</summary>
     /// <param name="path">The selected row's path, or null when nothing is selected.</param>

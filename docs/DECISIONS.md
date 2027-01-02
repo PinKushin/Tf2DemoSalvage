@@ -12917,7 +12917,8 @@ integrates this"*. The lead put the order below to them as a question; the answe
 1. A clip exported: a file a video editor opens as it is, and TF2's own `startmovie` output, numbered pictures with a WAV
    (finding 122). **Both are written since 2026-12-25**: one uncompressed AVI is what the menu and `--movie` make, and `raw` asks for TF2's
    (the lead's choice, after a beta tester who makes frag videos asked for one file; the owner was not asked about the default).
-2. The moments worth recording found: airshots, killstreaks, medic picks, whole lives, listed and clickable.
+2. The moments worth recording found: airshots, killstreaks, medic picks, whole lives, listed and clickable. **Built 2027-01-01**: `HighlightFinder`, in the walk that opens a demo, and a list under the playlist.
+   What counts is the lead's and not the owner's: a quarter of a second off the ground, three kills ten seconds apart at most, a life of four, and a landing five seconds before. Headshots, backstabs and every plain death came with it.
 3. A queue: many clips chosen, recorded unattended.
 4. Layers in one pass: world, players, viewmodel, HUD and depth as matching files. **And the sound in tracks of its own**, all starting at the clip's first
    picture: the game's sounds, hitsounds, voice chat, the announcer, the map's ambience. The mixed sound stays in the AVI as it is. Added 2026-12-26, when the owner asked
