@@ -78,9 +78,17 @@ public sealed class HighlightsPresenter
 
     /// <summary>Where a row jumps to and whom it follows, or null for one the list no longer has.</summary>
     /// <param name="index">The row.</param>
-    /// <returns>The tick, some seconds before the moment, and the player's entity.</returns>
-    public (int Tick, int Player)? Jump(int index) =>
-        At(index) is { } one ? (Math.Max(0, one.Tick - (int)Math.Round(LeadIn / _interval)), one.Player) : null;
+    /// <returns>The tick, some seconds before the moment or as a life begins, and the player's entity.</returns>
+    public (int Tick, int Player)? Jump(int index)
+    {
+        if (At(index) is not { } one)
+        {
+            return null;
+        }
+
+        int before = one.Kinds.HasFlag(HighlightKinds.Life) ? 0 : (int)Math.Round(LeadIn / _interval);
+        return (Math.Max(0, one.Tick - before), one.Player);
+    }
 
     private Highlight? At(int index) => index >= 0 && index < _shown.Count ? _shown[index] : null;
 
@@ -88,7 +96,7 @@ public sealed class HighlightsPresenter
     {
         if (one.Kinds.HasFlag(HighlightKinds.Streak))
         {
-            return string.Create(CultureInfo.InvariantCulture, $"{one.Kills} kills in {Math.Ceiling((one.End - one.Tick) * _interval):0} s: {one.Name}");
+            return string.Create(CultureInfo.InvariantCulture, $"{one.Kills} kills in {Math.Max(1d, Math.Ceiling((one.End - one.Tick) * _interval)):0} s: {one.Name}");
         }
 
         if (one.Kinds.HasFlag(HighlightKinds.Life))
@@ -120,7 +128,9 @@ public sealed class HighlightsPresenter
 
         string said = kinds.Count == 0 ? string.Empty : $"{char.ToUpperInvariant(kinds[0][0])}{string.Join(", ", kinds)[1..]}: ";
 
-        return one.Kills == 0 ? $"{said}{one.Victim} died" : $"{said}{one.Name} > {one.Victim} ({Weapon(one.Weapon)})";
+        string with = Weapon(one.Weapon) is { Length: > 0 } weapon ? $" ({weapon})" : string.Empty;
+
+        return one.Kills == 0 ? $"{said}{one.Victim} died" : $"{said}{one.Name} > {one.Victim}{with}";
     }
 
     /// <summary>A weapon as the kill feed's picture of it is named, without what every projectile's begins with.</summary>

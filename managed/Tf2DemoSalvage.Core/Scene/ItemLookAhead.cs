@@ -240,6 +240,7 @@ public static class ItemLookAhead
                 table = EntityStateTable.Of(decoder, schema, protocol);
                 feed = new PropFeed(schema);
                 pairs.MadeBaselines = decoder.MadeBaselines;
+                highlights.Layout = PlayerFlagLayout.For(schema);
                 foreach (ServerClass serverClass in schema.ServerClasses)
                 {
                     table.SetClassName(serverClass.Id, serverClass.ClassName);
@@ -329,6 +330,8 @@ public static class ItemLookAhead
                 IReadOnlyList<DecodedEntity> wire = decoder.DecodePlayed(snapshot);
                 foreach (DecodedEntity applied in table.ApplySnapshot(wire, decoder.RemovedEntities, snapshot.IsDelta))
                 {
+                    highlights.Came(applied.EntityIndex, inSight: applied.UpdateType is EntityUpdateType.Enter or EntityUpdateType.Delta);
+
                     if (!table.TryGet(applied.EntityIndex, out EntityState? entity))
                     {
                         continue;

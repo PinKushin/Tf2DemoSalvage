@@ -37,7 +37,7 @@ public enum HighlightKinds
 /// <param name="Kinds">What it is.</param>
 /// <param name="Tick">The tick it begins at, on the demo's own clock: a kill's own, a streak's first kill, a life's spawn.</param>
 /// <param name="End">The tick it ends at.</param>
-/// <param name="Player">The entity whose moment it is: who killed, or who died by nobody's hand.</param>
+/// <param name="Player">The entity whose moment it is: who killed, or who died by nobody's hand; 0 for one the demo does not say.</param>
 /// <param name="Name">Their name then.</param>
 public sealed record Highlight(HighlightKinds Kinds, int Tick, int End, int Player, string Name)
 {
@@ -50,7 +50,7 @@ public sealed record Highlight(HighlightKinds Kinds, int Tick, int End, int Play
     /// <summary>How many kills it has.</summary>
     public int Kills { get; init; }
 
-    /// <summary>How much of an ÜberCharge a dead Medic had, in percent; null where no Medic died.</summary>
+    /// <summary>How much of an ÜberCharge a dead Medic had, in whole percent; null where no Medic died.</summary>
     public int? Charge { get; init; }
 }
 
@@ -58,9 +58,9 @@ public sealed record Highlight(HighlightKinds Kinds, int Tick, int End, int Play
 /// <remarks>
 /// Above Valve, whose own list is the `.txt` a player's `ds_mark` and killstreaks leave beside a demo they record themselves; this one is found in any demo.
 ///
-/// **Off the ground** is the server's own `FL_ONGROUND`, which a SourceTV recording has for everybody and a player's own only for the recorder
-/// (<see cref="EntityState.Flags"/>). Where it is not sent, somebody whose height changes faster than stairs allow is taken for flying. And for a quarter of a
-/// second at least, or everybody who hops would be shot from the air.
+/// **Off the ground** is the server's own `FL_ONGROUND`, which every recording has for everybody in sight (`DT_BasePlayer`, player.cpp:8183; *measured* in a
+/// player's own recording too), and not in the water, where the flag is clear as well. For a quarter of a second at least, or everybody who hops would be shot
+/// from the air.
 /// </remarks>
 internal sealed class HighlightFinder
 {
@@ -69,14 +69,21 @@ internal sealed class HighlightFinder
 
     private const int OnGround = 1;
 
-    /// <summary>What a moment takes, in seconds: in the air, between two kills of a streak, and looked back for a climb or a fall.</summary>
-    private const double InAir = 0.25, Between = 10d, LookedBack = 0.25;
-
-    /// <summary>The height gained or lost in <see cref="LookedBack"/> that no stairs give: 360 units a second.</summary>
-    private const float Flown = 90f;
+    /// <summary>What a moment takes, in seconds: in the air, and between two kills of a streak.</summary>
+    private const double InAir = 0.25, Between = 10d;
 
     /// <summary>The fewest kills that are a streak, and that make a life worth a look.</summary>
     private const int StreakKills = 3, LifeKills = 4;
+
+    /// <summary>What the kill feed calls shots that fly, where the damage is no blast or an old demo does not say (tf_gamerules.cpp:12115-12351, `item_logname`).</summary>
+    private static readonly string[] Flying =
+    [
+        "tf_projectile", "arrow", "huntsman", "crossbow", "player_penetration", "flare", "detonator", "scorch_shot", "manmelter", "cow_mangler",
+        "righteous_bison", "pomson", "dragons_fury", "guillotine", "rescue_ranger",
+    ];
+
+    /// <summary>What it calls blasts that nobody shot: a building's, the map's, a grenade in the hand and a cloud that burns.</summary>
+    private static readonly string[] NotShot = ["sentry", "wrangler", "pumpkin", "caber", "gas_blast", "dispenser", "world"];
 
     private readonly List<Highlight> _found = [];
     private readonly Dictionary<int, PlayerInfo> _players = [];
@@ -84,6 +91,10 @@ internal sealed class HighlightFinder
     private readonly Dictionary<int, Track> _tracks = [];
 
     private double _interval = PlaybackClock.DefaultIntervalPerTick;
+    private int _last;
+
+    /// <summary>The `m_fFlags` list the demo was written with.</summary>
+    public PlayerFlagLayout Layout { get; set; } = PlayerFlagLayout.Current;
 
     /// <summary>What was found, in the order it begins.</summary>
     /// <returns>It.</returns>
@@ -91,8 +102,7 @@ internal sealed class HighlightFinder
     {
         foreach (Track track in _tracks.Values)
         {
-            EndStreak(track);
-            EndLife(track, track.Seen);
+            EndLife(track, _last);
         }
 
         // Stable, so what begins together stands in the order it was found.
@@ -118,46 +128,65 @@ internal sealed class HighlightFinder
                 RosterBuilder.Apply(updated.Entries, _players, _everyone);
                 break;
             case GameEventMessage { Name: "player_death" } death:
+                _last = tick;
                 Died(death, entities, tick);
                 break;
-            case GameEventMessage { Name: "player_spawn" } spawn when Number(spawn, "userid") is { } user && _everyone.TryGetValue(user, out PlayerInfo who):
-                EndLife(TrackOf(who.EntityIndex), tick);
-                TrackOf(who.EntityIndex).Spawned = tick;
+            case GameEventMessage { Name: "player_spawn" } spawn when Whose(spawn) is { } track:
+                EndLife(track, tick);
+                Begin(track, tick);
+                break;
+            case GameEventMessage { Name: "player_disconnect" } gone when Whose(gone) is { } track:
+                EndLife(track, tick);
                 break;
             default:
                 break;
         }
     }
 
-    /// <summary>Where a player is, once a snapshot.</summary>
+    /// <summary>A player's entity came in a snapshot, or left the recorder's sight, where what was last known of it stands still.</summary>
+    /// <param name="entity">It.</param>
+    /// <param name="inSight">Whether it came.</param>
+    public void Came(int entity, bool inSight)
+    {
+        if (_tracks.TryGetValue(entity, out Track? track))
+        {
+            track.Hidden = !inSight;
+        }
+    }
+
+    /// <summary>How a player stands, once a snapshot.</summary>
     /// <param name="player">He.</param>
     /// <param name="tick">The tick of its packet.</param>
     public void Moved(EntityState player, int tick)
     {
         Track track = TrackOf(player.EntityIndex);
-        track.Spawned ??= tick;
-        track.Seen = tick;
+        _last = tick;
 
-        bool flies;
-
-        if (player.Flags() is { } flags)
+        if (track.Hidden)
         {
-            flies = (flags & OnGround) == 0;
-        }
-        else
-        {
-            float height = player.Origin()?.Z ?? 0f;
-            track.Heights.Enqueue((tick, height));
-
-            while (track.Heights.Count > 1 && Seconds(track.Heights.Peek().Tick, tick) > LookedBack)
-            {
-                track.Heights.Dequeue();
-            }
-
-            flies = Math.Abs(height - track.Heights.Peek().Height) > Flown;
+            track.Left = null;
+            return;
         }
 
-        track.Left = flies ? track.Left ?? tick : null;
+        // The dead have no ground either. What he did as he died stands until his death is told.
+        if (player.LifeState() is > 0)
+        {
+            return;
+        }
+
+        if (!track.Alive)
+        {
+            Begin(track, tick);
+        }
+
+        track.Left = player.Flags() is { } flags && (flags & (OnGround | Layout.InWater)) == 0 ? track.Left ?? tick : null;
+    }
+
+    private static void Begin(Track track, int tick)
+    {
+        track.Alive = true;
+        track.Spawned = tick;
+        track.Left = null;
     }
 
     private void Died(GameEventMessage death, EntityStateTable? entities, int tick)
@@ -174,15 +203,15 @@ internal sealed class HighlightFinder
         PlayerInfo? killer = Number(death, "attacker") is { } by && by != dead && _everyone.TryGetValue(by, out PlayerInfo other) ? other : null;
         EntityState? state = entities is not null && entities.TryGet(victimEntity, out EntityState? held) ? held : null;
         Track fell = TrackOf(victimEntity);
-        string victimName = victim?.Name ?? NameOf(dead);
+        string victimName = victim?.Name ?? string.Create(CultureInfo.InvariantCulture, $"#{dead}");
+        string weapon = Text(death, "weapon") ?? string.Empty;
 
         if (killer is not { } who)
         {
-            _found.Add(new Highlight(HighlightKinds.None, tick, tick, victimEntity, victimName) { Victim = victimName, Weapon = Text(death, "weapon") });
+            _found.Add(new Highlight(HighlightKinds.None, tick, tick, victimEntity, victimName) { Victim = victimName, Weapon = weapon });
         }
         else
         {
-            string weapon = Text(death, "weapon") ?? string.Empty;
             bool medic = state?.PlayerClass() == MedicClass;
             HighlightKinds kinds = medic ? HighlightKinds.Medic : HighlightKinds.None;
             kinds |= Number(death, "customkill") switch
@@ -206,12 +235,23 @@ internal sealed class HighlightFinder
         }
 
         EndLife(fell, tick);
-        fell.Left = null;
     }
 
-    /// <summary>A kill of a streak and a life.</summary>
+    /// <summary>A kill of a streak and a life: not one of a shot that outlived him.</summary>
     private void Count(Track track, PlayerInfo who, int tick)
     {
+        // Another in his slot, whose spawn was not told.
+        if (track.Kills > 0 && track.Player.UserId != who.UserId)
+        {
+            EndLife(track, tick);
+            Begin(track, tick);
+        }
+
+        if (!track.Alive)
+        {
+            return;
+        }
+
         if (track.Streak.Count > 0 && Seconds(track.Streak[^1], tick) > Between)
         {
             EndStreak(track);
@@ -238,20 +278,19 @@ internal sealed class HighlightFinder
 
         if (track.Kills >= LifeKills)
         {
-            _found.Add(new Highlight(HighlightKinds.Life, track.Spawned ?? tick, tick, track.Player.EntityIndex, track.Player.Name) { Kills = track.Kills });
+            _found.Add(new Highlight(HighlightKinds.Life, track.Spawned, tick, track.Player.EntityIndex, track.Player.Name) { Kills = track.Kills });
         }
 
         track.Kills = 0;
-        track.Spawned = null;
+        track.Alive = false;
+        track.Left = null;
     }
 
-    /// <summary>Whether a shot of a weapon flies, and is no more than a bullet with a place to hit.</summary>
     private static bool Flies(string weapon, int damage) =>
-        ((damage & Blast) != 0 && !weapon.Contains("sentry", StringComparison.Ordinal)) ||
-        weapon.Contains("arrow", StringComparison.Ordinal) || weapon.Contains("huntsman", StringComparison.Ordinal) ||
-        weapon.Contains("crossbow", StringComparison.Ordinal) || weapon.Contains("flare", StringComparison.Ordinal);
+        ((damage & Blast) != 0 || weapon == "ball" || Array.Exists(Flying, part => weapon.Contains(part, StringComparison.Ordinal))) &&
+        !Array.Exists(NotShot, part => weapon.Contains(part, StringComparison.Ordinal));
 
-    /// <summary>A Medic's charge, off whichever of his weapons has one.</summary>
+    /// <summary>A Medic's charge, off whichever of his weapons has one: whole percent, and none rounded up to a full one.</summary>
     private static int? ChargeOf(EntityState medic, EntityStateTable entities)
     {
         foreach (int slot in medic.MyWeapons())
@@ -259,7 +298,7 @@ internal sealed class HighlightFinder
             if (entities.TryGet(slot, out EntityState? weapon) &&
                 (weapon.Number("DT_TFWeaponMedigunDataNonLocal.m_flChargeLevel") ?? weapon.Number("DT_LocalTFWeaponMedigunData.m_flChargeLevel")) is { } charge)
             {
-                return (int)MathF.Round(charge * 100f);
+                return (int)((charge * 100f) + 0.01f);
             }
         }
 
@@ -267,6 +306,9 @@ internal sealed class HighlightFinder
     }
 
     private double Seconds(int from, int to) => (to - (long)from) * _interval;
+
+    private Track? Whose(GameEventMessage told) =>
+        Number(told, "userid") is { } user && _everyone.TryGetValue(user, out PlayerInfo who) ? TrackOf(who.EntityIndex) : null;
 
     private Track TrackOf(int entity)
     {
@@ -279,24 +321,31 @@ internal sealed class HighlightFinder
         return track;
     }
 
-    private static string NameOf(int user) => string.Create(CultureInfo.InvariantCulture, $"#{user}");
-
-    private static int? Number(GameEventMessage told, string field) =>
-        told.Values.TryGetValue(field, out object? value) && value is IConvertible number and not string ? number.ToInt32(CultureInfo.InvariantCulture) : null;
+    /// <summary>A whole number of an event; null for none and for a field that is no whole number, whatever a demo's own list says it is.</summary>
+    private static int? Number(GameEventMessage told, string field) => told.Values.GetValueOrDefault(field) switch
+    {
+        int whole => whole,
+        short small => small,
+        byte tiny => tiny,
+        _ => null,
+    };
 
     private static string? Text(GameEventMessage told, string field) => told.Values.GetValueOrDefault(field) as string;
 
     /// <summary>What is kept of a player.</summary>
     private sealed class Track
     {
+        /// <summary>Whether he lives, as far as is told.</summary>
+        public bool Alive { get; set; }
+
+        /// <summary>Whether he is out of the recorder's sight.</summary>
+        public bool Hidden { get; set; }
+
         /// <summary>The tick he left the ground at; null on it.</summary>
         public int? Left { get; set; }
 
-        /// <summary>The tick his life began at, the last one he was seen at, and his kills in it.</summary>
-        public int? Spawned { get; set; }
-
-        /// <summary>The last tick he was seen at.</summary>
-        public int Seen { get; set; }
+        /// <summary>The tick his life began at.</summary>
+        public int Spawned { get; set; }
 
         /// <summary>His kills in this life.</summary>
         public int Kills { get; set; }
@@ -306,8 +355,5 @@ internal sealed class HighlightFinder
 
         /// <summary>The ticks of the kills that may yet be a streak.</summary>
         public List<int> Streak { get; } = [];
-
-        /// <summary>How high he was, where his flags are not sent.</summary>
-        public Queue<(int Tick, float Height)> Heights { get; } = [];
     }
 }

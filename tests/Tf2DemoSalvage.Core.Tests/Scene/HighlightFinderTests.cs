@@ -27,6 +27,9 @@ public sealed class HighlightFinderTests
     [TestCase(8, Blast, "tf_projectile_rocket", 0, Soldier, HighlightKinds.None)]
     [TestCase(60, Bullet, "scattergun", 0, Soldier, HighlightKinds.None)]
     [TestCase(60, Blast, "obj_sentrygun3", 0, Soldier, HighlightKinds.None)]
+    [TestCase(60, Blast, "wrangler_kill", 0, Soldier, HighlightKinds.None)]
+    [TestCase(60, 0, "tf_projectile_rocket", 0, Soldier, HighlightKinds.Airshot)]
+    [TestCase(60, 0, "detonator", 0, Soldier, HighlightKinds.Airshot)]
     [TestCase(0, Bullet, "knife", 2, Medic, HighlightKinds.Backstab | HighlightKinds.Medic)]
     public void Found_AKill_IsOfItsKinds(int inAir, int damage, string weapon, int custom, int victimClass, HighlightKinds kinds)
     {
@@ -73,22 +76,82 @@ public sealed class HighlightFinderTests
         Play([(1000, shot), (1800, shot), (2600, shot)]).ShouldAllBe(static one => one.Kinds == HighlightKinds.None);
     }
 
-    /// <summary>Where his flags are not sent, one who falls faster than stairs is off the ground, and one who runs is not.</summary>
-    [TestCase(-8f, HighlightKinds.Airshot)]
-    [TestCase(-3f, HighlightKinds.None)]
-    public void Found_AVictimWithoutFlags_FliesByHowFastHeFalls(float perTick, HighlightKinds kinds)
+    /// <summary>Who swims has no ground either and is not in the air; nor is one of whom nothing is told since he leaped out of sight.</summary>
+    [TestCase(0, false, HighlightKinds.Airshot)]
+    [TestCase(1 << 10, false, HighlightKinds.None)]
+    [TestCase(0, true, HighlightKinds.None)]
+    public void Found_AVictimWhoSwimsOrIsOutOfSight_IsNotInTheAir(int flags, bool hidden, HighlightKinds kinds)
     {
         HighlightFinder finder = Opened();
         EntityStateTable table = Table();
 
         for (int tick = 1; tick <= 100; tick++)
         {
-            finder.Moved(Player(table, Bob, Soldier, flags: null, z: 2000f + (perTick * tick)), tick);
+            finder.Came(Bob, inSight: !hidden || tick < 50);
+            finder.Moved(Player(table, Bob, Soldier, flags), tick);
         }
 
         finder.Note(Death(BobUser, AnnUser, Bob, Rocket), null, table, 101);
 
         finder.Found().ShouldHaveSingleItem().Kinds.ShouldBe(kinds);
+    }
+
+    /// <summary>A spawn begins another life, a shot that outlives who shot it is in none, and the last one ends with the demo.</summary>
+    [Test]
+    public void Found_KillsOfTwoLives_AreNotOne()
+    {
+        HighlightFinder finder = Opened();
+        EntityStateTable table = Table();
+        Kill shot = new(0, Bullet, "scattergun", 0, Soldier, 0);
+        int[] kills = [100, 200, 300, 450, 600, 700, 800, 900];
+
+        for (int tick = 1; tick <= 1000; tick++)
+        {
+            finder.Moved(Player(table, Ann, Soldier, OnGround, dead: tick is >= 400 and < 500), tick);
+
+            if (tick == 400)
+            {
+                finder.Note(Death(AnnUser, BobUser, Ann, shot), null, table, tick);
+            }
+
+            if (tick == 500)
+            {
+                finder.Note(new GameEventMessage(2, "player_spawn", new Dictionary<string, object?> { ["userid"] = (short)AnnUser }), null, table, tick);
+            }
+
+            if (kills.Contains(tick))
+            {
+                finder.Note(Death(BobUser, AnnUser, Bob, shot), null, table, tick);
+            }
+        }
+
+        Highlight life = finder.Found().Where(static one => one.Kinds == HighlightKinds.Life).ShouldHaveSingleItem();
+        (life.Tick, life.End, life.Kills).ShouldBe((500, 1000, 4));
+    }
+
+    /// <summary>One who takes another's slot has his own kills, and a field that is no whole number is none.</summary>
+    [Test]
+    public void Found_AnotherInHisSlotAndAStrangeField_AreNotCounted()
+    {
+        HighlightFinder finder = Opened();
+        EntityStateTable table = Table();
+        Kill shot = new(0, Bullet, "scattergun", 0, Soldier, 0);
+        finder.Moved(Player(table, Ann, Soldier, OnGround), 1);
+
+        for (int kill = 0; kill < 2; kill++)
+        {
+            finder.Note(Death(BobUser, AnnUser, Bob, shot), null, table, 100 + kill);
+        }
+
+        finder.Note(SyntheticDemo.StringTable(RosterBuilder.TableName, [("0", Record("Cid", 103)), ("1", Record("Bob", BobUser))], maxEntries: 64), null, table, 110);
+
+        for (int kill = 0; kill < 2; kill++)
+        {
+            GameEventMessage death = Death(BobUser, 103, Bob, shot);
+            finder.Note(death with { Values = new Dictionary<string, object?>(death.Values) { ["damagebits"] = float.NaN } }, null, table, 120 + kill);
+        }
+
+        finder.Found().Select(static one => (one.Name, one.Kinds)).ShouldBe([("Ann", HighlightKinds.None), ("Ann", HighlightKinds.None), ("Cid", HighlightKinds.None), ("Cid", HighlightKinds.None)]);
     }
 
     /// <summary>The walk that opens a demo hands the finder its names, its entities and its deaths.</summary>
@@ -128,8 +191,8 @@ public sealed class HighlightFinderTests
 
             Kill next = kills.FirstOrDefault(one => one.Tick > tick, kills[^1]).Kill;
             bool flies = kills.Any(one => one.Tick > tick && one.Tick - tick <= one.Kill.InAir);
-            finder.Moved(Player(table, Ann, Soldier, OnGround, 0f), tick);
-            finder.Moved(Player(table, Bob, next.VictimClass, flies ? 0 : OnGround, 0f), tick);
+            finder.Moved(Player(table, Ann, Soldier, OnGround), tick);
+            finder.Moved(Player(table, Bob, next.VictimClass, flies ? 0 : OnGround), tick);
         }
 
         return finder.Found();
@@ -167,24 +230,18 @@ public sealed class HighlightFinderTests
         return table;
     }
 
-    private static EntityState Player(EntityStateTable table, int entity, int playerClass, int? flags, float z)
+    private static EntityState Player(EntityStateTable table, int entity, int playerClass, int flags, bool dead = false)
     {
         List<DecodedProperty> sent =
         [
-            Of(0, SendPropType.Int, "DT_TFPlayerClassShared", "m_iClass", PropertyValue.FromInt(playerClass)),
-            Of(1, SendPropType.Vector, "DT_BaseEntity", "m_vecOrigin", PropertyValue.FromVector(0f, 0f, z)),
+            Of(0, "DT_TFPlayerClassShared", "m_iClass", playerClass), Of(1, "DT_BasePlayer", "m_lifeState", dead ? 1 : 0), Of(2, "DT_BasePlayer", "m_fFlags", flags),
         ];
-
-        if (flags is { } stands)
-        {
-            sent.Add(Of(2, SendPropType.Int, "DT_BasePlayer", "m_fFlags", PropertyValue.FromInt(stands)));
-        }
 
         bool there = table.TryGet(entity, out EntityState? _);
         table.Apply(new DecodedEntity(entity, PlayerClass, 3, there ? EntityUpdateType.Delta : EntityUpdateType.Enter, sent));
         return table.TryGet(entity, out EntityState? state) ? state : throw new InvalidOperationException("no such player");
     }
 
-    private static DecodedProperty Of(int index, SendPropType type, string table, string name, PropertyValue value) =>
-        new(index, new FlatProperty(new SendProperty(type, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), value);
+    private static DecodedProperty Of(int index, string table, string name, int value) =>
+        new(index, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), PropertyValue.FromInt(value));
 }

@@ -44,6 +44,12 @@ O play/pause, Home normal speed, Tab scoreboard (held), W/A/S/D with `'` and `/`
 screenshot, F8 frame rate, F11 full screen. The full table is `KeyBindings.Defaults` in
 `managed/Tf2DemoSalvage.Presentation/ViewerAction.cs`.
 
+**The good moments.** Under the list of demos stands a list of the open one's airshots, kill streaks, medic picks, headshots,
+backstabs and big lives. Double-click one to go to just before it. See *Find the good moments* in `docs/USER-GUIDE.md`.
+
+**A demo that TF2 will not play right.** A SourceTV demo that stutters, that two servers wrote into, or that broke in a pause is
+mended as it opens, and File > Save mended copy writes the mended demo for other programs.
+
 **A clip for a video editor.** View > Start or stop recording a movie writes one uncompressed AVI, every frame
 and the sound. `ffmpeg` and Windows' own readers open it; no editor has been tried yet.
 `tf2demoview <demo> --movie <name> <from tick> <to tick>` does the same without you watching. TF2's own

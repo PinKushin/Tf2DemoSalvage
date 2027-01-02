@@ -2127,6 +2127,9 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
             if (list.SelectedIndices.Count > 0)
             {
                 _session.JumpToHighlight(list.SelectedIndices[0]);
+
+                // The next key is for the demo: a list with the focus keeps Space and the arrows.
+                _viewport.Focus();
             }
         };
 
@@ -2174,6 +2177,13 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         _highlights.SelectedIndices.Clear();
         _highlights.VirtualListSize = rows;
         _highlights.Invalidate();
+
+        // One hidden with the focus in it leaves the window without any (`FocusHere`).
+        if (!any && _highlightsPanel.ContainsFocus)
+        {
+            _viewport.Focus();
+        }
+
         _highlightsPanel.Visible = any;
     }
 

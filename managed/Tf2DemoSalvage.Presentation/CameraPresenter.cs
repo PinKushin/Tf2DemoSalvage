@@ -930,13 +930,13 @@ public sealed class CameraPresenter
     }
 
     /// <summary>
-    /// Watches a player, whose moment was chosen from the list (D300 step 2): through his eyes where the camera was nobody's, as `--spectate` does, and else
-    /// as it follows now. A recording a player made has his view and no other, so there it does nothing.
+    /// Watches a player, whose moment was chosen from the list (D300 step 2): through his eyes where the camera was free or stayed in place, as `--spectate`
+    /// does, and else as it follows now. In a recording a player made, whose moments are seen from there or not at all, it does nothing.
     /// </summary>
-    /// <param name="entity">The player's entity.</param>
+    /// <param name="entity">The player's entity; 0 for nobody known.</param>
     public void Watch(int entity)
     {
-        if (_client is not { IsSourceTv: true })
+        if (_client is not { IsSourceTv: true } || entity <= 0)
         {
             return;
         }
@@ -944,9 +944,11 @@ public sealed class CameraPresenter
         _spectator.Spectating = entity;
         _pickedByHolding = false;
 
+        // Set and not entered, which asks for somebody who lives at this tick: he may be dead yet.
         if (_freeLook || _holding)
         {
             _cameraMode = CameraMode.FirstPerson;
+            _renderLog.LogInformation("{Message}", $"first person on entity {entity}, whose moment was chosen");
         }
 
         _view.CameraChanged();

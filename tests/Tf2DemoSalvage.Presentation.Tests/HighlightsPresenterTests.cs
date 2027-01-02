@@ -53,6 +53,7 @@ public sealed class HighlightsPresenterTests
         HighlightsPresenter list = Opened();
 
         list.Jump(0).ShouldBe((500, 3));
+        list.Jump(2).ShouldBe((4100, 3), "a life from its spawn: before it he is dead");
         list.Open([Found[0] with { Tick = 100 }], 0.01d);
         list.Jump(0).ShouldBe((0, 3));
         list.Jump(1).ShouldBeNull();

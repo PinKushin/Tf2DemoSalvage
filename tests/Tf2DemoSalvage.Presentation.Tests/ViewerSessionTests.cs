@@ -3478,7 +3478,7 @@ public sealed class ViewerSessionTests
         rig.Window.Told[^1].ShouldBe("ShowHighlights 1 True");
         rig.Session.HighlightRow(0).ShouldBe(new HighlightRow("0:15", "Ann died"));
         rig.Session.JumpToHighlight(0);
-        rig.Log.Count($"{HighlightsPresenter.JumpedTo}Ann died, tick {1000 - 333}, player 1").ShouldBe(1);
+        rig.Log.Count($"{HighlightsPresenter.JumpedTo}Ann died; now at tick {1000 - 333}, watching 1").ShouldBe(1, "what the clock and the camera say after it");
 
         (await rig.Session.Presenter.LoadDemoAsync(WriteDemo("quiet")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Window.Told.ShouldContain("ShowHighlights 0 False");

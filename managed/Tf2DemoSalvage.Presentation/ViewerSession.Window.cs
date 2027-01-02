@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -484,10 +485,14 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
             return;
         }
 
-        _log.LogInformation("{Message}", $"{HighlightsPresenter.JumpedTo}{_highlights.Row(index)?.What}, tick {to.Tick}, player {to.Player}");
         _playback.Seek(to.Tick);
         _camera.Watch(to.Player);
         _window.Redraw();
+
+        // What the clock and the camera say afterwards, not what they were asked.
+        _log.LogInformation(
+            "{Message}",
+            $"{HighlightsPresenter.JumpedTo}{_highlights.Row(index)?.What}; now at tick {_playback.PositionAfter(0d):0}, watching {_camera.Spectating?.ToString(CultureInfo.InvariantCulture) ?? "nobody"}");
     }
 
     /// <summary>Loads a demo a playlist row names, if one is selected.</summary>
