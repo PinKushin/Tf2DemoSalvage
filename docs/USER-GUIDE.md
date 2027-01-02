@@ -355,11 +355,11 @@ TF2; `r_screenfademinsize` and `r_screenfademaxsize` are read from your config, 
 
 `demo_retimeview` smooths the first-person camera of a point-of-view demo recorded over a jittery connection. TF2 spreads
 the camera's position along the time each packet reached the recording client, which is uneven on such a connection; with
-this setting the viewer spreads the position along the server's own tick instead. The view angles are left as TF2 plays
-them. The default is `1`. For TF2's exact camera, put `demo_retimeview 0` in `settings.cfg`, or for one run use
-`tf2demoview <demo> +demo_retimeview 0`. On one stuttering demo, frames more than 50% off their neighbors fell from 20.7%
-to 3.2% (`docs/measurements/2026-10-27-retime-view-by-server-tick.md`). It has costs and limits, listed in
-`RELEASE-NOTES.md` under *Known gaps*. A SourceTV demo is unchanged by it.
+this setting the viewer spreads position and aim evenly over the recorder's own commands instead, which is
+[kindredtf's idea](https://github.com/kindredtf/tf2-pov-demo-fix). The default is `1`. For TF2's exact camera, put
+`demo_retimeview 0` in `settings.cfg`, or for one run use `tf2demoview <demo> +demo_retimeview 0`. In one modern match the
+camera stands still in the middle of a move in 8.4% of frames in TF2's playback and in 0.2% here (B1401 in `docs/RISKS.md`). A SourceTV demo is
+unchanged by it.
 
 `demo_reverse_hud_exact` decides the HUD while the demo plays backwards. By default (`0`) the HUD is approximate while
 reverse play runs, so it stays as fast as playing forwards: the kill feed is empty and the spectator item panel is not
@@ -454,8 +454,6 @@ affect every user:
 - A map's rain is not drawn (no map of TF2's own has any). Its dust, smoke, steam, snow and wind are.
 - Some options of TF2's highest-quality setups are missing: edge smoothing (`mat_antialias`),
   the flashlight's shadows, water quality options and a few effect options (B701 to B705). They are planned for after the viewer is faster.
-- With `demo_retimeview` on (the default), a point-of-view camera can stall or snap more often in places than TF2's
-  own, in exchange for the smoother pace. `demo_retimeview 0` gives TF2's camera.
 
 ## Troubleshooting
 
@@ -490,6 +488,12 @@ game's own names may have a wrong letter, and the list of players is left out, s
 If you have the match's server log (its lines begin `L 08/25/2012 - 20:18:10:`), put it beside the demo under the demo's name, `match.log` for `match.dem`, and open the demo again: it names them. The viewer knows the match by its kills, so a log of another one names nobody, and part of the right one is enough.
 Where the second recording goes on, its beginning is lost, so a few things are not known until they change: for the first moments a player can have the wrong class or weapon, and the match clock can be missing. File > Save mended copy writes
 the mended demo to a new file, which other programs can read up to where the second recording goes on; from there most will stop, since they do not work out what the viewer does. The damaged file is never changed.
+
+If it says *it was recorded 8 ticks at a time*, nothing in the demo is lost: some servers let SourceTV write only every so often, and TF2 then plays it in jerks. The viewer plays it evenly, and so does TF2 with the copy that File > Save mended
+copy writes.
+
+If it says *1 tick of it lost where more was said at once than it had room for*, the game was paused and so much was typed that SourceTV had no room left for the moment after it, and every later one goes by that. The viewer plays on
+without that one tick. It works out what appeared in it; whether TF2 plays the mended copy is not known.
 
 If it says *the starting state of … kinds of weapon was not in it and was made anew*, a SourceTV recording lacks what those weapons were as it began, and TF2 quits on such a demo. The viewer works it out from the demo's other weapons, so
 their owners have them again, each as the ordinary weapon of its kind. Whether a mended copy of such a demo plays in TF2 is not known: today's TF2 plays no demo from before July 2023 at all.

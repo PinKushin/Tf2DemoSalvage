@@ -580,5 +580,44 @@ public sealed class DemoPlayerRetimeViewTests
         ]);
     }
 
+    /// <summary>
+    /// Read from a demo and drawn four times a tick (B1401): packets a tick apart, every seventh one command short, with the recorder's inputs between them. On, he goes
+    /// four units and turns two degrees a tick, evenly; off, the control, he stands and leaps.
+    /// </summary>
+    [Test]
+    public void InterpolateViewpoint_WithCommandsThatCameLate_MovesAndTurnsEvenly()
+    {
+        byte[] demo = SyntheticViews.Demo([.. Enumerable.Range(0, 700).SelectMany(Late), SyntheticViews.Stop(900)]);
+        RecordedView[] on = Drawn(On), off = Drawn(Off);
+
+        Moved(on).ShouldAllBe(static step => Math.Abs(step - 1f) < 0.05f);
+        Turned(on).ShouldAllBe(static step => Math.Abs(step - 0.5f) < 0.05f);
+        Moved(off).ShouldContain(static step => step < 0.01f);
+        Moved(off).ShouldContain(static step => step > 1.9f);
+
+        RecordedView[] Drawn(DemoViewConVars conVars)
+        {
+            DemoPlayer player = Player(demo, conVars);
+            return [.. Enumerable.Range(0, 1200).Select(at => player.InterpolateViewpoint(250d + (at * 0.25d)).ShouldNotBeNull())];
+        }
+
+        static float[] Moved(RecordedView[] views) => [.. views.Zip(views.Skip(1), static (a, b) => b.Origin.X - a.Origin.X)];
+        static float[] Turned(RecordedView[] views) => [.. views.Zip(views.Skip(1), static (a, b) => MathF.IEEERemainder(b.Angles.Yaw - a.Angles.Yaw, 360f))];
+
+        static DemoCommand[] Late(int at)
+        {
+            int run = at % 7 == 3 ? at - 1 : at, number = 5000 + at;
+            DemoCommand packet = SyntheticViews.Packet(100 + at, (4f * run, 1f, 1f), (0f, Yaw(run), 0f), serverTick: 1000 + at);
+            byte[] prologue = packet.Prologue.ToArray();
+            BitConverter.GetBytes(5000 + run).CopyTo(prologue, RecordedView.SizeBytes + sizeof(int));
+            DemoCommand input = new(DemoCommandType.UserCmd, 100 + at, new UserCommand(number, at, 0f, Yaw(at), 0f, 450f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0).Encode(), BitConverter.GetBytes(number));
+
+            // A late command's input is behind the packet that lacks it.
+            return run == at ? [input, packet with { Prologue = prologue }] : [packet with { Prologue = prologue }, input];
+        }
+
+        static float Yaw(int at) => MathF.IEEERemainder(2f * at, 360f);
+    }
+
     private static DemoPlayer Player(byte[] demo, DemoViewConVars conVars) => DemoPlayerConformanceTests.Player(demo, conVars);
 }

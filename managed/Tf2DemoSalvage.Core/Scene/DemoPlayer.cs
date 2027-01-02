@@ -21,8 +21,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// which answer false unless a demo tool is driving the camera; and timedemo (+0x63e), which never interpolates.
 ///
 /// **Added above it: <c>demo_retimeview</c>** (D238, on by default), which pairs the recorded ORIGIN on the packets'
-/// server ticks rather than their arrival stamps (<see cref="ServerTimed"/>). Reading, the parse-ahead, the rewind and
-/// the angles stay on the stamp; <c>demo_retimeview 0</c> is the engine's answer bit for bit.
+/// server ticks rather than their arrival stamps (<see cref="ServerTimed"/>), and draws origin and angles evenly over the
+/// recorder's commands (<see cref="ViewByCommand"/>, B1401). Reading, the parse-ahead and the rewind stay on the stamp;
+/// <c>demo_retimeview 0</c> is the engine's answer bit for bit.
 /// </remarks>
 public sealed class DemoPlayer
 {
@@ -60,6 +61,12 @@ public sealed class DemoPlayer
     /// stamp wherever <see cref="ServerTimed"/> cannot place it (D238).
     /// </summary>
     private readonly int[] _serverTimed;
+
+    /// <summary>Each command's origin laid evenly over the recorder's commands, which <c>demo_retimeview</c> draws in place of the recorded (B1401).</summary>
+    private readonly (float X, float Y, float Z)[] _even;
+
+    /// <summary>Each command's angles laid evenly over the recorder's inputs, or null where they do not say where he looked (B1401).</summary>
+    private readonly ((float Pitch, float Yaw, float Roll) View, (float Pitch, float Yaw, float Roll) Local)[]? _evenAims;
 
     /// <summary>For each command, the latest <c>dem_packet</c> tick at or before it in stream order: non-decreasing, so searchable.</summary>
     private readonly int[] _latestPacketTick;
@@ -130,12 +137,14 @@ public sealed class DemoPlayer
             read.IsSourceTv,
             read.IntervalPerTick,
             read.MaxClients,
-            interpolation ?? throw new ArgumentNullException(nameof(interpolation)))
+            interpolation ?? throw new ArgumentNullException(nameof(interpolation)),
+            read.Inputs)
     {
     }
 
     private DemoPlayer(
-        IReadOnlyList<DemoViewCommand> commands, bool sourceTv, float intervalPerTick, int maxClients, InterpolationSchedule interpolation)
+        IReadOnlyList<DemoViewCommand> commands, bool sourceTv, float intervalPerTick, int maxClients, InterpolationSchedule interpolation,
+        IReadOnlyList<RecordedInput> inputs)
     {
         _commands = commands;
         _hltv = sourceTv;
@@ -163,10 +172,12 @@ public sealed class DemoPlayer
         }
 
         _serverTimed = ServerTimed(_commands, ServerTimedWindowPackets, PlacementChanges);
+        _even = ViewByCommand.Origins(_commands, _serverTimed);
+        _evenAims = ViewByCommand.Aims(_commands, _serverTimed, inputs);
     }
 
     /// <summary>What construction fixed and nothing writes after: a checkpoint of a host holding this player shares them.</summary>
-    internal IEnumerable<object> Inputs => [_commands, _stamped, _serverTimed, _latestPacketTick, PlacementChanges];
+    internal IEnumerable<object> Inputs => [_commands, _stamped, _serverTimed, _even, _evenAims ?? (object)_even, _latestPacketTick, PlacementChanges];
 
     /// <summary>Where the placement this player reads changed its delay, recorded as it was built: an instrument for the probe.</summary>
     /// <remarks>Two small lists per player, filled once at construction (16 and 252 entries on rgl).</remarks>
@@ -616,8 +627,8 @@ public sealed class DemoPlayer
 
     /// <summary>The interpolating branch: the pair, the fraction, the two snaps and the blend.</summary>
     /// <remarks>
-    /// **With <c>demo_retimeview</c> the ORIGIN has its own pair, on <see cref="_serverTimed"/>** (D238); the angles and
-    /// everything else keep the engine's. The recorder writes the two from different clocks (<c>0x1800748b0</c>): the
+    /// **With <c>demo_retimeview</c> the ORIGIN has its own pair, on <see cref="_serverTimed"/>** (D238), and the angles go by
+    /// it too where the recorder's inputs are to be had (B1401); everything else keeps the engine's. The recorder writes the two from different clocks (<c>0x1800748b0</c>): the
     /// origin is the local player's (<c>IPrediction::GetViewOrigin</c>), which the measured views follow on the server's
     /// tick, and the view angles are <c>cl.viewangles</c> (<c>0x18053f4e4</c>), the client's own at the moment of writing
     /// — the stamp's clock, which is why they already pace evenly (finding 106). The origin takes the stamp's pair
@@ -664,6 +675,16 @@ public sealed class DemoPlayer
             }
         }
 
+        // **The angles go by the server's pair too where his inputs say where he looked** (B1401), each packet's being the aim of an even count of them.
+        (RecordedView fromAim, RecordedView toAim) = (angles.Prev.View, angles.Next.View);
+
+        if (serverAxis && _evenAims is { } aims)
+        {
+            angles = origins;
+            fromAim = Aimed(aims[_packets[origins.PrevAt]]);
+            toAim = Aimed(aims[_packets[origins.NextAt]]);
+        }
+
         (float angleDt, float angleFraction) = Fraction(angles.Prev.Tick, angles.Next.Tick, target, hostRemainder);
         (float originDt, float originFraction) = Fraction(origins.Prev.Tick, origins.Next.Tick, target, hostRemainder);
 
@@ -676,15 +697,16 @@ public sealed class DemoPlayer
             ? (origins.Next.Tick - Math.Min(origins.Prev.Tick, _serverTimed[_current])) * _interval
             : originDt;
 
-        (float X, float Y, float Z) from = origins.Prev.View.Origin;
-        (float X, float Y, float Z) to = origins.Next.View.Origin;
+        // On the server's axis each is the even origin of its packet (B1401): the tick says when, and the command he had reached says where.
+        (float X, float Y, float Z) from = serverAxis ? _even[_packets[origins.PrevAt]] : origins.Prev.View.Origin;
+        (float X, float Y, float Z) to = serverAxis ? _even[_packets[origins.NextAt]] : origins.Next.View.Origin;
 
         float originSpeed = 0f;
         float angularSpeed = 0f;
 
         if (speedDt > 0f)
         {
-            (float X, float Y, float Z) now = current.Origin;
+            (float X, float Y, float Z) now = serverAxis ? _even[_current] : current.Origin;
             float dx = to.X - now.X;
             float dy = to.Y - now.Y;
             float dz = to.Z - now.Z;
@@ -694,20 +716,30 @@ public sealed class DemoPlayer
 
         if (angleDt > 0f)
         {
-            angularSpeed = AngularSpeed(angles.Prev.View.LocalAngles, angles.Next.View.LocalAngles, 1d / angleDt);
+            angularSpeed = AngularSpeed(fromAim.LocalAngles, toAim.LocalAngles, 1d / angleDt);
         }
 
         if (originSpeed > conVars.InterpLimit || angularSpeed > conVars.AvelLimit || _resetInterpolation)
         {
             _resetInterpolation = false;
 
-            return Viewpoint(current.Origin, current.Angles, current.LocalAngles);
+            if (!serverAxis)
+            {
+                return Viewpoint(current.Origin, current.Angles, current.LocalAngles);
+            }
+
+            // The packet's place on the even line, or each fast flick would step back to the recorded one.
+            RecordedView aim = _evenAims is { } even ? Aimed(even[_current]) : current;
+            return Viewpoint(_even[_current], aim.Angles, aim.LocalAngles);
         }
 
         return Viewpoint(
             (((to.X - from.X) * originFraction) + from.X, ((to.Y - from.Y) * originFraction) + from.Y, ((to.Z - from.Z) * originFraction) + from.Z),
-            ValveQuaternion.InterpolateAngles(angles.Prev.View.Angles, angles.Next.View.Angles, angleFraction),
-            ValveQuaternion.InterpolateAngles(angles.Prev.View.LocalAngles, angles.Next.View.LocalAngles, angleFraction));
+            ValveQuaternion.InterpolateAngles(fromAim.Angles, toAim.Angles, angleFraction),
+            ValveQuaternion.InterpolateAngles(fromAim.LocalAngles, toAim.LocalAngles, angleFraction));
+
+        static RecordedView Aimed(((float Pitch, float Yaw, float Roll) View, (float Pitch, float Yaw, float Roll) Local) aim) =>
+            new() { ViewAngles = aim.View, LocalViewAngles = aim.Local };
     }
 
     /// <summary>The pair's interval in seconds and the clamped fraction of it the target has run (<c>0x180072440..0x18007248a</c>).</summary>

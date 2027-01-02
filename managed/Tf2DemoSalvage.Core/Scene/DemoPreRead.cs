@@ -36,6 +36,9 @@ public sealed class DemoPreRead
     /// </summary>
     internal IReadOnlyList<DemoViewCommand> ViewCommands { get; }
 
+    /// <summary>Every <c>dem_usercmd</c> that reads, in stream order: what the recorder aimed at, command by command (B1401).</summary>
+    internal IReadOnlyList<RecordedInput> Inputs { get; private init; } = [];
+
     /// <summary>The server's convars after each set, at the tick it is read on and never before the set ahead of it.</summary>
     /// <remarks>
     /// A signon's set holds from where <see cref="ReadTicks.ReadAt"/> places it (B843 reviews 4 to 7, one rule with the
@@ -141,6 +144,7 @@ public sealed class DemoPreRead
         bool stopped = false;
         PrecacheArrivals arrivals = new();
         List<PrecacheArrival> precached = [];
+        List<RecordedInput> inputs = [];
 
         foreach (DemoCommand command in DemoPacketReader.ReadAhead(commands))
         {
@@ -160,6 +164,12 @@ public sealed class DemoPreRead
             if (command.Type is DemoCommandType.SyncTick or DemoCommandType.Stop)
             {
                 views.Add(new DemoViewCommand(command.Type, readAt, default));
+                continue;
+            }
+
+            if (command.Type == DemoCommandType.UserCmd && RecordedInput.Of(command) is { } input)
+            {
+                inputs.Add(input);
                 continue;
             }
 
@@ -225,13 +235,15 @@ public sealed class DemoPreRead
                 command.Type,
                 ticks.StampAt(command.Type, command.Tick),
                 command.Prologue.Length >= RecordedView.SizeBytes ? RecordedView.Parse(command.Prologue.Span) : default,
-                serverTick));
+                serverTick,
+                RecordedUserCommand.Acknowledged(command.Prologue.Span),
+                inputs.Count - 1));
         }
 
         return new DemoPreRead(views, changes)
         {
             IntervalPerTick = interval, IsSourceTv = sourceTv, MaxClients = maxClients, Precached = precached,
-            StopTick = stopTick, ReadAFullSnapshot = ticks.SignonFull,
+            StopTick = stopTick, ReadAFullSnapshot = ticks.SignonFull, Inputs = inputs,
         };
 
         // Each player's spray, under the table that names it, so what the watcher's own TF2 holds of them loads with the map.

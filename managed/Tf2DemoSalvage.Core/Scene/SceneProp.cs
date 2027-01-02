@@ -386,6 +386,9 @@ public readonly record struct ScenePose
     /// </remarks>
     public float? BarrelAngle { get; init; }
 
+    /// <summary>What the class's own `BuildTransformations` writes over bone 0 (<see cref="ClientVortex"/>, B1399); null for anything else.</summary>
+    public RootBone? Root { get; init; }
+
     /// <summary>The grenade launcher's chamber: where it is, where it is going, and when it set off.</summary>
     /// <remarks>
     /// **All three, because the rotation is an animation rather than a value** (B348). The tubes are

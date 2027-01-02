@@ -417,7 +417,7 @@ public sealed class VtfTexture
     public bool HasAlpha => (Flags & AlphaFlags) != 0;
 
     /// <summary><c>TEXTUREFLAGS_ONEBITALPHA | TEXTUREFLAGS_EIGHTBITALPHA</c>.</summary>
-    internal const uint AlphaFlags = 0x00001000 | 0x00002000;
+    public const uint AlphaFlags = 0x00001000 | 0x00002000;
 
     /// <summary>How many faces the file stores: seven for a cubemap, one otherwise.</summary>
     public int FaceCount => IsCubeMap ? CubeFaceCount : 1;

@@ -48622,15 +48622,87 @@ does not carry.
 
 **Fixed:** an event carries the resource as it stood when it was read (`EventWorld.Resource`), and the feed, the streak notice and the panels at a round's end ask it for the team and the class; the chat asks the frame's for the color of a name and for its filter (tf_hud_chat.cpp:320, hud_basechat.cpp:840), which a reviewer found. One of no team is a defender in Mann vs. Machine (c_tf_playerresource.cpp:84-106). *Looked at*: the feed of that round, all three blue. Tests: `HandleGameEvent_OnesTheRecorderNeverSaw_HaveTheirTeams`, `Frame_OfAWave_HasWhatTheHostHeard`, `SayText2_OfOneTheRecorderNeverSaw_IsInHisTeamsColor`.
 
+## B1405 — some SourceTV recordings play in jerks: their ticks are stamped eight at a time (2027-01-01) — FIXED (branch `fix/b1404-full-packet`), above Valve
+
+*Measured* on ten recordings a player gave as laggy, of 2012 to 2024. In each of the seven looked at, packets come in groups with one stamp and then none for 4, 8 or 16 ticks, while the `net_Tick` in them goes on evenly by 1, 2 or 4. TF2 plays by the stamps, so eight ticks are read in one frame, and the next 0.12 seconds have nothing new; its tenth of a second of interpolation does not reach across that. In two recordings that play well, every stamp is its packet's `net_Tick` less one number. *Not known*: what makes a server write so.
+
+**Fixed** by `DemoStamps`, as the demo is opened and in the copy that is written (D309): each packet is stamped by its own `net_Tick`, never later than it was written, and nothing else is touched. Over a pause of more than a third of a second, where the recording's clock runs and the game's stands, each side goes by itself. A demo that two servers wrote into (B1294) is not looked through for this or for B1404. A player's own recording is left alone, whose stamps are when the packets came in (D238, B1401).
+
+*Looked at* in TF2, `match-20241010-2004-koth_bagel_rc10` and the copy of it, filmed at 60 frames a second through one player's eyes: of the recording's frames 38 percent hardly differ from the one before while the next leap, of the copy's 10 percent, where that player stands. Held by `DemoStampsTests`.
+
+`match-20241010-1926-cp_granary_pro_rc16f`, said to crash TF2 halfway, is stamped so too. It did not crash a plain TF2 here, neither on a skip to its end nor drawn at twelve times the speed from tick 35,000 on.
+
+## B1404 — a pause full of chat breaks a SourceTV recording for good (2027-01-01) — FIXED (branch `fix/b1404-full-packet`), above Valve
+
+*Measured* on `UPP_ALT-vs-PinPals_Sunshine` (ozfortress season 34), one of 86 recordings a player gave as broken or as crashing TF2. The game is paused for two minutes and everybody fills the chat. Nothing is written while it is paused, so all of it is in the first packet after it, and that packet's payload is 288,000 bytes to the byte: the recorder's buffer was full. The last chat message breaks off, and what followed it is lost: the message that ends the pause, `net_tick` 53038 and that tick's entity update. Everything else in the file is whole. What came into being in that one tick is unknown from then on, and 5,921 of the later snapshots do not read.
+
+Four of the 86 are copies of others. Of the remaining 81, 80 are whole, every snapshot of each encoding back to its own bits, and one is cut off at its end. So TF2 failed on them for reasons of its own, and not for what is in the file.
+
+**Fixed** by `DemoFullPackets`, as the demo is opened and in the copy that is written (D309): the message that broke off goes, and behind what is whole stand the end of the pause, the tick, and a snapshot of no change. What the lost one brought in is found out by the same search as behind a join (B1294): only the right class lets the later snapshots read. *Measured* on that demo: 5,922 places that did not read before, none after. Held by `DemoFullPacketsTests`.
+
+*Not known*: whether TF2 plays the copy. It looks for no class, so what was made in the lost tick may still end it there; and the demo is of July 2023, which today's TF2 may not play at all.
+
+## B1401 — in first person the picture stalls and skips where the recorder's connection was uneven (2027-01-01) — FIXED (branch `fix/b1401-view-by-command`), above Valve
+
+`demo_retimeview` (D238) has placed the recorder's origin by the server's tick since October, and stalls were left that nobody could explain. kindredtf explained them (https://github.com/kindredtf/tf2-pov-demo-fix, MIT): the origin in a packet is where the server had him after the last of his commands it had run, and a tick can have run none of them, or two. The packet says which (`m_nOutSequenceNrAck`).
+
+**Fixed** in `ViewByCommand`: each packet is given the origin, and the aim of `dem_usercmd`, that an even count of his commands has reached. The lag is smoothed over three seconds, as kindredtf does. Nothing is drawn across a teleport. TF2 does none of this, and `demo_retimeview 0` is its camera.
+
+*Measured* by the probe `viewpace` at 120 frames a second. Stalls are frames that stand still in a move, jumps are frames that go far more than their neighbors, each in percent of the frames in motion:
+
+| demo | stalls, before | after | jumps, before | after | jumps of the aim, before | after |
+|---|---|---|---|---|---|---|
+| `spiked-pl_pier-stutter` | 0.74 | 0.00 | 0.84 | 0.00 | 0.00 | 0.00 |
+| `rgl-pug-2026-08-10-pov` | 6.52 | 0.23 | 6.04 | 0.17 | 4.38 | 0.38 |
+| `20130519_0130_cp_granary_red` | 6.15 | 0.46 | 6.51 | 0.39 | 3.83 | 0.68 |
+| `43014_ALOV_BOMBAIRSHOT_RECKONER` | 14.09 | 1.06 | 15.08 | 0.95 | 1.77 | 0.35 |
+| `20171113_2240_cp_badlands_red_blu` | 1.68 | 0.13 | 1.63 | 0.11 | 0.55 | 0.48 |
+
+"Before" is ours of October. TF2's own playback, `demo_retimeview 0`, on `rgl-pug-2026-08-10-pov`: stalls 8.39, jumps 15.82, jumps of the aim 4.38.
+
+*From the reviews*: where the recorder's game or the server stood still for more than half a second, each side is laid by itself; a view that is not the recorder's own aim (another's eyes, the killer, one the server turned) stays as recorded; a flick past `demo_avellimit` snaps to the even place and not the recorded one. *Left*: the recorder's own body and hands are predicted from the commands at their stamps, so they can be off from the even view by what it was moved, a tick or two.
+
+*Not looked at yet by a person.* Held by `ViewByCommandTests`, `ViewByCommandAimTests` and `InterpolateViewpoint_WithCommandsThatCameLate_MovesAndTurnsEvenly`.
+
+## B1403 — a view model's rate is written over by any packet (2027-01-01) — OPEN, low
+
+*Read* in B1399's review, not seen. `ClientEntityPackets` writes a view model's `m_flPlaybackRate` with every packet that names it, sent or not, where the engine writes a field that is sent; only a rate the client set itself can tell.
+
+## B1402 — an effect's heat haze blocks what is drawn behind it, and warps the effect's own glow (2027-01-01) — FIXED (branch `fix/b1399-teleport-vortex`)
+
+*Seen* in B1399's film: a round bite out of the book, in a third of the frames; in none of TF2's. The haze in its glow is `effects/conc_warp`, a `Refract` material, which ours let write depth, as `EnableDepthWrites( bWriteZ )` says (refract_dx9_helper.cpp:119). **A later line takes it back**: `SetDefaultBlendingShadowState( $normalmap, false )` (:128), and the SDK's own `shaderlib.lib`, disassembled, ends each of its blending branches in `EnableDepthWrites( false )` (slot 2 of `IShaderShadow`). So one that blends writes none: `$vertexalpha`, `$additive`, `$alpha`, or a normal map with alpha.
+
+*And* the frame is copied once before the renderable (viewrender.cpp:4609-4635), so the haze shows nothing of its own effect; ours copied before each of its parts, glow and all.
+
+*Fixed*: `RefractMaterial.Read`; `Device3D.DrawParticleBatches( …, oneEffect )`. Tests: `Read_NoWriteZ_DecidesWhetherDepthIsWritten`, `Read_ANormalMapWithAlpha_WritesDepthOnlyAlphaTested`. The copy has none of its own: the film is its evidence. Every version since B476 had both, in every effect with such a haze.
+
+## B1400 — a dropped duck has no trail, glow or quack, and another's Halloween gift is shown (2027-01-01) — FIXED (branch `fix/b1399-teleport-vortex`)
+
+*Read*, from B1398's list: `C_BonusDuckPickup` makes a trail by its team as it comes into sight, a special one a glow too, and quacks (entity_halloween_pickup.cpp:564-597). `C_HalloweenGiftPickup` is drawn to the player it is for and to nobody else (:743-750); so in a SourceTV demo to nobody.
+
+It also makes that player's own sound as it becomes theirs, and as it goes (:703-740).
+
+*Fixed*: `ClientDuck`, `ClientGift`; held by `ClientPickupsConformanceTests`. *Looked at* (`b1399vtx`, two ducks, a gift for the recorder and one for nobody, filmed in TF2 and here): the same, the last in neither. *Left*: the gift's two notices, which TF2 shows in no demo (`CNotificationQueuePanel`). The two sounds were not compared: TF2 had no file for them in this install.
+
+## B1399 — no portal opens where MONOCULUS went, and its book stands still (2027-01-01) — FIXED (branch `fix/b1399-teleport-vortex`)
+
+*Read*, from B1398's list: `C_TeleportVortex`, and Helltower's, makes `eyeboss_tp_vortex` or `eyeboss_aura_angry` by its state, each with its sound, and has the book rise, bob, turn its pages and face the local player while he lives (teleport_vortex.cpp:110-149, :423-531). Ours drew the book's model alone, standing.
+
+*Fixed*: `ClientVortex`; what its `BuildTransformations` writes over bone 0 goes to the skeleton as `ScenePose.Root`. Two faults of ours came to light in the film:
+- a rate the client set was written over by the server's 0 with the next packet that named the entity, though that packet had none. It is taken now only when it is sent (`AnimationSent.PlaybackRate`);
+- a prop whose place and cycle stand still was held, root and all (`PlacedAt`).
+
+Held by `ClientVortexConformanceTests`, `SkeletonPoseRootTests`. *Looked at* (`b1399vtx`, both portals opened by a script on `koth_lakeside_event`): every third frame of the book's life is TF2's to the page.
+
 ## B1398 — what TF2's client makes of some entities by itself is not here (2027-01-01) — OPEN, a list
 
 *Counted* by reading every networked class of TF2's client that has code of its own against the names in `managed/`: of 377, some 120 are named nowhere. A class not named can still be drawn, by its model; what is missing is what its client adds. Most are Half-Life 2's or unused grenades. **Those a TF2 map or match has**, each read only as far as to see that it does something, none looked for in a demo:
-- **Halloween**: `CTeleportVortex` and `CHightower_TeleportVortex` (an effect by state, a scale, teleport_vortex.cpp:523), `CBonusDuckPickup` (three effects, entity_halloween_pickup.cpp:581-589), `CHalloweenGiftPickup`, `CTFHellZap`, the karts' `CTFProjectile_SpellKartMirv` and `SpellKartPumpkin`.
+- **Halloween**: `CTFHellZap`, the karts' `CTFProjectile_SpellKartMirv` and `SpellKartPumpkin`.
 - **Mann vs. Machine**: `CTFBotHintEngineerNest` (`teleporter_mvm_bot_persist`, c_tf_bot_hint_engineer_nest.cpp:65), `CCurrencyPack` (a glow nothing calls for, c_entity_currencypack.cpp:42-59, so perhaps nothing).
 - **Everyone**: `CTFProjectile_GrapplingHook` (its rope is drawn as every rope is; its class is not named), `CTFTauntProp`.
 - **Maps**: `CEntityFlame` and `CFireSmoke` (c_fire_smoke.cpp:191, :336), `CBreakableSurface`, `CEntityParticleTrail`, `CEmbers`, `CEnvQuadraticBeam`, `CDynamicLight`, `CEnvProjectedTexture`, `CEnvScreenOverlay`, `CTesla`, `CFish`, `CFuncAreaPortalWindow`, `SmokeTrail`, `CFireTrail`, `CMaterialModifyControl`, `CSlideshowDisplay`; and the temp entities of beams, sprites, smoke and bubbles a map's logic can fire.
 
-Found so: B1395, B1396, B1397.
+Found so: B1395, B1396, B1397, B1399, B1400.
 
 ## B1397 — no banner stands on a Soldier's back as he blows his horn (2027-01-01) — FIXED (branch `fix/b1396-gas-and-banner`)
 
@@ -48923,7 +48995,7 @@ The `hud` probe drew two frames, too few for a panel that loads its layout on it
 
 ## B1346 — a light drawn over a warp at the same place is cut into triangles (2026-12-31) — FIXED (branch `fix/b1343-halloween-bosses`)
 
-*Seen* beside TF2's film as Monoculus goes (`eyeboss_tp_escape`): his ball of light had jagged pieces missing, other ones each frame, where TF2's is whole. Its warp (`effects/conc_warp`) is a card at the very same place, drawn before it, and writes its depth, in TF2 as well (refract_dx9_helper.cpp:97, :119). The two then have the same depth, so the later passes everywhere, if it is the same to the bit. TF2's is: `spritecard_vsxx.fxc:231-244` moves the corners of a card that faces the view in view space, where their z is their middle's. Ours made the corners in the world and transformed each, and rounding chose. Any effect with a warp in it can show it, the blasts among them. `DetailSpriteVertex.Middle` gives such a card one depth. *Looked at*: whole, as TF2's. Tests: `Render_ALightWhereAWarpWroteItsDepth_IsWhole`, red without it (1,141 and 783 pixels missing), `Build_ACard_HasItsMiddleOnlyInTheViewsPlane`.
+*Seen* beside TF2's film as Monoculus goes (`eyeboss_tp_escape`): his ball of light had jagged pieces missing, other ones each frame, where TF2's is whole. Its warp (`effects/conc_warp`) is a card at the very same place, drawn before it, and writes its depth, in TF2 as well (refract_dx9_helper.cpp:97, :119; **wrong**, B1402: a later line of TF2's takes that back, so its light was never at risk, and ours wrote where it should not). The two then have the same depth, so the later passes everywhere, if it is the same to the bit. TF2's is: `spritecard_vsxx.fxc:231-244` moves the corners of a card that faces the view in view space, where their z is their middle's. Ours made the corners in the world and transformed each, and rounding chose. Any effect with a warp in it can show it, the blasts among them. `DetailSpriteVertex.Middle` gives such a card one depth. *Looked at*: whole, as TF2's. Tests: `Render_ALightWhereAWarpWroteItsDepth_IsWhole`, red without it (1,141 and 783 pixels missing), `Build_ACard_HasItsMiddleOnlyInTheViewsPlane`.
 
 ## B1345 — a notice in a recording's very first packet shows, where TF2 shows none (2026-12-31) — OPEN, gated parts merge (D278), low
 

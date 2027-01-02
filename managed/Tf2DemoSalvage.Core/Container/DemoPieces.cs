@@ -1,6 +1,8 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace Tf2DemoSalvage.Core.Container;
 
@@ -45,7 +47,18 @@ internal sealed class DemoPieces(DemoPiece[] pieces, long[] tickAt, int[] ticks)
     /// <summary>The demo, read through the file.</summary>
     /// <param name="file">The damaged file, seekable; closed with the answer.</param>
     /// <returns>A read-only stream that can be sought.</returns>
-    public Stream Over(Stream file) => new Joined(pieces, tickAt, ticks, file);
+    public Stream Over(Stream file) => new Joined(pieces, tickAt, ticks, file, leavesOpen: false);
+
+    /// <summary>The same, and the file stays open.</summary>
+    /// <param name="file">The damaged file, seekable.</param>
+    /// <returns>A read-only stream that can be sought.</returns>
+    public Stream Within(Stream file) => new Joined(pieces, tickAt, ticks, file, leavesOpen: true);
+
+    /// <summary>The same demo with its packets' stamps told anew (<see cref="DemoStamps"/>).</summary>
+    /// <param name="stamps">Them, in order, each where it stands in the demo as <see cref="Over"/> reads it.</param>
+    /// <returns>It.</returns>
+    public DemoPieces Stamped(List<DemoStamps.Stamp> stamps) =>
+        new(pieces, [.. stamps.Select(static stamp => stamp.At)], [.. stamps.Select(static stamp => stamp.Tick)]);
 
     /// <summary>The same demo with other bytes in the stretches that are not the file's.</summary>
     /// <param name="renew">What stands in place of each, from its number, the start of the demo being 0, and its bytes.</param>
@@ -76,7 +89,7 @@ internal sealed class DemoPieces(DemoPiece[] pieces, long[] tickAt, int[] ticks)
         return new DemoPieces(made, at, ticks);
     }
 
-    private sealed class Joined(DemoPiece[] pieces, long[] tickAt, int[] ticks, Stream file) : Stream
+    private sealed class Joined(DemoPiece[] pieces, long[] tickAt, int[] ticks, Stream file, bool leavesOpen) : Stream
     {
         private long? _length;
 
@@ -165,7 +178,7 @@ internal sealed class DemoPieces(DemoPiece[] pieces, long[] tickAt, int[] ticks)
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && !leavesOpen)
             {
                 file.Dispose();
             }

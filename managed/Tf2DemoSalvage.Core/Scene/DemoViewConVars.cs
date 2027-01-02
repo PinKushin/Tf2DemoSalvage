@@ -9,7 +9,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="LegacyRollback"><c>demo_legacy_rollback</c>, read as <c>m_nValue</c>.</param>
 /// <param name="RetimeView">
 /// <c>demo_retimeview</c>, this project's, not the engine's (D238): the recorded origin interpolated on the packets'
-/// server ticks rather than their arrival stamps. Off is <c>InterpolateViewpoint</c> exactly.
+/// server ticks rather than their arrival stamps, and origin and aim laid evenly over his commands (B1401). Off is <c>InterpolateViewpoint</c> exactly.
 /// </param>
 public readonly record struct DemoViewConVars(
     bool InterpolateView, float InterpLimit, float AvelLimit, bool LegacyRollback, bool RetimeView)

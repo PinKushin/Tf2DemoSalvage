@@ -75,14 +75,26 @@ public sealed class RefractMaterialConformanceTests
         Read("\"$normalmap\" \"x\"\n" + line, null).ShouldNotBeNull().BlurAmount.ShouldBe(expected);
 
     /// <remarks>
-    /// **The shader WRITES depth unless told not to**, translucent or not: <c>EnableDepthWrites( bWriteZ )</c> with
-    /// <c>bWriteZ = $nowritez == 0</c> (`refract_dx9_helper.cpp:97`, `:119`).
+    /// **The shader WRITES depth unless told not to or it blends**: <c>EnableDepthWrites( bWriteZ )</c> with <c>bWriteZ = $nowritez == 0</c>
+    /// (`refract_dx9_helper.cpp:97`, `:119`), then <c>SetDefaultBlendingShadowState( $normalmap, false )</c> (`:128`), whose blending branches turn it
+    /// off again (`shaderlib.lib`; B1402). `$translucent` alone blends nothing: the normal map is no base texture, and its own alpha decides.
     /// </remarks>
     [TestCase("", SpriteDepth.TestAndWrite)]
+    [TestCase("\"$translucent\" \"1\"", SpriteDepth.TestAndWrite)]
+    [TestCase("\"$vertexalpha\" \"1\"", SpriteDepth.TestNoWrite, Description = "effects/conc_warp")]
+    [TestCase("\"$additive\" \"1\"", SpriteDepth.TestNoWrite)]
     [TestCase("\"$nowritez\" \"1\"", SpriteDepth.TestNoWrite)]
     [TestCase("\"$ignorez\" \"1\"", SpriteDepth.Off, Description = "B1344")]
     public void Read_NoWriteZ_DecidesWhetherDepthIsWritten(string line, SpriteDepth depth) =>
         Read("\"$normalmap\" \"x\"\n" + line, null).ShouldNotBeNull().Depth.ShouldBe(depth);
+
+    /// <summary>A normal map of its own alpha blends (`TextureIsTranslucent`), so writes no depth; alpha tested, it does not and does.</summary>
+    [TestCase("", SpriteDepth.TestNoWrite)]
+    [TestCase("\"$alphatest\" \"1\"", SpriteDepth.TestAndWrite)]
+    public void Read_ANormalMapWithAlpha_WritesDepthOnlyAlphaTested(string line, SpriteDepth depth) =>
+        RefractMaterial.Read(
+            VmtMaterial.Parse(Encoding.UTF8.GetBytes("\"Refract\"\n{\n\"$normalmap\" \"x\"\n" + line + "\n}")), Normal with { Flags = VtfTexture.AlphaFlags }, null)
+            .ShouldNotBeNull().Depth.ShouldBe(depth);
 
     /// <remarks>
     /// **Pixel fog applies unless <c>$nofog</c>**: the dynamic <c>PIXELFOGTYPE</c> combo is

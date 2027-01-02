@@ -81,7 +81,7 @@ Goal is "recover data from TF2 demos of any age" primarily, with a viewing story
 - Phase 1: parse to structured/readable data. This alone satisfies "restore lost demos."
 - Phase 2: 2D top-down scrub viewer.
 - Phase 3: 3D viewer, v0.1 = primitive geometry only (spheres/capsules for players, same shapes TF2's own hitboxes already use, over flat-shaded BSP brush geometry). Fidelity work (real models/materials/animation) is explicitly unscoped/later, not part of v0.1.
-- Phase 4 ("repair a demo so it replays in the live TF2 client again"): parked, treated as basically never happening. Feasibility is genuinely uncertain (would mean rewriting entity data to match a constantly-moving current-client schema), and Phase 3 already meets the actual need ("see what happened") without fighting client-side validation at all.
+- Phase 4 ("repair a demo so it replays in the live TF2 client again"): **dropped 2027-01-01 (D311).** As first decided: parked, treated as basically never happening. Feasibility is genuinely uncertain (would mean rewriting entity data to match a constantly-moving current-client schema), and Phase 3 already meets the actual need ("see what happened") without fighting client-side validation at all.
 
 ## D2. Language: pure C# for Phase 1 and 2. Native C deferred entirely, revisit only if Phase 3 profiling demands it.
 
@@ -12784,6 +12784,13 @@ in the mean. All but the whole ones are smaller than before it.
 The spacing of snapshots takes it into account by itself (D283 Q6). **What it gives back:** the background pass, 53 seconds of a core
 after an f12 load (D181), and the fallback for a seek past what it had reached.
 
+## D311 — no copy of a demo for today's TF2 is made here: another tool does it (2027-01-01)
+
+**The owner, 2027-01-01**, asked whether saving a demo that today's TF2 can play should come off D1's parked list and be built: *"yea take it off parked, theres another tool for it so not something we need"*.
+
+**In force:** D1's phase 4 is dropped, no longer parked. Who wants it is sent to [tf2-pov-demo-fix](https://github.com/kindredtf/tf2-pov-demo-fix) (MIT), which rewrites a demo of October 2007 to July 2023 so that TF2 loads it; its authors say 93 were played so, on Linux. That also answers D1's doubt that it could be done.
+D309 stands: a damaged demo is still mended here, and the mended file written.
+
 ## D310 — a scope zooms, and the view is 90 otherwise (2026-12-31)
 
 **The owner, 2026-12-31**, asked whether a Sniper's view should zoom as he scopes, which D91's default of 90 kept from showing, and told that the lead would let it show: *"yes let it zoom"*, and before the next
@@ -12807,7 +12814,7 @@ scope does not pull the camera of who films it; that part is the lead's. A numbe
 - **The repair knows nothing but the file** (2026-12-30). Lost bytes could be taken from a healthy demo of the same map and server build. The owner: *"uhhh thats not generic, unless we ask the user for a correct era demo to compare to, id rather just hardcode the answer in a generic way"*.
   So what is lost is worked out from what has to be true of the rest: tables end where they say, a snapshot ends where it says. A name or two that cannot be told may be wrong: *"if we have to drop voice its fine btw, theres probably not voice in it anyway"*.
 
-**What it does not touch:** D1 parks another repair, making an old demo play in today's TF2 by rewriting its schema and entities. This one puts back a file's own bytes so that it is a demo again; whether today's TF2 then plays it is as for any demo of its age.
+**What it does not touch:** another repair, dropped since (D311), making an old demo play in today's TF2 by rewriting its schema and entities. This one puts back a file's own bytes so that it is a demo again; whether today's TF2 then plays it is as for any demo of its age.
 
 ## D308 — the three classes that do too much are split, and their bugs fixed on the way (2026-12-26)
 

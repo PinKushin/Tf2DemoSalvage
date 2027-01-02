@@ -162,6 +162,9 @@ public sealed class DemoSystems
             .. DecapitationSounds.Precached,
             .. ClientFrameSounds.MetalScripts,
             ClientBoss.Footfalls,
+            .. ClientVortex.Scripts,
+            ClientDuck.Quack,
+            .. ClientGift.Scripts,
             ClientRobotLogic.Beep,
             ClientRobotLogic.LastBeep,
 

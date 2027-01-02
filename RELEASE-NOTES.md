@@ -2,9 +2,16 @@
 
 ## Changes in 0.1.0-beta.81
 
+- **First person no longer stalls and skips in a player's own recording (B1401).** In a modern match, 8.4% of the frames in motion stood still in TF2's own playback, and 0.2% do here; the aim skips a tenth as often. **The idea is
+  [kindredtf](https://github.com/kindredtf/tf2-pov-demo-fix)'s**, who found that the recorder's place follows the count of their own commands, and whose tool fixes the demo file itself for TF2. Our fix of October missed it. `demo_retimeview 0` is TF2's exact camera.
+- **Laggy SourceTV demos play smoothly, in TF2 too (B1405).** Some servers let SourceTV write only every eighth or sixteenth tick, and TF2 then plays eight ticks at once and nothing for an eighth of a second. The real time of each is in the demo, so the viewer spreads them out as it opens one. `File > Save mended copy`, or `-m` on the command line, writes a copy that plays smoothly in TF2 as well, if your TF2 can play the demo at all. Found with the laggy demos Beater gave.
+- **A SourceTV demo broken by a pause plays to its end (B1404).** With the game paused and everybody typing, more is said than one packet has room for, and SourceTV loses what comes behind it: one tick, which everything after goes by. The viewer mends it as it opens the demo, and `File > Save mended copy` or the command line's `-m` writes it. Found in Beater's collection of broken demos.
 - **In a demo you recorded on your own server, rockets and other shots are where TF2 has them (B861).** TF2 smooths such a demo's shots over one tick instead of a tenth of a second, so ours flew behind. Practice and jump maps recorded alone are such demos; one recorded on someone else's server is not. Compared with TF2.
 - **A Gas Passer leaves its cloud (B1396),** in the thrower's color, where the can bursts. Every version left it out. Compared with TF2.
 - **A Soldier's banner stands on his back while it lasts (B1397),** the Buff Banner's, the Battalion's Backup's and the Concheror's. Every version left it out. Compared with TF2.
+- **MONOCULUS's portals open (B1399),** the blue hole and the Bombinomicon that rises, turns its pages and looks at you, and Helltower's. Every version left them out or had the book stand still. Compared with TF2.
+- **Heat haze no longer cuts holes in what is behind it (B1402).** The shimmer in many effects hid whatever was drawn after it. Every version since October had it. Compared with TF2 in one effect.
+- **Dropped ducks trail, glow and quack, and a Halloween gift is shown only to whom it is for (B1400).** Compared with TF2.
 - **At Halloween a soul flies from the dead to who killed them (B1395),** a white light with a violet trail, on every Halloween map. Every version left it out. Compared with TF2.
 - **A zombie is not blown to pieces, and the Bombinomicon blows its wearer up (B1305),** a little over a second after they fall, as in TF2. Every version left both out. Compared with TF2.
 - **The glow of a plasma kill is on the body (B1394).** For one in four it stood beside it, since beta.77. Compared with TF2.
@@ -1724,14 +1731,8 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 - **A viewer load of `cp_process_f12` took minutes (B613)** as of beta.66, decoding the whole demo for the timeline; that timeline is gone in beta.72 and the load of that demo has not been timed again. One capture of a 1.4 MB point-of-view demo took 23 to 24 seconds from start to exit (docs/RISKS.md, B968).
 - **A UI test is intermittent (B632):** `SpeedSlider_AtEachEnd_ReachesSpeedsTheButtonsCannot` failed once in the full UI suite and in 2 of 2 runs alone, and passed in the other full runs recorded; the cause is not found and the keyboard focus was in the viewer's own window each time (docs/RISKS.md, B632).
 
-- **`demo_retimeview` has costs, and its limits are not all explained (D238).** With it on, stalls (frames where the camera does not move between
-  moving frames) rise: the stuttering demo 8 to 11, the modern match 6,912 to 9,936; the extra stalls on the modern match are unexplained (docs/measurements/2026-10-27-retime-view-by-server-tick.md).
-  Snaps (the camera jumping) move too: 11 to 24 on the stuttering demo, 842 to 902 on the modern match, and the remaining 60 on the modern match were not examined (docs/measurements/2026-10-27-retime-view-by-server-tick.md).
-  The 13 extra on the stuttering demo are a respawn that the setting now holds across the real interval (docs/measurements/2026-10-27-retime-view-by-server-tick.md).
-  The camera position can step by up to one tick of motion where it hands over to TF2's own placement (at the edge of a cut, and on the first frames of a playback or a seek that lands on a packet placed after its stamp); the size of the first was not measured (docs/measurements/2026-10-27-retime-view-by-server-tick.md).
-  The modern match keeps 21.3% of frames more than 50% off their neighbors, and why is not explained (docs/measurements/2026-10-27-retime-view-by-server-tick.md).
-  The view angles are not retimed (docs/measurements/2026-10-27-retime-view-by-server-tick.md).
-  Use `demo_retimeview 0` for TF2's exact camera.
+- **`demo_retimeview` has limits (D238, B1401).** The camera's position can step by up to one tick of motion where it hands over to TF2's own placement: at the edge of a cut, and on the first frames of a playback or a seek that lands on a packet placed after its stamp.
+  A recording that does not say how many of the recorder's commands the server had run is smoothed by the server's tick alone. Use `demo_retimeview 0` for TF2's exact camera.
 - **A point-of-view recorder can still be predicted standing while he runs (B604).** Left after the fix: 2,369 gaps on etf2l-12025, 23.4% of them starting inside world geometry; its installed map is not the build the demo recorded, so a newer map is the likely cause (*interpolated*, the matching build was not fetched). On the matching-map demo 1,000 remain, none inside world brushes, and static props are the next suspect (docs/measurements/2026-10-26-pov-recorder-seek-scan.md).
   **An expectation, not yet observed:** a recorder an enemy has walked into may hold still for about a second until the engine's stuck check runs, as the game does.
 - **A seek in a point-of-view demo costs more than a play-through frame (B602), measured 2026-10-26; not measured again on the new player.** Recovering the recorder's movement took 14.05 ms mean and up to 85.85 ms of a seek, and 102.4 ms in one capped sample (docs/measurements/2026-10-26-pov-recorder-seek-scan.md).
@@ -1858,6 +1859,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 ## Licences
 
 - **Tf2DemoSalvage** — MIT, `LICENSE.txt`.
+- **tf2-pov-demo-fix** (the smoothing of a point-of-view camera is after it) — MIT, kindredtf, `licenses/TF2-POV-DEMO-FIX-LICENSE.txt`.
 - **Speex 1.2.1** (`viewer/speex.dll`) — Xiph.Org BSD-style, `licenses/SPEEX-COPYING.txt`.
 - **CELT 0.11.3** (`viewer/celt.dll`) — Xiph.Org BSD-style, `licenses/CELT-COPYING.txt`.
 - **SILK SDK 1.0.9** (`viewer/silk.dll`) — Skype Limited BSD-style, `licenses/SILK-LICENSE.txt`.

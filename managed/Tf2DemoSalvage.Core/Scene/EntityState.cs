@@ -1141,6 +1141,11 @@ public sealed partial class EntityState
             return sent with { ResetEventsParity = true };
         }
 
+        if (key.Equals($"{AnimatingTable}.{PlaybackRateProperty}", StringComparison.Ordinal))
+        {
+            return sent with { PlaybackRate = true };
+        }
+
         if (key.Equals(NextMeleeCritKey, StringComparison.Ordinal))
         {
             return sent with { NextMeleeCrit = true };

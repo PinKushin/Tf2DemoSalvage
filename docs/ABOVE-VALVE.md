@@ -9,6 +9,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 
 | Feature | Decision | Test |
 |---|---|---|
+| In a player's own recording the first-person view moves and turns evenly over the count of the recorder's commands, where their connection was uneven (`demo_retimeview`, on unless set to 0; TF2 stalls and skips with the packets). The idea is kindredtf's | D238, B1401 | `Origins_OfARunWithLateCommands_MoveEvenly`, `Aims_OfPacketsThatMissedAnInput_TurnEvenly` |
 | How a ghost or a kart is steered is told each time a demo tells it, so a demo plays alike each time (TF2 tells one watcher three times in all) | B1309 | `HandleUserMessage_HowToSteerAFourthTime_IsToldAgain` |
 | Arena's panel after a round shows (in TF2 it is lost as the window takes its size, until `hud_reloadscheme`) | B1309 | `ArenaWinPanel_AHostLandedByASeek_IsTheOnePlayingThereHasUp` |
 | The payload cart has its outline in a demo older than TF2's outlines (TF2 shows none there) | B1292 | `Into_AWatcher_AsksTheMapOnlyWithoutTheProperty` |
@@ -18,7 +19,9 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | Instant rewind: a step back never reads the demo from its start | D217, D246 | `Rewind_AShortStepBack_ShowsNoMoreThanItsWindow` |
 | A demo two servers wrote into is mended as it is opened and plays whole, and the mended copy can be saved (TF2 ends at the damage) | D309 | `OpenRead_ADemoOfTwoWriters_ReadsWhole`, `SaveMended_OfADemoTwoServersWrote_WritesACopyThatIsWhole` |
 | A weapon whose class has no starting state in the recording gets one made from the demo's other weapons, and the copy with it can be saved (TF2 ends with `GetClassBaseline failed`) | B1320 | `Decode_AWeaponEqualToALostBaseline_IsTheStockOneOfWhoHasIt`, `WriteMended_ADemoWithLostBaselines_PutsThemInTheTables` |
-| In such a demo a player whose name is lost is numbered, or named by the match's server log beside the demo | D309 | `OpenRead_TwoRecordingsRunTogether_NamesWhoDiesInTheSecond` |
+| A SourceTV demo whose ticks were stamped several at a time plays evenly, and the copy can be saved and does so in TF2 (TF2 plays the recording itself in jerks) | B1405, D309 | `Find_ARecordingWrittenEightTicksAtATime_StampsEachByItsOwn` |
+| A SourceTV demo whose packet ran full of chat in a pause is mended as it is opened and plays on, and the copy can be saved (TF2 takes each later snapshot for a change of the lost one; what it does there was not tried) | B1404, D309 | `Find_APauseFullOfChat_PutsItsEndBack` |
+| In a demo two servers wrote into, a player whose name is lost is numbered, or named by the match's server log beside the demo | D309 | `OpenRead_TwoRecordingsRunTogether_NamesWhoDiesInTheSecond` |
 | The session itself turns rewind on | D246 | `RenderFrame_AStepBackAfterTheOpening_ShowsItsTick` |
 | Rewind through the real transport bar | D246 | `Transport_JumpBackToTheStart_ShowsIt` |
 | Maps fetched from a mirror | none found | `MapDownloader_TheDefaultMirror_IsHttps` |

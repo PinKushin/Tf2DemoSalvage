@@ -73,6 +73,45 @@ that); questions go in **Discussions** or the project's [Discord](https://discor
 release is also announced, and a security problem goes through **Security** > **Report a vulnerability**
 (see `SECURITY.md`).
 
+## Credits
+
+This project stands on other people's work.
+
+**Smooth playback of demos a player recorded**: [kindredtf](https://github.com/kindredtf) worked out why such a demo still stalls once its packets
+are evenly spaced. Your position follows the last of your *commands* the server had run, and your aim the last of your inputs, so both have to
+be laid out evenly by command number. The viewer does it that way since beta.81. Their
+[tf2-pov-demo-fix](https://github.com/kindredtf/tf2-pov-demo-fix) repairs the demo file itself, for playing in TF2, and, with work by
+[Thespikedballofdoom](https://github.com/Thespikedballofdoom), makes demos from 2007 to 2023 load in today's TF2, which this project does not do.
+Go there for that.
+
+**How demos and TF2 work**:
+- Valve's [Source SDK 2013](https://github.com/ValveSoftware/source-sdk-2013), whose behavior this ports to C#, cited function by function in the code.
+- For understanding the format, with no code taken from them: [demostf/parser](https://codeberg.org/demostf/parser), the parser behind [demos.tf](https://demos.tf) (Rust, MIT OR Apache-2.0).
+- [UntitledParser](https://github.com/UncraftedName/UntitledParser), the Portal and Half-Life 2 speedrunners' parser (C#, MIT).
+- [demboyz](https://git.botox.bz/CSSZombieEscape/demboyz)'s `DemFormat.md`, the demo container as of 2015.
+- AlliedModders' [hl2sdk](https://github.com/alliedmodders/hl2sdk), which keeps the headers of each era.
+- The [Valve Developer Community](https://developer.valvesoftware.com) and [Team Fortress](https://wiki.teamfortress.com) wikis.
+
+**What it was tested with**: above all the demos of **Beater**, who makes frag videos, gave a whole collection of old, broken and laggy
+LAN and league demos, and says what a movie maker needs. Beater's Discord has been a godsend too: many of the demos here are ones players
+posted in its channel for submitting them, so thanks to everybody who did. And to the big **BenRoads**, who gave a bunch as well. Also demos
+of **TheFragile**, **Seccedonien** and **Spiked**, found along the way, and many from [demos.tf](https://demos.tf); TF2 clients of 2007 to 2013 kept on
+[archive.org](https://archive.org), with which the old specimens were recorded; maps kept by [Fakkelbrigade](http://fakkelbrigade.eu);
+the HUDs [JumpHUD](https://github.com/itsmmarc/jumphud), [tf2-hud-speedometer](https://github.com/fishcrit/tf2-hud-speedometer)
+and [tf2-hud-inputdisplay](https://github.com/fishcrit/tf2-hud-inputdisplay).
+
+**What is in the program**: [Opus](https://opus-codec.org), [CELT](https://gitlab.xiph.org/xiph/celt), [Speex](https://www.speex.org) and SILK for the voices,
+[OpenAL Soft](https://openal-soft.org) for sound, [NLayer](https://github.com/naudio/NLayer) for MP3, [Silk.NET](https://github.com/dotnet/Silk.NET)
+for Direct3D and OpenAL, [SharpZipLib](https://github.com/icsharpcode/SharpZipLib) and the [LZMA SDK](https://www.7-zip.org/sdk.html) for packed
+maps, and .NET. The licenses that ask for it are in the download's `licenses` folder.
+
+**What it is built and checked with**: [NUnit](https://nunit.org), [Shouldly](https://github.com/shouldly/shouldly), [FlaUI](https://github.com/FlaUI/FlaUI),
+[CsCheck](https://github.com/AnthonyLloyd/CsCheck), [SharpFuzz](https://github.com/Metalnem/sharpfuzz), [Stryker.NET](https://stryker-mutator.io),
+[BenchmarkDotNet](https://benchmarkdotnet.org), [SonarAnalyzer](https://github.com/SonarSource/sonar-dotnet), and
+[Ghidra](https://ghidra-sre.org) for what the SDK leaves out.
+
+Something of yours missing or wrong here? Open an issue and it gets fixed.
+
 ## Status
 
 **Phase 1 is substantially complete.** Every demo in the corpus decodes end to end across nine
@@ -136,9 +175,13 @@ standard; `RELEASE-NOTES.md` says what holds that.
 
 ### Corpus
 
-Ten demos are committed (Git LFS): matched POV and SourceTV pairs recorded on period TF2 clients
-from archive.org — 2007 launch, 2008, 2009, 2011, 2013 — plus modern demos. A larger local corpus
-is used for testing and deliberately not committed; `docs/DECISIONS.md` D31 has the split and the
+**Want the demos? Take them from [archive.org](https://archive.org/details/tf2-demo-salvage-demos)**, all fifteen, free to
+use in your own project (please link there, not here: GitHub's download limit for them is small). They are a matched
+POV and SourceTV pair recorded on each of seven TF2 clients of their time, from the 2007 launch through 2008, 2009, 2010, 2011 and 2013
+to a current one, and a SourceTV recording of a 2021 match.
+
+The same files are committed here (Git LFS) for the tests. To clone without them: `GIT_LFS_SKIP_SMUDGE=1 git clone …`.
+A larger local corpus is used for testing and deliberately not committed; `docs/DECISIONS.md` D31 has the split and the
 reason.
 
 Old demos turned out to be genuinely scarce, so the route that worked was acquiring old *clients*
@@ -196,16 +239,9 @@ Entities are off by default because expanding them turns a 39 MB demo into gigab
   earlier wrong ones.
 - `CLAUDE.md` — handoff brief.
 
-### Prior art (referenced, not copied)
+### Prior art
 
-Both are permissively licensed, checked 2026-08-07:
-
-- [tf-demo-parser](https://codeberg.org/demostf/parser) (Rust, MIT OR Apache-2.0) — powers
-  demos.tf. The reference for TF2 specifically.
-- [UntitledParser](https://github.com/UncraftedName/UntitledParser) (C#, MIT) — Source demo
-  parser used by the Portal/HL2 speedrunning community. Same language as this project.
-
-The licences permit copying. This project's own rule against porting is an engineering
+Listed under [Credits](#credits). The parsers' licenses permit copying; this project's own rule against porting is an engineering
 preference — the point is to understand the format — not a legal constraint.
 
 ## Why
