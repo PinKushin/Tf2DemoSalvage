@@ -69,8 +69,8 @@ internal sealed class HighlightFinder
 
     private const int OnGround = 1;
 
-    /// <summary>What a moment takes, in seconds: in the air, and between two kills of a streak.</summary>
-    private const double InAir = 0.25, Between = 10d;
+    /// <summary>In seconds: in the air for an airshot, between two kills of a streak, and after a death the kills of what the dead one had shot.</summary>
+    private const double InAir = 0.25, Between = 10d, Outlives = 3d;
 
     /// <summary>The fewest kills that are a streak, and that make a life worth a look.</summary>
     private const int StreakKills = 3, LifeKills = 4;
@@ -78,8 +78,8 @@ internal sealed class HighlightFinder
     /// <summary>What the kill feed calls shots that fly, where the damage is no blast or an old demo does not say (tf_gamerules.cpp:12115-12351, `item_logname`).</summary>
     private static readonly string[] Flying =
     [
-        "tf_projectile", "arrow", "huntsman", "crossbow", "player_penetration", "flare", "detonator", "scorch_shot", "manmelter", "cow_mangler",
-        "righteous_bison", "pomson", "dragons_fury", "guillotine", "rescue_ranger",
+        "tf_projectile", "arrow", "huntsman", "crossbow", "flare", "detonator", "scorch_shot", "manmelter", "cow_mangler", "righteous_bison", "pomson",
+        "dragons_fury", "guillotine", "rescue_ranger", "loose_cannon",
     ];
 
     /// <summary>What it calls blasts that nobody shot: a building's, the map's, a grenade in the hand and a cloud that burns.</summary>
@@ -174,7 +174,7 @@ internal sealed class HighlightFinder
             return;
         }
 
-        if (!track.Alive)
+        if (track.Spawned is null)
         {
             Begin(track, tick);
         }
@@ -184,7 +184,7 @@ internal sealed class HighlightFinder
 
     private static void Begin(Track track, int tick)
     {
-        track.Alive = true;
+        track.Ended = null;
         track.Spawned = tick;
         track.Left = null;
     }
@@ -244,12 +244,18 @@ internal sealed class HighlightFinder
         if (track.Kills > 0 && track.Player.UserId != who.UserId)
         {
             EndLife(track, tick);
-            Begin(track, tick);
+            track.Ended = null;
         }
 
-        if (!track.Alive)
+        if (track.Ended is { } ended && Seconds(ended, tick) < Outlives)
         {
             return;
+        }
+
+        // Out of sight, or not seen yet: that he kills is all that says he lives.
+        if (track.Spawned is null)
+        {
+            Begin(track, tick);
         }
 
         if (track.Streak.Count > 0 && Seconds(track.Streak[^1], tick) > Between)
@@ -278,11 +284,12 @@ internal sealed class HighlightFinder
 
         if (track.Kills >= LifeKills)
         {
-            _found.Add(new Highlight(HighlightKinds.Life, track.Spawned, tick, track.Player.EntityIndex, track.Player.Name) { Kills = track.Kills });
+            _found.Add(new Highlight(HighlightKinds.Life, track.Spawned ?? tick, tick, track.Player.EntityIndex, track.Player.Name) { Kills = track.Kills });
         }
 
         track.Kills = 0;
-        track.Alive = false;
+        track.Spawned = null;
+        track.Ended = tick;
         track.Left = null;
     }
 
@@ -335,17 +342,17 @@ internal sealed class HighlightFinder
     /// <summary>What is kept of a player.</summary>
     private sealed class Track
     {
-        /// <summary>Whether he lives, as far as is told.</summary>
-        public bool Alive { get; set; }
+        /// <summary>The tick his life began at; null before he is first seen or kills, and once he is dead.</summary>
+        public int? Spawned { get; set; }
+
+        /// <summary>The tick his last life ended at; null while he lives.</summary>
+        public int? Ended { get; set; }
 
         /// <summary>Whether he is out of the recorder's sight.</summary>
         public bool Hidden { get; set; }
 
         /// <summary>The tick he left the ground at; null on it.</summary>
         public int? Left { get; set; }
-
-        /// <summary>The tick his life began at.</summary>
-        public int Spawned { get; set; }
 
         /// <summary>His kills in this life.</summary>
         public int Kills { get; set; }

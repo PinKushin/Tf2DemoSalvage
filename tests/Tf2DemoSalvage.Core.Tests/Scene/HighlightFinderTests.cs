@@ -129,6 +129,29 @@ public sealed class HighlightFinderTests
         (life.Tick, life.End, life.Kills).ShouldBe((500, 1000, 4));
     }
 
+    /// <summary>One nobody has seen, before the first snapshot or far from who recorded, has his streak; what he had shot as he died is in none, and a later life of his is.</summary>
+    [Test]
+    public void Found_KillsOfOneNobodySaw_AreAStreak()
+    {
+        HighlightFinder finder = Opened();
+        Kill shot = new(0, Bullet, "scattergun", 0, Soldier, 0);
+
+        foreach (int tick in (int[])[100, 200])
+        {
+            finder.Note(Death(BobUser, AnnUser, Bob, shot), null, null, tick);
+        }
+
+        finder.Note(Death(AnnUser, BobUser, Ann, shot), null, null, 250);
+
+        foreach (int tick in (int[])[300, 1000, 1100, 1200])
+        {
+            finder.Note(Death(BobUser, AnnUser, Bob, shot), null, null, tick);
+        }
+
+        Highlight streak = finder.Found().Where(static one => one.Kinds == HighlightKinds.Streak).ShouldHaveSingleItem();
+        (streak.Tick, streak.End, streak.Kills, streak.Name).ShouldBe((1000, 1200, 3, "Ann"));
+    }
+
     /// <summary>One who takes another's slot has his own kills, and a field that is no whole number is none.</summary>
     [Test]
     public void Found_AnotherInHisSlotAndAStrangeField_AreNotCounted()
