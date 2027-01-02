@@ -149,6 +149,9 @@ internal sealed class FakeViewerWindow : IViewerWindow
     public void ShowPlaylist(int rows) => Told.Add($"ShowPlaylist {rows}");
 
     /// <inheritdoc/>
+    public void ShowHighlights(int rows, bool any) => Told.Add($"ShowHighlights {rows} {any}");
+
+    /// <inheritdoc/>
     public void ShowBindings(KeyBindings bindings)
     {
         Told.Add(nameof(ShowBindings));

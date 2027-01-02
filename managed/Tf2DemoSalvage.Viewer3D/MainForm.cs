@@ -101,6 +101,9 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     /// <summary>Accessible name, and id, of the View menu's dark window item.</summary>
     public const string DarkWindowItemName = "Dark window", DarkWindowItemId = "DarkWindowMenuItem";
 
+    /// <summary>Automation ids of the list of the open demo's moments, of the choice of their kind and of their search box.</summary>
+    public const string HighlightsId = "Highlights", HighlightKindId = "HighlightKind", HighlightSearchId = "HighlightSearch";
+
     /// <summary>Automation id of the playlist search box.</summary>
     public const string SearchId = "PlaylistSearch";
 
@@ -264,6 +267,20 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         "CA2213:Disposable fields should be disposed",
         Justification = "Disposed by base.Dispose, which walks Controls; ours was redundant (B402).")]
     private readonly ListView _playlist;
+
+    /// <inheritdoc cref="_viewport" />
+    [SuppressMessage(
+        "Usage",
+        "CA2213:Disposable fields should be disposed",
+        Justification = "Disposed by base.Dispose, which walks Controls; ours was redundant (B402).")]
+    private readonly ListView _highlights;
+
+    /// <inheritdoc cref="_viewport" />
+    [SuppressMessage(
+        "Usage",
+        "CA2213:Disposable fields should be disposed",
+        Justification = "Disposed by base.Dispose, which walks Controls; ours was redundant (B402).")]
+    private readonly Panel _highlightsPanel;
 
     /// <inheritdoc cref="_viewport" />
     [SuppressMessage(
@@ -735,9 +752,14 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         _playlist.Resize += (_, _) => _playlist.Columns[0].Width = Math.Max(
             100, _playlist.ClientSize.Width - _playlist.Columns[1].Width);
 
+        (Panel moments, ListView momentList) = HighlightsPanel(playlistPanel);
+        _highlightsPanel = moments;
+        _highlights = momentList;
+
         // Fill before Top, for the same reason the form itself adds the viewport first.
         playlistPanel.Controls.Add(_playlist);
         playlistPanel.Controls.Add(_search);
+        playlistPanel.Controls.Add(_highlightsPanel);
 
         _status = new ToolStripStatusLabel
         {
@@ -2074,6 +2096,105 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         _playlist.SelectedIndices.Clear();
         _playlist.VirtualListSize = rows;
         _playlist.Invalidate();
+    }
+
+    /// <summary>The list of the open demo's moments under the playlist, with a choice of kind and a search box over it (D300 step 2).</summary>
+    /// <param name="over">The panel it is put in, half of which it takes.</param>
+    private (Panel Panel, ListView List) HighlightsPanel(Panel over)
+    {
+        ListView list = new()
+        {
+            Name = HighlightsId,
+            AccessibleName = "Moments",
+            AccessibleDescription = "Airshots, streaks and other moments of the open demo. Double-click or press Enter to go to one.",
+            Dock = DockStyle.Fill,
+            View = View.Details,
+            FullRowSelect = true,
+            HideSelection = false,
+            MultiSelect = false,
+            ShowItemToolTips = true,
+            VirtualMode = true,
+        };
+        list.Columns.Add("Time", 50);
+        list.Columns.Add("Moment", 220);
+        list.Resize += (_, _) => list.Columns[1].Width = Math.Max(100, list.ClientSize.Width - list.Columns[0].Width);
+        list.RetrieveVirtualItem += (_, e) =>
+        {
+            HighlightRow? row = _session.HighlightRow(e.ItemIndex);
+            e.Item = new ListViewItem(row?.Time ?? string.Empty) { ToolTipText = row?.What ?? string.Empty };
+            e.Item.SubItems.Add(row?.What ?? string.Empty);
+        };
+        list.ItemActivate += (_, _) =>
+        {
+            if (list.SelectedIndices.Count > 0)
+            {
+                _session.JumpToHighlight(list.SelectedIndices[0]);
+
+                // The next key is for the demo: a list with the focus keeps Space and the arrows.
+                _viewport.Focus();
+            }
+        };
+
+        ComboBox kind = new()
+        {
+            Name = HighlightKindId,
+            AccessibleName = "Kind of moment",
+            AccessibleDescription = "Which of the demo's moments are listed.",
+            Dock = DockStyle.Top,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+        };
+        kind.Items.AddRange([.. HighlightsPresenter.Kinds]);
+        kind.SelectedIndex = 0;
+
+        TextBox search = new()
+        {
+            Name = HighlightSearchId,
+            AccessibleName = "Search moments",
+            AccessibleDescription = "Type to narrow the moments by a player's name or a weapon.",
+            Dock = DockStyle.Top,
+            PlaceholderText = "Search moments...",
+        };
+        kind.SelectedIndexChanged += (_, _) => _session.FilterHighlights(kind.SelectedIndex, search.Text);
+        search.TextChanged += (_, _) => _session.FilterHighlights(kind.SelectedIndex, search.Text);
+
+        Panel panel = new()
+        {
+            Name = "HighlightsPanel",
+            AccessibleName = "Moments panel",
+            Dock = DockStyle.Bottom,
+            Enabled = false,
+            Height = 0,
+        };
+        panel.Controls.Add(list);
+        panel.Controls.Add(search);
+        panel.Controls.Add(kind);
+
+        // **Of no height and disabled with nothing to show, and never hidden**: a list view made once the window is up, as a hidden one's is, keeps
+        // the window from being put on top of others. *Measured*: `SetWindowPos( HWND_TOPMOST )` then answers yes and does nothing.
+        over.Resize += (_, _) => SizeHighlights(panel);
+        panel.EnabledChanged += (_, _) => SizeHighlights(panel);
+
+        return (panel, list);
+    }
+
+    /// <summary>Half of the panel it is in for the moments of a demo, and nothing for none.</summary>
+    private static void SizeHighlights(Panel panel) => panel.Height = panel.Enabled && panel.Parent is { } over ? over.ClientSize.Height / 2 : 0;
+
+    /// <summary>Tells the list of moments how many rows there are now.</summary>
+    void IViewerWindow.ShowHighlights(int rows, bool any)
+    {
+        // As in the playlist: the old list's selection first.
+        _highlights.SelectedIndices.Clear();
+        _highlights.VirtualListSize = rows;
+        _highlights.Invalidate();
+
+        // One put away with the focus in it leaves the window without any (`FocusHere`).
+        if (!any && _highlightsPanel.ContainsFocus)
+        {
+            _viewport.Focus();
+        }
+
+        _highlightsPanel.Enabled = any;
     }
 
     /// <summary>Supplies one row of the playlist on demand.</summary>

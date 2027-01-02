@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 
+using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 using FlaUI.Core.Tools;
 
@@ -116,6 +117,10 @@ public sealed class DocumentPictureUiTests
             viewer.Dispose();
             Assert.Fail($"The viewer never reported its first frame on screen. Log: {log}.");
         }
+
+        // One player's streaks: not every name in a real match is one for the front page.
+        HighlightsUiTests.Choose(viewer.Find(MainForm.HighlightKindId).AsComboBox(), "Streaks");
+        viewer.Find(MainForm.HighlightSearchId).AsTextBox().Text = "Lava";
 
         // Over every other window, and without the keyboard, which whoever is at the desk may be using.
         const uint NoMove = 0x2, NoSize = 0x1, NoActivate = 0x10;

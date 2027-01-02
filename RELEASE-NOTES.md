@@ -1,7 +1,9 @@
-# Tf2DemoSalvage 0.1.0-beta.80
+# Tf2DemoSalvage 0.1.0-beta.81
 
 ## Changes in 0.1.0-beta.81
 
+- **New: the good moments of a demo are found for you (D300).** Under the list of demos stands a list of the open one's airshots, kill streaks, medic picks (with how full the ÜberCharge was), headshots, backstabs and big lives. Double-click one to go to five seconds before it, watching that player.
+  Choose a kind or type a name to narrow it. See *Find the good moments* in the user guide, also for what it cannot tell.
 - **First person no longer stalls and skips in a player's own recording (B1401).** In a modern match, 8.4% of the frames in motion stood still in TF2's own playback, and 0.2% do here; the aim skips a tenth as often. **The idea is
   [kindredtf](https://github.com/kindredtf/tf2-pov-demo-fix)'s**, who found that the recorder's place follows the count of their own commands, and whose tool fixes the demo file itself for TF2. Our fix of October missed it. `demo_retimeview 0` is TF2's exact camera.
 - **Laggy SourceTV demos play smoothly, in TF2 too (B1405).** Some servers let SourceTV write only every eighth or sixteenth tick, and TF2 then plays eight ticks at once and nothing for an eighth of a second. The real time of each is in the demo, so the viewer spreads them out as it opens one. `File > Save mended copy`, or `-m` on the command line, writes a copy that plays smoothly in TF2 as well, if your TF2 can play the demo at all. Found with the laggy demos Beater gave.
@@ -1498,6 +1500,8 @@ writes no log file; send its console output.
 ## What has been verified
 
 Each claim below is a measurement, not an expectation.
+
+- **Merge gate (beta.81):** 30,611 tests executed on `7c17ed4ae` and 1 failed, which reads the window's source for fields nobody sets and did not see two set as a pair; they are set one by one since, and that assembly (252) passed on `8981fb7a5`, the release's own code. The UI suite on `7c17ed4ae` passed 104 of 108. Two of the four had another program's window in the way and passed when they were run again. The other two, which take this page's pictures, were right: with the new list the viewer's window could not be put on top of others. That is mended, and the 19 UI tests of the window's own parts passed on `8981fb7a5`. Two checks against TF2's own pictures, the sun on Lakeside and the ÜberCharge meter, are switched off and did not run. What was set beside TF2, and what follows its source alone, is said at each change above.
 
 - **Merge gate (beta.80):** the release's own code (`96580f288`) read 30,398 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 106 of 107. The last pressed "end" before the jump back it was checking had landed; the test now waits for the landing, and passed when it was run again. Two checks against TF2's own pictures, the sun on Lakeside and the ÜberCharge meter, are switched off and did not run. What was set beside TF2, and what follows its source alone, is said at each change above.
 

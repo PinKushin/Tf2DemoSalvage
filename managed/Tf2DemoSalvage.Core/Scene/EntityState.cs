@@ -3406,14 +3406,8 @@ public sealed partial class EntityState
     /// client computes the whole lot. Measured on a real match: across 13 player entities,
     /// <c>m_nSequence</c> appears zero times while <c>m_fFlags</c> appears on all thirteen.
     ///
-    /// **Which recordings carry it, and this is the part worth knowing.** The send prop lives in
-    /// <c>DT_LocalPlayerExclusive</c> (<c>player.cpp:8183</c>), so a live client receives it for
-    /// itself alone — and a POV demo therefore carries it only for the recorder. A SourceTV
-    /// recording carries it for EVERY player, because an HLTV client is sent the full snapshot
-    /// rather than a per-client filtered one; the director has to be able to cut to anybody.
-    ///
-    /// So a caller must handle absence rather than assume: on a POV demo this is null for every
-    /// player but one, and the animation falls back to what speed alone can say.
+    /// **Every recording carries it for every player in sight**: it is <c>DT_BasePlayer</c>'s own (<c>player.cpp:8183</c>), not the local player's alone.
+    /// *Measured* 2027-01-01 on `spiked-pl_pier-stutter`, a player's own recording: sent for 20 players. Until then this said only the recorder has it.
     ///
     /// Bits from <c>const.h</c>: <c>FL_ONGROUND</c> 1 and <c>FL_DUCKING</c> 2 in every era; the rest depend on which list
     /// the demo was written with — <see cref="PlayerFlagLayout"/>.

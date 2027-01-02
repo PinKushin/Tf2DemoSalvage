@@ -956,6 +956,22 @@ public sealed class CameraPresenterTests
         (now.X, now.Y).ShouldBe(moves ? (400f - 96f, 0f) : (free.X, free.Y));
     }
 
+    /// <summary>A chosen moment's player is watched: through his eyes where the camera was nobody's, and as it followed before where it followed; nobody known changes nothing (D300).</summary>
+    [TestCase(CameraMode.Free, Second, CameraMode.FirstPerson, Second)]
+    [TestCase(CameraMode.ThirdPerson, Second, CameraMode.ThirdPerson, Second)]
+    [TestCase(CameraMode.FirstPerson, Second, CameraMode.FirstPerson, Second)]
+    [TestCase(CameraMode.Free, 0, CameraMode.Free, First)]
+    public void Watch_InASourceTvDemo_FollowsHim(CameraMode before, int entity, CameraMode after, int followed)
+    {
+        (CameraPresenter camera, _, SpectatorView spectator) = Camera(SourceTv());
+        spectator.Spectating = First;
+        camera.EnterCamera(before);
+
+        camera.Watch(entity);
+
+        (camera.Mode, spectator.Spectating).ShouldBe((after, followed));
+    }
+
     /// <summary>The free camera's target is nobody's until a view has followed one, and then the last one's (`m_iTraget1`, B1239).</summary>
     [Test]
     public void ObserverTarget_OfTheFreeCamera_IsWhomAViewLastFollowed()

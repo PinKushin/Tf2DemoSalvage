@@ -28,6 +28,19 @@ The viewer is a beta. What is known to differ from the game is listed in `RELEAS
   a TF2 install without it walking the game's files. Drag the list's left edge to make it wider or narrower; the
   viewer remembers the width.
 
+## Find the good moments
+
+Once a demo is open, the lower half of the list at the right shows its moments: airshots, streaks of three kills or more with no more than ten seconds
+between two, medic picks with how full the ÜberCharge was, headshots, backstabs, and lives with four kills or more. Double-click one, or press Enter on
+it, and the picture goes to five seconds before it, or to the spawn for a life. In a SourceTV demo it also turns to the player whose moment it is, through
+their eyes if the camera was free or standing still. In a demo a player recorded the camera stays as it is, so another player's moment may be out of sight.
+
+The box over the list chooses the kind; *Every death* lists all of them. Type a player's name or a weapon into the search box to narrow it.
+
+What counts as an airshot is the viewer's own judgment: a rocket, grenade, sticky, arrow, flare or another shot that flies kills somebody who was off the
+ground, and not swimming, for a quarter of a second or more. It cannot tell a direct hit from splash. A streak ends when its player dies, and a sentry's
+kills count for its Engineer. A demo a player recorded knows only what came near them, so airshots and medic picks far away are listed as plain deaths.
+
 If the file is not a demo, `--shot` and `--measure` exit with code 1 and print the reason on standard error.
 
 ![The View menu open over a demo](images/viewer-menu.jpg)

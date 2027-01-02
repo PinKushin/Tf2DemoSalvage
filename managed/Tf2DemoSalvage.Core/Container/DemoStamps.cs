@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Core.Container;
 /// <summary>A SourceTV recording whose packets are stamped several at once, and the ticks they are of (B1405, D309).</summary>
 /// <remarks>
 /// Some servers let SourceTV write only every eighth or sixteenth tick, all it had by then, and each packet has the stamp of that moment. TF2
-/// plays by the stamps: eight ticks in one frame, and then nothing for an eighth of a second. *Measured* on seven of ten recordings a player gave as laggy;
+/// plays by the stamps: eight ticks in one frame, and then nothing for an eighth of a second. *Measured* on all ten recordings a player gave as laggy;
 /// in two that play well every packet's stamp is its `net_Tick` less one and the same number.
 ///
 /// **So each is stamped by its own `net_Tick` again**, and never later than it was written, so what stands behind stays behind. Where the two part by more

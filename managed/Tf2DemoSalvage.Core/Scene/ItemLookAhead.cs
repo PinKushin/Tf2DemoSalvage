@@ -30,6 +30,9 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
     /// <summary>The class baselines the recording lacks and that were made (<see cref="EntityDecoder.MadeBaselines"/>, B1320), which a mended copy is given.</summary>
     public IReadOnlyDictionary<int, IReadOnlyList<DecodedProperty>> MadeBaselines { get; internal set; } = new Dictionary<int, IReadOnlyList<DecodedProperty>>();
 
+    /// <summary>The demo's kills, and what of them is worth a look (D300 step 2), in the order they begin.</summary>
+    public IReadOnlyList<Highlight> Highlights { get; internal set; } = [];
+
     /// <summary>Every model an item entity's <c>m_iWorldModelIndex</c> or <c>m_nModelIndex</c> named, through the precache tables.</summary>
     public HashSet<string> WireModels { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -226,6 +229,7 @@ public static class ItemLookAhead
         CarriedItems pairs = new() { NetworkProtocol = protocol };
         ModelPrecache precache = new();
         SoundNames soundNames = new();
+        HighlightFinder highlights = new();
 
         foreach (DemoCommand command in commands)
         {
@@ -236,6 +240,7 @@ public static class ItemLookAhead
                 table = EntityStateTable.Of(decoder, schema, protocol);
                 feed = new PropFeed(schema);
                 pairs.MadeBaselines = decoder.MadeBaselines;
+                highlights.Layout = PlayerFlagLayout.For(schema);
                 foreach (ServerClass serverClass in schema.ServerClasses)
                 {
                     table.SetClassName(serverClass.Id, serverClass.ClassName);
@@ -299,6 +304,8 @@ public static class ItemLookAhead
                         break;
                 }
 
+                highlights.Note(message, message is UpdateStringTableMessage changed ? state.StringTableName(changed.TableId) : null, table, command.Tick);
+
                 if (decoder is null || table is null)
                 {
                     if (message is CreateStringTableMessage or UpdateStringTableMessage)
@@ -323,6 +330,8 @@ public static class ItemLookAhead
                 IReadOnlyList<DecodedEntity> wire = decoder.DecodePlayed(snapshot);
                 foreach (DecodedEntity applied in table.ApplySnapshot(wire, decoder.RemovedEntities, snapshot.IsDelta))
                 {
+                    highlights.Came(applied.EntityIndex, inSight: applied.UpdateType is EntityUpdateType.Enter or EntityUpdateType.Delta);
+
                     if (!table.TryGet(applied.EntityIndex, out EntityState? entity))
                     {
                         continue;
@@ -378,10 +387,12 @@ public static class ItemLookAhead
                 foreach (EntityState player in table.OfClass(PlayerClassName))
                 {
                     Observe(player, table, pairs);
+                    highlights.Moved(player, command.Tick);
                 }
             }
         }
 
+        pairs.Highlights = highlights.Found();
         return pairs;
     }
 

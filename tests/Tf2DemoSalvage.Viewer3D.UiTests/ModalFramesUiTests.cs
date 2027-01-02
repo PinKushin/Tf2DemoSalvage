@@ -45,7 +45,10 @@ public sealed partial class ModalFramesUiTests
         PausedSoundUiTests.AfterTwoReports(viewer);
         int began = viewer.Count(MainForm.OwnLoopBegan);
         int ended = viewer.Count(MainForm.OwnLoopEnded);
-        PostMessage(window, WmSysCommand, command, key).ShouldBeTrue();
+
+        // Sent and not posted, as Windows itself sends it from a drag of the bar: a posted one can be taken off the queue by a wait of COM's, which the
+        // viewer's thread is in while it answers this very automation (B1085).
+        SendNotifyMessage(window, WmSysCommand, command, key).ShouldBeTrue();
 
         try
         {
@@ -68,7 +71,7 @@ public sealed partial class ModalFramesUiTests
         finally
         {
             // Not Escape: one key goes to a popup or to the bar it hangs on, and closes that alone.
-            PostMessage(window, WmCancelMode, 0, 0);
+            SendNotifyMessage(window, WmCancelMode, 0, 0);
             Retry.WhileTrue(() => (LoopOf(thread) & within) != 0, Timeout, ViewerSession.PollInterval, throwOnTimeout: true);
         }
     }
@@ -124,10 +127,10 @@ public sealed partial class ModalFramesUiTests
         public int Bottom;
     }
 
-    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    [LibraryImport("user32.dll", EntryPoint = "SendNotifyMessageW")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool PostMessage(IntPtr window, uint message, nint first, nint second);
+    private static partial bool SendNotifyMessage(IntPtr window, uint message, nint first, nint second);
 
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
