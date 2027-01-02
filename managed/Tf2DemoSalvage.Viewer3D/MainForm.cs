@@ -2162,15 +2162,23 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
             Name = "HighlightsPanel",
             AccessibleName = "Moments panel",
             Dock = DockStyle.Bottom,
-            Visible = false,
+            Enabled = false,
+            Height = 0,
         };
         panel.Controls.Add(list);
         panel.Controls.Add(search);
         panel.Controls.Add(kind);
-        over.Resize += (_, _) => panel.Height = over.ClientSize.Height / 2;
+
+        // **Of no height and disabled with nothing to show, and never hidden**: a list view made once the window is up, as a hidden one's is, keeps
+        // the window from being put on top of others. *Measured*: `SetWindowPos( HWND_TOPMOST )` then answers yes and does nothing.
+        over.Resize += (_, _) => SizeHighlights(panel);
+        panel.EnabledChanged += (_, _) => SizeHighlights(panel);
 
         return (panel, list);
     }
+
+    /// <summary>Half of the panel it is in for the moments of a demo, and nothing for none.</summary>
+    private static void SizeHighlights(Panel panel) => panel.Height = panel.Enabled && panel.Parent is { } over ? over.ClientSize.Height / 2 : 0;
 
     /// <summary>Tells the list of moments how many rows there are now.</summary>
     void IViewerWindow.ShowHighlights(int rows, bool any)
@@ -2180,13 +2188,13 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         _highlights.VirtualListSize = rows;
         _highlights.Invalidate();
 
-        // One hidden with the focus in it leaves the window without any (`FocusHere`).
+        // One put away with the focus in it leaves the window without any (`FocusHere`).
         if (!any && _highlightsPanel.ContainsFocus)
         {
             _viewport.Focus();
         }
 
-        _highlightsPanel.Visible = any;
+        _highlightsPanel.Enabled = any;
     }
 
     /// <summary>Supplies one row of the playlist on demand.</summary>
