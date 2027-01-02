@@ -752,7 +752,9 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         _playlist.Resize += (_, _) => _playlist.Columns[0].Width = Math.Max(
             100, _playlist.ClientSize.Width - _playlist.Columns[1].Width);
 
-        (_highlightsPanel, _highlights) = HighlightsPanel(playlistPanel);
+        (Panel moments, ListView momentList) = HighlightsPanel(playlistPanel);
+        _highlightsPanel = moments;
+        _highlights = momentList;
 
         // Fill before Top, for the same reason the form itself adds the viewport first.
         playlistPanel.Controls.Add(_playlist);
